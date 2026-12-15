@@ -100,29 +100,26 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
     )?;
     let s = store.clone();
     d.register(
+    d.register(
         "chat.export_transcript",
         Box::new(move |r| {
-            let msgs = s
-                .messages(text(r, "character_id")?, text(r, "conversation_id")?, 100_000, 0)
+            let character = text(r, "character_id")?;
+            let conversation = text(r, "conversation_id")?;
+            let export = s
+                .export_transcript(
+                    character,
+                    conversation,
+                    MAX_EXPORT_TRANSCRIPT_BYTES,
+                    100_000,
+                )
                 .map_err(|_| bad("Unknown conversation"))?;
-            // Bound the reply: a huge conversation must not become one gigantic IPC string.
-            // Export stops at the byte cap and says so, newest messages included only if they fit.
-            let mut transcript = String::new();
-            let mut exported = 0usize;
-            for m in &msgs {
-                let line = format!(
-                    "{}: {}\n",
-                    m["role"].as_str().unwrap_or(""),
-                    m["content"].as_str().unwrap_or("")
-                );
-                if transcript.len().saturating_add(line.len()) > MAX_EXPORT_TRANSCRIPT_BYTES {
-                    break;
-                }
-                transcript.push_str(&line);
-                exported += 1;
-            }
-            let truncated = exported < msgs.len();
-            Ok(json!({"conversation_id": text(r, "conversation_id")?, "message_count": exported, "total_messages": msgs.len(), "truncated": truncated, "transcript": transcript}))
+            Ok(json!({
+                "conversation_id": conversation,
+                "message_count": export.exported_messages,
+                "total_messages": export.total_messages,
+                "truncated": export.truncated,
+                "transcript": export.transcript
+            }))
         }),
     )?;
     d.register(
