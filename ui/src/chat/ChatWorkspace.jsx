@@ -8,6 +8,11 @@ import { Dialog, Sheet } from "../components/Overlay.jsx";
 import { formatNativeFileError } from "../platform/native-file-errors.js";
 import { call as callCore, isTauriAvailable, subscribeEvents } from "../bridge/call.js";
 import { readTurnAttachments, replacementMetadata } from "./turn-edit-contract.js";
+import {
+  MAX_STREAM_DISPLAY_BYTES,
+  appendUtf8WithinLimit,
+  takeUtf8Prefix
+} from "./stream-buffer.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -408,16 +413,34 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [streamingText, setStreamingTextRaw] = useState("");
   const streamBufferRef = useRef("");
   const streamFrameRef = useRef(0);
+  const streamBytesRef = useRef(0);
+  const streamTruncatedRef = useRef(false);
   // Resets are immediate and drop any buffered chunks; appends are batched to one render per frame.
   const setStreamingText = useCallback(value => {
-    if (typeof value === "function") { setStreamingTextRaw(value); return; }
+    if (typeof value === "function") {
+      streamBufferRef.current = "";
+      streamBytesRef.current = 0;
+      streamTruncatedRef.current = false;
+      setStreamingTextRaw(value);
+      return;
+    }
+    const bounded = takeUtf8Prefix(value, MAX_STREAM_DISPLAY_BYTES);
     streamBufferRef.current = "";
+    streamBytesRef.current = bounded.bytes;
+    streamTruncatedRef.current = bounded.truncated;
     if (streamFrameRef.current) { cancelAnimationFrame(streamFrameRef.current); streamFrameRef.current = 0; }
-    setStreamingTextRaw(value);
+    setStreamingTextRaw(bounded.text);
   }, []);
   const appendStreamChunk = useCallback(chunk => {
-    streamBufferRef.current += chunk;
-    if (streamFrameRef.current) return;
+    const bounded = appendUtf8WithinLimit(
+      streamBytesRef.current,
+      String(chunk),
+      MAX_STREAM_DISPLAY_BYTES
+    );
+    streamBytesRef.current += bounded.bytes;
+    streamTruncatedRef.current ||= bounded.truncated;
+    if (bounded.text) streamBufferRef.current += bounded.text;
+    if (streamFrameRef.current || !bounded.text) return;
     streamFrameRef.current = requestAnimationFrame(() => {
       streamFrameRef.current = 0;
       const pending = streamBufferRef.current;
@@ -668,6 +691,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (stream.request_id && requestIdRef.current && stream.request_id !== requestIdRef.current) return;
         if (Number(stream.sequence || 0) <= streamSequence.current) return;
         streamSequence.current = Number(stream.sequence || 0);
+        if (stream.truncated === true) streamTruncatedRef.current = true;
         if (stream.chunk) {
           appendStreamChunk(String(stream.chunk));
           window.dispatchEvent(new CustomEvent("kira-performance-stream-chunk", {
@@ -675,6 +699,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           }));
         }
         if (stream.done) {
+          if (stream.truncated === true || streamTruncatedRef.current) {
+            setStatusMessage(fa
+              ? "نمایش زنده به سقف ۴ مگابایت رسید؛ نسخهٔ ذخیره‌شدهٔ پاسخ را از تاریخچه ببین."
+              : "Live display reached its 4 MiB limit; the saved response is available in chat history.");
+          }
           setBusy(false);
           setActiveRequestId("");
           requestIdRef.current = "";
@@ -742,6 +771,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
       if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
         if (event.request_id && requestIdRef.current && event.request_id !== requestIdRef.current) return;
+        if (event.payload?.truncated === true || streamTruncatedRef.current) {
+          setStatusMessage(fa
+            ? "پاسخ از سقف نمایش زندهٔ ۴ مگابایت بیشتر بود؛ متن ذخیره‌شده را در تاریخچه ببین."
+            : "The response exceeded the 4 MiB live-display limit; see chat history for the saved text.");
+        }
         if (document.hidden && !activityWasActiveRef.current && type !== "request_cancelled") {
           notifyShell(
             type === "request_failed" ? text.error : "Kira",
