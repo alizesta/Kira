@@ -1,7 +1,7 @@
 //! One refresh cycle per character: collect feeds, keep the evidence, let the character model
 //! author posts, publish only model-authored posts bound to real sources. A failed editorial
 //! pass leaves the raw items hidden and retryable; raw source text is never published.
-use crate::collect::collect_character_detailed;
+use crate::collect::{collect_character_detailed, collect_character_detailed_cancellable, CancellationToken};
 use crate::fetch::Guard;
 use crate::posts::{build_prompts, parse_posts, prepare_posts};
 use crate::store::{NewsStore, Post, CHARACTERS};
@@ -43,6 +43,7 @@ pub struct NewsService {
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     profile_style_provider: Mutex<Option<Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>>>,
     refreshing: Mutex<BTreeSet<String>>,
+    refresh_cancellations: Mutex<std::collections::BTreeMap<String, CancellationToken>>,
     last_reports: Mutex<std::collections::BTreeMap<String, RefreshReport>>,
     /// Model inference is serialized across characters (no three simultaneous loads).
     generation: Mutex<()>,
@@ -71,6 +72,7 @@ impl NewsService {
             clock,
             profile_style_provider: Mutex::new(None),
             refreshing: Mutex::new(BTreeSet::new()),
+            refresh_cancellations: Mutex::new(std::collections::BTreeMap::new()),
             last_reports: Mutex::new(std::collections::BTreeMap::new()),
             generation: Mutex::new(()),
             scheduler_stop: Arc::new((Mutex::new(false), Condvar::new())),
@@ -201,12 +203,22 @@ impl NewsService {
         if !claimed {
             return false;
         }
+        let cancellation = CancellationToken::default();
+        if let Ok(mut cancellations) = self.refresh_cancellations.lock() {
+            cancellations.insert(character.to_owned(), cancellation.clone());
+        } else {
+            self.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(character);
+            return false;
+        }
         let me = Arc::clone(self);
         let c = character.to_owned();
+        let worker_cancellation = cancellation.clone();
         let spawned = thread::Builder::new()
             .name(format!("kira-news-{c}"))
             .spawn(move || {
-                let outcome = catch_unwind(AssertUnwindSafe(|| me.refresh_character(&c)));
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    me.refresh_character_with_cancellation(&c, &worker_cancellation)
+                }));
                 let report = match outcome {
                     Ok(report) => report,
                     Err(_) => {
@@ -222,6 +234,7 @@ impl NewsService {
                     }
                 };
                 me.last_reports.lock().unwrap_or_else(|p| p.into_inner()).insert(c.clone(), report);
+                me.refresh_cancellations.lock().unwrap_or_else(|p| p.into_inner()).remove(&c);
                 // A panic must never leave the character permanently marked refreshing.
                 me.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(&c);
             });
@@ -241,6 +254,7 @@ impl NewsService {
                 true
             }
             Err(_) => {
+                self.refresh_cancellations.lock().unwrap_or_else(|p| p.into_inner()).remove(character);
                 self.refreshing.lock().unwrap_or_else(|p| p.into_inner()).remove(character);
                 false
             }
@@ -272,10 +286,35 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
         }
     }
 
+    /// Requests cancellation of a background refresh. An in-flight HTTP request is allowed
+    /// to finish within its bounded deadline; queued sources and retries stop immediately.
+    pub fn cancel_refresh(&self, character: &str) -> bool {
+        if !CHARACTERS.contains(&character) {
+            return false;
+        }
+        self.refresh_cancellations
+            .lock()
+            .ok()
+            .and_then(|cancellations| cancellations.get(character).cloned())
+            .map(|cancellation| {
+                cancellation.cancel();
+                true
+            })
+            .unwrap_or(false)
+    }
+
     /// Synchronous refresh of one character.
     pub fn refresh_character(&self, c: &str) -> RefreshReport {
+        self.refresh_character_with_cancellation(c, &CancellationToken::default())
+    }
+
+    fn refresh_character_with_cancellation(
+        &self,
+        c: &str,
+        cancellation: &CancellationToken,
+    ) -> RefreshReport {
         let now = (self.clock)();
-        let collection = collect_character_detailed(c, self.guard, now);
+        let collection = collect_character_detailed_cancellable(c, self.guard, now, cancellation);
         let (items, mut errors) = (collection.items, collection.errors);
         if let Err(error) = self.store.record_source_health(c, &collection.sources) {
             errors.push(format!("source health persistence: {error}"));
@@ -285,6 +324,9 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
             errors.push(format!("store: {e}"));
         }
         match self.store.unprocessed(c, PENDING_LIMIT) {
+            Ok(_) if cancellation.is_cancelled() => {
+                errors.push("News refresh cancelled".to_owned());
+            }
             Ok(pending) if !pending.is_empty() => {
                 match self.store.list_posts(c, 10, now) {
                     Ok(existing_posts) => {
@@ -313,19 +355,34 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
                         };
                         let (mut system, user) = build_prompts(c, &pending, &existing, "");
                         append_profile_context(&mut system, &profile_style);
-                        let result = self
-                            .generate(c, &system, &user)
-                            .and_then(|generated| prepare_posts(&pending, &generated))
-                            .and_then(|posts| {
+                        let result = if cancellation.is_cancelled() {
+                            Err("cancelled".to_owned())
+                        } else {
+                            self.generate(c, &system, &user)
+                                .and_then(|generated| {
+                                    if cancellation.is_cancelled() {
+                                        Err("cancelled".to_owned())
+                                    } else {
+                                        prepare_posts(&pending, &generated)
+                                    }
+                                })
+                                .and_then(|posts| {
+                                if cancellation.is_cancelled() {
+                                    return Err("cancelled".to_owned());
+                                }
                                 let count = if posts.is_empty() {
                                     0
                                 } else {
                                     self.store.upsert_items(c, &posts, "", now)?
                                 };
                                 let urls: Vec<String> = pending.iter().map(|post| post.url.clone()).collect();
+                                if cancellation.is_cancelled() {
+                                    return Err("cancelled".to_owned());
+                                }
                                 self.store.mark_processed(c, &urls)?;
                                 Ok(count)
-                            });
+                            })
+                        };
                         match result {
                             Ok(n) => count = n,
                             Err(error) => errors.push(format!("Post generation: {error}")),
@@ -350,6 +407,13 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
 
 impl Drop for NewsService {
     fn drop(&mut self) {
+        for cancellation in self.refresh_cancellations
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+        {
+            cancellation.cancel();
+        }
         let (lock, wake) = &*self.scheduler_stop;
         *lock.lock().unwrap_or_else(|p| p.into_inner()) = true;
         wake.notify_all();
