@@ -1475,6 +1475,10 @@ mod story_evidence_store_tests {
         assert_eq!(revisions.len(),2,"replaying the same observation must not create another revision");
         assert_eq!(revisions[1].revision_type,"material_update");
         assert_eq!(store.story_state("ren",&key).unwrap().unwrap().revision_no,2);
+        drop(store);
+        let reopened = NewsStore::open(directory.path()).unwrap();
+        assert_eq!(reopened.post_revisions("ren",&key).unwrap().len(),2);
+        assert_eq!(reopened.story_state("ren",&key).unwrap().unwrap().status,"published");
     }
 
     #[test]
@@ -1748,11 +1752,22 @@ mod revision_migration_tests {
                 published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
                 expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
                 is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0);
-             CREATE UNIQUE INDEX ux_news_character_url ON news_items(character_id,url_key);"
+             CREATE UNIQUE INDEX ux_news_character_url ON news_items(character_id,url_key);
+             INSERT INTO news_items(character_id,category,title,summary,source,url,url_key,
+                published_at,first_seen_at,expires_at,region,is_post,processed)
+             VALUES ('kira','gaming_news','Legacy title','Legacy summary','Legacy Publisher',
+                'https://legacy.example/story','https://legacy.example/story','',100,9999999999,'',1,1);"
         ).unwrap();
         drop(db);
 
         let store = NewsStore::open(directory.path()).unwrap();
+        let legacy = store.list_posts("kira",10,1_000.0).unwrap();
+        assert_eq!(legacy.len(),1);
+        assert_eq!(legacy[0].title,"Legacy title");
+        assert_eq!(legacy[0].summary,"Legacy summary");
+        let baseline = store.post_revisions("kira",&legacy[0].story_key).unwrap();
+        assert_eq!(baseline.len(),1);
+        assert_eq!(baseline[0].revision_type,"initial");
         let db = Connection::open(&path).unwrap();
         let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
         assert_eq!(version,5);
