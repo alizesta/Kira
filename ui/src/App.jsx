@@ -7,6 +7,7 @@ import { I18nProvider, useI18n } from "@kira/i18n";
 import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
 import { call as callCore } from "./bridge/call.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
+import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 const CompanionWindow = lazy(() => import("./components/CompanionWindow.jsx"));
@@ -177,6 +178,7 @@ function AppContent() {
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"} data-kira-character={activeCharacterId}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
+    <PerformanceProbe locale={locale} />
     <ShellFeedbackRegion locale={locale} />
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
