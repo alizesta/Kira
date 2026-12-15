@@ -261,24 +261,29 @@ impl EmotionHandle {
         Ok(result)
     }
 
-    /// Read and advance the character projection; checkpoint before publishing the new generation.
+    /// Build a point-in-time projection without mutating or checkpointing the live runtime.
+    ///
+    /// This path is polled by UI surfaces (including the floating companion). It must remain
+    /// read-only: SQLite integrity checks, journal writes and rotating backups belong to
+    /// committed emotion transitions, never to a status read.
     pub fn view(
         &self,
         character_id: &CharacterId,
     ) -> Result<SelfAwarenessView, MemoryEmotionError> {
         let lease = self.runtime_for(character_id)?;
-        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        // Clone under the character lock, then release it before calculating the projection.
+        // This keeps a UI read from blocking message/reply transitions for the same character.
+        let mut candidate = {
+            let current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+            current.clone()
+        };
         let requested = self.timestamp()?;
-        let mut candidate = current.clone();
         let now = candidate
             .effective_timestamp(character_id, requested)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        let view = candidate
+        candidate
             .view(character_id, now)
-            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
-        *current = candidate;
-        Ok(view)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))
     }
 
     /// Filter and apply model-proposed signals through the existing Rust transition policy.
