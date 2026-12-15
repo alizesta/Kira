@@ -51,7 +51,7 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         .unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
     cfg.ollama_url = fake_model(
-        r#"{"posts":[{"source_ids":[0],"title":"سلام","body":"خبر","confidence":"reported"}]}"#,
+        r#"{"posts":[{"source_ids":[0],"title":"خبر تازه کیرا","body":"این خبر جزئیات تازه‌ای را درباره موضوع بازی گزارش می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
     );
     cfg.news_offline = true;
     let (h, mut rt) = Host::start(cfg).unwrap();
@@ -72,7 +72,7 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(posts[0]["title"], "سلام", "{posts}");
+    assert_eq!(posts[0]["title"], "خبر تازه کیرا", "{posts}");
     assert_eq!(posts[0]["url"], "https://a.example/1");
     assert_eq!(posts[0]["confidence"], "reported");
     assert_eq!(posts[0]["sentiment"], "neutral");
