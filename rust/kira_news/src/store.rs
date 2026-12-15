@@ -1070,3 +1070,34 @@ mod legacy_story_migration_tests {
         assert_eq!(pending[0].supporting_sources.len(), 2);
     }
 }
+
+
+#[cfg(test)]
+mod ranked_pending_tests {
+    use super::{NewItem, NewsStore};
+
+    #[test]
+    fn pending_candidates_are_ranked_before_the_character_model_receives_them() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open store");
+        let now = 1_800_000_000.0;
+        let item = |category: &str, title: &str, url: &str, publisher: &str| NewItem {
+            category: category.into(), title: title.into(), summary: title.into(),
+            url: url.into(), source_label: publisher.into(),
+            published_at: "2027-01-15T07:00:00Z".into(),
+            ..Default::default()
+        };
+        store.upsert_items("kira", &[
+            item("gaming_rumor", "Rumor about game", "https://social.example/rumor", "X"),
+            item("gaming_news", "Major game release update", "https://ign.example/release", "IGN"),
+        ], "", now).unwrap();
+
+        let pending = store.unprocessed_at("kira", 8, now).unwrap();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[0].category, "gaming_news");
+        let rank = pending[0].ranking.as_ref().expect("rank breakdown");
+        assert!(rank.total <= 100 && rank.topic_fit == 100);
+        assert_eq!(rank.band, "high");
+        assert!(pending[1].ranking.is_some());
+    }
+}
