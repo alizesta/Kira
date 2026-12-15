@@ -473,6 +473,7 @@ impl NewsStore {
                     WHEN news_items.category IN ({p}) THEN news_items.source
                     ELSE excluded.source END,
                 url=excluded.url,
+                story_key=excluded.story_key,
                 image_url=CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE news_items.image_url END,
                 published_at=CASE WHEN excluded.published_at != '' THEN excluded.published_at ELSE news_items.published_at END,
                 expires_at=MIN(news_items.expires_at, excluded.expires_at),
