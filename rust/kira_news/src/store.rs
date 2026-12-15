@@ -321,12 +321,16 @@ impl NewsStore {
     }
 
     pub fn purge_expired(&self, now: f64) -> Result<usize, String> {
-        self.db()?
-            .execute(
-                "DELETE FROM news_items WHERE expires_at <= ?1",
-                params![now],
-            )
-            .map_err(|e| e.to_string())
+        let db = self.db()?;
+        let removed = db.execute("DELETE FROM news_items WHERE expires_at <= ?1", params![now])
+            .map_err(|e| e.to_string())?;
+        db.execute(
+            "DELETE FROM news_story_evidence WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_story_evidence.character_id
+                  AND n.story_key=news_story_evidence.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
+        Ok(removed)
     }
 
     pub fn upsert_items(
