@@ -1086,3 +1086,44 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 | BUG-017 | پیاده‌سازی از قبل در HEAD موجود بود؛ تست Composition باقی است | ObservingStore::replace_turn اکنون عملیات Atomic را به Store زیرین Delegate و پس از موفقیت پیام را Observe می‌کند. تست خطای Insert در Composition واقعی Host هنوز باید اجرا/تکمیل شود. |
 
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
+
+### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا**
+
+**محدوده**
+- `rust/kira_host/src/chat_tools.rs` — تشخیص Intent و اجرای Preflight ابزارهای Diagnostics
+- `rust/kira_host/src/chat.rs` — تزریق Observation به Context و چرخه درخواست Chat
+- `rust/kira_app/src/diagnostics.rs` و `rust/kira_app/src/crash_evidence.rs` — مصرف APIهای موجود؛ بدون ساخت Runtime/Worker/Store موازی
+- تست‌های `rust/kira_host` و مستندات Self-Awareness/Harness
+
+**مسئله فعلی**
+- تشخیص درخواست Self-Observation عمدتاً واژه‌محور است و ممکن است با واژه‌های عمومی، چند منبع غیرضروری را فعال کند.
+- انتخاب ابزار، اجرای Preflight و راهنمایی مدل در چند نقطه پخش شده‌اند و یک قرارداد واحد برای Intent/Plan/Result ندارند.
+- نتیجه ابزارها به‌صورت متن به Context اضافه می‌شود؛ وضعیت منبع، زمان مشاهده، محدودیت پوشش و خطا ساختاریافته و قابل‌ردیابی نیست.
+- رفتار خطای جزئی، Deadline، Cancellation، سقف خروجی و حفظ شواهد موفق هنگام شکست یک منبع باید صریح و قابل‌آزمون باشد.
+- آخرین Windows CI در commit زمان ثبت این تسک، در تست قدیمی `a_user_added_local_route_serves_the_turn_through_the_openai_driver` از `bootstrap.rs` شکست خورده و با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خاتمه یافته است؛ پیش از نسبت‌دادن آن به این تغییرات، علت مستقل آن بررسی شود.
+
+**تسک اصلاح**
+1. یک Intent Resolver قطعی و واحد بسازید که درخواست فارسی/انگلیسی را به Intentهای محدود و تایپ‌شده مانند ConsoleLogs، Telemetry، CrashEvidence، Health و CapabilityInventory نگاشت کند؛ واژه عمومی به‌تنهایی نباید همه منابع را فعال کند.
+2. یک Observation Orchestrator واحد بسازید که فقط منابع لازم را از طریق همان Authorizer و ExecutionBroker فعلی اجرا کند؛ هیچ مسیر مستقیم filesystem/shell، دسترسی دلخواه به سیستم‌عامل یا دور زدن Policy اضافه نشود.
+3. خروجی هر منبع را در Evidence Envelope تایپ‌شده شامل source، observed_at، status، bounded payload، error و coverage/limitations نگه دارید؛ خطای یک منبع نباید شواهد موفق سایر منابع را حذف کند.
+4. Deadline، Cancellation، سقف تعداد رکورد/بایت، Redaction و رفتار SourceUnavailable/PermissionDenied را در یک محل اعمال کنید؛ Preflight و فراخوانی بعدی همان ابزار نباید باعث اجرای تکراری بی‌دلیل شوند.
+5. Evidence را با مرز مشخص و قابل‌اعتماد به Chat Context متصل کنید؛ مدل باید بین «منبع بررسی شد و نتیجه خالی بود»، «منبع در دسترس نبود» و «اصلاً بررسی نشد» تفاوت بگذارد و هیچ‌گاه از شواهد ناقص نتیجه قطعی نسازد.
+6. مسیر عادی Chat بدون Intent تشخیصی باید بدون Preflight و بدون سربار اضافه باقی بماند. APIهای عمومی Diagnostics/CrashEvidence و مالکیت Runtime فعلی حفظ شوند.
+7. برای فارسی محاوره‌ای، غلط‌نویسی‌های رایج، انگلیسی، درخواست ترکیبی، False Positive، عدم دسترسی، خطای جزئی، Cancel، Timeout، خروجی بزرگ و جداسازی Character/Session تست رگرسیون اضافه کنید.
+8. CI ویندوز را اجرا و شکست Bootstrap/Access Violation موجود را مستقل Root-Cause کنید؛ Build/Installer فقط پس از عبور تست‌های مرتبط قابل تأیید است.
+
+**معیار پذیرش**
+- Intent فقط یک‌بار در هر Turn Resolve شود و Plan ابزارها deterministic و قابل تست باشد.
+- درخواست عادی مانند «سلام چه خبر» هیچ ابزار تشخیصی را اجرا نکند.
+- درخواست مشخص لاگ فقط منابع مرتبط را بخواند؛ درخواست Health یا Capability نیز فقط مسیر متناظر را اجرا کند.
+- هر Evidence دارای وضعیت و محدودیت صریح باشد؛ شکست جزئی، Cancel و Timeout موجب حذف نتایج سالم نشوند.
+- تمام فراخوانی‌ها از Authorizer/ExecutionBroker عبور کنند و هیچ مجوز یا سطح دسترسی جدید و ناخواسته‌ای ایجاد نشود.
+- هیچ Runtime، Worker، Queue، Store یا Event Authority موازی ساخته نشود.
+- تست‌های Rust مرتبط، تست‌های Integration ویندوز، `cargo fmt`، dependency boundary checks و Windows Installer CI سبز باشند.
+- در تست عملی Kira، پرسش درباره لاگ‌های خودش به نتیجه واقعی و مستند منتهی شود؛ در صورت نبود داده، منبع و علت نبود آن صریح اعلام شود.
+
+**محدودیت معماری**
+- این تسک بازنویسی سراسری Harness نیست؛ فقط مسیر Self-Observation و اتصال Evidence به Chat را اصلاح می‌کند.
+- لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
+- بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
