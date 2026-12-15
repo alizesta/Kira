@@ -1206,3 +1206,23 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تمام readهای وابسته به Character باید پس از await شناسهٔ مقصد و generation را دوباره بررسی کنند.
 - در Memories، بارگذاری اولیهٔ حافظه تا تعیین Character فعال به تعویق بیفتد یا پاسخ درخواست قبلی invalidate شود.
 - تست‌های deferred-promise برای Kira→Mika در Memories و AIWU، و تعویض Character حین Load More اضافه شود؛ هیچ نتیجه‌ای از شخصیت قبلی نباید به state شخصیت جدید برسد.
+
+### BUG-050 — راهنمای وضعیت MCP در Settings با پیاده‌سازی فعال Host تناقض دارد
+**شدت: Minor | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `ui/packages/settings/src/domain-panels.tsx:1498-1604` — `McpStatusPanel`
+- `rust/kira_host/src/bootstrap.rs:581-582` — ساخت و اتصال `McpToolFactory` به Chat
+- `rust/kira_host/src/mcp_runtime.rs:698-772` — ساخت ToolPort، Authorization/Broker و اجرای ابزارهای MCP
+
+**شواهد**
+- متن ثابت UI می‌گوید: «اجرای سرورها و ابزارها هنوز در هسته فعال نیست».
+- Host در Bootstrap، `McpToolFactory::new(mcp_runtime)` را به CompositeToolFactory اضافه می‌کند و آن را به Chat متصل می‌کند.
+- `McpToolFactory::open` ابزارهای آماده و Allow-listed را به ToolPort تبدیل می‌کند و `execute` آن‌ها را از مسیر Authorizer و ExecutionBroker اجرا می‌کند.
+
+**اثر**
+- حتی وقتی MCP فعال و ابزارهای سرورها قابل استفاده‌اند، Settings به کاربر می‌گوید اجرای ابزار وجود ندارد؛ این پیام تشخیص وضعیت را مخدوش می‌کند و می‌تواند باعث شود کاربر قابلیت فعال را غیرفعال تصور کند.
+
+**اصلاح و پذیرش**
+- متن را به وضعیت واقعی مشروط کنید: runtime disabled/no_servers/starting/connected/degraded/failed؛ در حالت connected توضیح دهید ابزارهای آماده طبق allowlist و policy قابل اجرا هستند.
+- تست نمایش برای وضعیت‌های مختلف MCP اضافه شود و متن با وضعیت واقعی Host همگام بماند.
