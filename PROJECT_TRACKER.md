@@ -1019,8 +1019,9 @@ Do not fill this section until OPT-040 passes.
 - Added the SQLite `news_source_health` ledger. Each configured source records status, last attempt/success, item count, elapsed milliseconds and a sanitized error code. Failed attempts retain the last successful timestamp; the schema is additive and uses `CREATE TABLE IF NOT EXISTS`.
 - Feed collection now returns a structured outcome for every source, classifies timeouts separately from generic network failures, and keeps source failures isolated. Refresh persists the outcomes in the existing News database.
 - Added per-character aggregation (healthy/degraded/stale/empty/unknown) and included `source_health` plus `character_health` in the existing `news.list` response. Raw feed bodies and full source URLs are not included in diagnostics.
-- Added tests for malformed versus empty feeds, offline per-source failures, restart persistence, mixed outcomes and Kira/Ren/Mika data isolation.
-- **Verification pending:** Rust toolchain/Cargo is unavailable in this execution environment, so tests and compilation have not been run. Host/UI runtime response verification also remains pending. Keep OPT-051 `[~]` until those checks pass.
+- AIWU now renders the character health state and expandable per-source diagnostics: status, last attempt/success, item count, duration and allow-listed error code. Legacy responses without health fields remain supported.
+- Added Rust tests for malformed versus empty feeds, offline per-source failures, refresh persistence/restart, mixed outcomes and Kira/Ren/Mika isolation. Added UI normalization and malformed-response tests.
+- **Verification:** isolated Node run of `news-presentation.test.js` logic: 5/5 passed. Rust toolchain/Cargo is unavailable in this environment, so Rust compilation/tests and the full UI workspace suite/build have not been run. Packaged WebView verification remains pending. Keep OPT-051 `[~]` until those checks pass.
 
 ## Phase 10 — News Intelligence and AIWU editorial quality (OPT-051–OPT-059)
 
