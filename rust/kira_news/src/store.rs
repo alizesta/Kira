@@ -660,12 +660,12 @@ impl NewsStore {
         let mut items = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
         for item in &mut items {
             let (canonical, _) = canonical_url(&item.url);
-            let story_key: String = db.query_row(
-                "SELECT story_key FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
-                params![character, canonical], |row| row.get(0)
+            let (story_key, item_first_seen): (String, f64) = db.query_row(
+                "SELECT story_key,first_seen_at FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
+                params![character, canonical], |row| Ok((row.get(0)?, row.get(1)?))
             ).unwrap_or_default();
             if story_key.is_empty() { continue; }
-            item.is_update = db.query_row(
+            let reviewed = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM news_items WHERE character_id=?1 AND story_key=?2
                     AND processed=1 AND is_post=0)",
                 params![character, story_key], |row| row.get::<_, bool>(0)
@@ -678,6 +678,23 @@ impl NewsStore {
                 url: row.get(0)?, source_label: row.get(1)?, publisher_key: row.get(2)?, published_at: row.get(3)?
             })).map_err(|e| e.to_string())?;
             item.supporting_sources = sources.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+            if reviewed {
+                item.is_update = db.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM news_story_evidence current
+                        WHERE current.character_id=?1 AND current.story_key=?2
+                          AND current.first_seen_at >= ?3 AND current.publisher_key!=''
+                          AND NOT EXISTS (
+                            SELECT 1 FROM news_story_evidence prior
+                            WHERE prior.character_id=current.character_id
+                              AND prior.story_key=current.story_key
+                              AND prior.publisher_key=current.publisher_key
+                              AND prior.first_seen_at < ?3
+                          )
+                    )",
+                    params![character, story_key, item_first_seen], |row| row.get::<_, bool>(0)
+                ).unwrap_or(false);
+            }
         }
         let mut ranked = crate::ranking::rank_candidates(character, items, now);
         ranked.truncate(limit.clamp(1, 50));
