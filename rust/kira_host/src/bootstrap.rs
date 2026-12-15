@@ -837,7 +837,12 @@ mod news_profile_projection_tests {
             r#""friendly""#
         );
         assert!(profile_extra_projection(&profile, &["unlisted_field"], 400).is_empty());
-        assert!(!profile_extra_projection(&profile, &["unrelated_secret"], 400).is_empty());
+        let projected = format!(
+            "{} {}",
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+        );
+        assert!(!projected.contains("must not be projected"));
     }
 
     #[test]
