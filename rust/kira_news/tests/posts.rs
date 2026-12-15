@@ -21,7 +21,7 @@ fn output_parsing_tolerates_fences_and_rejects_garbage() {
     .unwrap();
     assert_eq!(ok.len(), 1);
     assert_eq!(
-        parse_posts("[{\"title\":\"a\",\"body\":\"b\"}]")
+        parse_posts("[{\"title\":\"خبر کوتاه\",\"body\":\"متن خبر\",\"source_ids\":[0],\"confidence\":\"reported\",\"sentiment\":\"neutral\"}]")
             .unwrap()
             .len(),
         1
@@ -54,7 +54,7 @@ fn posts_bind_to_real_sources_and_urls_are_never_model_supplied() {
 #[test]
 fn confidence_is_capped_by_source_quality() {
     let one = vec![src("https://a.example/1", "gaming_news", "IGN")];
-    let g = vec![json!({"source_ids": [0], "title": "t", "body": "b", "confidence": "confirmed"})];
+    let g = vec![json!({"source_ids": [0], "title": "خبر مهم", "body": "متن خبر", "confidence": "confirmed", "sentiment": "neutral"})];
     assert!(
         prepare_posts(&one, &g).unwrap()[0]
             .summary
@@ -66,11 +66,11 @@ fn confidence_is_capped_by_source_quality() {
         src("https://b.example/2", "gaming_rumor", "X"),
     ];
     let g =
-        vec![json!({"source_ids": [0, 1], "title": "t", "body": "b", "confidence": "confirmed"})];
+        vec![json!({"source_ids": [0, 1], "title": "خبر مهم", "body": "متن خبر", "confidence": "confirmed", "sentiment": "neutral"})];
     assert!(prepare_posts(&rumor, &g).unwrap()[0]
         .summary
         .contains("تأییدنشده"));
-    let bad = vec![json!({"source_ids": [9], "title": "t", "body": "b"})];
+    let bad = vec![json!({"source_ids": [9], "title": "خبر مهم", "body": "متن خبر", "confidence": "reported", "sentiment": "neutral"})];
     assert!(prepare_posts(&one, &bad).is_err());
 }
 
@@ -145,4 +145,37 @@ fn editorial_prompt_contains_bounded_source_provenance_for_grouped_story() {
     assert!(prompt.contains("Publisher 0"));
     assert!(prompt.contains("Publisher 5"));
     assert!(!prompt.contains("Publisher 6"));
+}
+
+
+#[test]
+fn rejects_fabricated_numeric_claims_and_wrong_character_sources() {
+    let source = src("https://a.example/1", "gaming_news", "IGN");
+    let fabricated = vec![json!({
+        "source_ids":[0], "title":"خبر مهم", "body":"فروش به ۹۹۹ میلیون رسید",
+        "confidence":"reported", "sentiment":"neutral"
+    })];
+    assert!(prepare_posts(&[source.clone()], &fabricated).is_err());
+
+    let wrong_character = vec![json!({
+        "source_ids":[0], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "confidence":"reported", "sentiment":"neutral"
+    })];
+    assert!(prepare_posts_for_character("ren", &[source], &wrong_character).is_err());
+}
+
+#[test]
+fn rejects_missing_or_invalid_editorial_enums_and_source_ids() {
+    let source = src("https://a.example/1", "gaming_news", "IGN");
+    let missing_enum = vec![json!({
+        "source_ids":[0], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "confidence":"certain", "sentiment":"neutral"
+    })];
+    assert!(prepare_posts(&[source.clone()], &missing_enum).is_err());
+
+    let fabricated_id = vec![json!({
+        "source_ids":[7], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "confidence":"reported", "sentiment":"neutral"
+    })];
+    assert!(prepare_posts(&[source], &fabricated_id).is_err());
 }
