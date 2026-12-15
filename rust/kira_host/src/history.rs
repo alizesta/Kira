@@ -5,6 +5,9 @@ use kira_ipc::envelope::IpcError;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// Upper bound for one `chat.export_transcript` reply (8 MiB of text).
+const MAX_EXPORT_TRANSCRIPT_BYTES: usize = 8 * 1024 * 1024;
+
 fn bad(m: &str) -> IpcError {
     IpcError::new("invalid_argument", m, true)
 }
@@ -102,17 +105,24 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
             let msgs = s
                 .messages(text(r, "character_id")?, text(r, "conversation_id")?, 100_000, 0)
                 .map_err(|_| bad("Unknown conversation"))?;
-            let transcript: String = msgs
-                .iter()
-                .map(|m| {
-                    format!(
-                        "{}: {}\n",
-                        m["role"].as_str().unwrap_or(""),
-                        m["content"].as_str().unwrap_or("")
-                    )
-                })
-                .collect();
-            Ok(json!({"conversation_id": text(r, "conversation_id")?, "message_count": msgs.len(), "transcript": transcript}))
+            // Bound the reply: a huge conversation must not become one gigantic IPC string.
+            // Export stops at the byte cap and says so, newest messages included only if they fit.
+            let mut transcript = String::new();
+            let mut exported = 0usize;
+            for m in &msgs {
+                let line = format!(
+                    "{}: {}\n",
+                    m["role"].as_str().unwrap_or(""),
+                    m["content"].as_str().unwrap_or("")
+                );
+                if transcript.len().saturating_add(line.len()) > MAX_EXPORT_TRANSCRIPT_BYTES {
+                    break;
+                }
+                transcript.push_str(&line);
+                exported += 1;
+            }
+            let truncated = exported < msgs.len();
+            Ok(json!({"conversation_id": text(r, "conversation_id")?, "message_count": exported, "total_messages": msgs.len(), "truncated": truncated, "transcript": transcript}))
         }),
     )?;
     d.register(
