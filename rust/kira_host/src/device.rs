@@ -431,6 +431,19 @@ fn build_gemini_live_setup_payload(
     }).to_string()
 }
 
+/// Copies borrowed secret bytes exactly once into a `String`. Invalid UTF-8
+/// and blank values are rejected, and a rejected copy is zeroized before it
+/// is dropped so no key material lingers in freed heap memory.
+fn copy_usable_secret(bytes: &[u8]) -> Option<String> {
+    use zeroize::Zeroize;
+    let mut copy = std::str::from_utf8(bytes).ok()?.to_owned();
+    if copy.trim().is_empty() {
+        copy.zeroize();
+        return None;
+    }
+    Some(copy)
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -446,15 +459,10 @@ where
     }
     let secret_key = format!("providers.{provider}.api_key");
     let api_key = settings
-        .with_secret_for_provider(&secret_key, |bytes| {
-            String::from_utf8(bytes.to_vec()).ok()
-        })
+        .with_secret_for_provider(&secret_key, copy_usable_secret)
         .ok()
         .and_then(|state| state.ok())
         .flatten()?;
-    if api_key.trim().is_empty() {
-        return None;
-    }
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
@@ -1526,5 +1534,22 @@ mod game_mode_policy_tests {
         }
         assert_eq!(permissions["reason"], "no_game_mode_owner");
         assert!(!GAME_AUDIO_LOOPBACK_ALLOWED);
+    }
+}
+
+#[cfg(test)]
+mod secret_copy_tests {
+    use super::copy_usable_secret;
+
+    #[test]
+    fn usable_secret_is_copied_verbatim() {
+        assert_eq!(copy_usable_secret(b"abc123").as_deref(), Some("abc123"));
+    }
+
+    #[test]
+    fn blank_or_invalid_utf8_secret_is_rejected() {
+        assert_eq!(copy_usable_secret(b""), None);
+        assert_eq!(copy_usable_secret(b"  \n"), None);
+        assert_eq!(copy_usable_secret(&[0xff, 0xfe, b'k']), None);
     }
 }
