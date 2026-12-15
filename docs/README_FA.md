@@ -16,11 +16,11 @@
 - [تنظیمات زبان رابط](LANGUAGE_SETTINGS_FA.md) — پیش‌فرض انگلیسی، انتخاب فارسی، ذخیره‌سازی و راست‌به‌چپ.
 - [مدخل معماری](ARCHITECTURE_FA.md) — پیوند به مراجع اصلی معماری.
 - [معماری هارنس یکپارچهٔ کیرا](KIRA_HARNESS_ARCHITECTURE_FA.md) و [نسخهٔ انگلیسی](KIRA_HARNESS_ARCHITECTURE.md) — معماری هدف واحد برای چرخهٔ اجرا، Context، مدل، ابزارها، مجوز، تأیید، اجرا و بازیابی.
-- [ترکر یکپارچهٔ Harness](../rust/PROJECT_TRACKER.md) — تنها برنامهٔ اجرایی فعال با ۱۰۰ تسک ترتیبی.
+- [ترکر فعال پروژه](../PROJECT_TRACKER.md) — برنامهٔ فعال کدنویسی و راستی‌آزمایی.
 - [آرشیو ترکر KSE](KSE_TRACKER_ARCHIVE_2026-12-04.md) — حفظ وضعیت‌ها و هندآف‌های قبلی؛ فقط سابقه.
-- [معماری جامع](ARCHITECTURE_MASTER.md) — مرزبندی زیرسامانه‌ها و ترکیب فعلی برنامه.
-- [مالکیت ماژول‌ها](MODULE_OWNERSHIP.md) — قرارداد مالکیت و وابستگی‌ها.
-- [نقشهٔ راه معماری](ARCHITECTURE_ROADMAP.md) — بدهی فنی تأییدشده و ترتیب کارهای مهندسی.
+- [Architecture Master](ARCHITECTURE_MASTER.md) — Snapshot تاریخی پیاده‌سازی Python/PySide6.
+- [مالکیت ماژول‌ها](MODULE_OWNERSHIP.md) — فهرست تاریخی؛ برای مالکیت فعلی از As-Built و Tracker استفاده کنید.
+- [نقشهٔ راه معماری](ARCHITECTURE_ROADMAP.md) — ممیزی و شواهد تاریخی؛ صف فعال در Tracker ریشه است.
 - [موتور خودتکاملی کیرا](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md) — قابلیت‌های KSE به‌عنوان پروفایل هارنس واحد.
 - [آرشیو ترکر رابط کاربری](UI_TRACKER_ARCHIVE_2026-12-03.md) و [آرشیو ترکر صوت](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) — سوابق کامل کارهای بسته‌شده.
 
