@@ -114,3 +114,26 @@ test("news metadata rejects unknown enums and clamps source/corroboration bounds
   assert.equal(metadata.corroborationCount, 1000);
   assert.equal(metadata.sources.length, 12);
 });
+
+
+test("AIWU metadata accepts conflicting revisions and backend evidence field names", () => {
+  const metadata = getNewsMetadata({
+    confidence: "confirmed",
+    importance: "urgent",
+    sentiment: "negative",
+    update_state: "conflicting",
+    corroboration_count: 2,
+    published_at: "2027-01-15T10:00:00Z",
+    updated_at: 1800000060,
+    sources: [
+      { url: "https://publisher-a.example/story", source_label: "Publisher A", publisher_key: "publisher:a" },
+      { url: "https://publisher-b.example/story", source_label: "Publisher B", publisher_key: "publisher:b" }
+    ]
+  });
+  assert.equal(metadata.updateState, "conflicting");
+  assert.equal(metadata.sources.length, 2);
+  assert.equal(metadata.sources[0].label, "Publisher A");
+  assert.equal(metadata.sources[1].label, "Publisher B");
+  assert.equal(metadata.corroborationCount, 2);
+  assert.equal(metadata.importance, "urgent");
+});
