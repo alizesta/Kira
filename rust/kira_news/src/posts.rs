@@ -1,7 +1,7 @@
 //! Character-voiced posts: prompt building, strict output parsing and binding of every post to
 //! real source records. The model never supplies URLs; only source ids from the input are valid.
 use crate::store::{canonical_url, published_epoch, NewItem, SourceEvidence};
-use crate::identity::{independent_publisher_count, publisher_key};
+use crate::identity::publisher_key;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -208,9 +208,13 @@ pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<New
             if !all.iter().any(|known: &SourceEvidence| known.url == evidence.url) { all.push(evidence); }
             all
         });
-        let publishers = independent_publisher_count(
-            evidence.iter().map(|source| (source.source_label.as_str(), source.url.as_str()))
-        );
+        let publishers = evidence.iter().map(|source| {
+            if source.publisher_key.is_empty() {
+                publisher_key(&source.source_label, &source.url)
+            } else {
+                source.publisher_key.clone()
+            }
+        }).filter(|key| !key.is_empty()).collect::<BTreeSet<_>>().len();
         if confidence == "تأییدشده" && publishers < 2 {
             confidence = "گزارش‌شده";
         }
