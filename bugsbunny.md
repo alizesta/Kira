@@ -1,0 +1,32 @@
+# گزارش اصلاح باگ‌ها و گلوگاه‌های IPC — 2026-12-15
+
+شاخه: `new-main`  
+دامنه: Voice UI، Companion، Rust Core و Tauri event forwarding.
+
+## تغییرات اعمال‌شده
+
+| مورد | اصلاح / وضعیت |
+|---|---|
+| VoicePage تایمرهای مستقل | یک زمان‌بند deadline-driven جایگزین pollerهای جدا شد؛ در هر لحظه فقط یک چرخه telemetry اجرا می‌شود. |
+| IPC تکراری و بارگذاری اولیه | کلاینت صفحه درخواست‌های یکسان را coalesce و تمام IPCهای همان صفحه را سریالی می‌کند؛ `load()` دیگر پنج IPC را هم‌زمان به Host نمی‌فرستد. |
+| CompanionWindow | refresh به ۳۰ ثانیه کاهش یافت و چهار درخواست وضعیت به‌ترتیب اجرا می‌شوند؛ refresh هنگام focus و نمایش صفحه همچنان برقرار است. |
+| EmotionHandle::view | نسل Runtime با کپی ارزان `Arc` زیر قفل گرفته می‌شود؛ clone عمیق و projection پس از آزادشدن قفل انجام می‌شود. عملیات view همچنان read-only می‌ماند. |
+| BrainStateRepository | قفل سراسری با ۶۴ قفل hash-sharded جایگزین شد تا عملیات کاراکترهای مستقل غالباً موازی باشند؛ کنترل revision فایل حفظ شده است؛ تست عدم برخورد stripe برای Kira/Ren/Mika نیز اضافه شد. |
+| Host event drain | فاصله بیدارسازی worker از ۲۰ به ۱۰۰ میلی‌ثانیه تغییر کرد. |
+| Tauri event forwarder | polling worker از ۲۰ به ۵۰ میلی‌ثانیه تغییر کرد؛ forwarder در thread مستقل باقی می‌ماند و روی UI thread اجرا نمی‌شود. |
+| MicTestService | قطع کانال ناشی از خروج/panic فوری تشخیص داده می‌شود؛ timeout startup درخواست توقف می‌دهد و JoinHandle را نگه می‌دارد تا بازشدن دیرهنگام میکروفن با اجرای دوم race نکند. پرچم active نیز با guard در تمام مسیرهای خروج پاک می‌شود. |
+| Model Install | read-idle-timeout از مقدار ثابت به تنظیم `KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS` تبدیل شد؛ پیش‌فرض ۳۰ ثانیه و بازه مجاز ۵ تا ۱۸۰ ثانیه است. تست واحد اعتبارسنجی مقدار اضافه شد. |
+
+## مواردی که در HEAD از قبل محافظت شده بودند
+
+- **News Scheduler:** انتظار scheduler با `Condvar::wait_timeout_while` انجام می‌شود و shutdown با `notify_all` بلافاصله بیدارش می‌کند؛ تیک ۶۰ ثانیه‌ای مانع shutdown سریع نیست.
+- **Settings get_many:** همه کلیدها از یک `SettingsReadSnapshot` revisioned خوانده می‌شوند؛ snapshot در طول خواندن ثابت است و درخواست چند کلید ناهمگن نمی‌شود.
+- **Memory Worker:** صف علاوه بر سقف ۵۰۰۰ job، سقف تجمیعی ۲۴ MiB، سقف ۳۲ KiB برای observation و backpressure صریح `WorkerQueueFull` دارد. صف نامحدود نیست؛ کاهش ظرفیت بدون اندازه‌گیری بار واقعی می‌تواند ingestion را زودتر رد کند.
+- **Voice endpoint:** نماد/تابع `selected_endpoint` و مسیر `Ok(None)` در سورس فعلی پیدا نشد. API فعلی `resolve_device` یک `AudioResult<(Device, EndpointId)>` برمی‌گرداند و در نبود endpoint انتخابی به default دستگاه رجوع می‌کند؛ این رفتار باید در تست سخت‌افزار واقعی نیز بررسی شود.
+
+## اعتبارسنجی و موارد باقی‌مانده
+
+- تغییرات در `new-main` ثبت شده‌اند؛ GitHub Actions اجرا نشده است.
+- تست جدید timeout مدل و تست‌های موجود queue/Mic باید در checkout محلی اجرا شوند.
+- در این نشست اجرای `cargo test`، `npm test`، typecheck و build محلی ممکن نبود؛ بنابراین هیچ‌کدام به‌عنوان پاس‌شده ثبت نمی‌شوند.
+- تست روی Windows، اندازه‌گیری قبل/بعد IPC و سنجش واقعی فریز UI هنوز لازم است. تغییر فاصله polling به‌تنهایی اثبات رفع فریز نیست.
