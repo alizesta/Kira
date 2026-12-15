@@ -238,13 +238,13 @@ fn story_key_from_url(url: &str) -> String {
 }
 
 fn resolve_story_key(
-    tx: &Transaction<'_>, character: &str, title: &str, url: &str, published_at: &str,
+    tx: &Transaction<'_>, character: &str, title: &str, url: &str, published_at: &str, now: f64,
 ) -> Result<String, String> {
     let mut statement = tx.prepare(
         "SELECT id,story_key,title,url,published_at FROM news_items
-         WHERE character_id=?1 AND expires_at > 0 ORDER BY first_seen_at DESC LIMIT 180"
+         WHERE character_id=?1 AND expires_at > ?2 ORDER BY first_seen_at DESC LIMIT 180"
     ).map_err(|e| e.to_string())?;
-    let rows = statement.query_map(params![character], |row| Ok((
+    let rows = statement.query_map(params![character, now], |row| Ok((
         row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
         row.get::<_, String>(3)?, row.get::<_, String>(4)?
     ))).map_err(|e| e.to_string())?;
@@ -422,7 +422,7 @@ impl NewsStore {
         );
         let n = rows.len();
         for r in &rows {
-            let story_key = resolve_story_key(&tx, character, &r.1, &r.4, &r.6)?;
+            let story_key = resolve_story_key(&tx, character, &r.1, &r.4, &r.6, now)?;
             tx.execute(
                 &sql,
                 params![
