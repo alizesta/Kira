@@ -76,8 +76,11 @@ function safeNewsSource(source) {
   if (!source || typeof source !== "object" || Array.isArray(source)) return null;
   let url = "";
   try {
-    const parsed = new URL(String(source.url || ""));
-    if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password) url = parsed.href;
+    const rawUrl = String(source.url || "");
+    if (rawUrl.length <= 2048) {
+      const parsed = new URL(rawUrl);
+      if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password) url = parsed.href;
+    }
   } catch { /* malformed external links are omitted */ }
   const label = String(source.label || source.source_label || "").trim().slice(0, 100);
   if (!url && !label) return null;
