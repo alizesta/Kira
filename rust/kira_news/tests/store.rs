@@ -156,7 +156,7 @@ fn list_posts_returns_persisted_editorial_metadata_and_all_source_provenance() {
     assert_eq!(post.corroboration_count, 2);
     assert_eq!(post.sources.len(), 2);
     assert_eq!(post.sources[1].publisher_key, "publisher:b");
-    assert!(post.updated_at >= now);
+    assert_eq!(post.updated_at, 0.0, "initial publication is not an update");
     assert!(!post.story_key.is_empty());
 }
 
