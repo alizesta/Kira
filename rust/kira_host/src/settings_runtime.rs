@@ -704,12 +704,14 @@ where
         self.with(|s| s.with_secret_for_provider(key, consume))
     }
 
-    /// Fetches a secret exactly once into zeroizing request-owned memory, then releases the
-    /// Settings mutex before the provider performs network I/O.
-    pub fn read_secret_for_provider(&self, key: &str) -> Result<SecretLease, SettingsError> {
-        self.with(|s| {
-            s.with_secret_for_provider(key, |bytes| SecretLease::new(bytes.to_vec()))
-        })?
+    /// Fetches a secret exactly once into zeroizing request-owned memory. The callback must
+    /// only construct the lease; provider/network work happens after this method returns.
+    pub fn read_secret_for_provider(
+        &self,
+        key: &str,
+        consume: impl FnOnce(&[u8]) -> SecretLease,
+    ) -> Result<SecretLease, SettingsError> {
+        self.with(|service| service.with_secret_for_provider(key, consume))
     }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
