@@ -1,4 +1,4 @@
-const INTERNAL_EMOTION_PREFIX = /^\\s*\\[(?:emotion[=:]\\s*)?(?:neutral|happy|excited|sad|bored|angry|shy|surprised|thinking|sleepy)\\s*[:|,=]\\s*(?:100|[1-9]?\\d)\\s*\\]\\s*/i;
+const INTERNAL_EMOTION_PREFIX = /^\s*\[(?:emotion[=:]\s*)?(?:neutral|happy|excited|sad|bored|angry|shy|surprised|thinking|sleepy)\s*[:|,=]\s*(?:100|[1-9]?\d)\s*\]\s*/i;
 
 /**
  * Remove the legacy model-only emotion prefix from assistant text.
