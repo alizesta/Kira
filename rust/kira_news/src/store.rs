@@ -570,11 +570,16 @@ impl NewsStore {
                 health.stale_sources += 1;
             }
         }
-        health.status = if health.failed_sources == health.source_count { "degraded" }
-            else if health.stale_sources > 0 { "stale" }
-            else if health.healthy_sources == 0 && health.empty_sources == health.source_count { "empty" }
-            else if health.failed_sources > 0 { "degraded" }
-            else { "healthy" }.into();
+        let status = if health.failed_sources > 0 {
+            "degraded"
+        } else if health.stale_sources > 0 {
+            "stale"
+        } else if health.healthy_sources == 0 && health.empty_sources == health.source_count {
+            "empty"
+        } else {
+            "healthy"
+        };
+        health.status = status.into();
         Ok(health)
     }
 
@@ -662,5 +667,56 @@ mod pagination_tests {
         let second = store.list_posts_page("kira", 2, 2, now).unwrap();
         assert_eq!(second.iter().map(|post| post.title.as_str()).collect::<Vec<_>>(), vec!["older"]);
         assert!(store.list_posts_page("ren", 2, 0, now).unwrap().is_empty());
+    }
+}
+
+
+#[cfg(test)]
+mod source_health_tests {
+    use super::{NewsStore, SourceHealth};
+
+    fn outcome(status: &str, attempted: f64, items: usize, error: &str) -> SourceHealth {
+        SourceHealth {
+            source_key: "markets::primary".into(),
+            source_label: "Primary Markets".into(),
+            status: status.into(),
+            last_attempt_at: attempted,
+            last_success_at: attempted,
+            item_count: items,
+            duration_ms: 42,
+            error_code: error.into(),
+        }
+    }
+
+    #[test]
+    fn source_health_is_character_scoped_and_failure_preserves_last_success() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        store.record_source_health("kira", &[outcome("success", 100.0, 3, "")]).unwrap();
+        store.record_source_health("kira", &[outcome("fetch_error", 200.0, 0, "http_503")]).unwrap();
+
+        let kira = store.source_health("kira").unwrap();
+        assert_eq!(kira.len(), 1);
+        assert_eq!(kira[0].status, "fetch_error");
+        assert_eq!(kira[0].last_attempt_at, 200.0);
+        assert_eq!(kira[0].last_success_at, 100.0);
+        assert_eq!(kira[0].error_code, "http_503");
+        assert!(store.source_health("ren").unwrap().is_empty());
+        assert_eq!(store.character_health("ren", 300.0, 60.0).unwrap().status, "unknown");
+    }
+
+    #[test]
+    fn successful_empty_feed_is_not_reported_as_failure_and_can_be_stale() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        store.record_source_health("mika", &[outcome("empty", 100.0, 0, "")]).unwrap();
+
+        let fresh = store.character_health("mika", 120.0, 60.0).unwrap();
+        assert_eq!(fresh.status, "empty");
+        assert_eq!(fresh.empty_sources, 1);
+        assert_eq!(fresh.failed_sources, 0);
+        let stale = store.character_health("mika", 500.0, 60.0).unwrap();
+        assert_eq!(stale.status, "stale");
+        assert_eq!(stale.stale_sources, 1);
     }
 }
