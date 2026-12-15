@@ -167,7 +167,7 @@ fn to_item(s: &Source, f: FeedItem) -> NewItem {
         format!("{} (Google News)", f.publisher)
     } else { s.display_label() };
     NewItem {
-        title: f.title, summary: f.summary, url: f.url, image_url: f.image_url,
+        title: f.title, summary: f.summary, url: f.url.clone(), image_url: f.image_url,
         supporting_sources: vec![SourceEvidence {
             url: f.url.clone(),
             source_label: source_label.clone(),
