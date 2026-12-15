@@ -65,5 +65,5 @@ test("Ren news sentiment uses semantic burgundy and chalkboard-green styling", a
   assert.ok(theme.includes('.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"]'));
   assert.ok(theme.includes("--kira-news-sentiment: oklch(43% .09 155)"));
   assert.ok(theme.includes("--kira-news-sentiment: oklch(40% .13 8)"));
-  assert.equal((theme.match(/border-inline-start: 3px solid var\\(--kira-news-sentiment\\)/g) || []).length, 2);
+  assert.equal(theme.split("border-inline-start: 3px solid var(--kira-news-sentiment)").length - 1, 2);
 });
