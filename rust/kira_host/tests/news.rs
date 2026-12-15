@@ -80,6 +80,10 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
     assert_eq!(posts[0]["corroboration_count"], 1);
     assert_eq!(posts[0]["sources"][0]["url"], "https://a.example/1");
     assert_eq!(posts[0]["updated_at"], 0.0, "initial publication has no update timestamp");
+    let page = call(&h, "news.list", json!({"character_id": "kira"}));
+    kira_ipc::schema::Registry::load().unwrap()
+        .validate_response("news.list", page["payload"].as_object().unwrap())
+        .expect("Host news.list payload must match the canonical response contract");
     h.close();
     rt.shutdown();
 }
