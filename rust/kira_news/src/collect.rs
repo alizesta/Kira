@@ -527,6 +527,80 @@ mod bounded_fetch_tests {
     }
 
 
+    fn delayed_fixture_source(index: usize) -> (Source, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind benchmark feed");
+        let address = listener.local_addr().expect("benchmark feed address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept benchmark request");
+            let mut request = [0u8; 2048];
+            let _ = stream.read(&mut request);
+            std::thread::sleep(Duration::from_millis(100));
+            let body = format!(
+                "<rss><channel><item><title>Benchmark game update {index}</title><link>https://benchmark-{index}.example/story</link><description>Representative delayed fixture for bounded news collection throughput.</description><pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"
+            );
+            let response = format!(
+                "HTTP/1.1 200 OK\\r\\nContent-Type: application/rss+xml\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write benchmark feed");
+        });
+        let url = Box::leak(format!("http://{address}/feed").into_boxed_str());
+        let label = Box::leak(format!("Benchmark Publisher {index}").into_boxed_str());
+        (Source {
+            character: "kira",
+            category: "gaming_news",
+            label,
+            url,
+            health_filter: false,
+            google: None,
+        }, server)
+    }
+
+    fn measure_fixture_batch(parallel: bool) -> (Duration, usize) {
+        let fixtures: Vec<_> = (0..6).map(delayed_fixture_source).collect();
+        let started = Instant::now();
+        let results: Vec<_> = if parallel {
+            fixtures.into_iter().map(|(source, _server)| {
+                std::thread::spawn(move || {
+                    let cancellation = CancellationToken::default();
+                    load(&source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
+                })
+            }).map(|worker| worker.join().expect("parallel benchmark fetch")).collect()
+        } else {
+            fixtures.iter().map(|(source, _server)| {
+                let cancellation = CancellationToken::default();
+                load(source, Guard::permissive_for_tests(), 1_800_000_000.0, &cancellation)
+            }).collect()
+        };
+        let elapsed = started.elapsed();
+        let items = results.iter().map(|(items, _, error)| {
+            assert!(error.is_none(), "benchmark fixture fetch failed: {error:?}");
+            items.len()
+        }).sum();
+        (elapsed, items)
+    }
+
+    #[test]
+    fn bounded_parallel_collection_measures_against_sequential_fixture_baseline() {
+        let (sequential, sequential_items) = measure_fixture_batch(false);
+        let (parallel, parallel_items) = measure_fixture_batch(true);
+        assert_eq!(sequential_items, 6, "sequential baseline must collect all fixture feeds");
+        assert_eq!(parallel_items, sequential_items, "parallel path must not lose source items");
+        eprintln!(
+            "NEWS_THROUGHPUT_BENCHMARK sequential_ms={} parallel_ms={} speedup={:.2}x feeds=6",
+            sequential.as_millis(),
+            parallel.as_millis(),
+            sequential.as_secs_f64() / parallel.as_secs_f64().max(0.001)
+        );
+        assert!(
+            parallel < sequential / 2,
+            "bounded parallel fixture collection should exceed 2x sequential throughput: sequential={sequential:?}, parallel={parallel:?}"
+        );
+    }
+
     #[test]
     fn cancellation_interrupts_waiting_for_a_global_fetch_permit() {
         let held: Vec<_> = (0..MAX_GLOBAL_FETCHES)
