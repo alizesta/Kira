@@ -63,7 +63,7 @@ if not defined OLD_REV (
 
 echo [1/6] Checking GitHub for the latest new-main revision...
 rem Use a dedicated remote-tracking ref; do not depend on FETCH_HEAD or a mutable origin URL.
-git fetch https://github.com/alizesta/Kira.git +refs/heads/new-main:refs/remotes/kira-updater/new-main
+git fetch https://github.com/alizesta/Kira.git +refs/heads/new-main:refs/remotes/origin/new-main +refs/heads/new-main:refs/remotes/kira-updater/new-main
 if errorlevel 1 (
   echo [ERROR] Could not fetch the canonical Kira repository.
   exit /b 1
