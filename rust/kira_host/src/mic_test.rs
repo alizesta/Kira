@@ -382,11 +382,66 @@ mod tests {
 
         assert!(outcome.is_err());
         assert!(!active.load(Ordering::Acquire));
-        assert_eq!(
-            done_rx.recv_timeout(Duration::from_secs(1)),
-            Ok(()),
+        assert!(
+            matches!(done_rx.recv_timeout(Duration::from_secs(1)), Ok(())),
             "worker completion must be observable even during unwinding"
         );
+    }
+
+    #[test]
+    fn stop_does_not_block_on_a_stuck_device_open_and_prevents_a_second_open() {
+        struct FakeSession;
+        impl MicTestSession for FakeSession {
+            fn poll(&mut self) -> Result<(f32, f32), String> {
+                Ok((0.0, 0.0))
+            }
+        }
+
+        let (entered_tx, entered_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let factory: MicSessionFactory = Arc::new(move |_request| {
+            let _ = entered_tx.send(());
+            release_rx
+                .lock()
+                .map_err(|_| "device-open gate poisoned".to_owned())?
+                .recv()
+                .map_err(|_| "device-open gate disconnected".to_owned())?;
+            Ok(Box::new(FakeSession) as Box<dyn MicTestSession>)
+        });
+
+        let service = MicTestService::new(factory, VoiceTaskEvents::default());
+        let starter = service.clone();
+        let start_thread = std::thread::spawn(move || starter.start(MicTestRequest {
+            input: None,
+            output: None,
+            loopback: false,
+        }));
+        entered_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("factory entered its simulated blocking device open");
+
+        let began = Instant::now();
+        assert!(service.stop());
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "stop must detach a native open that outlives its cleanup grace"
+        );
+        assert!(
+            start_thread.join().expect("start caller thread").is_err(),
+            "a concurrent stop must cancel the pending start request"
+        );
+
+        assert!(
+            service.start(MicTestRequest { input: None, output: None, loopback: false }).is_err(),
+            "a detached old worker must keep its active guard set until it really exits"
+        );
+        let _ = release_tx.send(());
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while service.is_active() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!service.is_active(), "the detached worker must clear active after cleanup");
     }
 
     #[test]
