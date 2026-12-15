@@ -1870,6 +1870,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - `ui/src/chat/ChatWorkspace.jsx:590-602` — `loadConversations` بلافاصله پس از تغییر Conversation، بارگذاری را await می‌کند.
 - `ui/src/chat/ChatWorkspace.jsx:608-680` — `loadWorkspace` نیز چند درخواست متوالی و بارگذاری Transcript دارد.
 - `ui/src/chat/ChatWorkspace.jsx:724-738` — `refreshActiveConversation` فقط `streamGenerationRef` را بعد از await بررسی می‌کند؛ تعویض Conversation این Generation را افزایش نمی‌دهد، بنابراین پاسخ Transcript مربوط به A می‌تواند پس از بازشدن B روی UI نوشته شود.
+- `ui/src/chat/ChatWorkspace.jsx:923-943, 960-1028` — `selectConversation` و `changeCharacter` نیز چند IPC متوالی را بدون selection-generation guard اجرا می‌کنند؛ نتایج دیررس می‌توانند session/conversation و Transcript را با انتخاب جدید ناسازگار کنند.
 
 **Root Cause**
 - `loadMessages(characterId, conversationId)` بعد از `await call("chat.get_messages", ...)` بدون بررسی فعال‌بودن همان Character/Conversation، `setMessages`, `setHasMoreMessages` و `setLoadingOlderMessages` را اجرا می‌کند.
