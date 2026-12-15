@@ -4,7 +4,7 @@ import { createNewsClient } from "../news/news-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
-import { getNewsSentiment } from "../news/news-presentation.js";
+import { getNewsHealth, getNewsSentiment } from "../news/news-presentation.js";
 
 const newsClient = createNewsClient(call);
 
@@ -64,6 +64,7 @@ export default function AIWUPage() {
   const [readingId, setReadingId] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [feedHealth, setFeedHealth] = useState(null);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -109,6 +110,7 @@ export default function AIWUPage() {
     setLoading(true);
     setError("");
     setPosts([]);
+    setFeedHealth(null);
     setNewsOffset(0);
     setHasMorePosts(false);
     newsClient.list(characterId, 50, 0)
@@ -116,6 +118,7 @@ export default function AIWUPage() {
         if (!active) return;
         const page = asRecord(result);
         const items = listOf(page, "posts");
+        setFeedHealth(getNewsHealth(page));
         setPosts(items);
         setNewsOffset(Number(page.next_offset) || items.length);
         setHasMorePosts(page.has_more === true);
@@ -138,6 +141,7 @@ export default function AIWUPage() {
     try {
       const result = asRecord(await newsClient.list(characterId, 50, 0));
       const items = listOf(result, "posts");
+      setFeedHealth(getNewsHealth(result));
       setPosts(items);
       setNewsOffset(Number(result.next_offset) || items.length);
       setHasMorePosts(result.has_more === true);
@@ -232,6 +236,19 @@ export default function AIWUPage() {
   };
 
   const characterOptions = characters.map(character => ({ value: character.id, label: character.name }));
+  const healthLabels = {
+    healthy: fa ? "منابع سالم" : "Sources healthy",
+    degraded: fa ? "فید دچار اختلال است" : "Feed degraded",
+    stale: fa ? "داده‌های خبر قدیمی هستند" : "News data is stale",
+    empty: fa ? "منابع سالم اما خالی هستند" : "Sources are healthy but empty",
+    unknown: fa ? "وضعیت منابع نامشخص است" : "Source health unknown"
+  };
+  const sourceStatusLabels = {
+    success: fa ? "موفق" : "Success",
+    empty: fa ? "خالی" : "Empty",
+    parse_error: fa ? "خطای تجزیه" : "Parse error",
+    fetch_error: fa ? "خطای دریافت" : "Fetch error"
+  };
   return <section className="kira-aiwu-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-aiwu-title">
     <header className="kira-aiwu-header">
       <div>
@@ -252,6 +269,25 @@ export default function AIWUPage() {
 
     {error && <div className="kira-home-error" role="alert">{error}</div>}
     {status && <div className="kira-home-status" role="status">{status}</div>}
+    {feedHealth && feedHealth.sourceCount > 0 && <div className={`kira-home-status kira-aiwu-health kira-aiwu-health--${feedHealth.status}`} role="status">
+      <strong>{healthLabels[feedHealth.status] || healthLabels.unknown}</strong>
+      <span>
+        {fa
+          ? `${feedHealth.sourceCount} منبع · ${feedHealth.healthySources} سالم · ${feedHealth.emptySources} خالی · ${feedHealth.failedSources} خطادار · ${feedHealth.staleSources} قدیمی`
+          : `${feedHealth.sourceCount} sources · ${feedHealth.healthySources} healthy · ${feedHealth.emptySources} empty · ${feedHealth.failedSources} failed · ${feedHealth.staleSources} stale`}
+      </span>
+      <details>
+        <summary>{fa ? "جزئیات منابع" : "Source details"}</summary>
+        <ul>
+          {feedHealth.sources.map((source, index) => <li key={source.sourceKey || `${source.label}-${index}`}>
+            <strong>{source.label}</strong>
+            <span>{sourceStatusLabels[source.status] || sourceStatusLabels.fetch_error}</span>
+            {source.lastSuccessAt > 0 && <small>{(fa ? "آخرین موفقیت: " : "Last success: ") + formatDate(source.lastSuccessAt, locale)}</small>}
+            {source.errorCode && <code>{source.errorCode}</code>}
+          </li>)}
+        </ul>
+      </details>
+    </div>}
     {loading && <p className="kira-home-loading" role="status">{fa ? "در حال دریافت خبرهای ذخیره‌شده…" : "Loading saved articles…"}</p>}
 
     {characterId === "mika" && <GlassPanel className="kira-aiwu-region">
