@@ -720,7 +720,15 @@ impl NewsStore {
                             status=excluded.status,revision_no=excluded.revision_no,updated_at=excluded.updated_at",
                         params![character,story_key,status,revision_no,now],
                     ).map_err(|e| e.to_string())?;
-                    if revision_type != "conflicting_report" {
+                    if revision_type == "conflicting_report" {
+                        tx.execute(
+                            "UPDATE news_items SET summary=CASE
+                                WHEN instr(summary,'گزارش‌های متناقض')>0 THEN summary
+                                ELSE summary || char(10) || char(10) || '⚠️ گزارش‌های متناقض درباره این خبر منتشر شده است.' END
+                             WHERE id=?1",
+                            params![post_id],
+                        ).map_err(|e| e.to_string())?;
+                    } else {
                         let visible_summary = match revision_type {
                             "retraction" => format!("⚠️ این خبر پس گرفته شده است.\n\n{}", r.2),
                             "correction" => format!("اصلاحیه: {}", r.2),
