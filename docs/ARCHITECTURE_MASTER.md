@@ -335,6 +335,6 @@ See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md), [Rust Archi
 
 ### Next implementation sequence
 
-The current ordered work is tracked in [Kira Platform Rebuild Tracker](../rust/PROJECT_TRACKER.md); the final target and retirement rules are in [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md).
+The current ordered work is tracked in [Kira Platform Rebuild Tracker](../PROJECT_TRACKER.md); the final target and retirement rules are in [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md).
 
 **Acceptance status:** the baseline audit is complete at source/documentation level. The four implementation tasks are not started. No Cargo build, PyO3 import, Python test, benchmark, CI run or Windows runtime acceptance is claimed here.

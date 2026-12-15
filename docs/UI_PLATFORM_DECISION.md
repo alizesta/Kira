@@ -1,6 +1,6 @@
 # UI Task G0 — Platform Spike Decision Record
 
-> **Superseded by owner direction on 2026-12-08:** This document records the historical QtWebEngine/Tauri comparison spike only. Tauri 2 + WebView2 is the selected final desktop host. The final product must remove Qt entirely and contain one complete React UI backed by the Rust Core; the old Qt host is not a permanent fallback. See [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md) and [the active tracker](../rust/PROJECT_TRACKER.md).
+> **Superseded by owner direction on 2026-12-08:** This document records the historical QtWebEngine/Tauri comparison spike only. Tauri 2 + WebView2 is the selected final desktop host. The final product must remove Qt entirely and contain one complete React UI backed by the Rust Core; the old Qt host is not a permanent fallback. See [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md) and [the active tracker](../PROJECT_TRACKER.md).
 
 
 **Branch:** new-main  

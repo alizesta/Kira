@@ -5,7 +5,7 @@
 **Target branch:** new-main  
 **Canonical architecture:** [Kira Harness](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md)  
 **KSE domain scope:** [KSE capability specification](KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
-**Active execution plan:** [Unified Harness tracker](../rust/PROJECT_TRACKER.md); old KSE task IDs are archived.
+**Active execution plan:** [Unified Harness tracker](../PROJECT_TRACKER.md); old KSE task IDs are archived.
 
 ## 1. Executive decision
 

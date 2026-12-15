@@ -343,7 +343,7 @@ No broad refactor or Rust port is currently justified by the static architecture
 ## 5. Rust Core Kernel and Runtime evolution — 2026-12-01
 
 **Current source baseline:** `new-main` at `33d17f440385ce6f3ab9e80b33606d4759abe6ab`.  
-**Canonical implementation tracker:** [Rust Project Tracker, Part D](../rust/PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture).
+**Canonical implementation tracker:** [Rust Project Tracker, Part D](../PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture).
 
 The existing Rust workspace is a three-crate domain foundation: `kira-core`, `emotional_engine` and `memory_engine`. The shared crate owns identity, validation, time, versioned DTOs, SQLite/recovery primitives and native telemetry. It is not yet a complete application Kernel.
 

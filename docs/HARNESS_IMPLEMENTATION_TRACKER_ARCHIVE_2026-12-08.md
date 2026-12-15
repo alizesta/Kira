@@ -2,7 +2,7 @@
 
 > Verbatim preservation of the former active Harness tracker from new-main before the platform rebuild. The 150 task entries and their original checkbox states are unchanged. Checked entries are not reinterpreted as owner-accepted: the original records explicitly leave owner verification, unrun tests and Windows/runtime acceptance pending. This file is historical evidence and is not an active implementation queue.
 >
-> Active implementation queue: [Kira Platform Rebuild Tracker](../rust/PROJECT_TRACKER.md). Harness decisions remain useful and are incorporated into [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md).
+> Active implementation queue: [Kira Platform Rebuild Tracker](../PROJECT_TRACKER.md). Harness decisions remain useful and are incorporated into [Platform Rebuild Architecture](PLATFORM_REBUILD_ARCHITECTURE.md).
 
 ---
 

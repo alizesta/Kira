@@ -1,6 +1,6 @@
 # Archived KSE Tracker — 2026-12-04
 
-> Historical snapshot only. This file is **not an active task tracker**. Its task IDs, ordering and in-progress claims were superseded by the unified Kira Harness plan in [rust/PROJECT_TRACKER.md](../rust/PROJECT_TRACKER.md). Do not start or continue work from this archive. Existing implementation evidence, verification caveats, owner decisions and handoff history are retained below for traceability.
+> Historical snapshot only. This file is **not an active task tracker**. Its task IDs, ordering and in-progress claims were superseded by the unified Kira Harness plan in [rust/PROJECT_TRACKER.md](../PROJECT_TRACKER.md). Do not start or continue work from this archive. Existing implementation evidence, verification caveats, owner decisions and handoff history are retained below for traceability.
 
 **Archived source:** `rust/PROJECT_TRACKER.md`  
 **Archived branch:** `new-main`  

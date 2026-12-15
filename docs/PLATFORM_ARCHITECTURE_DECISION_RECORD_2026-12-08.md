@@ -3,7 +3,7 @@
 **Date:** 2026-12-08  
 **Status:** ACCEPTED — target ownership and platform boundaries frozen by owner direction; implementation and runtime acceptance remain open.  
 **Applies to:** the final Kira Windows desktop product and its supported development/runtime architecture.  
-**Active implementation tracker:** [rust/PROJECT_TRACKER.md](../rust/PROJECT_TRACKER.md)  
+**Active implementation tracker:** [rust/PROJECT_TRACKER.md](../PROJECT_TRACKER.md)  
 **Target architecture:** [PLATFORM_REBUILD_ARCHITECTURE.md](PLATFORM_REBUILD_ARCHITECTURE.md)  
 **Related inventory:** [PLATFORM_FEATURE_UI_INVENTORY_2026-12-08.md](PLATFORM_FEATURE_UI_INVENTORY_2026-12-08.md)
 

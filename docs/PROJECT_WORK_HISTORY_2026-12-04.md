@@ -7,7 +7,7 @@
 
 ## 1. Active plan
 
-- [Unified Harness Implementation Tracker](../rust/PROJECT_TRACKER.md) — the only active implementation tracker. New work uses HNS IDs only.
+- [Unified Harness Implementation Tracker](../PROJECT_TRACKER.md) — the only active implementation tracker. New work uses HNS IDs only.
 - [Kira Harness Architecture — English](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md) — the one target architecture.
 - [Architecture Master](ARCHITECTURE_MASTER.md) and [Module Ownership](MODULE_OWNERSHIP.md) — current source-derived ownership baseline, subordinate to the Harness target where execution ownership is concerned.
 
@@ -49,4 +49,4 @@ The counts above describe status markers in those exact snapshots; they are not 
 | Rust Memory and Emotional engines | Retain as the sole authoritative engines for their respective per-character domains. They are not replaced by RunStore. |
 | ChatPersistence and settings | Retain transcript and settings ownership; RunStore stores execution state, not the whole application database. |
 
-**Archive integrity:** the three historical tracker files listed above are preserved as snapshots. The active tracker is [`rust/PROJECT_TRACKER.md`](../rust/PROJECT_TRACKER.md).
+**Archive integrity:** the three historical tracker files listed above are preserved as snapshots. The active tracker is [`rust/PROJECT_TRACKER.md`](../PROJECT_TRACKER.md).
