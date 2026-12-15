@@ -1,4 +1,5 @@
 use kira_host::bootstrap::{Host, HostConfig};
+use kira_host::sqlite_store::SqliteChatStore;
 use serde_json::{json, Value};
 
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
@@ -414,3 +415,85 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
     host.close();
     runtime.shutdown();
 }
+
+#[test]
+fn chat_history_backfill_resumes_by_memory_watermark_and_is_character_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let chat_path = SqliteChatStore::preferred_path(dir.path());
+    let chat = SqliteChatStore::open(&chat_path).unwrap();
+    chat.create_conversation("kira", "history-kira", "", &json!({}))
+        .unwrap();
+    chat.create_conversation("ren", "history-ren", "", &json!({}))
+        .unwrap();
+
+    let first_id = chat
+        .append_turn(
+            "kira",
+            "history-kira",
+            "user",
+            "I live in Toronto.",
+            "kira-turn-1",
+        )
+        .unwrap();
+    let second_id = chat
+        .append_turn(
+            "kira",
+            "history-kira",
+            "assistant",
+            "I will remember that.",
+            "kira-turn-1",
+        )
+        .unwrap();
+    chat.append_turn(
+        "ren",
+        "history-ren",
+        "user",
+        "I live in Paris.",
+        "ren-turn-1",
+    )
+    .unwrap();
+    drop(chat);
+
+    let first = call(
+        &host,
+        "memory.backfill_history",
+        json!({"character_id":"kira","limit":1}),
+    );
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["payload"]["processed"], 1);
+    assert_eq!(first["payload"]["watermark"], first_id.to_string());
+    assert_eq!(first["payload"]["has_more"], true);
+
+    let second = call(
+        &host,
+        "memory.backfill_history",
+        json!({"character_id":"kira","limit":1}),
+    );
+    assert_eq!(second["ok"], true, "{second}");
+    assert_eq!(second["payload"]["processed"], 1);
+    assert_eq!(second["payload"]["watermark"], second_id.to_string());
+    assert_eq!(second["payload"]["has_more"], false);
+
+    let finished = call(
+        &host,
+        "memory.backfill_history",
+        json!({"character_id":"kira","limit":1}),
+    );
+    assert_eq!(finished["ok"], true, "{finished}");
+    assert_eq!(finished["payload"]["processed"], 0);
+    assert_eq!(finished["payload"]["has_more"], false);
+
+    let ren = call(
+        &host,
+        "memory.backfill_history",
+        json!({"character_id":"ren","limit":10}),
+    );
+    assert_eq!(ren["ok"], true, "{ren}");
+    assert_eq!(ren["payload"]["processed"], 1, "{ren}");
+    assert_eq!(ren["payload"]["has_more"], false);
+
+    host.close();
+    rt.shutdown();
+}
+
