@@ -1451,3 +1451,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در رخداد Interrupted، سیاست صریحی برای Transcript ناقص تعیین کنید: انتشار با وضعیت interrupted یا پاک‌سازی؛ متن پاسخ قطع‌شده نباید به turn بعدی منتقل شود.
 - `output_language` نیز همراه متن reset شود؛ ورودی کاربر جداگانه حفظ شود.
 - تست چند پیام outputTranscription، سپس interrupted، سپس پاسخ جدید و turnComplete اضافه شود؛ فقط متن turn جدید باید به‌عنوان پاسخ کامل منتشر شود.
+
+### BUG-061 — انتخاب Kitten و Gemini Cloud در تنظیمات Voice به Engine واقعی وصل نیست
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از Wiring فعلی**
+
+**مکان‌ها**
+- `rust/kira_host/src/bootstrap.rs:214-220` — VoiceRuntimeService فقط با Settings، Live Transport و Crash Evidence ساخته می‌شود؛ هیچ TTS Engine Factory تزریق نشده است.
+- `rust/kira_app/src/voice.rs:188-240` — Profile Provider مقادیر `kitten` و `cloud_wav` را معتبر و قابل انتخاب Resolve می‌کند.
+- `rust/kira_app/src/voice.rs:765-779` — `VoiceHandle::speak` برای هر Engine غیر Piper در نبود `tts_engine_factory` خطای UnsupportedTtsEngine می‌دهد.
+- `ui/src/pages/VoicePage.jsx:1000-1050` — UI گزینه‌های Piper، Kitten و Gemini Cloud را نمایش و ذخیره می‌کند.
+- `rust/kira_voice_runtime/src/tts_wav.rs:63-114` — RoutedWavTtsEngine پیاده‌سازی شده، اما در Host به Voice تزریق نشده است.
+
+**Root Cause**
+- Settings و UI انتخاب Engineهای Kitten و Gemini Cloud را می‌پذیرند؛ Profile Provider نیز آن‌ها را به `TtsEngineKind::Kitten/CloudWav` تبدیل می‌کند.
+- اما Bootstrap هیچ `with_tts_engine_factory` یا `with_tts_engine_factory_with_exit_observer` ثبت نمی‌کند؛ بنابراین VoiceHandle برای این دو Engine همیشه خطای UnsupportedTtsEngine می‌دهد (به‌جز fallback فارسی Kitten به Piper).
+- شرط فعلی فقط `tts_engine_factory` را بررسی می‌کند و حتی Factory نوع observer-aware را نیز در نظر نمی‌گیرد.
+
+**اثر**
+- کاربر می‌تواند Engine را با موفقیت در Settings ذخیره کند، اما هنگام صحبت هیچ صدایی تولید نمی‌شود و درخواست با UnsupportedTtsEngine رد می‌شود.
+
+**اصلاح و پذیرش**
+- RoutedWavTtsEngine و Backendهای واقعی Kitten/Gemini Cloud را از طریق یک Factory واحد و موجود به VoiceRuntimeService تزریق کنید؛ هیچ TTS Scheduler موازی نسازید.
+- شرط capability باید هر دو نوع Factory را بررسی کند و Engine بدون Backend قابل انتخاب نباشد.
+- تست Host-level برای هر Engine: انتخاب در Settings → resolve profile → speak → synthesis event → playback؛ اگر Backend پیکربندی نشده، UI باید گزینه را غیرفعال/Unavailable نشان دهد، نه اینکه ذخیرهٔ موفق ولی اجرای ناموفق داشته باشد.
