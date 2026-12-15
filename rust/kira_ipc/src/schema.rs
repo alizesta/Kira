@@ -20,7 +20,7 @@ impl Registry {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        let responses = root
+        let responses: HashMap<String, Value> = root
             .get("x-kira-responses")
             .and_then(Value::as_object)
             .map(|items| items.iter().map(|(name, schema)| (name.clone(), schema.clone())).collect())
