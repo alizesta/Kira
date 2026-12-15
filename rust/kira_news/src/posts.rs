@@ -75,10 +75,8 @@ speculation. If sources conflict or a claim is unverified, say so plainly. For m
 do not diagnose, prescribe, or make unsupported treatment claims. For market content, do not \
 give buy/sell instructions.\n\n\
 Create at most 4 distinct posts. Do not repeat stories already present in the existing-post context \
-unless the new source records contain a meaningful update. For a meaningful update to an already-published story, \
-make the change explicit in Persian: label corrections with «اصلاحیه», retractions with «این خبر پس گرفته شده», \
-and unresolved conflicting reports with «گزارش‌های متناقض». Never silently replace a published claim. \
-Combine records about the same story into one post and cite all source IDs used. Skip trivial, stale, duplicate, or unsupported material. Each post must \
+unless the new source records contain a meaningful update. Combine records about the same story into one post and cite \
+all source IDs used. Skip trivial, stale, duplicate, or unsupported material. Each post must \
 have a short conversational Persian title and a SHORT Persian body: one or two brief sentences, \
 at most about 140 characters, with the key fact and the character's own quick take. Keep it tight; no long explanations. \
 Return ONLY valid JSON with this exact shape: \
