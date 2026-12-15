@@ -2129,3 +2129,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - یک سقف صریح و سازگار با حداکثر دادهٔ معتبر Settings تعریف شود؛ پیش از Read با metadata و حین Read با محدودیت واقعی اعمال شود.
 - تمام Readerها از یک API bounded مشترک استفاده کنند؛ فایل بزرگ باید با خطای قابل‌تشخیص fail-closed شود و هیچ Migration/Rewrite روی آن انجام نشود.
 - تست فایل بزرگ‌تر از حد: حافظهٔ نامحدود تخصیص داده نشود، فایل Live حفظ شود و Startup خطای مشخص بدهد.
+
+### BUG-094 — Provider SSE Cancellation تا پایان Blocking Read اثر نمی‌کند
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از حلقهٔ Stream**
+
+**مکان‌ها**
+- `rust/kira_providers/src/common.rs:212-232` — `for_each_line`
+- `rust/kira_providers/src/openai.rs:135-148`، `anthropic.rs:118-137`، `gemini.rs:128-147`، `ollama.rs:81-96` — فراخوانی Stream Reader با `BufReader::lines()`
+- `rust/kira_chat/src/gateway.rs:282-316` — Gateway تا برگشت Provider منتظر می‌ماند.
+
+**Root Cause**
+- `for_each_line` ابتدا `reader.lines()` را برای دریافت خط بعدی اجرا می‌کند و فقط پس از برگشت Read، Flag لغو را بررسی می‌کند.
+- اگر Provider پس از ارسال آخرین Chunk اتصال را باز نگه دارد و داده/خط جدیدی نفرستد، Thread در Read blocking می‌ماند؛ `cancel` نمی‌تواند آن Read را بیدار کند.
+- Read Timeout در Provider برابر Timeout درخواست است و در مسیر Chat می‌تواند تا ۱۲۰ ثانیه باشد؛ بنابراین Cancel کاربر تا رسیدن داده یا Timeout اثر نمی‌کند.
+
+**اثر**
+- Stop/Cancel چت ممکن است تا حدود دو دقیقه معطل بماند؛ Worker و Session در حالت Running باقی می‌مانند و درخواست‌های بعدی همان Session صف می‌شوند.
+
+**اصلاح و پذیرش**
+- Stream transport باید Read قابل‌قطع داشته باشد؛ Cancellation باید اتصال/Reader را Abort کند، نه اینکه فقط بین خطوط بررسی شود.
+- از Deadline monotonic مشترک برای کل درخواست استفاده شود و پس از Cancel، terminal event در Grace کوتاه منتشر شود.
+- تست Provider محلی که یک Chunk می‌فرستد و سپس اتصال را باز و ساکت نگه می‌دارد: با Cancel، Stream در مهلت کوتاه خاتمه یابد، هیچ Worker/Request زنده نماند و Stop UI سریع تأیید شود.
