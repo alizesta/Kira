@@ -1357,3 +1357,28 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - Limit را در مرز IPC و در خود Store به بازهٔ ثابت `1..=2000` Clamp کنید؛ هیچ تبدیل عددی wrapشونده‌ای نباید به SQL برسد.
 - تست برای ۰، ۱، ۲۰۰، ۲۰۰۰، `u64::MAX` و مقادیر بزرگ‌تر از `i64::MAX` اضافه شود؛ تعداد خروجی هرگز نباید از سقف عبور کند.
+
+### BUG-057 — Race در Barge-in می‌تواند Audio قدیمی را پس از تغییر Turn Epoch پخش کند
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از مسیر داده**
+
+**مکان‌ها**
+- `rust/kira_voice_runtime/src/devices.rs:235-265` — `PlaybackSender::submit_for_request` Epoch را فقط یک بار قبل از enqueue می‌خواند.
+- `rust/kira_voice_runtime/src/devices.rs:886-915` — `render_f32` فقط هنگام مشاهدهٔ تغییر Epoch، صف را Flush می‌کند.
+- `rust/kira_voice_runtime/src/devices.rs:976-1014` — `next_sample` پارامتر Epoch را دریافت می‌کند اما آن را نادیده می‌گیرد و هر Buffer فعلی/جدید را پخش می‌کند.
+
+**Root Cause**
+1. Producer مقدار Epoch قدیمی را می‌خواند و Buffer را با همان Epoch می‌سازد.
+2. هم‌زمان Barge-in مقدار Epoch را افزایش می‌دهد.
+3. Output callback تغییر Epoch را می‌بیند و صف فعلی را Flush می‌کند.
+4. Producerِ درحال‌اجرا بعد از Flush، Buffer قدیمی را enqueue می‌کند.
+5. Callback بعدی چون Epoch را قبلاً به‌روز کرده، وارد مسیر Flush نمی‌شود؛ `next_sample` هم `entry.epoch` را بررسی نمی‌کند و صدای Turn قبلی را پخش می‌کند.
+
+**اثر**
+- پس از قطع صحبت یا Barge-in ممکن است بخشی از TTS قبلی دوباره/با تأخیر پخش شود؛ نقض جداسازی Turn و تجربهٔ صوتی نامطمئن.
+- همین Race می‌تواند Buffer قدیمی را حتی بعد از ورود Buffer جدید در صف باقی بگذارد.
+
+**اصلاح و پذیرش**
+- در خود `next_sample` قبل از مصرف هر Buffer، Epoch آن را با Epoch فعال مقایسه کنید؛ هر Buffer قدیمی باید بدون پخش به مسیر reclaim برود. هم `current` و هم هر ورودی تازهٔ صف باید بررسی شوند.
+- پس از enqueue نیز در صورت تغییر Epoch، مسیر بازگرداندن Buffer یا callback-side validation باید race را پوشش دهد؛ تنها Flush یک‌باره کافی نیست.
+- تست deterministic با Barrier: producer Epoch قدیمی را بخواند، callback Epoch جدید را Flush کند، سپس producer Buffer قدیمی را enqueue کند؛ هیچ sample قدیمی نباید به خروجی برسد.
+- تست ورود Bufferهای قدیمی پس از Buffer جدید و حفظ FIFO/عدم نشت صوت نیز اضافه شود.
