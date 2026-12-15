@@ -164,7 +164,7 @@ fn clean(v: &str, n: usize) -> String {
 
 /// Returns true when text contains at least one Persian/Arabic-script character.
 fn contains_persian(value: &str) -> bool {
-    value.chars().any(|ch| matches!(ch as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF))
+    value.chars().any(|ch| ch.is_alphabetic() && matches!(ch as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF))
 }
 
 fn numeric_tokens(value: &str) -> BTreeSet<String> {
