@@ -11,7 +11,8 @@ import { readTurnAttachments, replacementMetadata } from "./turn-edit-contract.j
 import {
   MAX_STREAM_DISPLAY_BYTES,
   appendUtf8WithinLimit,
-  takeUtf8Prefix
+  takeUtf8Prefix,
+  flushPendingStreamText
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
 
@@ -479,6 +480,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     });
   }, []);
   useEffect(() => () => { if (streamFrameRef.current) cancelAnimationFrame(streamFrameRef.current); }, []);
+  const flushStreamBuffer = useCallback(() => {
+    const pending = streamBufferRef.current;
+    const frame = streamFrameRef.current;
+    streamBufferRef.current = "";
+    streamFrameRef.current = 0;
+    flushPendingStreamText(pending, frame, cancelAnimationFrame, chunk => {
+      setStreamingTextRaw(value => value + chunk);
+    });
+  }, []);
   const [statusMessage, setStatusMessage] = useState("");
   const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
@@ -714,11 +724,23 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [bridgeReady, loadWorkspace, refreshTrayAvailability]);
 
   const refreshActiveConversation = useCallback(async () => {
-    if (activeCharacterRef.current && activeConversationRef.current) {
-      try { await loadMessages(activeCharacterRef.current, activeConversationRef.current); }
-      catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    if (!activeCharacterRef.current || !activeConversationRef.current) return false;
+    try {
+      await loadMessages(activeCharacterRef.current, activeConversationRef.current);
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      return false;
     }
   }, [loadMessages]);
+
+  // Keep the last streamed text visible until the authoritative transcript has been
+  // loaded. Clearing it before chat.get_messages resolves creates a blank response gap.
+  const refreshAndClearStreamingText = useCallback(async () => {
+    const refreshed = await refreshActiveConversation();
+    if (refreshed) setStreamingText("");
+    return refreshed;
+  }, [refreshActiveConversation, setStreamingText]);
 
   useEffect(() => {
     const onEvent = raw => {
@@ -748,8 +770,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           setBusy(false);
           setActiveRequestId("");
           requestIdRef.current = "";
-          setStreamingText("");
-          void refreshActiveConversation();
+          flushStreamBuffer();
+          void refreshAndClearStreamingText();
         }
         return;
       }
@@ -759,9 +781,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
-        setStreamingText("");
+        flushStreamBuffer();
         // EventHub dropped events; reload all active read models instead of trusting partial deltas.
-        void loadWorkspace();
+        void loadWorkspace().finally(() => setStreamingText(""));
         return;
       }
       const eventCharacter = event.character_id || event.payload?.character_id;
@@ -809,7 +831,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
       }
       if (type === "request_started" || type === "request_submitted") setBusy(true);
-      if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
+      // A request emits message_saved for both its user and assistant rows. The terminal
+      // event performs one authoritative reload; refreshing on each save duplicates work
+      // and can temporarily render the persisted reply beside its still-visible stream.
+      if (type === "history_loaded" || (type === "message_saved" && !event.request_id)) {
+        void refreshActiveConversation();
+      }
       if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
         if (event.request_id && requestIdRef.current && event.request_id !== requestIdRef.current) return;
         if (event.payload?.truncated === true || streamTruncatedRef.current) {
@@ -826,7 +853,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
-        setStreamingText("");
+        flushStreamBuffer();
+        void refreshAndClearStreamingText();
         if (type === "request_failed") {
           const code = String(event.payload?.code || "").trim();
           const fallback = fa
@@ -843,7 +871,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           const detail = /HTTP \d{3}/.exec(event.payload?.detail || "") ? ` [${event.payload.detail}]` : "";
           setError(known[code] ? `${known[code]}${detail}` : (event.payload?.message || fallback));
         }
-        void refreshActiveConversation();
       }
     };
     let cancelled = false;
@@ -858,7 +885,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       cancelled = true;
       unlisten?.();
     };
-  }, [fa, appendStreamChunk, setStreamingText, refreshActiveConversation, loadWorkspace, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
+  }, [fa, appendStreamChunk, flushStreamBuffer, setStreamingText, refreshActiveConversation, refreshAndClearStreamingText, loadWorkspace, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
