@@ -1656,3 +1656,23 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - فقط `NotFound` باید Registry خالی بسازد؛ سایر خطاهای I/O باید با خطای startup/registry unavailable fail-closed شوند و فایل اصلی دست‌نخورده بماند.
 - خطای JSON خراب را نیز جدا از خطای I/O نگه دارید؛ انتقال فایل خراب باید collision-safe باشد و شکست انتقال نباید به‌صورت نادیده گرفته‌شده پنهان شود.
 - تست با فایل غیرقابل‌خواندن/خطای I/O تزریق‌شده: Registry نباید خالی و قابل‌نوشتن شود و هیچ Persist نباید روی دادهٔ قبلی انجام شود.
+
+### BUG-071 — character.create در شکست ذخیرهٔ Prompt پروفایل ساخته‌شده را یتیم باقی می‌گذارد
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از تراکنش چندمرحله‌ای**
+
+**مکان‌ها**
+- `rust/kira_host/src/identity.rs:232-267` — Handler مربوط به `character.create`
+- `rust/kira_app/src/session.rs:330-343` — `CharacterSessionCoordinator::create_profile`
+- `rust/kira_app/src/character_profiles.rs:500-544` — Create و Update دو Commit مستقل دارند.
+
+**Root Cause**
+- Handler ابتدا `coordinator.create_profile` را اجرا می‌کند؛ این عملیات پروفایل را در Repository ذخیره و Character را در SessionManager ثبت می‌کند.
+- اگر payload شامل `prompt` باشد، Handler بعداً در یک Commit جداگانه `system_prompt` را ذخیره می‌کند.
+- اگر Commit دوم به علت خطای Repository/دیسک شکست بخورد، Handler خطا برمی‌گرداند اما پروفایل و Character ثبت‌شده باقی می‌مانند؛ درخواست از دید UI ناموفق بوده ولی اثر جانبی کامل پاک‌سازی نشده است.
+
+**اثر**
+- پروفایل ناخواسته یا ناقص در فهرست Characterها باقی می‌ماند و ممکن است کاربر با Retry پروفایل تکراری دیگری بسازد.
+
+**اصلاح و پذیرش**
+- ساخت پروفایل و اعمال Prompt اولیه باید در یک Repository transaction/یک Commit انجام شود؛ یا در صورت شکست مرحلهٔ دوم، rollback امن و unregister کردن Character تضمین شود.
+- تست با Repository که Commit دوم را عمداً Fail می‌کند: پس از پاسخ خطا، هیچ پروفایل یا Character اضافه‌ای نباید باقی بماند و retry باید idempotent باشد.
