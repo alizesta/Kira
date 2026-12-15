@@ -66,3 +66,42 @@ export function getNewsHealth(page) {
     sources
   };
 }
+
+
+const NEWS_CONFIDENCE = new Set(["confirmed", "reported", "unverified"]);
+const NEWS_IMPORTANCE = new Set(["urgent", "high", "normal", "low"]);
+const NEWS_UPDATE_STATES = new Set(["new", "duplicate", "updated", "corrected", "retracted"]);
+
+function safeNewsSource(source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+  let url = "";
+  try {
+    const parsed = new URL(String(source.url || ""));
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") url = parsed.href;
+  } catch { /* malformed external links are omitted */ }
+  const label = String(source.label || source.source_label || "").trim().slice(0, 100);
+  if (!url && !label) return null;
+  return { label, url, publishedAt: source.published_at ?? null };
+}
+
+/**
+ * Read only explicit structured editorial metadata. Legacy summary text is
+ * intentionally not parsed here: absent fields stay absent instead of guessed.
+ */
+export function getNewsMetadata(post) {
+  const value = post && typeof post === "object" && !Array.isArray(post) ? post : {};
+  const rawSources = Array.isArray(value.sources)
+    ? value.sources
+    : Array.isArray(value.supporting_sources) ? value.supporting_sources : [];
+  const count = Number(value.corroboration_count);
+  return {
+    confidence: NEWS_CONFIDENCE.has(value.confidence) ? value.confidence : "",
+    importance: NEWS_IMPORTANCE.has(value.importance) ? value.importance : "",
+    sentiment: ["positive", "negative", "neutral"].includes(value.sentiment) ? value.sentiment : "",
+    updateState: NEWS_UPDATE_STATES.has(value.update_state) ? value.update_state : "",
+    corroborationCount: Number.isSafeInteger(count) && count >= 0 ? Math.min(count, 1000) : null,
+    publishedAt: value.published_at ?? null,
+    updatedAt: value.updated_at ?? null,
+    sources: rawSources.slice(0, 12).map(safeNewsSource).filter(Boolean)
+  };
+}
