@@ -232,9 +232,9 @@ pub fn published_epoch(value: &str) -> Option<f64> {
 }
 
 fn story_key_from_url(url: &str) -> String {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in url.as_bytes() { hash ^= *byte as u64; hash = hash.wrapping_mul(0x100000001b3); }
-    format!("story-{hash:016x}")
+    // Keep the full canonical URL as the fallback identity: unlike a short hash,
+    // this cannot silently merge unrelated stories through a hash collision.
+    format!("url:{url}")
 }
 
 fn resolve_story_key(
