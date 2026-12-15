@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 struct Fake(Mutex<Vec<String>>);
 impl PostGenerator for Fake {
-    fn generate(&self, _c: &str, _s: &str, _u: &str) -> Result<String, String> {
+    fn generate(&self, _c: &str, _s: &str, _u: &str, _cancellation: &AtomicBool) -> Result<String, String> {
         let mut q = self.0.lock().unwrap();
         if q.is_empty() {
             Err("model down".into())
@@ -259,7 +259,7 @@ fn fetched_and_parsed_sources_flow_through_dedup_ranking_editorial_validation_an
 
 struct PanicOnce(AtomicBool);
 impl PostGenerator for PanicOnce {
-    fn generate(&self, _c: &str, _s: &str, _u: &str) -> Result<String, String> {
+    fn generate(&self, _c: &str, _s: &str, _u: &str, _cancellation: &AtomicBool) -> Result<String, String> {
         if !self.0.swap(true, Ordering::AcqRel) {
             panic!("deterministic news worker panic fixture");
         }
