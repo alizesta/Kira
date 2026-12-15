@@ -33,7 +33,12 @@ pub fn build_prompts(
         .map(|(i, s)| {
             json!({"id": i, "title": cut(&s.title, 240), "summary": cut(&s.summary, 420),
                    "category": cut(&s.category, 48), "publisher": cut(&s.source_label, 80),
-                   "published_at": cut(&s.published_at, 80), "url": cut(&s.url, 500)})
+                   "published_at": cut(&s.published_at, 80), "url": cut(&s.url, 500),
+                   "supporting_sources": s.supporting_sources.iter().take(6).map(|source| json!({
+                       "publisher": cut(&source.source_label, 80),
+                       "published_at": cut(&source.published_at, 80),
+                       "url": cut(&source.url, 500)
+                   })).collect::<Vec<_>>()})
         })
         .collect();
     let previous: Vec<Value> = existing
@@ -140,10 +145,6 @@ fn clean(v: &str, n: usize) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
-}
-
-fn host_of(url: &str) -> String {
-    canonical_url(url).1
 }
 
 /// Binds posts to real sources; never accepts model-invented URLs.
