@@ -1047,7 +1047,7 @@ impl NewsStore {
             if story_key.is_empty() { continue; }
             let reviewed = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM news_items WHERE character_id=?1 AND story_key=?2
-                    AND processed=1 AND is_post=0)",
+                    AND processed=1)",
                 params![character, story_key], |row| row.get::<_, bool>(0)
             ).unwrap_or(false);
             let mut statement = db.prepare(
