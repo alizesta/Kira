@@ -1142,6 +1142,38 @@ mod reviewed_story_update_tests {
     use super::{NewItem, NewsStore};
 
     #[test]
+    fn same_publisher_mirror_does_not_get_new_update_priority() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open store");
+        let now = 1_800_000_000.0;
+        let first = NewItem {
+            category: "economy_markets".into(),
+            title: "Central bank announces a major interest rate decision".into(),
+            url: "https://reuters.example/rates".into(),
+            source_label: "Reuters".into(),
+            published_at: "2027-01-15T07:00:00Z".into(),
+            ..Default::default()
+        };
+        store.upsert_items("ren", &[first], "", now).unwrap();
+        let initial = store.unprocessed_at("ren", 8, now).unwrap();
+        store.mark_processed("ren", &[initial[0].url.clone()]).unwrap();
+
+        let mirror = NewItem {
+            category: "economy_markets".into(),
+            title: "Central bank announces major interest rate decision".into(),
+            url: "https://www.reuters.example/rates-mirror".into(),
+            source_label: "Reuters".into(),
+            published_at: "2027-01-15T08:00:00Z".into(),
+            ..Default::default()
+        };
+        store.upsert_items("ren", &[mirror], "", now + 60.0).unwrap();
+        let pending = store.unprocessed_at("ren", 8, now + 60.0).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert!(!pending[0].is_update);
+        assert_eq!(pending[0].ranking.as_ref().unwrap().update_status, 50);
+    }
+
+    #[test]
     fn newly_observed_evidence_for_a_previously_reviewed_story_gets_update_priority() {
         let directory = tempfile::tempdir().expect("temporary news database");
         let store = NewsStore::open(directory.path()).expect("open store");
