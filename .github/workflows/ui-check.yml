@@ -1,0 +1,48 @@
+name: UI checks
+
+on:
+  push:
+    branches: [new-main]
+    paths:
+      - "ui/**"
+      - ".github/workflows/ui-check.yml"
+  pull_request:
+    paths:
+      - "ui/**"
+      - ".github/workflows/ui-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: Contracts, typecheck, tests and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check generated bridge contracts
+        run: npm run contracts:check
+
+      - name: Typecheck JavaScript and TypeScript
+        run: npm run typecheck
+
+      - name: Run UI tests
+        run: npm test
+
+      - name: Build production UI
+        run: npm run build
