@@ -1,6 +1,7 @@
 //! The per-character news store. The SQLite file and schema are shared with the previous
 //! implementation (`news_feed/news.sqlite3`), so existing data keeps working unchanged.
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Transaction};
+use crate::identity::{publisher_key, same_story};
 use std::path::{Path, PathBuf};
 
 pub const RETENTION_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
@@ -230,6 +231,36 @@ pub fn published_epoch(value: &str) -> Option<f64> {
     Some((days_from_civil(y, mo, d) * 86_400 + hh * 3600 + mi * 60 + ss - off) as f64)
 }
 
+fn story_key_from_url(url: &str) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in url.as_bytes() { hash ^= *byte as u64; hash = hash.wrapping_mul(0x100000001b3); }
+    format!("story-{hash:016x}")
+}
+
+fn resolve_story_key(
+    tx: &Transaction<'_>, character: &str, title: &str, url: &str, published_at: &str,
+) -> Result<String, String> {
+    let mut statement = tx.prepare(
+        "SELECT id,story_key,title,url,published_at FROM news_items
+         WHERE character_id=?1 AND expires_at > 0 ORDER BY first_seen_at DESC LIMIT 180"
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map(params![character], |row| Ok((
+        row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
+        row.get::<_, String>(3)?, row.get::<_, String>(4)?
+    ))).map_err(|e| e.to_string())?;
+    let candidates = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    drop(statement);
+    for (id, existing_key, existing_title, existing_url, existing_date) in candidates {
+        if same_story(&existing_title, &existing_url, &existing_date, title, url, published_at) {
+            let key = if existing_key.is_empty() { story_key_from_url(&canonical_url(&existing_url).0) } else { existing_key };
+            tx.execute("UPDATE news_items SET story_key=?1 WHERE id=?2 AND story_key=''", params![key, id])
+                .map_err(|e| e.to_string())?;
+            return Ok(key);
+        }
+    }
+    Ok(story_key_from_url(url))
+}
+
 impl NewsStore {
     pub fn open(data_dir: &Path) -> Result<Self, String> {
         let root = data_dir.join("news_feed");
@@ -351,6 +382,7 @@ impl NewsStore {
                 expires,
                 it.is_post as i64,
                 (it.is_post || it.processed) as i64,
+                it.supporting_sources.clone(),
             ));
         }
         self.purge_expired(now)?;
@@ -361,8 +393,8 @@ impl NewsStore {
         let tx = db.transaction().map_err(|e| e.to_string())?;
         let sql = format!(
             "INSERT INTO news_items(character_id, category, title, summary, source, url, image_url, url_key,
-                published_at, first_seen_at, expires_at, region, is_post, processed)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9,?10,?11,?12,?13)
+                published_at, first_seen_at, expires_at, region, is_post, processed, story_key)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9,?10,?11,?12,?13,?14)
              ON CONFLICT(character_id, url_key) DO UPDATE SET
                 category=CASE
                     WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.category
@@ -390,6 +422,7 @@ impl NewsStore {
         );
         let n = rows.len();
         for r in &rows {
+            let story_key = resolve_story_key(&tx, character, &r.1, &r.4, &r.6)?;
             tx.execute(
                 &sql,
                 params![
@@ -405,10 +438,33 @@ impl NewsStore {
                     r.7,
                     clean(region, 220),
                     r.8,
-                    r.9
+                    r.9,
+                    story_key
                 ],
-            )
-            .map_err(|e| e.to_string())?;
+            ).map_err(|e| e.to_string())?;
+            let evidence = if r.10.is_empty() {
+                vec![SourceEvidence {
+                    url: r.4.clone(), source_label: r.3.clone(),
+                    publisher_key: publisher_key(&r.3, &r.4), published_at: r.6.clone(),
+                }]
+            } else { r.10.clone() };
+            for source in evidence {
+                let (canonical, _) = canonical_url(&source.url);
+                if canonical.is_empty() { continue; }
+                let key = if source.publisher_key.is_empty() {
+                    publisher_key(&source.source_label, &canonical)
+                } else { source.publisher_key.clone() };
+                tx.execute(
+                    "INSERT INTO news_story_evidence(character_id,story_key,canonical_url,source_label,publisher_key,published_at,first_seen_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7)
+                     ON CONFLICT(character_id,canonical_url) DO UPDATE SET
+                        story_key=excluded.story_key, source_label=excluded.source_label,
+                        publisher_key=excluded.publisher_key,
+                        published_at=CASE WHEN excluded.published_at!='' THEN excluded.published_at ELSE news_story_evidence.published_at END",
+                    params![character, story_key, canonical, clean(&source.source_label,100),
+                        clean(&key,160), clean(&source.published_at,80), now],
+                ).map_err(|e| e.to_string())?;
+            }
         }
         tx.execute(
             "DELETE FROM news_items WHERE character_id = ?1 AND id NOT IN (
