@@ -2073,6 +2073,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **مکان‌ها**
 - `ui/packages/settings/src/domain-panels.tsx:925-945` — `load` و Effect مربوط به News panel
 - `ui/packages/settings/src/domain-panels.tsx:834-854` — `SkillsPanel.load`؛ درخواست‌های `skills.is_enabled` برای Character قدیمی می‌توانند بعد از تغییر Character، `enabled` state جدید را overwrite کنند.
+- `ui/packages/settings/src/domain-panels.tsx:1440-1460` — `BrainPanel.load` نیز پس از `brain.status` بدون Guard روی `snapshot` می‌نویسد؛ پاسخ دیررس می‌تواند وضعیت Brain شخصیت قبلی را در پنل شخصیت جدید نشان دهد.
 
 **Root Cause**
 - `load`، `currentCharacter` را در closure نگه می‌دارد و پس از `await client.call("news.list", ...)` مستقیماً `setPosts` می‌کند.
