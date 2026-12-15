@@ -92,9 +92,11 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
             let limit = (r.payload.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize).clamp(1, 50);
             let offset = (r.payload.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize)
                 .min(kira_news::store::MAX_ITEMS_PER_CHARACTER as usize);
-            let posts = list
-                .list_posts_page(c, limit, offset)
+            let mut posts = list
+                .list_posts_page(c, limit.saturating_add(1), offset)
                 .map_err(|e| fail("news_unavailable", &e))?;
+            let has_more = posts.len() > limit;
+            posts.truncate(limit);
             let posts: Vec<Value> = posts
                 .into_iter()
                 .map(|p| {
@@ -114,8 +116,6 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                 })
                 .collect();
             let next_offset = offset.saturating_add(posts.len());
-            let has_more = posts.len() == limit
-                && next_offset < kira_news::store::MAX_ITEMS_PER_CHARACTER as usize;
             let (last_refresh_at, last_refresh_posts, last_refresh_error) = list
                 .store()
                 .status(c)
