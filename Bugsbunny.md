@@ -2002,3 +2002,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Resolve باید از طریق Resolver قابل‌قطع/Deadline-aware یا Worker Pool محدود با مالکیت و Reaping انجام شود؛ صرف Spawn کردن Thread detached کافی نیست.
 - Deadline کلی باید زمان DNS، Connect، Redirect و Body را پوشش دهد و Cancel در انتظار Resolve نیز به‌موقع به caller برگردد.
 - تست Resolver مصنوعی مسدودشونده با ManualClock/Barrier: Cancel و Deadline باید در زمان محدود پاسخ دهند و Worker/Resolve باقی‌مانده بدون رشد نامحدود منابع مدیریت شود.
+
+### BUG-088 — دانلود مدل ASR فقط Idle Read Timeout دارد؛ Total Deadline ندارد و Cancel حین Read تا ۱۸۰ ثانیه معطل می‌ماند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از حلقهٔ دانلود**
+
+**مکان‌ها**
+- `rust/kira_host/src/model_install.rs:33-45` — Read Timeout قابل تنظیم تا ۱۸۰ ثانیه
+- `rust/kira_host/src/model_install.rs:93-158` — `download` و حلقهٔ blocking Read
+- `rust/kira_host/src/model_install.rs:162-173` — دانلود چند فایل پشت سر هم بدون Deadline کلی نصب
+
+**Root Cause**
+- Cancel فقط پیش از هر `reader.read` بررسی می‌شود؛ اگر Thread در Read blocking باشد، Cancel تا بازگشت Read دیده نمی‌شود.
+- `timeout_read` مهلت idle هر Read است و Total Deadline برای هر فایل یا کل نصب تعریف نشده است.
+- سرور Slow-Drip می‌تواند قبل از هر Idle Timeout داده بفرستد و دانلود را بسیار طولانی یا عملاً نامحدود نگه دارد؛ در بدترین تنظیم، Cancel حین Read تا ۱۸۰ ثانیه تأخیر دارد.
+
+**اثر**
+- لغو نصب مدل ممکن است چند دقیقه طول بکشد و Worker/اتصال/فایل موقت را نگه دارد؛ دانلود از سرور کند می‌تواند ظرفیت نصب و تجربهٔ Voice را مختل کند.
+
+**اصلاح و پذیرش**
+- برای هر فایل و کل نصب Deadline monotonic مستقل از Idle Timeout تعریف شود؛ Readها chunked و قابل‌قطع باشند.
+- Cancel باید با مکانیزم Abort اتصال، نه فقط Flag قبل از Read، به Reader درحال‌انتظار برسد.
+- تست Slow-Drip با دادهٔ دوره‌ای زیر Idle Timeout: نصب باید در Total Deadline متوقف شود؛ تست Cancel در حین Read باید در Grace کوتاه خاتمه یابد و فایل `.part` پاک شود.
