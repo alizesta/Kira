@@ -213,10 +213,10 @@ pub fn fetch_conditional(
         }
         let response_validators = FetchValidators {
             etag: resp.header("etag")
-                .filter(|value| value.len() <= 256 && !value.chars().any(|c| matches!(c, '\\r' | '\\n')))
+                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n')),
                 .map(str::to_owned),
             last_modified: resp.header("last-modified")
-                .filter(|value| value.len() <= 256 && !value.contains(['\\r', '\\n']))
+                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n')),
                 .map(str::to_owned),
         };
         let mut body = Vec::new();
@@ -268,7 +268,7 @@ mod conditional_fetch_tests {
             let request = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
             assert!(request.contains("if-none-match: \"v1\""));
             stream.write_all(
-                b"HTTP/1.1 304 Not Modified\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n",
+                b"HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             ).expect("write not-modified response");
         });
 
