@@ -25,6 +25,14 @@ pub struct ChatHistoryRow {
     pub timestamp: i64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TranscriptExport {
+    pub transcript: String,
+    pub exported_messages: usize,
+    pub total_messages: usize,
+    pub truncated: bool,
+}
+
 fn e(err: rusqlite::Error) -> String {
     err.to_string()
 }
@@ -543,6 +551,109 @@ impl SqliteChatStore {
 
     /// Read a bounded, globally ordered page across every conversation owned by a character.
     /// Only committed messages are eligible for Memory observation.
+    /// Build a bounded transcript without loading the full conversation into memory.
+    /// Rows are scanned newest-first, so the most recent messages survive when the byte or
+    /// message cap is reached; the returned transcript is restored to chronological order.
+    pub fn export_transcript(
+        &self,
+        character: &str,
+        conversation: &str,
+        max_bytes: usize,
+        max_messages: usize,
+    ) -> Result<TranscriptExport, String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let byte_limit = max_bytes.clamp(1, 8 * 1024 * 1024);
+        let message_limit = max_messages.clamp(1, 100_000);
+        let con = self.con();
+        let total_messages: i64 = con
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE character_id=? AND conversation_id=?",
+                params![character, conversation],
+                |row| row.get(0),
+            )
+            .map_err(e)?;
+        let mut statement = con
+            .prepare(
+                "SELECT role,
+                        CAST(substr(CAST(content AS BLOB), 1, ?) AS BLOB),
+                        length(CAST(content AS BLOB))
+                 FROM messages
+                 WHERE character_id=? AND conversation_id=?
+                 ORDER BY id DESC LIMIT ?",
+            )
+            .map_err(e)?;
+        let rows = statement
+            .query_map(
+                params![byte_limit as i64, character, conversation, message_limit as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .map_err(e)?;
+
+        let mut lines = Vec::new();
+        let mut used_bytes = 0usize;
+        let mut truncated = false;
+        for row in rows {
+            let (role, content_bytes, full_content_bytes) = row.map_err(e)?;
+            let remaining = byte_limit.saturating_sub(used_bytes);
+            let prefix = format!("{role}: ");
+            if remaining <= prefix.len() + 1 {
+                truncated = true;
+                break;
+            }
+            let content_limit = remaining - prefix.len() - 1;
+            let mut content = String::from_utf8_lossy(&content_bytes).into_owned();
+            let source_truncated = usize::try_from(full_content_bytes)
+                .map(|length| length > content_bytes.len())
+                .unwrap_or(true);
+            let mut line_truncated = source_truncated || content.len() > content_limit;
+            if line_truncated {
+                const MARKER: &str = "\n[message truncated]";
+                let content_budget = content_limit.saturating_sub(MARKER.len());
+                let mut boundary = content_budget.min(content.len());
+                while !content.is_char_boundary(boundary) {
+                    boundary = boundary.saturating_sub(1);
+                }
+                content.truncate(boundary);
+                if content_limit >= MARKER.len() {
+                    content.push_str(MARKER);
+                } else {
+                    line_truncated = true;
+                }
+            }
+            let line = format!("{prefix}{content}\n");
+            if line.len() > remaining {
+                truncated = true;
+                break;
+            }
+            used_bytes += line.len();
+            lines.push(line);
+            if line_truncated {
+                truncated = true;
+                break;
+            }
+        }
+        let exported_messages = lines.len();
+        if i64::try_from(exported_messages).unwrap_or(i64::MAX) < total_messages {
+            truncated = true;
+        }
+        lines.reverse();
+        let transcript = lines.concat();
+        Ok(TranscriptExport {
+            transcript,
+            exported_messages,
+            total_messages: usize::try_from(total_messages).unwrap_or(usize::MAX),
+            truncated,
+        })
+    }
+
     pub fn history_after_id(
         &self,
         character: &str,
@@ -1213,6 +1324,48 @@ mod path_selection_tests {
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
+    #[test]
+    fn transcript_export_streams_with_a_hard_byte_cap_and_keeps_newest_messages() {
+        use super::TranscriptExport;
+        use serde_json::json;
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "kira-chat-export-bound-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
+        store
+            .create_conversation("kira", "export-1", "", &json!({}))
+            .unwrap();
+        store
+            .append_turn("kira", "export-1", "user", &"old ".repeat(80), "turn-1")
+            .unwrap();
+        store
+            .append_turn("kira", "export-1", "assistant", "recent-one", "turn-2")
+            .unwrap();
+        store
+            .append_turn("kira", "export-1", "assistant", "recent-two", "turn-3")
+            .unwrap();
+
+        let export = store.export_transcript("kira", "export-1", 96, 100).unwrap();
+        assert!(export.transcript.len() <= 96);
+        assert_eq!(export.total_messages, 3);
+        assert!(export.truncated);
+        assert!(export.transcript.contains("recent-two"));
+        assert!(export.transcript.contains("recent-one"));
+        assert!(!export.transcript.contains("old "));
+
+        let empty = store.export_transcript("ren", "export-1", 96, 100);
+        assert!(empty.is_err(), "another character must not export this transcript");
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
     #[test]
     fn history_after_id_is_bounded_character_scoped_and_chronological() {
         use serde_json::json;
