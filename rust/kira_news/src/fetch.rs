@@ -263,6 +263,41 @@ mod conditional_fetch_tests {
     use std::net::TcpListener;
     use std::time::Duration;
 
+
+    #[test]
+    fn redirect_chain_uses_one_total_fetch_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local test listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut first, _) = listener.accept().expect("first request");
+            let mut request = [0_u8; 2048];
+            let _ = first.read(&mut request).expect("read first request");
+            first.write_all(
+                b"HTTP/1.1 302 Found\\r\\nLocation: /slow\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n",
+            ).expect("write redirect");
+            drop(first);
+
+            let (mut second, _) = listener.accept().expect("redirected request");
+            let _ = second.read(&mut request).expect("read redirected request");
+            std::thread::sleep(Duration::from_millis(400));
+            let _ = second.write_all(
+                b"HTTP/1.1 200 OK\\r\\nContent-Length: 4\\r\\nConnection: close\\r\\n\\r\\ntest",
+            );
+        });
+
+        let started = std::time::Instant::now();
+        let result = fetch_conditional(
+            &format!("http://{address}/start"),
+            Guard::permissive_for_tests(),
+            MAX_FEED_FETCH_BYTES,
+            Duration::from_millis(150),
+            None,
+        );
+        assert_eq!(result.err().as_deref(), Some("timeout"));
+        assert!(started.elapsed() < Duration::from_millis(350));
+        server.join().expect("redirect server");
+    }
+
     #[test]
     fn sends_cached_validators_and_accepts_not_modified_response() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("local test listener");
