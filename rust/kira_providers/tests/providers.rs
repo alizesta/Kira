@@ -103,7 +103,10 @@ struct Key(Option<&'static str>);
 impl KeySource for Key {
     fn lease(&self) -> Result<SecretLease, CredentialAvailability> {
         self.0
-            .map(|value| SecretLease::new(value.as_bytes().to_vec()))
+            .map(|value| {
+                SecretLease::new(value.as_bytes().to_vec())
+                    .expect("static provider test credential must satisfy SecretLease bounds")
+            })
             .ok_or(CredentialAvailability::NotConfigured)
     }
 }
