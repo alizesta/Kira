@@ -6,10 +6,10 @@ use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver};
-use std::sync::Arc;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod data_dir;
 use tauri::menu::{Menu, MenuItem};
@@ -21,6 +21,238 @@ use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 const EVENT_CHANNEL: &str = "kira-ipc-event";
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
+const HOST_DISPATCH_WORKERS: usize = 4;
+const HOST_DISPATCH_QUEUE_CAPACITY: usize = 16;
+const HOST_DISPATCH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
+const HOST_DISPATCH_STOP_GRACE: Duration = Duration::from_millis(500);
+
+struct HostDispatchJob {
+    raw_json: String,
+    response: SyncSender<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DispatchSubmitError {
+    QueueFull,
+    Stopping,
+}
+
+struct HostDispatchPool {
+    sender: Mutex<Option<SyncSender<HostDispatchJob>>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+    workers_done: Mutex<Receiver<()>>,
+    closing: Arc<AtomicBool>,
+}
+
+impl HostDispatchPool {
+    fn start(host: Arc<Host>) -> io::Result<Self> {
+        Self::with_handler(
+            Arc::new(move |raw_json: String| host.handle(&raw_json)),
+            HOST_DISPATCH_WORKERS,
+            HOST_DISPATCH_QUEUE_CAPACITY,
+        )
+    }
+
+    fn with_handler(
+        handler: Arc<dyn Fn(String) -> String + Send + Sync + 'static>,
+        worker_count: usize,
+        queue_capacity: usize,
+    ) -> io::Result<Self> {
+        if worker_count == 0 || queue_capacity == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Host dispatch pool requires non-zero workers and queue capacity",
+            ));
+        }
+
+        let (sender, receiver) = sync_channel::<HostDispatchJob>(queue_capacity);
+        let receiver = Arc::new(Mutex::new(receiver));
+        let closing = Arc::new(AtomicBool::new(false));
+        let (done_sender, done_receiver) = std::sync::mpsc::channel();
+        let mut workers = Vec::with_capacity(worker_count);
+
+        for index in 0..worker_count {
+            let worker_receiver = Arc::clone(&receiver);
+            let worker_handler = Arc::clone(&handler);
+            let worker_closing = Arc::clone(&closing);
+            let worker_done = done_sender.clone();
+            match thread::Builder::new()
+                .name(format!("kira-host-dispatch-{index}"))
+                .spawn(move || {
+                    loop {
+                        let next = {
+                            let guard = worker_receiver
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            guard.recv()
+                        };
+                        let Ok(job) = next else {
+                            break;
+                        };
+
+                        let response = if worker_closing.load(Ordering::Acquire) {
+                            dispatch_error(
+                                &job.raw_json,
+                                "host_stopping",
+                                "The application is shutting down.",
+                                false,
+                            )
+                        } else {
+                            match catch_unwind(AssertUnwindSafe(|| {
+                                worker_handler(job.raw_json.clone())
+                            })) {
+                                Ok(response) => response,
+                                Err(_) => dispatch_error(
+                                    &job.raw_json,
+                                    "request_worker_failed",
+                                    "The request worker failed unexpectedly.",
+                                    true,
+                                ),
+                            }
+                        };
+                        let _ = job.response.send(response);
+                    }
+                    let _ = worker_done.send(());
+                }) {
+                Ok(worker) => workers.push(worker),
+                Err(error) => {
+                    drop(sender);
+                    for worker in workers {
+                        let _ = worker.join();
+                    }
+                    return Err(error);
+                }
+            }
+        }
+
+        drop(done_sender);
+        Ok(Self {
+            sender: Mutex::new(Some(sender)),
+            workers: Mutex::new(workers),
+            workers_done: Mutex::new(done_receiver),
+            closing,
+        })
+    }
+
+    fn submit(&self, raw_json: String) -> Result<Receiver<String>, DispatchSubmitError> {
+        if self.closing.load(Ordering::Acquire) {
+            return Err(DispatchSubmitError::Stopping);
+        }
+        let (response_sender, response_receiver) = sync_channel(1);
+        let guard = self
+            .sender
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let sender = guard.as_ref().ok_or(DispatchSubmitError::Stopping)?;
+        sender
+            .try_send(HostDispatchJob {
+                raw_json,
+                response: response_sender,
+            })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => DispatchSubmitError::QueueFull,
+                TrySendError::Disconnected(_) => DispatchSubmitError::Stopping,
+            })?;
+        Ok(response_receiver)
+    }
+
+    fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        self.sender
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+    }
+
+    fn wait_for_shutdown(&self, grace: Duration) -> bool {
+        let deadline = Instant::now() + grace;
+        let worker_count = self
+            .workers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len();
+        let done = self
+            .workers_done
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for _ in 0..worker_count {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if done.recv_timeout(remaining).is_err() {
+                return false;
+            }
+        }
+        drop(done);
+        let mut workers = self
+            .workers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut joined = true;
+        for worker in workers.drain(..) {
+            joined &= worker.join().is_ok();
+        }
+        joined
+    }
+}
+
+impl Drop for HostDispatchPool {
+    fn drop(&mut self) {
+        self.shutdown();
+        let _ = self.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
+    }
+}
+
+fn dispatch_error(raw_json: &str, code: &'static str, message: &'static str, recoverable: bool) -> String {
+    let request_id = serde_json::from_str::<Value>(raw_json)
+        .ok()
+        .and_then(|value| value.get("request_id").and_then(Value::as_str)
+            .filter(|id| !id.is_empty() && id.chars().count() <= 256)
+            .map(str::to_owned))
+        .unwrap_or_default();
+    let error = IpcError::new(code, message, recoverable);
+    error_response(&request_id, &error).to_string()
+}
+
+async fn dispatch_host(pool: Arc<HostDispatchPool>, raw_json: String) -> String {
+    let receiver = match pool.submit(raw_json.clone()) {
+        Ok(receiver) => receiver,
+        Err(DispatchSubmitError::QueueFull) => {
+            return dispatch_error(
+                &raw_json,
+                "queue_full",
+                "The Host request queue is full; retry shortly.",
+                true,
+            );
+        }
+        Err(DispatchSubmitError::Stopping) => {
+            return dispatch_error(
+                &raw_json,
+                "host_stopping",
+                "The application is shutting down.",
+                false,
+            );
+        }
+    };
+
+    match tauri::async_runtime::spawn_blocking(move || {
+        receiver.recv_timeout(HOST_DISPATCH_RESPONSE_TIMEOUT)
+    })
+    .await
+    {
+        Ok(Ok(response)) => response,
+        Ok(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => dispatch_error(
+            &raw_json,
+            "request_timeout",
+            "The Host request exceeded its response deadline.",
+            true,
+        ),
+        Ok(Err(std::sync::mpsc::RecvTimeoutError::Disconnected)) | Err(_) => dispatch_error(
+            &raw_json,
+            "request_worker_unavailable",
+            "The Host request worker is unavailable.",
+            true,
+        ),
+    }
+}
 
 fn companion_command_allowed(
     command: &str,
