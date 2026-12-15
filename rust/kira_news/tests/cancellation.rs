@@ -63,6 +63,11 @@ fn cancelling_background_refresh_reaches_the_model_and_cleans_up_worker_state() 
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(started.load(Ordering::Acquire), "model generation did not start");
+    assert!(
+        !service.refresh_async("kira"),
+        "a second refresh for the same character must not create another worker"
+    );
+    assert!(service.is_refreshing("kira"));
     assert!(service.cancel_refresh("kira"));
 
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
