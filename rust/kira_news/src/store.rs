@@ -476,6 +476,12 @@ impl NewsStore {
             params![character, MAX_ITEMS_PER_CHARACTER],
         )
         .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM news_story_evidence WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_story_evidence.character_id
+                  AND n.story_key=news_story_evidence.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(n)
     }
