@@ -106,9 +106,9 @@ pub fn rank_candidates(character: &str, mut items: Vec<NewItem>, now: f64) -> Ve
             ..RankBreakdown::default()
         };
         parts.total = score(&parts);
-        parts.band = if parts.total >= 80 { "urgent" }
-            else if parts.total >= 65 { "high" }
-            else if parts.total >= 45 { "normal" }
+        parts.band = if parts.total >= 90 { "urgent" }
+            else if parts.total >= 75 { "high" }
+            else if parts.total >= 50 { "normal" }
             else { "low" }.into();
         item.ranking = Some(parts);
     }
