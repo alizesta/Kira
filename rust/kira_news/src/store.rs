@@ -53,7 +53,6 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
     let old_words = old_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
     let new_words = new_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
     let changed = old_words.symmetric_difference(&new_words).count();
-    let total = old_words.union(&new_words).count().max(1);
     let title_changed = old_title != new_title;
     if changed >= 4 || (title_changed && changed >= 2) || (old_body.is_empty() != new_body.is_empty()) {
         Some("material_update")
@@ -665,17 +664,17 @@ impl NewsStore {
         let n = rows.len();
         for r in &rows {
             let story_key = resolve_story_key(&tx, character, &r.0, &r.1, &r.4, &r.6, now)?;
-            let existing_post: Option<(i64,String,String,String,String)> = if r.8 == 1 {
+            let existing_post: Option<(i64,String,String,String)> = if r.8 == 1 {
                 tx.query_row(
-                    "SELECT id,title,summary,url,source FROM news_items
+                    "SELECT id,title,summary,url FROM news_items
                      WHERE character_id=?1 AND story_key=?2 AND is_post=1
                      ORDER BY first_seen_at,id LIMIT 1",
                     params![character, story_key],
-                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
                 ).optional().map_err(|e| e.to_string())?
             } else { None };
 
-            if let Some((post_id, previous_title, previous_summary, previous_url, previous_source)) = existing_post {
+            if let Some((post_id, previous_title, previous_summary, previous_url)) = existing_post {
                 let latest: Option<(String,String)> = tx.query_row(
                     "SELECT current_title,current_summary FROM news_post_revisions
                      WHERE character_id=?1 AND story_key=?2 ORDER BY revision_no DESC LIMIT 1",
@@ -739,8 +738,10 @@ impl NewsStore {
                                 image_url=CASE WHEN ?6!='' THEN ?6 ELSE image_url END,
                                 published_at=CASE WHEN ?7!='' THEN ?7 ELSE published_at END,
                                 expires_at=MIN(expires_at,?8),region=?9,
-                                confidence=?10,importance=?11,sentiment=?12,update_state=?13,
-                                corroboration_count=?14,updated_at=?15
+                                confidence=CASE WHEN ?10!='' THEN ?10 ELSE confidence END,
+                                importance=CASE WHEN ?11!='' THEN ?11 ELSE importance END,
+                                sentiment=CASE WHEN ?12!='' THEN ?12 ELSE sentiment END,
+                                update_state=?13,corroboration_count=MAX(corroboration_count,?14),updated_at=?15
                              WHERE id=?16",
                             params![r.0,r.1,visible_summary,r.3,r.4,r.5,r.6,r.7,clean(region,220),
                                 r.11,r.12,r.13,revision_type,r.15,now,post_id],
@@ -756,10 +757,6 @@ impl NewsStore {
                     ],
                 ).map_err(|e| e.to_string())?;
                 if r.8 == 1 {
-                    let post_id: i64 = tx.query_row(
-                        "SELECT id FROM news_items WHERE character_id=?1 AND url_key=?2",
-                        params![character,r.4], |row| row.get(0)
-                    ).map_err(|e| e.to_string())?;
                     tx.execute(
                         "INSERT OR IGNORE INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
                          VALUES (?1,?2,'published',1,?3)",
@@ -771,7 +768,6 @@ impl NewsStore {
                          VALUES (?1,?2,1,'initial',?3,?4,?5,'[]',?6)",
                         params![character,story_key,r.1,r.2,r.4,now],
                     ).map_err(|e| e.to_string())?;
-                    let _ = post_id;
                 }
             }
             let evidence = if r.10.is_empty() {
