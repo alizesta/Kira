@@ -1,0 +1,46 @@
+name: Apply task
+
+on:
+  push:
+    branches:
+      - bot/sec-016
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+          fetch-depth: 0
+      - name: Keep the script from the trigger branch
+        run: |
+          git fetch origin bot/sec-016
+          git checkout origin/bot/sec-016 -- .github/scripts/apply_sec024.py
+      - name: Toolchain and system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: python3 .github/scripts/apply_sec024.py
+      - name: Gate tests (must pass)
+        run: |
+          cd rust
+          cargo test -p kira-app
+          cargo test -p kira-host --lib settings_runtime
+          cargo test -p kira-host --test settings
+      - name: Commit and push to new-main
+        run: |
+          git config user.name "kira-bot"
+          git config user.email "kira-bot@users.noreply.github.com"
+          git rm -r -q --cached .github/scripts || true
+          git add -A rust PROJECT_TRACKER.md
+          git commit -m "SEC-024: identical settings.set is a no-op; pre-migration backups are never pruned [applied]"
+          git pull --rebase origin new-main
+          git push origin HEAD:new-main
