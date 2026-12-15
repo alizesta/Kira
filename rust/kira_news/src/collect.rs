@@ -2,7 +2,9 @@
 use crate::feed::{parse_feed_detailed, FeedItem};
 use crate::fetch::{fetch, Guard, MAX_FEED_FETCH_BYTES};
 use crate::sources::{for_character, is_health_text, Source};
-use crate::store::{NewItem, SourceHealth};
+use crate::store::{NewItem, SourceEvidence, SourceHealth};
+use crate::identity::{publisher_key, same_story};
+use crate::store::published_epoch;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -35,6 +37,12 @@ fn to_item(s: &Source, f: FeedItem) -> NewItem {
     } else { s.display_label() };
     NewItem {
         title: f.title, summary: f.summary, url: f.url, image_url: f.image_url,
+        supporting_sources: vec![SourceEvidence {
+            url: f.url.clone(),
+            source_label: source_label.clone(),
+            publisher_key: publisher_key(&source_label, &f.url),
+            published_at: f.published_at.clone(),
+        }],
         published_at: f.published_at, category: s.category.to_owned(), source_label,
         ..Default::default()
     }
@@ -89,6 +97,44 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
     }
 }
 
+/// Collapse repeated observations into one candidate while retaining every source record.
+pub fn deduplicate_story_items(items: Vec<NewItem>) -> Vec<NewItem> {
+    let mut grouped: Vec<NewItem> = Vec::new();
+    for mut item in items {
+        if item.supporting_sources.is_empty() {
+            item.supporting_sources.push(SourceEvidence {
+                url: item.url.clone(),
+                source_label: item.source_label.clone(),
+                publisher_key: publisher_key(&item.source_label, &item.url),
+                published_at: item.published_at.clone(),
+            });
+        }
+        if let Some(existing) = grouped.iter_mut().find(|candidate| same_story(
+            &candidate.title, &candidate.url, &candidate.published_at,
+            &item.title, &item.url, &item.published_at,
+        )) {
+            for evidence in item.supporting_sources.drain(..) {
+                if !existing.supporting_sources.iter().any(|known| known.url == evidence.url) {
+                    existing.supporting_sources.push(evidence);
+                }
+            }
+            let old_time = published_epoch(&existing.published_at).unwrap_or(0.0);
+            let new_time = published_epoch(&item.published_at).unwrap_or(0.0);
+            if new_time > old_time {
+                existing.title = item.title;
+                existing.summary = item.summary;
+                existing.url = item.url;
+                existing.published_at = item.published_at;
+                existing.source_label = item.source_label;
+                if !item.image_url.is_empty() { existing.image_url = item.image_url; }
+            }
+        } else {
+            grouped.push(item);
+        }
+    }
+    grouped
+}
+
 pub fn collect_character_detailed(character: &str, guard: Guard, attempted_at: f64) -> CollectionReport {
     let queue = Arc::new(Mutex::new(for_character(character)));
     let out: Arc<Mutex<CollectionReport>> = Arc::default();
@@ -108,6 +154,7 @@ pub fn collect_character_detailed(character: &str, guard: Guard, attempted_at: f
     for worker in handles { let _ = worker.join(); }
     let mut report = out.lock().map(|value| value.clone()).unwrap_or_default();
     if character == "ren" { report.items.retain(|item| !is_gaming_news(&item.title, &item.summary)); }
+    report.items = deduplicate_story_items(report.items);
     report
 }
 
@@ -152,5 +199,46 @@ mod source_outcome_tests {
                 && source.item_count == 0
         }));
         assert!(report.errors.iter().all(|error| !error.contains("https://")));
+    }
+}
+
+
+#[cfg(test)]
+mod story_dedup_tests {
+    use super::deduplicate_story_items;
+    use crate::store::{NewItem, SourceEvidence};
+
+    fn item(title: &str, url: &str, publisher: &str, published: &str) -> NewItem {
+        NewItem {
+            title: title.into(), summary: format!("Summary: {title}"), url: url.into(),
+            source_label: publisher.into(), published_at: published.into(),
+            supporting_sources: vec![SourceEvidence {
+                url: url.into(), source_label: publisher.into(),
+                publisher_key: publisher.to_lowercase(), published_at: published.into(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn groups_syndicated_title_variants_but_preserves_each_source_record() {
+        let grouped = deduplicate_story_items(vec![
+            item("OpenAI launches a major new model today", "https://a.example/one", "Publisher A", "2026-12-15T10:00:00Z"),
+            item("OpenAI launches major new model today!", "https://b.example/two", "Publisher B", "2026-12-15T11:00:00Z"),
+        ]);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].supporting_sources.len(), 2);
+        assert_eq!(grouped[0].url, "https://b.example/two");
+    }
+
+    #[test]
+    fn keeps_unrelated_similar_stories_separate_and_is_idempotent() {
+        let items = vec![
+            item("Government announces new policy for energy market", "https://a.example/one", "A", "2026-12-15T10:00:00Z"),
+            item("Government announces new policy for education system", "https://b.example/two", "B", "2026-12-15T10:00:00Z"),
+        ];
+        let grouped = deduplicate_story_items(items);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(deduplicate_story_items(grouped.clone()).len(), 2);
     }
 }
