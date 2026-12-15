@@ -1213,7 +1213,7 @@ impl NewsStore {
             let label = clean(&outcome.source_label, 100);
             if key.is_empty() || label.is_empty() { continue; }
             let status = match outcome.status.as_str() {
-                "success" | "empty" | "parse_error" | "fetch_error" => outcome.status.as_str(),
+                "success" | "empty" | "parse_error" | "fetch_error" | "cancelled" => outcome.status.as_str(),
                 _ => "fetch_error",
             };
             let error = clean(&outcome.error_code, 80);
@@ -1407,6 +1407,19 @@ mod source_health_tests {
         assert_eq!(kira[0].error_code, "http_503");
         assert!(store.source_health("ren").unwrap().is_empty());
         assert_eq!(store.character_health("ren", 300.0, 60.0).unwrap().status, "unknown");
+    }
+
+    #[test]
+    fn cancellation_status_is_preserved_without_erasing_last_success() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open news store");
+        store.record_source_health("kira", &[outcome("success", 100.0, 2, "")]).unwrap();
+        store.record_source_health("kira", &[outcome("cancelled", 200.0, 0, "cancelled")]).unwrap();
+        let source = store.source_health("kira").unwrap().remove(0);
+        assert_eq!(source.status, "cancelled");
+        assert_eq!(source.last_attempt_at, 200.0);
+        assert_eq!(source.last_success_at, 100.0);
+        assert_eq!(source.error_code, "cancelled");
     }
 
     #[test]
