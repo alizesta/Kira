@@ -60,6 +60,7 @@ Environment changed: Rust/Node toolchains now run locally, Python and Qt are ful
 - OPT-046 — Typecheck `.jsx/.js` (P1).
 - OPT-047 — Remove or wire Eye-frame consumer and Game Mode surface (P1).
 - OPT-048 — Deterministic flaky tests (P1).
+- OPT-049 — Incremental local build/update pipeline: reuse npm dependencies by lock/runtime fingerprint, skip unchanged Vite output, preserve Cargo target artifacts, and verify warm-build behavior on Windows (P1).
 
 ## Historical status and carried scope
 
@@ -975,3 +976,11 @@ Do not fill this section until OPT-040 passes.
 - Hardened the Windows adapter: typed NotFound/AccessDenied/Unavailable results; idempotent delete; single-call replacement through CredWriteW; returned CredentialBlob memory is wiped before CredFree. Added the same store/read/replace/remove contract to the fake and Windows integration test.
 - Added one Host-owned vault instance and a non-IPC accessor for the forthcoming SEC-017 migration service. The existing DPAPI Settings port remains temporarily active until migration verifies and removes the old ciphertext fields.
 - Tests are authored but not executed here. The real Windows contract test still requires a Windows build/user vault; SEC-003 remains in progress until platform validation and the dependent migration are complete.
+
+### 2026-12-15 — OPT-049 incremental local build/update caching
+
+- Added scripts/ensure-ui-dependencies.mjs: npm dependencies are reused when package-lock.json, npm configuration, dependency-relevant package.json fields, Node/npm versions and architecture match. npm ci runs only when that fingerprint changes or required Vite/Tauri executables are missing. Script-only changes do not invalidate the dependency cache.
+- Added ui/scripts/build-if-changed.mjs and routed the existing npm run build / Tauri beforeBuildCommand through it. It fingerprints UI source, shared packages, public assets, Vite/config/lock inputs, .env*, Node version and VITE_* variables. When unchanged, it validates the cached dist file manifest and skips Vite; npm run build:force explicitly bypasses the cache.
+- Kept the shared CARGO_TARGET_DIR=rust/target and added --locked to local Rust build/check commands. Cargo's existing fingerprints remain authoritative: unchanged crates are reused and only affected dependency-graph outputs rebuild. No cargo clean or forced release-profile change was introduced, avoiding invalidation of the owner's existing Rust artifacts.
+- Local smoke checks executed with Node 22.16.0: both JavaScript helpers passed node --check; the Vite cache harness passed 5/5 scenarios (first build, unchanged skip, source-change rebuild, missing-output rebuild, forced rebuild); the dependency-cache harness passed 4/4 scenarios (initial install, unchanged skip, script-only change skip, lockfile-change reinstall). The dependency harness used a fake npm executable and did not download packages.
+- Actual npm ci, real Vite/Tauri build, Cargo checks, Windows PowerShell/cmd execution and before/after wall-clock benchmarks have not been run in this environment. OPT-049 remains [~] until the owner-machine warm-build measurements and Windows end-to-end update check are recorded.
