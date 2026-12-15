@@ -50,7 +50,7 @@ jobs:
         run: rustfmt --check --edition 2021 rust/kira_kode/src/workspace.rs
 
       - name: Run focused Rust security and storage tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-providers -p kira-app -p kira-host -p kira-kode
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-providers -p kira-app -p kira-host -p kira-kode -- --test-threads=1 --nocapture
 
       - name: Install UI dependencies
         working-directory: ui
