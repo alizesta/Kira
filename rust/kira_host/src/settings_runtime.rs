@@ -566,8 +566,15 @@ where
     fn read_snapshot(&self) -> Result<Arc<SettingsReadSnapshot>, SettingsError> {
         let wait_started = Instant::now();
         let guard = self.snapshot.read().map_err(|_| SettingsError::LockPoisoned)?;
-        record_settings_latency("snapshot_lock_wait", wait_started.elapsed(), "success", "reader");
-        guard.as_ref().cloned().ok_or(SettingsError::NotReady)
+        let snapshot = guard.as_ref().cloned();
+        drop(guard);
+        record_settings_latency(
+            "snapshot_lock_wait",
+            wait_started.elapsed(),
+            if snapshot.is_some() { "success" } else { "not_ready" },
+            "reader",
+        );
+        snapshot.ok_or(SettingsError::NotReady)
     }
 
     fn with_snapshot<T>(
