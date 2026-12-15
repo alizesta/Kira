@@ -1215,6 +1215,7 @@ mod pagination_tests {
             source_label: "test".into(),
             is_post: true,
             processed: true,
+            ..Default::default()
         };
         store.upsert_items(
             "kira",
