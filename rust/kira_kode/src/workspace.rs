@@ -96,9 +96,8 @@ fn ensure_parent_directories(
 ) -> Result<ParentDirectoryGuard, WsError> {
     let relative_parent = relative_file.parent().unwrap_or(Path::new(""));
     let mut handles = Vec::new();
-    let root_handle = root_handle.ok_or_else(|| {
-        WsError::Io("workspace root handle is not pinned".to_owned())
-    })?;
+    let root_handle =
+        root_handle.ok_or_else(|| WsError::Io("workspace root handle is not pinned".to_owned()))?;
     handles.push(root_handle.try_clone().map_err(WsError::from)?);
     let mut current = root.to_path_buf();
 
@@ -411,8 +410,7 @@ impl Workspace {
 
     pub fn delete(&self, rel: &str) -> Result<(), WsError> {
         let p = self.resolve(rel)?;
-        let _parent_guard =
-            pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
+        let _parent_guard = pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
         // Revalidate after the parent chain is pinned, closing the check-to-use window.
         self.resolve(rel)?;
         if p == self.root {
@@ -566,7 +564,6 @@ pub fn fingerprint(s: &Snapshot) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-
 #[cfg(test)]
 mod workspace_boundary_tests {
     use super::{Workspace, WsError};
@@ -582,7 +579,10 @@ mod workspace_boundary_tests {
         );
         assert_eq!(workspace.resolve(".env"), Err(WsError::Sensitive));
         assert_eq!(workspace.resolve(".git/config"), Err(WsError::Sensitive));
-        assert_eq!(workspace.resolve(".git/hooks/pre-commit"), Err(WsError::Sensitive));
+        assert_eq!(
+            workspace.resolve(".git/hooks/pre-commit"),
+            Err(WsError::Sensitive)
+        );
         assert_eq!(workspace.resolve(".GIT/config"), Err(WsError::Sensitive));
     }
 
