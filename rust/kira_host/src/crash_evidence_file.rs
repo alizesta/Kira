@@ -115,6 +115,41 @@ impl JsonlCrashEvidenceFileSink {
             max_bytes,
         })
     }
+
+    /// Read a bounded, chronological tail of metadata-only crash evidence.
+    /// The sink lock serializes this read with persistence and protects the shared file cursor.
+    pub fn recent(&self, limit: usize) -> Result<Vec<CrashEvidence>, String> {
+        let limit = limit.clamp(1, 50);
+        let mut state = self.state.lock().map_err(|_| "crash evidence log is busy".to_owned())?;
+        let end = state.file.seek(SeekFrom::End(0))
+            .map_err(|_| "crash evidence log is unavailable".to_owned())?;
+        let bytes_to_read = end.min(128 * 1024);
+        let start = end.saturating_sub(bytes_to_read);
+        state.file.seek(SeekFrom::Start(start))
+            .map_err(|_| "crash evidence log is unavailable".to_owned())?;
+        let mut bytes = Vec::with_capacity(bytes_to_read as usize);
+        (&mut state.file).take(bytes_to_read).read_to_end(&mut bytes)
+            .map_err(|_| "crash evidence log is unavailable".to_owned())?;
+        state.file.seek(SeekFrom::End(0))
+            .map_err(|_| "crash evidence log is unavailable".to_owned())?;
+
+        if start > 0 {
+            let Some(first_record) = bytes.iter().position(|byte| *byte == b'\\n') else {
+                return Ok(Vec::new());
+            };
+            bytes.drain(..=first_record);
+        }
+
+        let mut records = Vec::new();
+        for line in bytes.split(|byte| *byte == b'\\n').filter(|line| !line.is_empty()) {
+            let Ok(record) = serde_json::from_slice::<CrashEvidence>(line) else {
+                continue;
+            };
+            records.push(sanitize_crash_evidence(record));
+        }
+        let skip = records.len().saturating_sub(limit);
+        Ok(records.into_iter().skip(skip).collect())
+    }
 }
 
 impl CrashEvidenceSink for JsonlCrashEvidenceFileSink {
