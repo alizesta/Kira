@@ -7,7 +7,8 @@ use crate::settings_runtime::{SettingsHandle};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_providers::connection_test::{probe, ConnectionProbe, ConnectionReport};
-use kira_providers::credential::CredentialState;
+use kira_providers::credential::{CredentialAvailability, ProviderValidation, SecretLease};
+use zeroize::Zeroizing;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,26 +49,41 @@ fn target_for(provider_id: &str, user_provider: Option<(String, bool)>) -> Optio
     })
 }
 
-fn read_secret<A>(settings: &SettingsHandle<A>, key_name: &str) -> Result<String, CredentialState>
+fn read_secret<A>(
+    settings: &SettingsHandle<A>,
+    key_name: &str,
+) -> Result<SecretLease, CredentialAvailability>
 where
     A: SettingsAuthorizer + 'static,
 {
     match settings.secret_state(key_name) {
-        Ok(SecretState::NotConfigured) => Err(CredentialState::NotConfigured),
-        Ok(SecretState::Unreadable) => Err(CredentialState::UnreadableForThisUser),
+        Ok(SecretState::NotConfigured) => Err(CredentialAvailability::NotConfigured),
+        Ok(SecretState::Unreadable) => Err(CredentialAvailability::UnreadableForThisUser),
         Ok(SecretState::Readable) => settings
-            .with_secret_for_provider(key_name, |b| String::from_utf8(b.to_vec()).ok())
-            .ok()
-            .flatten()
-            .ok_or(CredentialState::UnreadableForThisUser),
-        Err(_) => Err(CredentialState::UnreadableForThisUser),
+            .with_secret_for_provider(key_name, |bytes| SecretLease::new(bytes.to_vec()))
+            .map_err(|_| CredentialAvailability::UnreadableForThisUser),
+        Err(_) => Err(CredentialAvailability::VaultUnavailable),
+    }
+}
+
+fn legacy_state(report: &ConnectionReport) -> &'static str {
+    match report.availability {
+        Some(value) if value != CredentialAvailability::Available => value.code(),
+        _ => match report.validation {
+            ProviderValidation::Unknown => "unknown",
+            ProviderValidation::Accepted | ProviderValidation::RateLimited => "configured",
+            ProviderValidation::RejectedByProvider => "rejected_by_provider",
+            ProviderValidation::Unreachable => "provider_unreachable",
+        },
     }
 }
 
 fn reply(report: &ConnectionReport) -> Value {
     json!({
         "provider_id": report.provider,
-        "state": report.state.code(),
+        "state": legacy_state(report),
+        "availability": report.availability.map(CredentialAvailability::code),
+        "validation": report.validation.code(),
         "http_status": report.http_status,
     })
 }
@@ -97,25 +113,36 @@ where
                 .ok_or_else(|| IpcError::new("invalid_payload", "unknown provider", false))?;
             let secret = read_secret(&settings, &format!("providers.{id}.api_key"));
             let report = match secret {
-                Ok(key) => {
-                    let value = if target.bearer { format!("Bearer {key}") } else { key };
-                    probe(&ConnectionProbe {
+                Ok(lease) => {
+                    let key = lease.as_str().map_err(|_| {
+                        IpcError::new("credential_invalid_encoding", "stored credential is not valid UTF-8", false)
+                    })?;
+                    let bearer = target.bearer.then(|| Zeroizing::new(format!("Bearer {key}")));
+                    let header_value = bearer.as_ref().map(|value| value.as_str()).unwrap_or(key);
+                    let mut report = probe(&ConnectionProbe {
                         provider: &id,
                         url: &target.url,
-                        auth_header: Some((target.header, &value)),
+                        auth_header: Some((target.header, header_value)),
                         timeout: TIMEOUT,
-                    })
+                    });
+                    report.availability = Some(CredentialAvailability::Available);
+                    drop((lease, bearer));
+                    report
                 }
-                // A local server may legitimately run without a key.
-                Err(CredentialState::NotConfigured) if local => probe(&ConnectionProbe {
-                    provider: &id,
-                    url: &target.url,
-                    auth_header: None,
-                    timeout: TIMEOUT,
-                }),
-                Err(state) => ConnectionReport {
+                Err(CredentialAvailability::NotConfigured) if local => {
+                    let mut report = probe(&ConnectionProbe {
+                        provider: &id,
+                        url: &target.url,
+                        auth_header: None,
+                        timeout: TIMEOUT,
+                    });
+                    report.availability = Some(CredentialAvailability::NotConfigured);
+                    report
+                }
+                Err(value) => ConnectionReport {
                     provider: id.clone(),
-                    state,
+                    availability: Some(value),
+                    validation: ProviderValidation::Unknown,
                     http_status: None,
                 },
             };
@@ -159,12 +186,19 @@ mod tests {
     fn reply_contains_state_code_and_status_only() {
         let value = reply(&ConnectionReport {
             provider: "custom-x".into(),
-            state: CredentialState::RejectedByProvider,
+            availability: Some(CredentialAvailability::Available),
+            validation: ProviderValidation::RejectedByProvider,
             http_status: Some(401),
         });
         assert_eq!(
             value,
-            json!({"provider_id": "custom-x", "state": "rejected_by_provider", "http_status": 401})
+            json!({
+                "provider_id": "custom-x",
+                "state": "rejected_by_provider",
+                "availability": "available",
+                "validation": "rejected_by_provider",
+                "http_status": 401
+            })
         );
     }
 }

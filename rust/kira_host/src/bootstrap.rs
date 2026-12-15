@@ -371,22 +371,18 @@ impl Host {
         ));
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
-            use kira_providers::credential::CredentialState;
+            use kira_app::settings::SecretState;
+            use kira_providers::credential::CredentialAvailability;
             let key = format!("providers.{id}.api_key");
             match secret_settings.secret_state(&key) {
-                Ok(kira_app::settings::SecretState::NotConfigured) => Err(CredentialState::NotConfigured),
-                Ok(kira_app::settings::SecretState::Unreadable) => Err(CredentialState::UnreadableForThisUser),
-                Ok(kira_app::settings::SecretState::Readable) => secret_settings
+                Ok(SecretState::NotConfigured) => Err(CredentialAvailability::NotConfigured),
+                Ok(SecretState::Unreadable) => Err(CredentialAvailability::UnreadableForThisUser),
+                Ok(SecretState::Readable) => secret_settings
                     .with_secret_for_provider(&key, |bytes| {
-                        String::from_utf8(bytes.to_vec())
-                            .ok()
-                            .map(kira_providers::credential::SecretString::new)
-                            .map(kira_providers::credential::SecretString::trimmed)
+                        kira_providers::credential::SecretLease::new(bytes.to_vec())
                     })
-                    .ok()
-                    .flatten()
-                    .ok_or(CredentialState::UnreadableForThisUser),
-                Err(_) => Err(CredentialState::UnreadableForThisUser),
+                    .map_err(|_| CredentialAvailability::UnreadableForThisUser),
+                Err(_) => Err(CredentialAvailability::VaultUnavailable),
             }
         });
         let route_limits_registry = route_registry.clone();
