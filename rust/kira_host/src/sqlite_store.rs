@@ -1419,6 +1419,74 @@ mod path_selection_tests {
     }
 
     #[test]
+    fn failed_replacement_insert_rolls_back_the_entire_rewind_transaction() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "kira-chat-replace-rollback-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
+        store
+            .create_conversation("kira", "conv-rollback", "", &json!({}))
+            .unwrap();
+        store
+            .append_turn("kira", "conv-rollback", "user", "original prompt", "turn-1")
+            .unwrap();
+        store
+            .append_turn("kira", "conv-rollback", "assistant", "original answer", "turn-1")
+            .unwrap();
+        store
+            .append_turn("kira", "conv-rollback", "user", "later prompt", "turn-2")
+            .unwrap();
+
+        let before = store
+            .messages("kira", "conv-rollback", 20, 0)
+            .expect("read original history");
+        {
+            let connection = store.con();
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER reject_replacement
+                     BEFORE INSERT ON messages
+                     WHEN NEW.content='replacement-fails'
+                     BEGIN
+                       SELECT RAISE(ABORT, 'injected replacement failure');
+                     END;",
+                )
+                .expect("install failure injection trigger");
+        }
+
+        let error = store
+            .replace_turn(
+                "kira",
+                "conv-rollback",
+                "turn-1",
+                "replacement-fails",
+                "turn-3",
+                false,
+            )
+            .expect_err("replacement insert must fail");
+        assert!(error.contains("injected replacement failure"));
+
+        let after = store
+            .messages("kira", "conv-rollback", 20, 0)
+            .expect("read history after failed replacement");
+        assert_eq!(
+            after, before,
+            "the original turn and all following messages must survive rollback"
+        );
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
     fn rewind_and_replace_return_exact_ids_removed_by_their_transactions() {
         use serde_json::json;
 
