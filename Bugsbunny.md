@@ -1544,3 +1544,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - ASR Host را در Windows Installer به‌صورت Resource/sidecar نسخه‌بندی‌شده Bundle کنید و مسیر آن را از Tauri resource directory یا مسیر نصب معتبر resolve کنید؛ وابستگی به Repository Root حذف شود.
 - Workflow ویندوز باید ASR Host را با همان target/profile بسازد، وجود فایل را assert کند و محتوای Installer را برای حضور آن بررسی کند. اگر Build آن شکست خورد، Pipeline باید Fail شود؛ Warning همراه Exit Code صفر کافی نیست.
 - تست نصب واقعی روی ماشین/مسیر فاقد سورس Git: اجرای Local Voice باید ASR host را از مسیر نصب پیدا کند؛ هیچ متغیر محیطی دستی یا Repository checkout نباید لازم باشد.
+
+### BUG-066 — خروج عادی Workerها به‌عنوان Crash Evidence با Exit Code نامشخص ثبت می‌شود
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `rust/kira_host/src/chat.rs:351-359` — `ChatWorkerExitGuard::drop` برای خروج عادی و Panic هر دو `exit_code: None` ثبت می‌کند.
+- `rust/kira_host/src/device.rs:47-60` — `DeviceWorkerExitGuard` همین رفتار را دارد.
+- `rust/kira_voice_runtime/src/asr.rs` و `tts.rs` — Guardهای Worker مشابه.
+- `rust/kira_app/src/crash_evidence.rs:35-58` — `None` فقط «نامشخص» است و وضعیت Normal/Panic را مشخص نمی‌کند.
+- `rust/kira_host/src/chat_tools.rs:445-470` — این رکوردها به ابزار `kira_crash_evidence` ارائه می‌شوند.
+
+**Root Cause**
+- Guardها در Drop بدون بررسی `std::thread::panicking()`، برای هر پایان Thread یک `NativeWorkerExit` با `exit_code=None` ثبت می‌کنند.
+- همان رکورد برای پایان عادی Worker چت پس از اتمام صف و خروج ناشی از Panic استفاده می‌شود؛ بنابراین ابزار تشخیصی نمی‌تواند این دو را از هم تفکیک کند.
+
+**اثر**
+- هر پایان عادی Worker می‌تواند به‌صورت Crash/Worker Exit نامشخص در گزارش تشخیصی ظاهر شود؛ نرخ false-positive بالا می‌رود و شواهد واقعی Panic در میان رکوردهای عادی گم می‌شوند.
+- رکوردهای عادی به صف و فایل Crash Evidence فشار می‌آورند و ظرفیت محدود آن را زودتر مصرف می‌کنند.
+
+**اصلاح و پذیرش**
+- در Drop، پایان عادی را با `exit_code: Some(0)` یا رویداد lifecycle جدا ثبت کنید؛ Panic را با وضعیت صریح abnormal ثبت کنید.
+- بهتر است فقط Panic/abnormal exit وارد Crash Evidence شود و lifecycle عادی در Telemetry بماند.
+- تست برای Drop عادی و unwinding: Normal نباید به‌عنوان Crash گزارش شود؛ Panic باید با kind و status قابل تشخیص ثبت شود.
