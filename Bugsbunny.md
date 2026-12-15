@@ -1723,3 +1723,21 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Host Shutdown باید تا یک Grace Deadline محدود، پایان Workerها و خاتمهٔ Process Treeها را Drain کند؛ پس از Deadline، وضعیت باقی‌مانده باید قابل‌گزارش باشد و هیچ عملیات جدیدی پذیرفته نشود.
 - Kode Runها باید در چرخهٔ عمر Session/Runtime ثبت شوند یا Service-owned شوند؛ بستن Session و Shutdown باید دقیقاً همان Runهای متعلق را Cancel کند.
 - تست Integration: Kode در یک Process طولانی یا Approval wait قرار بگیرد، Host shutdown شود؛ Process باید در مهلت مشخص خاتمه یابد، هیچ write بعد از shutdown رخ ندهد و Registry خالی شود.
+
+### BUG-074 — دکمهٔ Stop در UI برای Kode پاسخ Object را با Boolean مقایسه می‌کند و توقف موفق را خطا نشان می‌دهد
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از قرارداد IPC**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:1485-1499` — تابع `cancel`
+- `rust/kira_host/src/identity.rs:344-367` — Handler فرمان `coding.stop`
+
+**Root Cause**
+- Host برای `coding.stop` یک Object با شکل `{ stopped: number, result: boolean }` برمی‌گرداند.
+- UI کل پاسخ را در متغیر `stopped` می‌گیرد و شرط `stopped !== true` را بررسی می‌کند؛ چون پاسخ همیشه Object است، حتی وقتی `result: true` و تعداد توقف‌ها مثبت است، UI خطای «Kode did not confirm an active operation» نشان می‌دهد.
+
+**اثر**
+- درخواست توقف Kode به Host می‌رسد و ممکن است واقعاً اجرا شود، اما UI موفقیت را تشخیص نمی‌دهد، پیام خطا نشان می‌دهد و وضعیت کاربر گمراه‌کننده می‌شود.
+
+**اصلاح و پذیرش**
+- قرارداد را با بررسی `stopped?.result === true` و `stopped?.stopped > 0` مصرف کنید؛ حالت صفر باید پیام مستقل «عملیات فعالی برای توقف وجود ندارد» داشته باشد.
+- تست UI با پاسخ‌های `{stopped: 1, result: true}`، `{stopped: 0, result: false}` و خطای IPC اضافه شود.
