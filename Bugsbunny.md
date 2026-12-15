@@ -1981,3 +1981,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - MCP child باید در Process Group/Windows Job Object با Kill-on-close اجرا شود و Shutdown تمام descendants را در Grace Deadline خاتمه دهد.
 - پس از خاتمهٔ Process Tree، Readerها باید EOF بگیرند و Join شوند؛ صرف Drop کردن JoinHandle معیار پاک‌سازی نیست.
 - تست Integration با MCP Server آزمایشی که Grandchild دارای stdout/stderr موروثی می‌سازد: پس از close هیچ descendant یا Reader Threadی باقی نماند.
+
+### BUG-087 — DNS Resolution خارج از Deadline و Cancellation در SafeFetcher اجرا می‌شود
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از مسیر فراخوانی**
+
+**مکان‌ها**
+- `rust/kira_research/src/fetch.rs:277-296` — Deadline کل Fetch پیش از Resolve ساخته می‌شود، اما بعد از Resolve بررسی می‌شود.
+- `rust/kira_research/src/resolver.rs:20-33, 54-89` — `SystemResolver::resolve` از `ToSocketAddrs` به‌صورت blocking استفاده می‌کند.
+
+**Root Cause**
+- `SafeFetcher::fetch` قبل از `check_destination`، Cancel و Deadline را بررسی می‌کند؛ اما `check_destination` در همان Thread وارد `resolver.resolve` می‌شود.
+- `SystemResolver` صراحتاً blocking و non-cancellable است و `ToSocketAddrs` هیچ Deadline یا Cancel Token دریافت نمی‌کند.
+- تا پایان Resolve، Fetcher نمی‌تواند Deadline را دوباره بررسی کند؛ بنابراین Total Timeout چهل‌ثانیه‌ای و Cancel ممکن است عملاً نادیده گرفته شوند.
+
+**اثر**
+- DNS کند یا معیوب می‌تواند Tool/Chat را فراتر از Deadline نگه دارد؛ Cancel کاربر نیز تا بازگشت Resolver اثر نمی‌کند.
+- در درخواست‌های هم‌زمان، Threadهای تحقیق می‌توانند به‌خاطر DNS معطل شوند و ظرفیت Workerها را مصرف کنند.
+
+**اصلاح و پذیرش**
+- Resolve باید از طریق Resolver قابل‌قطع/Deadline-aware یا Worker Pool محدود با مالکیت و Reaping انجام شود؛ صرف Spawn کردن Thread detached کافی نیست.
+- Deadline کلی باید زمان DNS، Connect، Redirect و Body را پوشش دهد و Cancel در انتظار Resolve نیز به‌موقع به caller برگردد.
+- تست Resolver مصنوعی مسدودشونده با ManualClock/Barrier: Cancel و Deadline باید در زمان محدود پاسخ دهند و Worker/Resolve باقی‌مانده بدون رشد نامحدود منابع مدیریت شود.
