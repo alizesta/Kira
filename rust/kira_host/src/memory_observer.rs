@@ -101,8 +101,9 @@ impl ChatStore for ObservingStore {
     }
 
     fn rewind_turn(&self, character: &str, conversation: &str, turn: &str) -> Result<Option<String>, String> {
-        let doomed = self.inner.rewind_message_ids(character, conversation, turn).unwrap_or_default();
-        let result = self.inner.rewind_turn(character, conversation, turn)?;
+        let (result, doomed) = self
+            .inner
+            .rewind_turn_with_deleted_ids(character, conversation, turn)?;
         self.invalidate(character, &doomed);
         Ok(result)
     }
@@ -122,10 +123,14 @@ impl ChatStore for ObservingStore {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
-        let doomed = self.inner.rewind_message_ids(character, conversation, turn).unwrap_or_default();
-        let (text, id) = self
-            .inner
-            .replace_turn(character, conversation, turn, new_text, new_turn_id, allow_empty)?;
+        let (text, id, doomed) = self.inner.replace_turn_with_deleted_ids(
+            character,
+            conversation,
+            turn,
+            new_text,
+            new_turn_id,
+            allow_empty,
+        )?;
         // Memory learned from the deleted messages must not outlive them (BUG-018).
         self.invalidate(character, &doomed);
         self.observe(character, id, "user", &text);
