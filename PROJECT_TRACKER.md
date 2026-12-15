@@ -1033,11 +1033,11 @@ Do not fill this section until OPT-040 passes.
 - **OPT-052 follow-up audit (2026-12-15):** corrected two conservative-identity edge cases found during source review: canonical URL normalization now strips only the default port for its matching scheme (not `:443` on HTTP or `:80` on HTTPS), and unlabeled publishers use the full hostname rather than an incomplete public-suffix heuristic that could collapse unrelated `*.co.in`/multi-tenant hosts. Google News suffix normalization is case-insensitive so publisher mirrors remain grouped. Added focused Rust regression tests. These tests are authored but have not been executed; OPT-052 remains `[~]` pending local Cargo tests and migration verification.
 
 ### 2026-12-15 — OPT-054 implementation (in progress)
-- Added an optional character-profile provider to the existing NewsService; the Host wires it to the canonical CharacterProfileHandle rather than creating a second profile store.
-- Each refresh resolves the requested character's own profile and projects bounded name, description, editorial notes, character prompt and traits into the authorship context. Profile read failures fall back to built-in character guidance and are reported in the refresh result.
-- Profile context is JSON-encoded, explicitly marked as untrusted style data, and prohibited from acting as news evidence or overriding safety rules.
-- Added Rust tests for bounded/injection-safe profile context, Kira/Ren profile isolation and safe fallback when profile reading fails.
-- **Verification pending:** Rust compilation and tests have not been executed in this environment. Keep OPT-054 [~] until the focused News/Host tests and full local build gate pass.
+- Added an optional character-profile provider to the existing NewsService; the Host reads from the canonical CharacterProfileHandle, with no duplicate profile store.
+- Each refresh resolves only the requested character's profile. The projection includes bounded name, description, editorial notes, character prompt, personality traits and allowlisted optional profile metadata for editorial preferences, preferred vocabulary, tone boundaries and subject exclusions.
+- Profile context is JSON-encoded and explicitly treated as untrusted style data, never evidence or executable instructions. Missing, invalid or unavailable profiles fall back to the character's built-in editorial guidance and are reported in refresh diagnostics.
+- The profile-reader mutex is released before invoking the reader. Tests cover Kira/Ren/Mika profile isolation, fallback behavior, bounded prompt size and untrusted-profile injection handling.
+- **Verification pending:** Rust compilation and tests have not been executed in this environment. Keep OPT-054 [~] until focused News/Host tests and the full local build gate pass.
 
 ### 2026-12-15 — OPT-053 implementation
 - Added deterministic pre-generation ranking in `kira_news::ranking`. Each pending candidate receives bounded, inspectable components for character/topic fit, publication freshness, curated publisher reliability, distinct-publisher corroboration, materiality and update status.
@@ -1048,10 +1048,12 @@ Do not fill this section until OPT-040 passes.
 - **Verification pending:** Cargo/rustc are unavailable here. Rust compilation and ranking tests have not executed. Keep OPT-053 `[~]` until the local Rust workspace tests pass.
 
 ### 2026-12-15 — OPT-057 implementation (in progress)
-- Started the independent collection/fetch workstream without editing the ranking, story-store or editorial-prompt files used by OPT-053.
-- Initial scope: cap concurrent network fetches globally across Kira/Ren/Mika, apply a total per-feed deadline across redirects, and retry only transient transport/server failures with bounded jittered backoff. Permanent HTTP errors, policy denials and parse failures must not be retried.
-- Conditional ETag/Last-Modified caching, cancellation/shutdown integration and before/after target-runtime measurements remain required before OPT-057 can pass acceptance.
-- **Verification pending:** Rust toolchain is not available in this execution environment; do not mark complete until focused and workspace tests run.
+- Added a global six-request fetch semaphore across Kira/Ren/Mika while retaining the existing bounded per-character worker queues and duplicate-refresh guard.
+- Feed retrieval now has one deadline across redirects, bounded connect/read waits, and one retry with source-keyed jitter only for transient transport failures and HTTP 408/425/429/5xx. Policy denials, permanent HTTP errors and parse failures are not retried.
+- Added a bounded in-memory cache (32 entries / 8 MB) that sends ETag and Last-Modified validators only when supplied by the source. 304 responses reuse the cached body; validator data from redirected origins is not cached or forwarded across hosts.
+- Added collection cancellation tokens. Cancellation stops queued work and retries, propagates through NewsService into the model gateway's cancellation flag, and is exposed as the optional cancel=true payload on news.refresh. The worker remains tracked and cleans up its refreshing/cancellation state.
+- Added tests for global concurrency bounds, transient-only retries, jitter bounds, validator-backed cache behavior, conditional 304 requests, pre-cancelled collection and end-to-end background refresh cancellation.
+- **Verification pending:** no Rust toolchain is available in this execution environment. Before completion, run focused News/IPC/Host tests and full workspace checks, then record before/after throughput and model-contention measurements on the target runtime.
 
 ## Phase 10 — News Intelligence and AIWU editorial quality (OPT-051–OPT-059)
 
