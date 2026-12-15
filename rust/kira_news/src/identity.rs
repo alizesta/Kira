@@ -68,6 +68,9 @@ pub fn publisher_key(label: &str, url: &str) -> String {
     let normalized_label = normalize_story_title(
         label.trim().strip_suffix(" (Google News)").unwrap_or(label)
     );
+    // Multiple accounts/subreddits on one platform are not independent publishers.
+    if normalized_label.starts_with("reddit ") { return "platform:reddit".into(); }
+    if normalized_label.starts_with("x ") { return "platform:x".into(); }
     if !normalized_label.is_empty() {
         return format!("publisher:{normalized_label}");
     }
@@ -130,5 +133,11 @@ mod tests {
         assert_eq!(independent_publisher_count([
             ("Reuters","https://reuters.com/a"),("AP","https://apnews.com/b"),("Mirror","https://mirror.co.uk/c")
         ]), 3);
+        assert_eq!(independent_publisher_count([
+            ("Reddit Games","https://reddit.com/r/games/a"),
+            ("Reddit PCGaming","https://reddit.com/r/pcgaming/b"),
+            ("X @Wario64","https://x.com/Wario64/status/1"),
+            ("X @tomwarren","https://x.com/tomwarren/status/2")
+        ]), 2);
     }
 }
