@@ -173,3 +173,12 @@ test("news source links reject credential-bearing URLs and bound source timestam
   assert.equal(metadata.sources[1].url, "https://publisher.example/story");
   assert.equal(metadata.sources[1].publishedAt.length, 80);
 });
+
+
+test("news metadata rejects oversized external source URLs", () => {
+  const metadata = getNewsMetadata({
+    sources: [{ source_label: "Oversized", url: "https://publisher.example/" + "a".repeat(4096) }]
+  });
+  assert.equal(metadata.sources.length, 1);
+  assert.equal(metadata.sources[0].url, "");
+});
