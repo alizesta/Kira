@@ -117,10 +117,18 @@ impl ChatQueues {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Frame {
-    /// `received` is the number of response bytes buffered so far (not the text itself): sending
-    /// the whole accumulated text with every chunk made streaming cost quadratic.
-    Chunk { chunk: String, received: usize },
-    Final { content: String, status: Status },
+    /// Only the newly accepted UTF-8 fragment is carried; `received` is cumulative buffered bytes.
+    /// Per-event and per-response caps keep a single provider chunk from creating a huge IPC event.
+    Chunk {
+        chunk: String,
+        received: usize,
+        truncated: bool,
+    },
+    Final {
+        content: String,
+        status: Status,
+        truncated: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -130,13 +138,23 @@ pub enum Status {
     Cancelled,
 }
 
-/// Hard cap on the streamed text buffered per request. Chunks past the cap are still forwarded to
-/// the UI, but not kept; the provider's final text is authoritative when it is non-empty.
+/// Hard cap on the streamed text retained or delivered for one response.
 pub const MAX_STREAMED_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// A single event never carries more than 64 KiB of UTF-8 text.
+pub const MAX_STREAM_CHUNK_BYTES: usize = 64 * 1024;
+
+fn utf8_prefix(value: &str, byte_limit: usize) -> &str {
+    let mut end = value.len().min(byte_limit);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
 
 struct Live {
     session: String,
     buffer: String,
+    truncated: bool,
 }
 
 /// Aggregates streamed chunks; a terminal removes the request so late chunks and duplicate
@@ -173,6 +191,7 @@ impl ResponseTracker {
             Live {
                 session: session.into(),
                 buffer: String::new(),
+                truncated: false,
             },
         );
         true
@@ -183,12 +202,16 @@ impl ResponseTracker {
             .live
             .get_mut(request_id)
             .filter(|l| l.session == session)?;
-        if l.buffer.len().saturating_add(chunk.len()) <= MAX_STREAMED_RESPONSE_BYTES {
-            l.buffer.push_str(chunk);
-        }
+        let event_chunk = utf8_prefix(chunk, MAX_STREAM_CHUNK_BYTES);
+        let remaining = MAX_STREAMED_RESPONSE_BYTES.saturating_sub(l.buffer.len());
+        let accepted = utf8_prefix(event_chunk, remaining);
+        let truncated = accepted.len() < chunk.len();
+        l.buffer.push_str(accepted);
+        l.truncated |= truncated;
         Some(Frame::Chunk {
-            chunk: chunk.into(),
+            chunk: accepted.to_owned(),
             received: l.buffer.len(),
+            truncated: l.truncated,
         })
     }
 
@@ -217,20 +240,26 @@ impl ResponseTracker {
                 }
             }
         }
-        let streamed = l.buffer;
-        let content = if text.is_empty() {
-            streamed
+        let (content, truncated) = if text.is_empty() {
+            (l.buffer, l.truncated)
         } else {
-            text.to_string()
+            let content = utf8_prefix(text, MAX_STREAMED_RESPONSE_BYTES);
+            (content.to_owned(), content.len() < text.len())
         };
-        Some(Frame::Final { content, status })
+        Some(Frame::Final {
+            content,
+            status,
+            truncated,
+        })
     }
 }
 
 
 #[cfg(test)]
 mod response_tracker_tests {
-    use super::{Frame, ResponseTracker, Status};
+    use super::{
+        Frame, ResponseTracker, Status, MAX_STREAM_CHUNK_BYTES, MAX_STREAMED_RESPONSE_BYTES,
+    };
 
     #[test]
     fn response_tracker_emits_one_terminal_and_ignores_late_chunks() {
@@ -266,17 +295,54 @@ mod response_tracker_tests {
         let big = "x".repeat(super::MAX_STREAMED_RESPONSE_BYTES);
         assert_eq!(
             tracker.chunk("req-1", "session-1", &big),
-            Some(Frame::Chunk { chunk: big.clone(), received: super::MAX_STREAMED_RESPONSE_BYTES })
+            Some(Frame::Chunk {
+                chunk: big[..MAX_STREAM_CHUNK_BYTES].to_owned(),
+                received: MAX_STREAM_CHUNK_BYTES,
+                truncated: true,
+            })
         );
         // Over the cap: still forwarded, not buffered.
         assert_eq!(
             tracker.chunk("req-1", "session-1", "y"),
-            Some(Frame::Chunk { chunk: "y".into(), received: super::MAX_STREAMED_RESPONSE_BYTES })
+            Some(Frame::Chunk {
+                chunk: String::new(),
+                received: MAX_STREAM_CHUNK_BYTES,
+                truncated: true,
+            })
         );
         assert_eq!(
             tracker.finish("req-1", "session-1", Status::Completed, "final"),
-            Some(Frame::Final { content: "final".into(), status: Status::Completed })
+            Some(Frame::Final {
+                content: "final".into(),
+                status: Status::Completed,
+                truncated: false,
+            })
         );
+    }
+
+    #[test]
+    fn response_and_event_payloads_are_bounded_at_utf8_boundaries() {
+        let mut tracker = ResponseTracker::default();
+        assert!(tracker.begin("req-bounded", "session-1"));
+        let oversized = format!("{}🧠", "a".repeat(MAX_STREAM_CHUNK_BYTES));
+        let frame = tracker.chunk("req-bounded", "session-1", &oversized).unwrap();
+        let Frame::Chunk { chunk, received, truncated } = frame else {
+            panic!("expected a chunk frame");
+        };
+        assert!(chunk.len() <= MAX_STREAM_CHUNK_BYTES);
+        assert!(chunk.is_char_boundary(chunk.len()));
+        assert_eq!(received, chunk.len());
+        assert!(truncated);
+
+        let final_text = "z".repeat(MAX_STREAMED_RESPONSE_BYTES + 17);
+        let Frame::Final { content, truncated, .. } = tracker
+            .finish("req-bounded", "session-1", Status::Completed, &final_text)
+            .unwrap()
+        else {
+            panic!("expected a final frame");
+        };
+        assert_eq!(content.len(), MAX_STREAMED_RESPONSE_BYTES);
+        assert!(truncated);
     }
 
     #[test]
