@@ -533,8 +533,20 @@ mod bounded_fetch_tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind benchmark feed");
         let address = listener.local_addr().expect("benchmark feed address");
+        listener.set_nonblocking(true).expect("nonblocking benchmark listener");
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept benchmark request");
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(connection) => break connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("benchmark fetch did not connect: {error}"),
+                }
+            };
             let mut request = [0u8; 2048];
             let _ = stream.read(&mut request);
             std::thread::sleep(Duration::from_millis(100));
