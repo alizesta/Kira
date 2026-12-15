@@ -288,6 +288,7 @@ impl Workspace {
             return Err(WsError::TooLarge);
         }
         let p = self.resolve(rel)?;
+        let parent = p.parent().ok_or(WsError::Escape)?;
         // Create missing directories one by one while pinning each validated ancestor.
         // This closes the pre-write gap before the previous guard was acquired.
         let _parent_guard = ensure_parent_directories(&self.root, Path::new(rel))?;
@@ -366,6 +367,8 @@ impl Workspace {
     pub fn delete(&self, rel: &str) -> Result<(), WsError> {
         let p = self.resolve(rel)?;
         let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
+        // Revalidate after the parent chain is pinned, closing the check-to-use window.
+        self.resolve(rel)?;
         if p == self.root {
             return Err(WsError::Escape);
         }
