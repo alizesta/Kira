@@ -1,7 +1,7 @@
 //! One refresh cycle per character: collect feeds, keep the evidence, let the character model
 //! author posts, publish only model-authored posts bound to real sources. A failed editorial
 //! pass leaves the raw items hidden and retryable; raw source text is never published.
-use crate::collect::{collect_character_detailed, collect_character_detailed_cancellable, CancellationToken};
+use crate::collect::{collect_character_detailed_cancellable, CancellationToken};
 use crate::fetch::Guard;
 use crate::posts::{build_prompts, parse_posts, prepare_posts};
 use crate::store::{NewsStore, Post, CHARACTERS};
