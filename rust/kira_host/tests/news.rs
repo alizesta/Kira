@@ -74,6 +74,12 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
     }
     assert_eq!(posts[0]["title"], "سلام", "{posts}");
     assert_eq!(posts[0]["url"], "https://a.example/1");
+    assert_eq!(posts[0]["confidence"], "reported");
+    assert_eq!(posts[0]["sentiment"], "neutral");
+    assert_eq!(posts[0]["update_state"], "new");
+    assert_eq!(posts[0]["corroboration_count"], 1);
+    assert_eq!(posts[0]["sources"][0]["url"], "https://a.example/1");
+    assert!(posts[0]["updated_at"].as_f64().unwrap_or(0.0) > 0.0);
     h.close();
     rt.shutdown();
 }
