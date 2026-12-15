@@ -9,7 +9,6 @@ use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{compiler_fence, Ordering};
 
 /// Keys that widen what Kira may do or reach. They change only with a one-shot approval
 /// recorded through `grant`; there is no permissive default.
@@ -79,26 +78,20 @@ impl SettingsAuthorizer for HostSettingsAuthorizer {
     }
 }
 
-/// Owns the incoming plaintext buffer and clears it on every exit path.
-struct SecretInput(Vec<u8>);
+/// Owns the incoming plaintext buffer and zeroizes it on every exit path. No Debug/Clone.
+struct SecretInput(zeroize::Zeroizing<Vec<u8>>);
 
 impl SecretInput {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self(zeroize::Zeroizing::new(bytes))
+    }
+
     fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
     fn len(&self) -> usize {
         self.0.len()
-    }
-}
-
-impl Drop for SecretInput {
-    fn drop(&mut self) {
-        for byte in &mut self.0 {
-            // Volatile writes prevent the compiler from eliding the clear.
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
-        compiler_fence(Ordering::SeqCst);
     }
 }
 
@@ -176,7 +169,7 @@ where
             let provider = s(r, "provider_id")
                 .filter(|p| !p.is_empty())
                 .map(String::from);
-            let value = SecretInput(s(r, "value").unwrap_or_default().as_bytes().to_vec());
+            let value = SecretInput::new(s(r, "value").unwrap_or_default().as_bytes().to_vec());
             if value.len() > MAX_SECRET_LEN {
                 return Err(map(SettingsError::SecretTooLong));
             }

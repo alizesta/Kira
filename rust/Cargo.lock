@@ -1056,6 +1056,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
+ "zeroize",
  "zip",
 ]
 
@@ -1141,6 +1142,7 @@ dependencies = [
  "tempfile",
  "ureq 2.12.1",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

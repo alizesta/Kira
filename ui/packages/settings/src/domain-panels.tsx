@@ -5,6 +5,7 @@ import {
 import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
+import { secretTooLong } from "./secret-limits.js";
 
 type Dict = Record<string, unknown>;
 
@@ -485,6 +486,10 @@ function ConnectionsPanel({
     if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
     const newApiKey = draft.apiKey.trim();
     if (Object.keys(changes).length === 0 && !newApiKey) return;
+    if (secretTooLong(newApiKey)) {
+      setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
+      return;
+    }
     let metadataSaved = false;
     let credentialSaved = !newApiKey;
     setBusy(true);
@@ -546,6 +551,10 @@ function ConnectionsPanel({
     const baseUrl = providerCreate.baseUrl.trim();
     if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
       setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
+      return;
+    }
+    if (!providerCreate.local && secretTooLong(providerCreate.apiKey)) {
+      setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
       return;
     }
     setBusy(true);

@@ -152,6 +152,20 @@ fn protected_keys_need_a_grant_and_secrets_never_use_set() {
 }
 
 #[test]
+fn secret_limit_is_enforced_in_bytes_at_the_host_boundary() {
+    let r = rig();
+    // 1281 two-byte characters: under the schema's character cap, over the 2560-byte vault limit
+    let over = format!("canary-{}", "\u{e9}".repeat(1281));
+    let w = call(&r, "settings.set_secret", json!({"secret_key": "tavily_api_key", "value": over}), None);
+    assert_eq!(w["ok"], json!(false), "{w}");
+    assert!(!w.to_string().contains("canary"), "error must not echo the value: {w}");
+    // control characters are rejected without echo as well
+    let c = call(&r, "settings.set_secret", json!({"secret_key": "tavily_api_key", "value": "canary\u{7}x"}), None);
+    assert_eq!(c["ok"], json!(false), "{c}");
+    assert!(!c.to_string().contains("canary"), "{c}");
+}
+
+#[test]
 fn character_scoped_values_follow_the_request_scope() {
     let r = rig();
     let cat = call(&r, "settings.catalog", json!({}), None);

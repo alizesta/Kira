@@ -439,27 +439,29 @@ pub enum SecretState {
     Unreadable,
 }
 
-#[derive(Debug)]
+/// Decrypted secret bytes. Zeroized on drop; Debug is redacted; deliberately not Clone.
 pub struct SecretMaterial {
-    bytes: Vec<u8>,
+    bytes: zeroize::Zeroizing<Vec<u8>>,
 }
 
 impl SecretMaterial {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
+        Self { bytes: zeroize::Zeroizing::new(bytes) }
     }
 
     pub fn expose_to_provider(&self) -> &[u8] {
         &self.bytes
     }
+
+    /// Clears the buffer immediately (also happens on drop).
+    pub fn clear(&mut self) {
+        zeroize::Zeroize::zeroize(&mut *self.bytes);
+    }
 }
 
-impl Drop for SecretMaterial {
-    fn drop(&mut self) {
-        for byte in &mut self.bytes {
-            // Prevent the compiler from optimizing the clearing write away.
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
+impl std::fmt::Debug for SecretMaterial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretMaterial([REDACTED])")
     }
 }
 
@@ -3249,7 +3251,7 @@ mod tests {
 
 #[cfg(test)]
 mod secret_normalization_tests {
-    use super::{normalize_secret, SettingsError, MAX_SECRET_LEN};
+    use super::{normalize_secret, SecretMaterial, SettingsError, MAX_SECRET_LEN};
 
     #[test]
     fn strips_bom_and_permitted_surrounding_ascii_whitespace() {
@@ -3281,5 +3283,32 @@ mod secret_normalization_tests {
             normalize_secret(over_limit.as_bytes()),
             Err(SettingsError::SecretTooLong)
         );
+    }
+
+    #[test]
+    fn secret_material_debug_is_redacted_and_clear_zeroizes() {
+        let mut material = SecretMaterial::new(b"canary-secret".to_vec());
+        assert!(!format!("{material:?}").contains("canary"));
+        material.clear();
+        // zeroize wipes the whole allocation and truncates the Vec: no readable bytes remain
+        assert!(material.expose_to_provider().is_empty());
+    }
+
+    #[test]
+    fn validation_errors_never_echo_secret_bytes() {
+        let control = normalize_secret("canary\u{7}-secret".as_bytes()).expect_err("control character");
+        let long = normalize_secret("canary".repeat(500).as_bytes()).expect_err("too long");
+        for error in [control, long] {
+            let shown = format!("{error} {error:?}");
+            assert!(!shown.contains("canary"), "{shown}");
+        }
+    }
+
+    #[test]
+    fn multibyte_secret_is_limited_by_bytes_not_characters() {
+        let two_byte = "é".repeat(1280); // 1280 chars, exactly 2560 bytes
+        assert!(normalize_secret(two_byte.as_bytes()).is_ok());
+        let over = "é".repeat(1281); // 1281 chars, 2562 bytes
+        assert_eq!(normalize_secret(over.as_bytes()).err(), Some(SettingsError::SecretTooLong));
     }
 }
