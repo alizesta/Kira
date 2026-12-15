@@ -623,7 +623,7 @@ impl ConsoleLog {
         self.record(level, &format!("{command} failed: {code}"));
     }
 
-    fn snapshot(&self, limit: usize, query: &str, level: &str) -> Vec<Value> {
+    pub(crate) fn snapshot(&self, limit: usize, query: &str, level: &str) -> Vec<Value> {
         let rank = |l: &str| {
             ["debug", "info", "warning", "error", "critical", "fatal"]
                 .iter()
