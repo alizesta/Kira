@@ -1860,3 +1860,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پیش از await، هویت Character/Conversation و یک generation مشخص ثبت شود؛ پس از پاسخ و در finally، فقط اگر هر سه هنوز با state فعال برابرند، messages/hasMore/loading/error تغییر کنند.
 - هنگام تعویض گفتگو، درخواست قبلی با AbortController یا generation invalidation بی‌اثر شود.
 - تست UI با دو درخواست کنترل‌شده: درخواست صفحهٔ قدیمی A دیرتر از بارگذاری گفتگوی B برگردد؛ هیچ پیام، خطا یا pagination state متعلق به A نباید در B اعمال شود.
+
+### BUG-081 — بارگذاری اولیهٔ Messages بدون Generation Guard می‌تواند پاسخ گفتگوی قبلی را روی گفتگوی جدید بنویسد
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از مسیر state update پس از await**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:533-562` — `loadMessages`
+- `ui/src/chat/ChatWorkspace.jsx:590-602` — `loadConversations` بلافاصله پس از تغییر Conversation، بارگذاری را await می‌کند.
+- `ui/src/chat/ChatWorkspace.jsx:608-680` — `loadWorkspace` نیز چند درخواست متوالی و بارگذاری Transcript دارد.
+
+**Root Cause**
+- `loadMessages(characterId, conversationId)` بعد از `await call("chat.get_messages", ...)` بدون بررسی فعال‌بودن همان Character/Conversation، `setMessages`, `setHasMoreMessages` و `setLoadingOlderMessages` را اجرا می‌کند.
+- اگر بارگذاری A دیرتر از بارگذاری B تمام شود، پاسخ A می‌تواند Transcript گفتگوی B را جایگزین کند؛ حتی شاخهٔ ورودی خالی نیز می‌تواند state گفتگوی جدید را پاک کند.
+- در همان فایل، `refreshActiveConversation` از `streamGenerationRef` استفاده می‌کند، اما `loadMessages` چنین محافظی ندارد.
+
+**اثر**
+- تاریخچهٔ دو گفتگو در UI جابه‌جا یا مخلوط می‌شود و ممکن است محتوای Character/Conversation قبلی در پنجرهٔ فعلی نمایش داده شود.
+
+**اصلاح و پذیرش**
+- یک Conversation Load Generation مرکزی اضافه شود؛ هر تعویض Character/Conversation نسل را افزایش دهد و تمام نتایج load فقط در صورت تطبیق generation و هر دو شناسه مجاز به تغییر state باشند.
+- همین Guard باید برای success، empty result، error و finally اعمال شود تا درخواست stale نتواند loading/error/pagination state را نیز تغییر دهد.
+- تست کنترل‌شدهٔ دو بارگذاری هم‌زمان A و B با ترتیب پاسخ معکوس؛ فقط Transcript و وضعیت B باید در UI باقی بماند.
