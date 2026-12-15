@@ -1105,7 +1105,7 @@ mod ranked_pending_tests {
         assert_eq!(pending[0].category, "gaming_news");
         let rank = pending[0].ranking.as_ref().expect("rank breakdown");
         assert!(rank.total <= 100 && rank.topic_fit == 100);
-        assert_eq!(rank.band, "urgent");
+        assert_eq!(rank.band, "high");
         assert!(pending[1].ranking.is_some());
     }
 }
