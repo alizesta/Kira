@@ -106,6 +106,20 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                 .status(c)
                 .map_err(|error| fail("news_unavailable", &error))?;
             let refresh_errors = list.last_report(c).map(|report| report.errors).unwrap_or_default();
+            let source_health = list.store().source_health(c)
+                .map_err(|error| fail("news_unavailable", &error))?;
+            let character_health = list.store().character_health(c, now(), 6.0 * 3600.0)
+                .map_err(|error| fail("news_unavailable", &error))?;
+            let source_health: Vec<Value> = source_health.into_iter().map(|source| json!({
+                "source_key": source.source_key,
+                "source_label": source.source_label,
+                "status": source.status,
+                "last_attempt_at": source.last_attempt_at,
+                "last_success_at": source.last_success_at,
+                "item_count": source.item_count,
+                "duration_ms": source.duration_ms,
+                "error_code": source.error_code
+            })).collect();
             Ok(json!({
                 "posts": posts,
                 "offset": offset,
@@ -115,7 +129,18 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                 "last_refresh_at": last_refresh_at,
                 "last_refresh_posts": last_refresh_posts,
                 "last_refresh_error": last_refresh_error,
-                "refresh_errors": refresh_errors
+                "refresh_errors": refresh_errors,
+                "source_health": source_health,
+                "character_health": {
+                    "status": character_health.status,
+                    "source_count": character_health.source_count,
+                    "healthy_sources": character_health.healthy_sources,
+                    "empty_sources": character_health.empty_sources,
+                    "failed_sources": character_health.failed_sources,
+                    "stale_sources": character_health.stale_sources,
+                    "last_attempt_at": character_health.last_attempt_at,
+                    "oldest_last_success_at": character_health.oldest_last_success_at
+                }
             }))
         }),
     )?;
