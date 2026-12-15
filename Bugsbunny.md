@@ -1741,3 +1741,39 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - قرارداد را با بررسی `stopped?.result === true` و `stopped?.stopped > 0` مصرف کنید؛ حالت صفر باید پیام مستقل «عملیات فعالی برای توقف وجود ندارد» داشته باشد.
 - تست UI با پاسخ‌های `{stopped: 1, result: true}`، `{stopped: 0, result: false}` و خطای IPC اضافه شود.
+
+### BUG-075 — Rename و Pin گفتگو در UI به‌خاطر مقایسهٔ Object پاسخ با Boolean همیشه شکست‌خورده اعلام می‌شوند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از قرارداد IPC**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:1506-1544` — `updateConversationTitle` و `toggleConversationPin`
+- `rust/kira_host/src/history.rs:76-101` — `chat.update_conversation`
+
+**Root Cause**
+- Host پس از ذخیرهٔ موفق عنوان یا Pin، Object به شکل `{conversation_id: ...}` برمی‌گرداند.
+- هر دو Handler در UI پاسخ را با `updated !== true` مقایسه می‌کنند؛ در نتیجه پاسخ Object موفق نیز رد می‌شود.
+
+**اثر**
+- Rename و Pin در دیتابیس اعمال می‌شوند اما UI خطا نشان می‌دهد و state محلی را به‌روزرسانی نمی‌کند؛ ممکن است کاربر Retry کند و تصور کند عملیات ذخیره نشده است.
+
+**اصلاح و پذیرش**
+- UI باید قرارداد واقعی را بررسی کند: وجود `conversation_id` مطابق شناسهٔ درخواستی و در صورت نیاز فیلد موفقیت صریح.
+- تست برای Rename و Pin: پاسخ Object موفق باید بدون خطا state محلی را به‌روزرسانی کند؛ پاسخ خطا نباید state را تغییر دهد.
+
+### BUG-076 — کپی Transcript گفتگو در UI با قرارداد خروجی Host ناسازگار است
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از قرارداد IPC**
+
+**مکان‌ها**
+- `ui/src/chat/ChatWorkspace.jsx:1544-1573` — `shareConversation`
+- `rust/kira_host/src/history.rs:102-125` — `chat.export_transcript`
+
+**Root Cause**
+- Host خروجی را به شکل `{conversation_id, message_count, total_messages, truncated, transcript}` برمی‌گرداند؛ متن کامل/محدودشده در فیلد `transcript` است.
+- UI به‌جای مصرف `transcript`، وجود آرایهٔ `exported.messages` را الزامی می‌کند و سپس روی آن حلقه می‌زند.
+
+**اثر**
+- قابلیت «کپی متن گفتگو» همیشه خطا می‌دهد، حتی وقتی Host با موفقیت Transcript را Export کرده است.
+
+**اصلاح و پذیرش**
+- UI باید فیلد `transcript` را مستقیماً Copy کند و وضعیت `truncated` را نیز به کاربر اطلاع دهد؛ یا قرارداد IPC به‌صورت هماهنگ به آرایهٔ پیام‌ها تغییر کند.
+- تست با Transcript کامل و truncated اضافه شود.
