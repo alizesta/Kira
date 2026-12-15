@@ -43,11 +43,14 @@ fn source_reliability(character: &str, category: &str, item: &NewItem) -> u8 {
     }) { return 95; }
     let trusted: &[&str] = match character {
         "kira" => &["ign", "pc gamer", "gamespot", "eurogamer", "kotaku", "polygon", "rock paper shotgun"],
-        "ren" => &["reuters", "associated press", "ap", "bloomberg", "financial times", "irna", "isna", "mehr", "tasnim"],
+        "ren" => &["reuters", "associated press", "bloomberg", "financial times", "irna", "isna", "mehr", "tasnim"],
         "mika" => &["who", "world health organization", "cdc", "nhs", "isna", "irna", "mehr", "سلامت نیوز", "بهداشت نیوز"],
         _ => &[],
     };
-    if labels.iter().any(|label| trusted.iter().any(|name| !name.is_empty() && label.contains(*name))) {
+    if labels.iter().any(|label| {
+        let publisher = label.strip_suffix(" (google news)").unwrap_or(label).trim();
+        trusted.iter().any(|name| !name.is_empty() && publisher == *name)
+    }) {
         82
     } else if labels.iter().all(|label| label.is_empty()) { 35 } else { 55 }
 }
