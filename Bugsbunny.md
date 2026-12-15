@@ -1990,6 +1990,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **مکان‌ها**
 - `rust/kira_research/src/fetch.rs:277-296` — Deadline کل Fetch پیش از Resolve ساخته می‌شود، اما بعد از Resolve بررسی می‌شود.
 - `rust/kira_research/src/resolver.rs:20-33, 54-89` — `SystemResolver::resolve` از `ToSocketAddrs` به‌صورت blocking استفاده می‌کند.
+- `rust/kira_providers/src/common.rs:115-157` — `guarded_agent` نیز در هر ساخت Agent، برای Host غیر literal از `ToSocketAddrs` استفاده می‌کند؛ این DNS lookup هم Cancel/Deadline ندارد و پیش از شروع Stream انجام می‌شود.
 
 **Root Cause**
 - `SafeFetcher::fetch` قبل از `check_destination`، Cancel و Deadline را بررسی می‌کند؛ اما `check_destination` در همان Thread وارد `resolver.resolve` می‌شود.
