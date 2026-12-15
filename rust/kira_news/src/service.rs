@@ -275,10 +275,20 @@ impl NewsService {
         user: &str,
         cancellation: &AtomicBool,
     ) -> Result<Vec<serde_json::Value>, String> {
-        let _one_at_a_time = self.generation.lock().map_err(|_| "busy".to_owned())?;
-        if cancellation.load(Ordering::Acquire) {
-            return Err("cancelled".to_owned());
-        }
+        let _one_at_a_time = loop {
+            if cancellation.load(Ordering::Acquire) {
+                return Err("cancelled".to_owned());
+            }
+            match self.generation.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err("busy".to_owned());
+                }
+            }
+        };
         let first = self.generator.generate(c, system, user, cancellation)?;
         match parse_posts(&first) {
             Ok(p) => Ok(p),
