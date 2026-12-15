@@ -124,16 +124,23 @@ pub fn fetch(
     if guard.offline {
         return Err("offline".into());
     }
-    let agent = ureq::AgentBuilder::new()
-        .resolver(FilteredResolver(guard))
-        .try_proxy_from_env(false)
-        .redirects(0)
-        .timeout_connect(Duration::from_secs(5))
-        .timeout_read(timeout)
-        .user_agent("Mozilla/5.0 (compatible; KiraNews/1.0)")
-        .build();
+    // One deadline covers the initial request and every redirect; redirects cannot
+    // multiply the caller's timeout into several full-length network waits.
+    let deadline = std::time::Instant::now() + timeout;
     let mut current = url.to_owned();
     for _ in 0..=2 {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("timeout".into());
+        }
+        let agent = ureq::AgentBuilder::new()
+            .resolver(FilteredResolver(guard))
+            .try_proxy_from_env(false)
+            .redirects(0)
+            .timeout_connect(remaining.min(Duration::from_secs(5)))
+            .timeout_read(remaining)
+            .user_agent("Mozilla/5.0 (compatible; KiraNews/1.0)")
+            .build();
         let lower = current.to_lowercase();
         if !(lower.starts_with("https://") || lower.starts_with("http://")) {
             return Err("unsupported_scheme".into());
