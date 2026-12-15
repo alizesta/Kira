@@ -46,11 +46,8 @@ jobs:
           workspaces: |
             ui/src-tauri -> target
 
-      # Repository-wide formatting debt predates this change. Keep the report visible but
-      # do not block focused security/build verification or reformat unrelated owner work.
-      - name: Check Rust formatting (advisory baseline)
-        continue-on-error: true
-        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - name: Check Workspace Rust formatting
+        run: rustfmt --check --edition 2021 rust/kira_kode/src/workspace.rs
 
       - name: Run focused Rust security and storage tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-providers -p kira-app -p kira-host -p kira-kode
