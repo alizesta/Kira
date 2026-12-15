@@ -174,6 +174,24 @@ mod tests {
     }
 
     #[test]
+    fn social_accounts_on_one_platform_do_not_inflate_corroboration() {
+        let now = 1_800_000_000.0;
+        let mut candidate = item("gaming_news", "Major game update", "2027-01-15T07:00:00Z", "IGN");
+        candidate.supporting_sources = vec![
+            SourceEvidence {
+                url: "https://reddit.com/r/games/1".into(), source_label: "Reddit Games".into(),
+                publisher_key: "platform:reddit".into(), published_at: "2027-01-15T07:00:00Z".into()
+            },
+            SourceEvidence {
+                url: "https://reddit.com/r/pcgaming/2".into(), source_label: "Reddit PCGaming".into(),
+                publisher_key: "platform:reddit".into(), published_at: "2027-01-15T07:05:00Z".into()
+            },
+        ];
+        let ranked = rank_candidates("kira", vec![candidate], now);
+        assert_eq!(ranked[0].ranking.as_ref().unwrap().corroboration, 35);
+    }
+
+    #[test]
     fn ranking_is_deterministic_and_components_are_bounded() {
         let now = 1_800_000_000.0;
         let items = vec![
