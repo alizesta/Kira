@@ -166,7 +166,7 @@ body,
 .kira-app .kira-sheet,
 .kira-app .kira-sheet__body {
   min-width: 0;
-  overflow-x: hidden !important;
+  overflow-x: clip !important;
 }
 
 /* The old 360px root minimum forced a horizontal viewport scroll in narrow
