@@ -61,7 +61,7 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceEvidence {
     pub url: String,
     pub source_label: String,
