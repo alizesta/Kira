@@ -260,11 +260,11 @@ export default function AIWUPage() {
         <p>{fa ? "فید ذخیره‌شده و مستقل هر شخصیت؛ بدون محتوای ساختگی یا مکان‌یابی خودکار." : "A separate saved feed for each character, with no fabricated content or automatic geolocation."}</p>
       </div>
       <div className="kira-aiwu-toolbar">
-        <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || !characterOptions.length} onChange={setCharacterId} />
-        <GlassButton tone="accent" disabled={loading || refreshing || !characterId} onClick={() => void refreshFeed()}>
+        <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || loadingMorePosts || !characterOptions.length} onChange={setCharacterId} />
+        <GlassButton tone="accent" disabled={loading || loadingMorePosts || refreshing || !characterId} onClick={() => void refreshFeed()}>
           <Icon name="refresh" size={16} /> {refreshing ? (fa ? "در حال شروع…" : "Starting…") : (fa ? "به‌روزرسانی خبرها" : "Refresh news")}
         </GlassButton>
-        <GlassButton tone="neutral" disabled={loading || refreshing || !characterId} onClick={() => void reloadSavedFeed()}>
+        <GlassButton tone="neutral" disabled={loading || loadingMorePosts || refreshing || !characterId} onClick={() => void reloadSavedFeed()}>
           <Icon name="refresh" size={16} /> {fa ? "بازخوانی ذخیره‌ها" : "Reload saved feed"}
         </GlassButton>
       </div>
