@@ -28,6 +28,14 @@ export function getNewsSentiment(post) {
  * Normalize the structured ingestion diagnostics returned by news.list.
  * Never trust arbitrary status strings or expose source URLs in the presentation model.
  */
+function safeNewsErrorCode(value) {
+  const raw = String(value || "").trim().slice(0, 80);
+  if (!raw) return "";
+  return /^(?:http_\\d{3}|timeout|offline|unreachable|unsupported_scheme|port_not_allowed|address_is_not_allowed|bad_redirect|too_many_redirects|read_failed|too_large|fetch_failed|empty_document|document_too_large|unsafe_xml_declaration|malformed_xml|unsupported_feed_format)$/.test(raw)
+    ? raw
+    : "fetch_failed";
+}
+
 export function getNewsHealth(page) {
   const raw = page?.character_health && typeof page.character_health === "object"
     ? page.character_health
@@ -44,7 +52,7 @@ export function getNewsHealth(page) {
     lastSuccessAt: Number.isFinite(Number(source?.last_success_at)) ? Number(source.last_success_at) : 0,
     itemCount: count(source?.item_count),
     durationMs: count(source?.duration_ms),
-    errorCode: String(source?.error_code || "").slice(0, 80)
+    errorCode: safeNewsErrorCode(source?.error_code)
   })) : [];
   return {
     status: allowed.includes(String(raw.status)) ? String(raw.status) : "unknown",
