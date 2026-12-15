@@ -2045,3 +2045,24 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - هر دو Worker باید تحت یک VoiceTaskService/Host-owned task registry با Cancel-all و Drain محدود قرار گیرند؛ هیچ Thread detached بدون مالکیت باقی نماند.
 - Shutdown باید پیش از بسته‌شدن Dispatcher، دانلود را Cancel کند، ASR child/process tree را خاتمه دهد و Readerها را در Grace Deadline جمع کند.
 - برای File Transcription یک Cancel IPC صریح و تست Host shutdown اضافه شود؛ پس از Shutdown هیچ فایل/مدل جدیدی نوشته نشود و هیچ Child/Worker زنده نماند.
+
+### BUG-090 — شکست emotion.activate_character بعد از character.set_active، UI و تنظیم ذخیره‌شده را از هم جدا می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: بالا از ترتیب دو Command**
+
+**مکان‌ها**
+- `ui/packages/settings/src/domain-panels.tsx:179-190` — Handler تغییر شخصیت فعال
+- `rust/kira_host/src/identity.rs:390-399` — `character.set_active` فقط Preference را ذخیره می‌کند.
+- `rust/kira_host/src/emotion.rs:137-143` — `emotion.activate_character` می‌تواند خطای Runtime/Repository برگرداند.
+
+**Root Cause**
+- UI ابتدا `character.set_active` را Commit می‌کند و سپس `emotion.activate_character` را در یک IPC مستقل اجرا می‌کند.
+- Callback مربوط به `onCharacterChange` فقط پس از موفقیت هر دو فراخوانی اجرا می‌شود.
+- اگر فراخوانی دوم شکست بخورد، Preference جدید روی Disk ذخیره شده ولی UI/App Shell همچنان Character قبلی را فعال نگه می‌دارد و پیام خطا نشان می‌دهد.
+
+**اثر**
+- وضعیت فعلی برنامه با Active Character ذخیره‌شده ناسازگار می‌شود؛ پس از Restart ممکن است Character جدید فعال شود، درحالی‌که کاربر پیش‌تر تغییر را ناموفق دیده است.
+
+**اصلاح و پذیرش**
+- تغییر Active Character و آماده‌سازی Emotion باید از یک Command/Workflow با نتیجهٔ روشن و سیاست rollback یا commit قطعی انجام شود.
+- اگر Preference عمداً مستقل است، UI باید پس از موفقیت آن فوراً state فعال را به‌روزرسانی کند و شکست Emotion را به‌عنوان خطای ثانویه گزارش کند؛ نباید کل تغییر را ناموفق جلوه دهد.
+- تست با EmotionHandle که `advance` آن Fail می‌کند: state UI و persisted active_id باید طبق قرارداد واحد و بدون اختلاف باقی بمانند.
