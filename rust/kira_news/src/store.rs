@@ -1004,3 +1004,47 @@ mod story_evidence_store_tests {
         assert!(store.unprocessed("mika", 8).unwrap().is_empty());
     }
 }
+
+
+#[cfg(test)]
+mod legacy_story_migration_tests {
+    use super::NewsStore;
+    use rusqlite::Connection;
+
+    #[test]
+    fn old_news_schema_is_migrated_and_existing_story_copies_are_grouped() {
+        let directory = tempfile::tempdir().expect("temporary data directory");
+        let root = directory.path().join("news_feed");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("news.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE news_items (
+                id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
+                title TEXT NOT NULL, summary TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
+                image_url TEXT NOT NULL DEFAULT '', url_key TEXT NOT NULL,
+                published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
+                expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
+                is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0);
+             CREATE UNIQUE INDEX ux_news_character_url ON news_items(character_id,url_key);"
+        ).unwrap();
+        let title_a = "OpenAI launches a major new model today";
+        let title_b = "OpenAI launches major new model today!";
+        db.execute(
+            "INSERT INTO news_items(character_id,category,title,summary,source,url,url_key,published_at,first_seen_at,expires_at)
+             VALUES ('kira','gaming_news',?1,'A','Publisher A','https://a.example/story','https://a.example/story','2026-12-15T10:00:00Z',100,9999999999)",
+            [title_a],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO news_items(character_id,category,title,summary,source,url,url_key,published_at,first_seen_at,expires_at)
+             VALUES ('kira','gaming_news',?1,'B','Publisher B','https://b.example/story','https://b.example/story','2026-12-15T11:00:00Z',101,9999999999)",
+            [title_b],
+        ).unwrap();
+        drop(db);
+
+        let store = NewsStore::open(directory.path()).expect("migrate old news schema");
+        let pending = store.unprocessed("kira", 10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].supporting_sources.len(), 2);
+    }
+}
