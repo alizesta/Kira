@@ -1,6 +1,6 @@
 //! The per-character news store. The SQLite file and schema are shared with the previous
 //! implementation (`news_feed/news.sqlite3`), so existing data keeps working unchanged.
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use crate::identity::{compatible_categories, publisher_key, same_story};
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,58 @@ pub const MAX_ITEMS_PER_CHARACTER: i64 = 180;
 pub const CHARACTERS: [&str; 3] = ["kira", "ren", "mika"];
 const PROTECTED: &str =
     "'gaming_rumor', 'gaming_community', 'gaming_report', 'gaming_social', 'iran_health'";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StoryState {
+    pub status: String,
+    pub revision_no: i64,
+    pub updated_at: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PostRevision {
+    pub revision_no: i64,
+    pub revision_type: String,
+    pub previous_title: String,
+    pub previous_summary: String,
+    pub current_title: String,
+    pub current_summary: String,
+    pub previous_url: String,
+    pub current_url: String,
+    pub evidence_snapshot: String,
+    pub created_at: f64,
+}
+
+fn classify_post_revision(previous_title: &str, previous_summary: &str, next_title: &str, next_summary: &str) -> Option<&'static str> {
+    let combined = format!("{} {}", next_title, next_summary).to_lowercase();
+    if ["پس گرفته", "پس‌گرفته", "پس‌گرفته‌شده", "عقب‌نشینی از خبر", "retracted", "withdrawn"]
+        .iter().any(|marker| combined.contains(marker)) {
+        return Some("retraction");
+    }
+    if ["اصلاحیه", "تصحیح", "تکذیب", "ابطال", "corrected", "correction", "rebuttal"]
+        .iter().any(|marker| combined.contains(marker)) {
+        return Some("correction");
+    }
+    if ["گزارش‌های متناقض", "روایت‌های متناقض", "اطلاعات متناقض", "conflicting reports", "disputed"]
+        .iter().any(|marker| combined.contains(marker)) {
+        return Some("conflicting_report");
+    }
+    let old_title = clean(previous_title, 240);
+    let new_title = clean(next_title, 240);
+    let old_body = clean(previous_summary, 900);
+    let new_body = clean(next_summary, 900);
+    if old_title == new_title && old_body == new_body { return None; }
+    let old_words = old_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
+    let new_words = new_body.split_whitespace().collect::<std::collections::BTreeSet<_>>();
+    let changed = old_words.symmetric_difference(&new_words).count();
+    let total = old_words.union(&new_words).count().max(1);
+    let title_changed = old_title != new_title;
+    if changed >= 4 || (title_changed && changed >= 2) || (old_body.is_empty() != new_body.is_empty()) {
+        Some("material_update")
+    } else {
+        None
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceEvidence {
@@ -317,6 +369,20 @@ impl NewsStore {
                 source_label TEXT NOT NULL, publisher_key TEXT NOT NULL, published_at TEXT NOT NULL DEFAULT '',
                 first_seen_at REAL NOT NULL, PRIMARY KEY(character_id, canonical_url));
              CREATE INDEX IF NOT EXISTS ix_news_story_evidence ON news_story_evidence(character_id, story_key);
+             CREATE TABLE IF NOT EXISTS news_story_state (
+                character_id TEXT NOT NULL, story_key TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'published', revision_no INTEGER NOT NULL DEFAULT 1,
+                updated_at REAL NOT NULL, PRIMARY KEY(character_id,story_key));
+             CREATE TABLE IF NOT EXISTS news_post_revisions (
+                id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, story_key TEXT NOT NULL,
+                revision_no INTEGER NOT NULL, revision_type TEXT NOT NULL,
+                previous_title TEXT NOT NULL DEFAULT '', previous_summary TEXT NOT NULL DEFAULT '',
+                current_title TEXT NOT NULL, current_summary TEXT NOT NULL,
+                previous_url TEXT NOT NULL DEFAULT '', current_url TEXT NOT NULL,
+                evidence_snapshot TEXT NOT NULL DEFAULT '[]', created_at REAL NOT NULL,
+                UNIQUE(character_id,story_key,revision_no));
+             CREATE INDEX IF NOT EXISTS ix_news_post_revisions_story
+                ON news_post_revisions(character_id,story_key,revision_no);
              CREATE TABLE IF NOT EXISTS news_source_health (
                 character_id TEXT NOT NULL, source_key TEXT NOT NULL,
                 source_label TEXT NOT NULL, status TEXT NOT NULL,
@@ -390,6 +456,25 @@ impl NewsStore {
             ).map_err(|e| e.to_string())?;
             known.push((character, category, title, canonical, published, key));
         }
+        // Seed an auditable baseline for posts created before the revision ledger existed.
+        tx.execute(
+            "INSERT OR IGNORE INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
+             SELECT character_id,story_key,'published',1,first_seen_at
+             FROM news_items WHERE is_post=1 AND story_key!=''",
+            [],
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR IGNORE INTO news_post_revisions(
+                character_id,story_key,revision_no,revision_type,current_title,current_summary,current_url,evidence_snapshot,created_at)
+             SELECT n.character_id,n.story_key,1,'initial',n.title,n.summary,n.url,
+                COALESCE((SELECT json_group_array(json_object(
+                    'url',e.canonical_url,'source_label',e.source_label,
+                    'publisher_key',e.publisher_key,'published_at',e.published_at))
+                    FROM news_story_evidence e WHERE e.character_id=n.character_id AND e.story_key=n.story_key),'[]'),
+                n.first_seen_at
+             FROM news_items n WHERE n.is_post=1 AND n.story_key!=''",
+            [],
+        ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -501,25 +586,97 @@ impl NewsStore {
         let n = rows.len();
         for r in &rows {
             let story_key = resolve_story_key(&tx, character, &r.0, &r.1, &r.4, &r.6, now)?;
-            tx.execute(
-                &sql,
-                params![
-                    character,
-                    r.0,
-                    r.1,
-                    r.2,
-                    r.3,
-                    r.4,
-                    r.5,
-                    r.6,
-                    now,
-                    r.7,
-                    clean(region, 220),
-                    r.8,
-                    r.9,
-                    story_key
-                ],
-            ).map_err(|e| e.to_string())?;
+            let existing_post: Option<(i64,String,String,String,String)> = if r.8 == 1 {
+                tx.query_row(
+                    "SELECT id,title,summary,url,source FROM news_items
+                     WHERE character_id=?1 AND story_key=?2 AND is_post=1
+                     ORDER BY first_seen_at,id LIMIT 1",
+                    params![character, story_key],
+                    |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+                ).optional().map_err(|e| e.to_string())?
+            } else { None };
+
+            if let Some((post_id, previous_title, previous_summary, previous_url, previous_source)) = existing_post {
+                let revision_type = classify_post_revision(
+                    &previous_title, &previous_summary, &r.1, &r.2
+                );
+                if let Some(revision_type) = revision_type {
+                    let revision_no: i64 = tx.query_row(
+                        "SELECT COALESCE(MAX(revision_no),0)+1 FROM news_post_revisions
+                         WHERE character_id=?1 AND story_key=?2",
+                        params![character, story_key], |row| row.get(0)
+                    ).map_err(|e| e.to_string())?;
+                    let evidence_json = serde_json::json!(r.10.iter().map(|source| serde_json::json!({
+                        "url": canonical_url(&source.url).0,
+                        "source_label": clean(&source.source_label,100),
+                        "publisher_key": clean(&source.publisher_key,160),
+                        "published_at": clean(&source.published_at,80)
+                    })).collect::<Vec<_>>()).to_string();
+                    tx.execute(
+                        "INSERT INTO news_post_revisions(
+                            character_id,story_key,revision_no,revision_type,
+                            previous_title,previous_summary,current_title,current_summary,
+                            previous_url,current_url,evidence_snapshot,created_at)
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                        params![character,story_key,revision_no,revision_type,
+                            previous_title,previous_summary,r.1,r.2,previous_url,r.4,evidence_json,now],
+                    ).map_err(|e| e.to_string())?;
+                    let status = match revision_type {
+                        "retraction" => "retracted",
+                        "correction" => "corrected",
+                        "conflicting_report" => "conflicting",
+                        _ => "published",
+                    };
+                    tx.execute(
+                        "INSERT INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
+                         VALUES (?1,?2,?3,?4,?5)
+                         ON CONFLICT(character_id,story_key) DO UPDATE SET
+                            status=excluded.status,revision_no=excluded.revision_no,updated_at=excluded.updated_at",
+                        params![character,story_key,status,revision_no,now],
+                    ).map_err(|e| e.to_string())?;
+                    if revision_type != "conflicting_report" {
+                        let visible_summary = match revision_type {
+                            "retraction" => format!("⚠️ این خبر پس گرفته شده است.\n\n{}", r.2),
+                            "correction" => format!("اصلاحیه: {}", r.2),
+                            _ => r.2.clone(),
+                        };
+                        tx.execute(
+                            "UPDATE news_items SET category=?1,title=?2,summary=?3,source=?4,url=?5,
+                                image_url=CASE WHEN ?6!='' THEN ?6 ELSE image_url END,
+                                published_at=CASE WHEN ?7!='' THEN ?7 ELSE published_at END,
+                                expires_at=MIN(expires_at,?8),region=?9
+                             WHERE id=?10",
+                            params![r.0,r.1,visible_summary,r.3,r.4,r.5,r.6,r.7,clean(region,220),post_id],
+                        ).map_err(|e| e.to_string())?;
+                    }
+                }
+            } else {
+                tx.execute(
+                    &sql,
+                    params![
+                        character,r.0,r.1,r.2,r.3,r.4,r.5,r.6,now,r.7,
+                        clean(region,220),r.8,r.9,story_key
+                    ],
+                ).map_err(|e| e.to_string())?;
+                if r.8 == 1 {
+                    let post_id: i64 = tx.query_row(
+                        "SELECT id FROM news_items WHERE character_id=?1 AND url_key=?2",
+                        params![character,r.4], |row| row.get(0)
+                    ).map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "INSERT OR IGNORE INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
+                         VALUES (?1,?2,'published',1,?3)",
+                        params![character,story_key,now],
+                    ).map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "INSERT OR IGNORE INTO news_post_revisions(
+                            character_id,story_key,revision_no,revision_type,current_title,current_summary,current_url,evidence_snapshot,created_at)
+                         VALUES (?1,?2,1,'initial',?3,?4,?5,'[]',?6)",
+                        params![character,story_key,r.1,r.2,r.4,now],
+                    ).map_err(|e| e.to_string())?;
+                    let _ = post_id;
+                }
+            }
             let evidence = if r.10.is_empty() {
                 vec![SourceEvidence {
                     url: r.4.clone(), source_label: r.3.clone(),
@@ -558,6 +715,37 @@ impl NewsStore {
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(n)
+    }
+
+    /// Current lifecycle state for a published story. The key is scoped to its character.
+    pub fn story_state(&self, character: &str, story_key: &str) -> Result<Option<StoryState>, String> {
+        if !CHARACTERS.contains(&character) { return Err("unknown news character".into()); }
+        let db = self.db()?;
+        db.query_row(
+            "SELECT status,revision_no,updated_at FROM news_story_state
+             WHERE character_id=?1 AND story_key=?2",
+            params![character,story_key],
+            |row| Ok(StoryState { status: row.get(0)?, revision_no: row.get(1)?, updated_at: row.get(2)? }),
+        ).optional().map_err(|e| e.to_string())
+    }
+
+    /// Auditable snapshots, oldest first; provenance is retained as a JSON evidence snapshot.
+    pub fn post_revisions(&self, character: &str, story_key: &str) -> Result<Vec<PostRevision>, String> {
+        if !CHARACTERS.contains(&character) { return Err("unknown news character".into()); }
+        let db = self.db()?;
+        let mut statement = db.prepare(
+            "SELECT revision_no,revision_type,previous_title,previous_summary,current_title,current_summary,
+                    previous_url,current_url,evidence_snapshot,created_at
+             FROM news_post_revisions WHERE character_id=?1 AND story_key=?2 ORDER BY revision_no"
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![character,story_key], |row| Ok(PostRevision {
+            revision_no: row.get(0)?, revision_type: row.get(1)?,
+            previous_title: row.get(2)?, previous_summary: row.get(3)?,
+            current_title: row.get(4)?, current_summary: row.get(5)?,
+            previous_url: row.get(6)?, current_url: row.get(7)?,
+            evidence_snapshot: row.get(8)?, created_at: row.get(9)?,
+        })).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())
     }
 
     /// Model-authored posts only, newest first (by publication time when known).
@@ -1034,6 +1222,108 @@ mod story_evidence_store_tests {
         assert_eq!(pending[0].supporting_sources.len(), 2);
         assert!(pending[0].supporting_sources.iter().any(|source| source.source_label == "Publisher A"));
         assert!(pending[0].supporting_sources.iter().any(|source| source.source_label == "Publisher B"));
+    }
+
+    #[test]
+    fn material_updates_revise_the_existing_card_and_keep_auditable_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = NewsStore::open(directory.path()).unwrap();
+        let now = 1_800_000_000.0;
+        let evidence = |url: &str, label: &str| vec![SourceEvidence {
+            url: url.into(), source_label: label.into(),
+            publisher_key: format!("publisher:{}", label.to_lowercase()),
+            published_at: "2027-01-15T10:00:00Z".into(),
+        }];
+        let first = NewItem {
+            title: "بانک مرکزی نرخ بهره را ثابت نگه داشت".into(),
+            summary: "بانک مرکزی امروز نرخ بهره را بدون تغییر حفظ کرد و تصمیم رسمی منتشر شد.".into(),
+            url: "https://a.example/rates".into(), source_label: "Publisher A".into(),
+            category: "economy_markets".into(), is_post: true, processed: true,
+            supporting_sources: evidence("https://a.example/rates","Publisher A"),
+            ..Default::default()
+        };
+        store.upsert_items("ren",&[first],"",now).unwrap();
+        let original = store.list_posts("ren",10,now).unwrap();
+        assert_eq!(original.len(),1);
+        let story_key = format!("url:{}", original[0].url);
+        let update = NewItem {
+            title: "بانک مرکزی نرخ بهره را افزایش داد".into(),
+            summary: "اصلاحیه: بانک مرکزی پس از جلسه اضطراری نرخ بهره را افزایش داد و تصمیم جدید رسماً اعلام شد.".into(),
+            url: "https://b.example/rates".into(), source_label: "Publisher B".into(),
+            category: "economy_markets".into(), is_post: true, processed: true,
+            supporting_sources: evidence("https://b.example/rates","Publisher B"),
+            ..Default::default()
+        };
+        store.upsert_items("ren",&[update],"",now+60.0).unwrap();
+        let revised = store.list_posts("ren",10,now+60.0).unwrap();
+        assert_eq!(revised.len(),1,"same story must update the existing AIWU card");
+        assert!(revised[0].summary.starts_with("اصلاحیه:"));
+        let revisions = store.post_revisions("ren",&story_key).unwrap();
+        assert_eq!(revisions.len(),2);
+        assert_eq!(revisions[1].revision_type,"correction");
+        assert!(revisions[1].previous_summary.contains("بدون تغییر"));
+        assert_eq!(store.story_state("ren",&story_key).unwrap().unwrap().status,"corrected");
+        assert!(store.post_revisions("kira",&story_key).unwrap().is_empty());
+    }
+
+    #[test]
+    fn conflicting_reports_are_recorded_without_overwriting_the_current_post() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = NewsStore::open(directory.path()).unwrap();
+        let now = 1_800_000_000.0;
+        let first = NewItem {
+            title: "نتیجه رسمی اعلام شد".into(),
+            summary: "نتیجه رسمی مسابقه با پیروزی تیم الف اعلام شد و جدول نهایی منتشر شد.".into(),
+            url: "https://a.example/result".into(), source_label: "Publisher A".into(),
+            category: "gaming_news".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("kira",&[first],"",now).unwrap();
+        let post = store.list_posts("kira",10,now).unwrap().remove(0);
+        let story_key = format!("url:{}",post.url);
+        let conflicting = NewItem {
+            title: "گزارش‌های متناقض درباره نتیجه".into(),
+            summary: "گزارش‌های متناقض: یک منبع دیگر نتیجه متفاوتی برای مسابقه اعلام کرده است.".into(),
+            url: "https://b.example/result".into(), source_label: "Publisher B".into(),
+            category: "gaming_news".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("kira",&[conflicting],"",now+30.0).unwrap();
+        let after = store.list_posts("kira",10,now+30.0).unwrap();
+        assert_eq!(after.len(),1);
+        assert!(after[0].summary.contains("پیروزی تیم الف"),"conflicting evidence must not silently replace the published claim");
+        assert_eq!(store.story_state("kira",&story_key).unwrap().unwrap().status,"conflicting");
+        assert_eq!(store.post_revisions("kira",&story_key).unwrap()[1].revision_type,"conflicting_report");
+    }
+
+    #[test]
+    fn retraction_is_visible_and_history_is_not_deleted() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = NewsStore::open(directory.path()).unwrap();
+        let now = 1_800_000_000.0;
+        let first = NewItem {
+            title: "هشدار رسمی منتشر شد".into(),
+            summary: "سازمان هواشناسی هشدار رسمی برای منطقه اعلام کرد و زمان آن مشخص شد.".into(),
+            url: "https://a.example/weather".into(), source_label: "Agency".into(),
+            category: "weather".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("mika",&[first],"",now).unwrap();
+        let post = store.list_posts("mika",10,now).unwrap().remove(0);
+        let key = format!("url:{}",post.url);
+        let retraction = NewItem {
+            title: "هشدار قبلی پس گرفته شد".into(),
+            summary: "این هشدار پس گرفته شده و مرجع رسمی اعلام کرده است که خطر پیش‌بینی‌شده وجود ندارد.".into(),
+            url: post.url.clone(), source_label: "Agency".into(),
+            category: "weather".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("mika",&[retraction],"",now+20.0).unwrap();
+        let after = store.list_posts("mika",10,now+20.0).unwrap();
+        assert_eq!(after.len(),1);
+        assert!(after[0].summary.contains("پس گرفته شده است"));
+        assert_eq!(store.story_state("mika",&key).unwrap().unwrap().status,"retracted");
+        assert_eq!(store.post_revisions("mika",&key).unwrap().len(),2);
     }
 
     #[test]
