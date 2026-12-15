@@ -23,7 +23,8 @@ pub struct NewsService {
     guard: Guard,
     generator: Arc<dyn PostGenerator>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
-    refreshing: Mutex<BTreeSet<String>>,
+    profile_style_provider: Mutex<Option<Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>>>,
+    refreshing: Mutex<BTreeSet<String>>;
     last_reports: Mutex<std::collections::BTreeMap<String, RefreshReport>>,
     /// Model inference is serialized across characters (no three simultaneous loads).
     generation: Mutex<()>,
@@ -50,6 +51,7 @@ impl NewsService {
             guard,
             generator,
             clock,
+            profile_style_provider: Mutex::new(None),
             refreshing: Mutex::new(BTreeSet::new()),
             last_reports: Mutex::new(std::collections::BTreeMap::new()),
             generation: Mutex::new(()),
@@ -61,6 +63,17 @@ impl NewsService {
 
     pub fn store(&self) -> &NewsStore {
         &self.store
+    }
+
+    /// Installs the canonical character-profile reader used only for editorial style context.
+    /// Profile data is never treated as news evidence and remains character-scoped.
+    pub fn set_profile_style_provider(
+        &self,
+        provider: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    ) -> Result<(), String> {
+        let mut slot = self.profile_style_provider.lock().map_err(|_| "profile provider lock poisoned".to_owned())?;
+        *slot = Some(provider);
+        Ok(())
     }
 
     pub fn list_posts(&self, character: &str, limit: usize) -> Result<Vec<Post>, String> {
@@ -261,7 +274,23 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
                             .into_iter()
                             .map(|post| (post.title, post.summary))
                             .collect();
-                        let (system, user) = build_prompts(c, &pending, &existing, "");
+                        let profile_style = match self.profile_style_provider.lock() {
+                            Ok(provider) => match provider.as_ref() {
+                                Some(read_profile) => match read_profile(c) {
+                                    Ok(style) => style,
+                                    Err(_) => {
+                                        errors.push("character profile unavailable; using built-in editorial guidance".to_owned());
+                                        String::new()
+                                    }
+                                },
+                                None => String::new(),
+                            },
+                            Err(_) => {
+                                errors.push("character profile reader unavailable; using built-in editorial guidance".to_owned());
+                                String::new()
+                            }
+                        };
+                        let (system, user) = build_prompts(c, &pending, &existing, &profile_style);
                         let result = self
                             .generate(c, &system, &user)
                             .and_then(|generated| prepare_posts(&pending, &generated))
