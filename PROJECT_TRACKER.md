@@ -1042,8 +1042,8 @@ Do not fill this section until OPT-040 passes.
 - Added deterministic pre-generation ranking in `kira_news::ranking`. Each pending candidate receives bounded, inspectable components for character/topic fit, publication freshness, curated publisher reliability, distinct-publisher corroboration, materiality and update status.
 - Ranking uses conservative character-specific category maps, freshness decay, explicit low trust for rumor/community/social feeds, curated publisher allow-lists and a fixed weighted score with deterministic tie-breaking. Sensational wording is not a ranking signal.
 - Pending candidates are ranked before they reach the generator; the exact same ordering is used for source IDs during post validation. The editorial prompt receives the score breakdown as triage metadata, explicitly not as factual evidence.
-- The update component remains neutral until OPT-056 supplies a real revision lifecycle; corroboration is not misrepresented as a material update.
-- Added tests for Kira/Ren/Mika topic isolation, freshness decay/future-date penalty, high-signal vs rumor ordering, deterministic tie-breaking, bounded components and ranked store output.
+- The update component only boosts a story when the store finds a previously reviewed, unpublished story key receiving new evidence; multiple publishers alone are not misrepresented as a material update. OPT-056 still owns material revision/correction lifecycle.
+- Added tests for Kira/Ren/Mika topic isolation, freshness decay/future-date penalty, high-signal vs rumor ordering, deterministic tie-breaking, bounded components, ranked store output and previously reviewed story updates.
 - **Verification pending:** Cargo/rustc are unavailable here. Rust compilation and ranking tests have not executed. Keep OPT-053 `[~]` until the local Rust workspace tests pass.
 
 ## Phase 10 — News Intelligence and AIWU editorial quality (OPT-051–OPT-059)
