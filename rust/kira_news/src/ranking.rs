@@ -74,7 +74,7 @@ fn materiality(character: &str, item: &NewItem) -> u8 {
         "mika" => &["warning", "forecast", "storm", "heat", "outbreak", "vaccine", "recall", "food safety", "هشدار", "پیش‌بینی", "طوفان", "گرما", "سرما", "شیوع", "واکسن", "فراخوان"],
         _ => &[],
     };
-    if words.iter().any(|word| text.contains(word)) { 85 }
+    if words.iter().any(|word| text.contains(*word)) { 85 }
     else if text.chars().count() > 80 { 55 }
     else { 35 }
 }
