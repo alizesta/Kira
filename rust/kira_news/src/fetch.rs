@@ -213,7 +213,7 @@ pub fn fetch_conditional(
         }
         let response_validators = FetchValidators {
             etag: resp.header("etag")
-                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n')),
+                .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n'))
                 .map(str::to_owned),
             last_modified: resp.header("last-modified")
                 .filter(|value| value.len() <= 256 && !value.contains('\r') && !value.contains('\n')),
