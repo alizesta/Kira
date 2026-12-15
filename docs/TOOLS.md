@@ -156,7 +156,7 @@ To validate the final goal, evidence is linked to each numbered success criterio
 
 ## Rust/Tauri runtime self-diagnostics (2026-12-15)
 
-In the current Rust/Tauri desktop Chat path, Kira can inspect its own bounded diagnostic sources through the same read-only capability authorization and execution broker used by the other Chat tools. When a user asks about Kira's logs, crashes, latency, health or available diagnostic access, the model is instructed to inspect the relevant capabilities before answering.
+In the current Rust/Tauri desktop Chat path, Kira can inspect its own bounded diagnostic sources through the same read-only capability authorization and execution broker used by the other Chat tools. Before model inference, the Host performs a deterministic, intent-gated preflight for relevant requests: it reads only the small source set selected by the current message, through the same capability authorizer and execution broker, and inserts the actual tool outputs into the model context as evidence. The model may call the same tools again when it needs a fresh or more specific observation.
 
 Available in-chat capabilities:
 
