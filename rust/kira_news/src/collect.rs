@@ -130,3 +130,27 @@ pub fn collect_sources(sources: &[Source], guard: Guard) -> (Vec<NewItem>, Vec<S
     }
     (items, errors)
 }
+
+
+#[cfg(test)]
+mod source_outcome_tests {
+    use super::collect_character_detailed;
+    use crate::fetch::Guard;
+    use crate::sources::for_character;
+
+    #[test]
+    fn offline_refresh_records_a_sanitized_failure_for_every_configured_source() {
+        let expected = for_character("kira").len();
+        let report = collect_character_detailed("kira", Guard::offline(), 1_800_000_000.0);
+        assert_eq!(report.sources.len(), expected);
+        assert_eq!(report.errors.len(), expected);
+        assert!(report.items.is_empty());
+        assert!(report.sources.iter().all(|source| {
+            source.status == "fetch_error"
+                && source.error_code == "offline"
+                && source.last_attempt_at == 1_800_000_000.0
+                && source.item_count == 0
+        }));
+        assert!(report.errors.iter().all(|error| !error.contains("https://")));
+    }
+}
