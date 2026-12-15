@@ -264,9 +264,10 @@ impl ToolPort for CompositeToolPort {
 
 const DIAGNOSTICS_BACKEND: &str = "runtime_diagnostics";
 const DIAGNOSTIC_INTENT: &[&str] = &[
-    "log", "logs", "diagnostic", "diagnostics", "crash", "error", "errors",
-    "health", "debug", "freeze", "hang", "slow", "delay", "latency", "status",
-    "لاگ", "خطا", "کرش", "سلامت", "وضعیت", "سرویس", "فریز", "هنگ", "کندی",
+    "log", "logs", "diagnostic", "diagnostics", "crash", "panic", "worker",
+    "worker exit", "error", "errors", "health", "debug", "freeze", "hang",
+    "slow", "delay", "latency", "status", "لاگ", "خطا", "کرش", "پانیک",
+    "ورکر", "خروج پردازش", "سلامت", "وضعیت", "سرویس", "فریز", "هنگ", "کندی",
     "تاخیر", "تأخیر", "تشخیص", "عیب", "گیر", "قفل",
 ];
 const CAPABILITY_INTENT: &[&str] = &[
