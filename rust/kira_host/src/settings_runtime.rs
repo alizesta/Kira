@@ -1081,7 +1081,7 @@ mod tests {
             ("ui_reduce_transparency", serde_json::json!(true)),
         ];
         let keys: Vec<String> = values.iter().map(|(key, _)| (*key).to_owned()).collect();
-        let start = Arc::new(Barrier::new(values.len() + 1));
+        let start = Arc::new(Barrier::new(values.len() + 2));
 
         let reader_handle = handle.clone();
         let reader_start = Arc::clone(&start);
