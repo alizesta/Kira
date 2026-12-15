@@ -138,7 +138,7 @@ pub fn parse_posts(raw: &str) -> Result<Vec<Value>, String> {
         let title = post["title"].as_str().ok_or_else(|| format!("post {index} has no string title"))?;
         let body = post["body"].as_str().ok_or_else(|| format!("post {index} has no string body"))?;
         if !(4..=100).contains(&title.trim().chars().count()) { return Err(format!("post {index} title length is outside 4..=100")); }
-        if !(3..=220).contains(&body.trim().chars().count()) { return Err(format!("post {index} body length is outside 3..=220")); }
+        if !(20..=220).contains(&body.trim().chars().count()) { return Err(format!("post {index} body length is outside 3..=220")); }
         if !contains_persian(title) || !contains_persian(body) { return Err(format!("post {index} must be authored in Persian")); }
         if title.contains("http") || body.contains("http") || title.contains("www.") || body.contains("www.") { return Err(format!("post {index} contains a model-supplied URL")); }
         let ids = post["source_ids"].as_array().ok_or_else(|| format!("post {index} has no source_ids array"))?;
@@ -223,7 +223,7 @@ fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Opti
         let title = clean(cand["title"].as_str().unwrap_or(""), 180);
         let body = clean(cand["body"].as_str().unwrap_or(""), 650);
         if selected.is_empty() || title.is_empty() || body.is_empty() { return Err("post has empty title, body or evidence".into()); }
-        if !(4..=100).contains(&title.chars().count()) || !(3..=220).contains(&body.chars().count()) { return Err("post title/body length is outside editorial limits".into()); }
+        if !(4..=100).contains(&title.chars().count()) || !(20..=220).contains(&body.chars().count()) { return Err("post title/body length is outside editorial limits".into()); }
         if !contains_persian(&title) || !contains_persian(&body) { return Err("post title/body must be authored in Persian".into()); }
         if title.contains("http") || body.contains("http") || title.contains("www.") || body.contains("www.") { return Err("post contains a model-supplied URL".into()); }
         if !matches!(cand["confidence"].as_str(), Some("confirmed" | "reported" | "unverified"))
