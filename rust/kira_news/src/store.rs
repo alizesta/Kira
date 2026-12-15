@@ -364,12 +364,12 @@ impl NewsStore {
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
         drop(db);
-        if version >= 2 { return Ok(()); }
-        let mut backup = self.path.with_extension("sqlite3.pre-opt056.bak");
+        if version >= 3 { return Ok(()); }
+        let mut backup = self.path.with_extension("sqlite3.pre-opt058.bak");
         if backup.exists() {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .map_err(|e| e.to_string())?.as_millis();
-            backup = self.path.with_extension(format!("sqlite3.pre-opt056-{stamp}.bak"));
+            backup = self.path.with_extension(format!("sqlite3.pre-opt058-{stamp}.bak"));
         }
         std::fs::copy(&self.path, backup).map_err(|e| format!("news migration backup failed: {e}"))?;
         Ok(())
