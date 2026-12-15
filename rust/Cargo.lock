@@ -1269,7 +1269,6 @@ dependencies = [
  "kira-voice-asr-protocol",
  "kira-voice-text",
  "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
