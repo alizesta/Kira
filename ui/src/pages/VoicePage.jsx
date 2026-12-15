@@ -109,6 +109,8 @@ const WORDS = {
   }
 };
 
+const VOICE_EVENT_POLL_INTERVAL_MS = 1500;
+
 const GEMINI_VOICES = [
   "Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe",
   "Autonoe","Enceladus","Iapetus","Umbriel","Algieba","Despina","Erinome",
@@ -477,8 +479,10 @@ export default function VoicePage() {
       );
 
       try {
-        // Events and state snapshots take priority over the high-frequency meter.
-        if (now - lastEventsAt >= 700) {
+        // Events are a separate one-shot stream (transcription/install/mic lifecycle),
+        // so status polling cannot replace them. Poll at a bounded 1.5s cadence instead
+        // of the old 700ms loop; the single scheduler still prevents overlapping IPC.
+        if (now - lastEventsAt >= VOICE_EVENT_POLL_INTERVAL_MS) {
           lastEventsAt = now;
           try {
             await pollVoiceEvents();
