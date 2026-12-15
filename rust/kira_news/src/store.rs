@@ -1435,6 +1435,9 @@ mod story_evidence_store_tests {
         let revised = store.list_posts("ren",10,now+60.0).unwrap();
         assert_eq!(revised.len(),1,"same story must update the existing AIWU card");
         assert!(revised[0].summary.starts_with("اصلاحیه:"));
+        assert_eq!(revised[0].update_state,"corrected");
+        assert!(revised[0].updated_at > 0.0);
+        assert_eq!(revised[0].sources.len(),2,"revision response includes retained source history");
         let revisions = store.post_revisions("ren",&story_key).unwrap();
         assert_eq!(revisions.len(),2);
         assert_eq!(revisions[1].revision_type,"correction");
@@ -1508,6 +1511,8 @@ mod story_evidence_store_tests {
         assert_eq!(after.len(),1);
         assert!(after[0].summary.contains("پیروزی تیم الف"),"conflicting evidence must not silently replace the published claim");
         assert_eq!(store.story_state("kira",&story_key).unwrap().unwrap().status,"conflicting");
+        assert_eq!(after[0].update_state,"conflicting");
+        assert!(after[0].updated_at > 0.0);
         assert_eq!(store.post_revisions("kira",&story_key).unwrap()[1].revision_type,"conflicting_report");
     }
 
@@ -1538,6 +1543,8 @@ mod story_evidence_store_tests {
         assert_eq!(after.len(),1);
         assert!(after[0].summary.contains("پس گرفته شده است"));
         assert_eq!(store.story_state("mika",&key).unwrap().unwrap().status,"retracted");
+        assert_eq!(after[0].update_state,"retracted");
+        assert!(after[0].updated_at > 0.0);
         assert_eq!(store.post_revisions("mika",&key).unwrap().len(),2);
     }
 
