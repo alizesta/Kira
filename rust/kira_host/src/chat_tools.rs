@@ -537,28 +537,41 @@ impl ToolFactory for RuntimeDiagnosticsTools {
         };
 
         let mut calls: Vec<ToolCall> = Vec::new();
-        let mut add = |name: &str, arguments: Value| {
-            calls.push(ToolCall {
-                id: format!("self_observation_{name}"),
-                name: name.to_owned(),
-                arguments,
-            });
-        };
 
         // The exact request determines this small read-only set. Every call still
         // passes through the same Authorizer and ExecutionBroker as model-proposed calls.
         if contains_any(CAPABILITY_INTENT) {
-            add("kira_runtime_capabilities", json!({}));
+            calls.push(ToolCall {
+                id: "self_observation_capabilities".to_owned(),
+                name: "kira_runtime_capabilities".to_owned(),
+                arguments: json!({}),
+            });
         }
         if contains_any(DIAGNOSTIC_INTENT) {
-            add("kira_console_logs", json!({"limit": 100}));
-            add("kira_telemetry_logs", json!({"limit": 50}));
+            calls.push(ToolCall {
+                id: "self_observation_console_logs".to_owned(),
+                name: "kira_console_logs".to_owned(),
+                arguments: json!({"limit": 100}),
+            });
+            calls.push(ToolCall {
+                id: "self_observation_telemetry_logs".to_owned(),
+                name: "kira_telemetry_logs".to_owned(),
+                arguments: json!({"limit": 50}),
+            });
         }
         if contains_any(&["crash", "crashes", "panic", "worker exit", "کرش", "پانیک"]) {
-            add("kira_crash_evidence", json!({"limit": 30}));
+            calls.push(ToolCall {
+                id: "self_observation_crash_evidence".to_owned(),
+                name: "kira_crash_evidence".to_owned(),
+                arguments: json!({"limit": 30}),
+            });
         }
         if contains_any(&["health", "status", "سلامت", "وضعیت", "سرویس"]) {
-            add("kira_diagnostics_health", json!({}));
+            calls.push(ToolCall {
+                id: "self_observation_health".to_owned(),
+                name: "kira_diagnostics_health".to_owned(),
+                arguments: json!({}),
+            });
         }
         if calls.is_empty() {
             return None;
