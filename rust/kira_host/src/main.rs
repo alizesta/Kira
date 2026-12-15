@@ -29,7 +29,7 @@ fn drain_events_until_stopped(
             let mut writer = output.lock().map_err(|_| ())?;
             write_line(&mut *writer, &line).map_err(|_| ())?;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
 }
