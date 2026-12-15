@@ -138,3 +138,38 @@ test("AIWU metadata accepts conflicting revisions and backend evidence field nam
   assert.equal(metadata.corroborationCount, 2);
   assert.equal(metadata.importance, "urgent");
 });
+
+
+test("news health preserves typed HTTP and bounded pipeline failure codes", () => {
+  const codes = [
+    "http_503", "fetch_capacity_timeout", "fetch_limiter_poisoned",
+    "cache_miss_304", "address_is_not_allowed", "cancelled"
+  ];
+  const health = getNewsHealth({
+    source_health: codes.map((error_code, index) => ({
+      source_key: String(index), status: error_code === "cancelled" ? "cancelled" : "fetch_error", error_code
+    }))
+  });
+  assert.deepEqual(health.sources.map(source => source.errorCode), codes);
+  assert.equal(health.sources.at(-1).status, "cancelled");
+});
+
+test("news metadata treats null and non-numeric corroboration as absent", () => {
+  for (const corroboration_count of [null, true, false, "", "not-a-number"]) {
+    assert.equal(getNewsMetadata({ corroboration_count }).corroborationCount, null);
+  }
+  assert.equal(getNewsMetadata({ corroboration_count: 0 }).corroborationCount, 0);
+  assert.equal(getNewsMetadata({ corroboration_count: "2" }).corroborationCount, 2);
+});
+
+test("news source links reject credential-bearing URLs and bound source timestamps", () => {
+  const metadata = getNewsMetadata({
+    sources: [
+      { source_label: "Credential URL", url: "https://user:secret@publisher.example/story" },
+      { source_label: "Safe URL", url: "https://publisher.example/story", published_at: "x".repeat(200) }
+    ]
+  });
+  assert.equal(metadata.sources[0].url, "");
+  assert.equal(metadata.sources[1].url, "https://publisher.example/story");
+  assert.equal(metadata.sources[1].publishedAt.length, 80);
+});
