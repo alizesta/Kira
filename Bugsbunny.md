@@ -625,6 +625,8 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - هیچ Command یا قرارداد متروکی باقی نماند.
 - KSE در صورت مستقل‌ماندن، مسیر Build و نصب مستقل و مستند داشته باشد.
 
+**Resolution 2026-12-15 — source audit:** KSE is no longer a Host dependency: `rust/kira_host/Cargo.toml` has no `kse-supervisor` dependency, `rust/kira_host/src/lib.rs` has no `supervisor_status` module, and the canonical IPC schema has no `supervisor.status` command. The independent `kse-supervisor` workspace member remains excluded from `default-members`. A Windows `cargo tree` assertion is being added to CI; source inspection is complete, but the platform-specific tree result is still pending.
+
 ### BUG-028 — Crate مستقل Research در Build پیش‌فرض هست، اما به Product Dependency Graph متصل نیست
 **شدت: Moderate | اطمینان: بالا**
 
@@ -657,6 +659,8 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - خروجی cargo tree نشان دهد کدام بخش‌های Research واقعاً به محصول متصل‌اند.
 - فقط یک مالک برای Session، Persistence و سیاست‌های مشترک وجود داشته باشد.
 - تست‌های SSRF/redirect/provenance روی همان مسیری اجرا شوند که Product واقعاً استفاده می‌کند.
+
+**Resolution 2026-12-15 — source/build scope:** `kira-research` has no dependency edge from `kira-host` or `kira-app`, and no production IPC command registers it. It remains in workspace `members` for explicit prototype/library checks, but was removed from `default-members` so the product's default build no longer compiles an unconsumed parallel Research implementation. A CI `cargo tree`/metadata assertion is being added; this does not claim the Research feature is product-integrated.
 
 ### BUG-029 — پیاده‌سازی زیرساخت در Application/Core باقی مانده و Dependency Injection ناقص است
 **شدت: High | اطمینان: بالا**
