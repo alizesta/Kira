@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::io::BufReader;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 pub struct OpenAiProvider {
     base_url: String,
@@ -68,10 +69,33 @@ impl ModelProvider for OpenAiProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<TurnOutput, ProviderError> {
-        let key = self.keys.key().filter(|k| !k.is_empty());
-        if key.is_none() && self.key_required {
-            return Err(crate::gemini::missing_key_error(self.keys.as_ref(), "provider"));
-        }
+        let key_lease = match self.keys.lease() {
+            Ok(lease) if !lease.is_empty() => Some(lease),
+            Ok(_) if !self.key_required => None,
+            Err(crate::credential::CredentialAvailability::NotConfigured) if !self.key_required => None,
+            Ok(_) => {
+                return Err(crate::gemini::missing_key_error(
+                    crate::credential::CredentialAvailability::NotConfigured,
+                    "provider",
+                ));
+            }
+            Err(availability) => {
+                return Err(crate::gemini::missing_key_error(availability, "provider"));
+            }
+        };
+        // The lease stays alive until the entire SSE response has been consumed. This is the
+        // only temporary String copy, and its allocation is zeroized at scope exit.
+        let authorization = match key_lease.as_ref() {
+            Some(lease) => {
+                let key = lease.as_str().map_err(|_| ProviderError::new(
+                    "credential_invalid_encoding",
+                    "stored provider credential is not valid UTF-8",
+                    false,
+                ))?;
+                Some(Zeroizing::new(format!("Bearer {key}")))
+            }
+            None => None,
+        };
         let mut msgs = vec![json!({"role": "system", "content": q.system_prompt})];
         msgs.extend(
             non_empty(&q.messages)
@@ -114,11 +138,8 @@ impl ModelProvider for OpenAiProvider {
             true,
         )?;
         let mut request = agent.post(&self.endpoint());
-        if let Some(k) = &key {
-            let authorization = crate::credential::SecretString::new(
-                format!("Bearer {}", k.as_str()),
-            );
-            request = request.set("Authorization", authorization.as_str());
+        if let Some(value) = authorization.as_ref() {
+            request = request.set("Authorization", value.as_str());
         }
         let resp = request.send_json(body).map_err(map_error)?;
         let mut full = String::new();

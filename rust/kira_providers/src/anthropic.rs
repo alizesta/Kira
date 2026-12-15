@@ -46,11 +46,19 @@ impl ModelProvider for AnthropicProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<TurnOutput, ProviderError> {
-        let key = self
-            .keys
-            .key()
-            .filter(|k| !k.is_empty())
-            .ok_or_else(|| crate::gemini::missing_key_error(self.keys.as_ref(), "Anthropic"))?;
+        let key = self.keys.lease()
+            .map_err(|availability| crate::gemini::missing_key_error(availability, "Anthropic"))?;
+        if key.is_empty() {
+            return Err(crate::gemini::missing_key_error(
+                crate::credential::CredentialAvailability::NotConfigured,
+                "Anthropic",
+            ));
+        }
+        let key_text = key.as_str().map_err(|_| ProviderError::new(
+            "credential_invalid_encoding",
+            "stored provider credential is not valid UTF-8",
+            false,
+        ))?;
         let mut messages: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
@@ -114,7 +122,7 @@ impl ModelProvider for AnthropicProvider {
         )?;
         let resp = agent
             .post(&endpoint)
-            .set("x-api-key", key.as_str())
+            .set("x-api-key", key_text)
             .set("anthropic-version", "2023-06-01")
             .send_json(body)
             .map_err(map_error)?;
