@@ -22,6 +22,7 @@ pub mod research;
 pub mod session;
 pub mod settings;
 pub mod credentials;
+pub mod secret_migration;
 pub mod skills;
 pub mod skills_service;
 pub mod voice;
