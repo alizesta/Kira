@@ -1721,6 +1721,165 @@ mod tests {
     }
 
     #[test]
+    fn backup_retention_enforces_count_bytes_and_age_but_keeps_latest_verified_copy() {
+        let directory = durable_dir("backup-limits");
+        let settings = directory.join("settings.json");
+        let now = SystemTime::now();
+        let write_backup = |index: usize, payload_len: usize| {
+            let path = directory.join(format!("settings.json.backup-{index:016x}"));
+            let value = serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "payload": "x".repeat(payload_len),
+            });
+            fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            path
+        };
+        let newest = write_backup(4, 32);
+        let recent = write_backup(3, 32);
+        let old = write_backup(2, 32);
+        let invalid = directory.join("settings.json.backup-0000000000000005");
+        fs::write(&invalid, b"{truncated").unwrap();
+        set_mtime(&recent, 10);
+        set_mtime(&old, 600);
+
+        prune_settings_backups_with_limits(
+            &settings,
+            10,
+            190,
+            Duration::from_secs(120),
+            now,
+        );
+
+        assert!(newest.exists(), "the newest verified restore point must remain");
+        assert!(recent.exists(), "recent backup should fit under the size limit with the newest");
+        assert!(!old.exists(), "expired backup should be pruned");
+        assert!(!invalid.exists(), "unparseable backup is not a recovery point");
+        let retained_bytes: u64 = fs::read_dir(&directory).unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("settings.json.backup-"))
+            .map(|entry| entry.metadata().unwrap().len())
+            .sum();
+        assert!(retained_bytes <= 190, "retained {retained_bytes} bytes");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn backup_retention_enforces_count_limit_and_keeps_newest() {
+        let directory = durable_dir("backup-count");
+        let settings = directory.join("settings.json");
+        let mut paths = Vec::new();
+        for index in 0..12 {
+            let path = directory.join(format!("settings.json.backup-{index:016x}"));
+            fs::write(&path, serde_json::json!({"settings_version": 12, "value": index}).to_string()).unwrap();
+            set_mtime(&path, (12 - index) as u64);
+            paths.push(path);
+        }
+        prune_settings_backups_with_limits(
+            &settings,
+            3,
+            u64::MAX,
+            Duration::from_secs(3600),
+            SystemTime::now(),
+        );
+        assert_eq!(paths.iter().filter(|path| path.exists()).count(), 3);
+        assert!(paths[11].exists(), "newest verified backup must remain");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn interrupted_migration_keeps_verified_rollback_and_retries_before_pruning() {
+        let directory = durable_dir("migration-marker");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let old = serde_json::json!({"settings_version": 11, "value": "before"});
+        let old_revision = repository.commit(0, &old).expect("write source version");
+        let migrated = serde_json::json!({"settings_version": 12, "value": "after"});
+
+        let interrupted = repository.commit_with_hook(old_revision, &migrated, |temp| {
+            assert!(temp.exists(), "temp document must be fully written before interruption");
+            Err(SettingsError::Persistence)
+        });
+        assert_eq!(interrupted, Err(SettingsError::Persistence));
+        let marker = migration_marker_path(&path);
+        assert!(marker.exists(), "migration journal must survive interruption");
+        let rollback = path.with_file_name(format!("settings.json.pre-migration-v11-{old_revision:016x}"));
+        assert_eq!(fs::read(&rollback).unwrap(), serde_json::to_vec_pretty(&old).unwrap());
+        let live: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(live, old, "atomic replacement has not happened");
+
+        for index in 0..(SETTINGS_BACKUP_RETENTION + 3) {
+            fs::write(
+                directory.join(format!("settings.json.backup-seeded-{index:02}")),
+                serde_json::json!({"settings_version": 12, "value": index}).to_string(),
+            ).unwrap();
+        }
+        prune_settings_backups(&path);
+        assert_eq!(
+            names(&directory, ".backup-seeded-").len(),
+            SETTINGS_BACKUP_RETENTION + 3,
+            "active migration must suspend rolling-backup pruning"
+        );
+
+        let mut restarted = JsonFileSettingsRepository::new(&path);
+        let loaded = restarted.load().expect("reload source document").unwrap();
+        assert_eq!(loaded.settings, old);
+        assert!(marker.exists(), "old schema means migration is still in progress");
+        let new_revision = restarted.commit(loaded.revision, &migrated).expect("retry migration");
+        assert_ne!(new_revision, loaded.revision);
+        assert!(!marker.exists(), "marker is retired only after atomic replacement");
+        assert!(rollback.exists(), "immutable rollback remains after migration");
+        let committed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(committed, migrated);
+        assert_eq!(names(&directory, ".pre-migration-").len(), 1,
+            "migration retries must not create duplicate rollback copies");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn interrupted_commit_stress_preserves_valid_document_and_cleans_orphan_temps() {
+        let directory = durable_dir("interrupted-stress");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let initial = serde_json::json!({"settings_version": 12, "value": 0});
+        let mut revision = repository.commit(0, &initial).expect("initial commit");
+
+        for index in 1..=128 {
+            let before = repository.load().expect("load before interruption").unwrap();
+            assert_eq!(before.revision, revision);
+            let next = serde_json::json!({"settings_version": 12, "value": index});
+            let interrupted = repository.commit_with_hook(before.revision, &next, |temp| {
+                assert!(temp.exists());
+                Err(SettingsError::Persistence)
+            });
+            assert_eq!(interrupted, Err(SettingsError::Persistence));
+
+            let live: Value = serde_json::from_slice(&fs::read(&path).expect("live document")).unwrap();
+            assert_eq!(live, before.settings, "interruption {index} must not partially replace live JSON");
+
+            let mut restarted = JsonFileSettingsRepository::new(&path);
+            let after_restart = restarted.load().expect("restart recovery").unwrap();
+            assert_eq!(after_restart.settings, before.settings);
+            assert!(
+                !fs::read_dir(&directory).unwrap().filter_map(Result::ok)
+                    .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+                "orphan temp must be removed on restart"
+            );
+
+            revision = restarted.commit(after_restart.revision, &next).expect("retry after restart");
+            let committed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(committed, next, "retry {index} should atomically publish the new document");
+            repository = restarted;
+        }
+
+        let rolling = fs::read_dir(&directory).unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("settings.json.backup-"))
+            .count();
+        assert!(rolling <= SETTINGS_BACKUP_RETENTION, "retained {rolling} backups");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn settings_runtime_service_can_retry_recovery_after_invalid_secret_is_repaired() {
         use kira_app::RuntimeBuilder;
 
@@ -1875,7 +2034,7 @@ mod tests {
         let migrated = serde_json::json!({"settings_version": 12, "value": 0});
         let old_revision = revision;
         revision = repository.commit(revision, &migrated).expect("migration commit");
-        for index in 1..=300 {
+        for index in 1..=2_048 {
             let next = serde_json::json!({"settings_version": 12, "value": index});
             revision = repository.commit(revision, &next).expect("update commit");
         }
@@ -1886,8 +2045,12 @@ mod tests {
             .collect();
         let rolling = names.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
         assert!(rolling <= SETTINGS_BACKUP_RETENTION, "retained {rolling} rolling backups");
-        let premigration = path.with_file_name(format!("settings.json.premigration-{old_revision:016x}"));
+        let premigration = path.with_file_name(format!(
+            "settings.json.pre-migration-v11-{old_revision:016x}"
+        ));
         assert_eq!(fs::read(premigration).expect("premigration backup"), serde_json::to_vec_pretty(&old).expect("serialize"));
+        assert_eq!(names(&directory, ".pre-migration-").len(), 1,
+            "a schema upgrade must write one canonical immutable rollback copy");
         fs::remove_dir_all(directory).expect("cleanup");
     }
 }
