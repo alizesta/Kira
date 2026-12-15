@@ -157,6 +157,12 @@ fn rejects_fabricated_numeric_claims_and_wrong_character_sources() {
     })];
     assert!(prepare_posts(&[source.clone()], &fabricated).is_err());
 
+    let timestamp_only_claim = vec![json!({
+        "source_ids":[0], "title":"خبر مهم", "body":"این رویداد در سال ۲۰۲۶ به شکل رسمی اعلام شد",
+        "confidence":"reported", "sentiment":"neutral"
+    })];
+    assert!(prepare_posts(&[source.clone()], &timestamp_only_claim).is_err());
+
     let wrong_character = vec![json!({
         "source_ids":[0], "title":"خبر مهم", "body":"متن خبر کوتاه",
         "confidence":"reported", "sentiment":"neutral"
