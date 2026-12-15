@@ -758,7 +758,7 @@ impl NewsStore {
                             "UPDATE news_items SET category=?1,title=?2,summary=?3,source=?4,url=?5,
                                 image_url=CASE WHEN ?6!='' THEN ?6 ELSE image_url END,
                                 published_at=CASE WHEN ?7!='' THEN ?7 ELSE published_at END,
-                                expires_at=MIN(expires_at,?8),region=?9,
+                                expires_at=MAX(expires_at,?8),region=?9,
                                 confidence=CASE WHEN ?10!='' THEN ?10 ELSE confidence END,
                                 importance=CASE WHEN ?11!='' THEN ?11 ELSE importance END,
                                 sentiment=CASE WHEN ?12!='' THEN ?12 ELSE sentiment END,
