@@ -873,8 +873,8 @@ impl ChatStore for SqliteChatStore {
         };
         let original: Option<String> = tx
             .query_row(
-                "SELECT content FROM messages WHERE character_id=? AND conversation_id=? AND role='user' AND id>=? ORDER BY id ASC LIMIT 1",
-                params![character, conversation, first],
+                "SELECT content FROM messages WHERE character_id=? AND conversation_id=? AND role='user' AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=? ORDER BY id ASC LIMIT 1",
+                params![character, conversation, turn],
                 |row| row.get(0),
             )
             .optional()
