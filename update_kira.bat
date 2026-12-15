@@ -22,9 +22,10 @@ if defined DIRTY_WORKTREE (
 for /f %%i in ('git rev-parse HEAD') do set "OLD_REV=%%i"
 if not exist backup_prev mkdir backup_prev
 >backup_prev\previous_revision.txt echo %OLD_REV%
-git fetch origin new-main
-if errorlevel 1 (echo [ERROR] Could not reach GitHub. & pause & exit /b 1)
-git merge --ff-only origin/new-main
+rem Pin the fetch source to the canonical public repository; do not trust a mutable local origin URL.
+git fetch https://github.com/alizesta/Kira.git new-main
+if errorlevel 1 (echo [ERROR] Could not reach the canonical Kira repository on GitHub. & pause & exit /b 1)
+git merge --ff-only FETCH_HEAD
 if errorlevel 1 (echo [ERROR] Local changes block a clean update. & pause & exit /b 1)
 call build_kira.bat
 if errorlevel 1 (
