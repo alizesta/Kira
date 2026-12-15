@@ -1264,6 +1264,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "cancel": {
+          "type": "boolean"
         }
       },
       "required": [
