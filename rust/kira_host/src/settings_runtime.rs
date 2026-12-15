@@ -280,6 +280,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
         if !settings.is_object() {
             return Err(SettingsError::CorruptDocument);
         }
+        self.reconcile_migration_marker(&settings)?;
         Ok(Some(SettingsSnapshot {
             revision: revision_of(&bytes),
             settings,
@@ -290,6 +291,17 @@ impl SettingsRepository for JsonFileSettingsRepository {
         &mut self,
         expected_revision: u64,
         settings: &Value,
+    ) -> Result<u64, SettingsError> {
+        self.commit_with_hook(expected_revision, settings, |_| Ok(()))
+    }
+
+    /// Deterministic fault-injection seam. An error from the hook deliberately leaves the synced
+    /// temp and any migration marker behind, as a process interruption would.
+    fn commit_with_hook(
+        &mut self,
+        expected_revision: u64,
+        settings: &Value,
+        after_temp_synced: impl FnOnce(&Path) -> Result<(), SettingsError>,
     ) -> Result<u64, SettingsError> {
         if !settings.is_object() {
             return Err(SettingsError::CorruptDocument);
@@ -303,20 +315,29 @@ impl SettingsRepository for JsonFileSettingsRepository {
         let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|_| SettingsError::Persistence)?;
 
+        let mut marker = None;
         if let Some(bytes) = current_bytes.as_deref() {
-            // A schema-version change is a migration: its rollback copy uses a separate prefix and is
-            // never pruned by the rolling-backup retention.
-            let kind = if document_version(bytes) != version_of(settings) { "premigration" } else { "backup" };
-            let backup = self.path.with_file_name(format!(
-                "{}.{kind}-{current_revision:016x}",
-                self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json")
-            ));
+            let from_version = document_version(bytes).unwrap_or(0);
+            let to_version = version_of(settings).unwrap_or(from_version);
+            let is_migration = from_version != to_version;
+            let backup = if is_migration {
+                self.pre_migration_backup_path(from_version, current_revision)
+            } else {
+                self.path.with_file_name(format!(
+                    "{}.backup-{current_revision:016x}",
+                    self.file_name()
+                ))
+            };
             if !backup.exists() {
                 write_new_synced(&backup, bytes)?;
             }
             let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
             if verified != bytes {
                 return Err(SettingsError::BackupVerification);
+            }
+            if is_migration {
+                self.begin_migration(from_version, &backup, bytes)?;
+                marker = Some(migration_marker_path(&self.path));
             }
         }
 
@@ -325,24 +346,27 @@ impl SettingsRepository for JsonFileSettingsRepository {
         let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp = self.path.with_file_name(format!(
             ".{}.{}.{}.tmp",
-            self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings"),
+            self.file_name(),
             std::process::id(),
             sequence
         ));
         write_new_synced(&temp, &serialized)?;
+        after_temp_synced(&temp)?;
         if replace_file_atomically(&temp, &self.path).is_err() {
             let _ = fs::remove_file(&temp);
             return Err(SettingsError::AtomicReplace);
         }
-        #[cfg(unix)]
-        if let Ok(directory) = fs::File::open(parent) {
-            directory.sync_all().map_err(|_| SettingsError::Persistence)?;
+        sync_settings_directory(parent)?;
+
+        if let Some(marker) = marker {
+            // If deletion is interrupted, load() verifies the rollback copy and retires the
+            // marker after confirming that the new schema is live.
+            if fs::remove_file(&marker).is_ok() {
+                let _ = sync_settings_directory(parent);
+            }
         }
-        let backup_prefix = format!(
-            "{}.backup-",
-            self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json")
-        );
-        prune_settings_backups(parent, &backup_prefix);
+
+        prune_settings_backups(&self.path);
         Ok(revision_of(&serialized))
     }
 
@@ -364,11 +388,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
         let Some(bytes) = self.read_bytes()? else {
             return Ok(());
         };
-        let backup = self.path.with_file_name(format!(
-            "{}.pre-migration-v{from_version}-{:016x}",
-            self.file_name(),
-            revision_of(&bytes)
-        ));
+        let backup = self.pre_migration_backup_path(u64::from(from_version), revision_of(&bytes));
         if !backup.exists() {
             write_new_synced(&backup, &bytes)?;
         }
@@ -437,6 +457,19 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result
 #[cfg(not(windows))]
 fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::rename(source, destination)
+}
+
+fn sync_settings_directory(parent: &Path) -> Result<(), SettingsError> {
+    #[cfg(unix)]
+    {
+        let directory = fs::File::open(parent).map_err(|_| SettingsError::Persistence)?;
+        directory.sync_all().map_err(|_| SettingsError::Persistence)?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = parent;
+    }
+    Ok(())
 }
 
 fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
