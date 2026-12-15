@@ -25,6 +25,11 @@ fn tokens(value: &str) -> BTreeSet<String> {
         .filter(|word| word.chars().count() >= 2).map(str::to_owned).collect()
 }
 
+/// Categories may share a story identity only when equal or within the same gaming editorial family.
+pub fn compatible_categories(left: &str, right: &str) -> bool {
+    left == right || (left.starts_with("gaming_") && right.starts_with("gaming_"))
+}
+
 /// Exact canonical URL always matches. Fuzzy title matching requires strong token overlap,
 /// an identifying token and publication times within 36 hours.
 pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) -> bool {
