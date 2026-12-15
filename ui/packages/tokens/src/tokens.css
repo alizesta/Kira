@@ -62,7 +62,7 @@
 }
 
 [data-kira-character="kira"] { --kira-accent: oklch(76% .19 292); --kira-accent-strong: oklch(68% .22 292); --kira-accent-soft: oklch(84% .12 292); --kira-secondary: oklch(82% .13 205); --kira-glow: oklch(72% .2 292 / 34%); }
-[data-kira-character="ren"] { --kira-accent: oklch(73% .16 25); --kira-accent-strong: oklch(64% .19 25); --kira-accent-soft: oklch(83% .1 25); --kira-secondary: oklch(78% .14 155); --kira-glow: oklch(70% .18 25 / 32%); }
+[data-kira-character="ren"] { --kira-accent: oklch(54% .16 12); --kira-accent-strong: oklch(44% .18 12); --kira-accent-soft: oklch(78% .1 12); --kira-secondary: oklch(72% .16 155); --kira-glow: oklch(52% .17 12 / 38%); }
 [data-kira-character="mika"] { --kira-accent: oklch(78% .16 350); --kira-accent-strong: oklch(69% .2 350); --kira-accent-soft: oklch(86% .1 350); --kira-secondary: oklch(82% .13 205); --kira-glow: oklch(75% .18 350 / 32%); }
 
 * { box-sizing: border-box; }
