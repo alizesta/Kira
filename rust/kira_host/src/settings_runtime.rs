@@ -4,6 +4,8 @@
 
 use base64::Engine as _;
 use kira_app::settings::*;
+use kira_app::credentials::SecretLease;
+use kira_providers::credential::CredentialAvailability;
 use kira_providers::credential::SecretLease;
 use serde_json::Value;
 use std::collections::BTreeMap;
