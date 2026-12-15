@@ -541,9 +541,17 @@ impl NewsStore {
         let db = self.db()?;
         let mut st = db
             .prepare(
-                "SELECT category, title, summary, source, url, image_url, published_at FROM news_items
-                 WHERE character_id=?1 AND is_post=0 AND processed=0
-                 ORDER BY first_seen_at DESC, id DESC LIMIT ?2",
+                "SELECT n.category, n.title, n.summary, n.source, n.url, n.image_url, n.published_at, n.story_key
+                 FROM news_items n
+                 WHERE n.character_id=?1 AND n.is_post=0 AND n.processed=0
+                   AND NOT EXISTS (
+                     SELECT 1 FROM news_items p WHERE p.character_id=n.character_id
+                       AND p.story_key=n.story_key AND p.story_key!='' AND p.is_post=1)
+                   AND n.id=(SELECT MIN(i.id) FROM news_items i
+                     WHERE i.character_id=n.character_id AND i.is_post=0 AND i.processed=0
+                       AND (CASE WHEN i.story_key='' THEN i.url_key ELSE i.story_key END)
+                         =(CASE WHEN n.story_key='' THEN n.url_key ELSE n.story_key END))
+                 ORDER BY n.first_seen_at DESC, n.id DESC LIMIT ?2",
             )
             .map_err(|e| e.to_string())?;
         let rows = st
@@ -560,8 +568,24 @@ impl NewsStore {
                 })
             })
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
+        let mut items = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        for item in &mut items {
+            let (canonical, _) = canonical_url(&item.url);
+            let story_key: String = db.query_row(
+                "SELECT story_key FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
+                params![character, canonical], |row| row.get(0)
+            ).unwrap_or_default();
+            if story_key.is_empty() { continue; }
+            let mut statement = db.prepare(
+                "SELECT canonical_url,source_label,publisher_key,published_at
+                 FROM news_story_evidence WHERE character_id=?1 AND story_key=?2 ORDER BY publisher_key,canonical_url"
+            ).map_err(|e| e.to_string())?;
+            let sources = statement.query_map(params![character, story_key], |row| Ok(SourceEvidence {
+                url: row.get(0)?, source_label: row.get(1)?, publisher_key: row.get(2)?, published_at: row.get(3)?
+            })).map_err(|e| e.to_string())?;
+            item.supporting_sources = sources.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        }
+        Ok(items)
     }
 
     pub fn mark_processed(&self, character: &str, urls: &[String]) -> Result<usize, String> {
@@ -572,12 +596,21 @@ impl NewsStore {
             if key.is_empty() {
                 continue;
             }
-            n += db
-                .execute(
+            let story_key: String = db.query_row(
+                "SELECT story_key FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
+                params![character, key], |row| row.get(0)
+            ).unwrap_or_default();
+            if story_key.is_empty() {
+                n += db.execute(
                     "UPDATE news_items SET processed=1 WHERE character_id=?1 AND url_key=?2",
                     params![character, key],
-                )
-                .map_err(|e| e.to_string())?;
+                ).map_err(|e| e.to_string())?;
+            } else {
+                n += db.execute(
+                    "UPDATE news_items SET processed=1 WHERE character_id=?1 AND story_key=?2",
+                    params![character, story_key],
+                ).map_err(|e| e.to_string())?;
+            }
         }
         Ok(n)
     }
