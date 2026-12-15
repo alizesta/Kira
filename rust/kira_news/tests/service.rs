@@ -211,7 +211,7 @@ fn serve_rss(link: &'static str) -> String {
                 "<rss><channel><item><title>New game update arrives</title><link>{link}</link><description>This publisher reports a substantial update to the game.</description><pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"
             );
             let _ = stream.write_all(
-                format!("HTTP/1.1 200 OK\\r\\nContent-Type: application/rss+xml\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}", body.len()).as_bytes()
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()
             );
         }
     });
