@@ -872,8 +872,12 @@ impl Service for EmotionService {
         } else {
             for (id, runtime) in runtimes {
                 match runtime.lock() {
-                    Ok(mut runtime) => {
-                        let timestamp = match runtime.effective_timestamp(&id, now as f64) {
+                    Ok(runtime) => {
+                        // The live runtime is an Arc-backed immutable snapshot. Shutdown waits
+                        // for active calls, then persists a private clone rather than trying to
+                        // mutably borrow through Arc<SelfAwarenessRuntime>.
+                        let mut snapshot = runtime.as_ref().clone();
+                        let timestamp = match snapshot.effective_timestamp(&id, now as f64) {
                             Ok(value) => (now as f64).max(value),
                             Err(error) => {
                                 failures.push(format!(
@@ -884,7 +888,7 @@ impl Service for EmotionService {
                             }
                         };
                         if let Err(error) =
-                            persist_emotion(&mut runtime, &self.handle.directory, &id, timestamp)
+                            persist_emotion(&mut snapshot, &self.handle.directory, &id, timestamp)
                         {
                             failures.push(format!("{}: {error}", id.as_str()));
                         }
