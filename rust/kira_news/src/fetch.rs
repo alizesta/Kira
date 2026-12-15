@@ -272,6 +272,7 @@ mod conditional_fetch_tests {
             let (mut first, _) = listener.accept().expect("first request");
             let mut request = [0_u8; 2048];
             let _ = first.read(&mut request).expect("read first request");
+            std::thread::sleep(Duration::from_millis(100));
             first.write_all(
                 b"HTTP/1.1 302 Found\r\nLocation: /slow\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             ).expect("write redirect");
@@ -279,7 +280,7 @@ mod conditional_fetch_tests {
 
             let (mut second, _) = listener.accept().expect("redirected request");
             let _ = second.read(&mut request).expect("read redirected request");
-            std::thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(Duration::from_millis(300));
             let _ = second.write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntest",
             );
@@ -290,11 +291,11 @@ mod conditional_fetch_tests {
             &format!("http://{address}/start"),
             Guard::permissive_for_tests(),
             MAX_FEED_FETCH_BYTES,
-            Duration::from_millis(150),
+            Duration::from_millis(250),
             None,
         );
         assert_eq!(result.err().as_deref(), Some("timeout"));
-        assert!(started.elapsed() < Duration::from_millis(350));
+        assert!(started.elapsed() < Duration::from_millis(320));
         server.join().expect("redirect server");
     }
 
