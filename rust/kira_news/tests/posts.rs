@@ -38,7 +38,7 @@ fn posts_bind_to_real_sources_and_urls_are_never_model_supplied() {
         src("https://b.example/2", "gaming_news", "PC Gamer"),
     ];
     let g = vec![
-        json!({"source_ids": [0, 1], "title": "تیتر", "body": "متن", "confidence": "confirmed", "sentiment": "positive", "url": "https://evil.example"}),
+        json!({"source_ids": [0, 1], "title": "تیتر", "body": "این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند", "confidence": "confirmed", "sentiment": "positive", "url": "https://evil.example"}),
     ];
     let p = prepare_posts(&sources, &g).unwrap();
     assert_eq!(p.len(), 1);
@@ -54,7 +54,7 @@ fn posts_bind_to_real_sources_and_urls_are_never_model_supplied() {
 #[test]
 fn confidence_is_capped_by_source_quality() {
     let one = vec![src("https://a.example/1", "gaming_news", "IGN")];
-    let g = vec![json!({"source_ids": [0], "title": "خبر مهم", "body": "متن خبر", "confidence": "confirmed", "sentiment": "neutral"})];
+    let g = vec![json!({"source_ids": [0], "title": "خبر مهم", "body": "این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند", "confidence": "confirmed", "sentiment": "neutral"})];
     assert!(
         prepare_posts(&one, &g).unwrap()[0]
             .summary
@@ -66,11 +66,11 @@ fn confidence_is_capped_by_source_quality() {
         src("https://b.example/2", "gaming_rumor", "X"),
     ];
     let g =
-        vec![json!({"source_ids": [0, 1], "title": "خبر مهم", "body": "متن خبر", "confidence": "confirmed", "sentiment": "neutral"})];
+        vec![json!({"source_ids": [0, 1], "title": "خبر مهم", "body": "این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند", "confidence": "confirmed", "sentiment": "neutral"})];
     assert!(prepare_posts(&rumor, &g).unwrap()[0]
         .summary
         .contains("تأییدنشده"));
-    let bad = vec![json!({"source_ids": [9], "title": "خبر مهم", "body": "متن خبر", "confidence": "reported", "sentiment": "neutral"})];
+    let bad = vec![json!({"source_ids": [9], "title": "خبر مهم", "body": "این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند", "confidence": "reported", "sentiment": "neutral"})];
     assert!(prepare_posts(&one, &bad).is_err());
 }
 
@@ -112,7 +112,7 @@ fn corroboration_counts_distinct_publishers_not_google_news_mirrors() {
         },
     ];
     let generated = vec![json!({
-        "source_ids":[0], "title":"خبر مهم", "body":"گزارش کوتاه",
+        "source_ids":[0], "title":"خبر مهم", "body":"این گزارش تازه جزئیات مهمی را درباره رویداد بیان می‌کند",
         "confidence":"confirmed", "sentiment":"neutral"
     })];
     let posts = prepare_posts(&[source.clone()], &generated).unwrap();
