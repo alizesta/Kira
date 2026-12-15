@@ -4,7 +4,7 @@ import { createNewsClient } from "../news/news-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
-import { getNewsHealth, getNewsSentiment } from "../news/news-presentation.js";
+import { getNewsHealth, getNewsMetadata, getNewsSentiment } from "../news/news-presentation.js";
 
 const newsClient = createNewsClient(call);
 
@@ -316,15 +316,38 @@ export default function AIWUPage() {
         const url = safeExternalUrl(post.url);
         const title = String(post.title || (fa ? "بدون عنوان" : "Untitled"));
         const summary = String(post.summary || "");
+        const metadata = getNewsMetadata(post);
         const id = String(post.id || post.url || title + "-" + index);
         return <GlassPanel key={id} tier="flat" className="kira-aiwu-article" data-news-sentiment={characterId === "ren" ? getNewsSentiment(post) : undefined}>
           <div className="kira-aiwu-article__meta">
             <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
-            {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
+            {(metadata.publishedAt ?? post.published_at) && <time>{formatDate(metadata.publishedAt ?? post.published_at, locale)}</time>}
+            {metadata.updatedAt && <small>{(fa ? "به‌روزرسانی: " : "Updated: ") + formatDate(metadata.updatedAt, locale)}</small>}
             {post.expires_at && <small>{(fa ? "انقضا: " : "Expires: ") + formatDate(post.expires_at, locale)}</small>}
+            {metadata.importance && <span className={`kira-aiwu-badge kira-aiwu-badge--importance-${metadata.importance}`}>{({
+              urgent: fa ? "فوری" : "Urgent", high: fa ? "مهم" : "High importance",
+              normal: fa ? "عادی" : "Normal", low: fa ? "کم‌اهمیت" : "Low"
+            })[metadata.importance]}</span>}
+            {metadata.confidence && <span className="kira-aiwu-badge kira-aiwu-badge--confidence">{({
+              confirmed: fa ? "تأییدشده" : "Confirmed", reported: fa ? "گزارش‌شده" : "Reported",
+              unverified: fa ? "تأییدنشده" : "Unverified"
+            })[metadata.confidence]}</span>}
+            {metadata.updateState && metadata.updateState !== "new" && <span className={`kira-aiwu-badge kira-aiwu-badge--update kira-aiwu-badge--update-${metadata.updateState}`}>{({
+              duplicate: fa ? "تکراری" : "Duplicate", updated: fa ? "به‌روزرسانی‌شده" : "Updated",
+              corrected: fa ? "اصلاح‌شده" : "Corrected", retracted: fa ? "پس‌گرفته‌شده" : "Retracted"
+            })[metadata.updateState]}</span>}
+            {metadata.corroborationCount !== null && <small>{fa ? `${metadata.corroborationCount} ناشر مستقل` : `${metadata.corroborationCount} independent publishers`}</small>}
           </div>
           <h2>{title}</h2>
           {summary && <p>{summary}</p>}
+          {metadata.sources.length > 0 && <ul className="kira-aiwu-article__sources" aria-label={fa ? "منابع خبر" : "News sources"}>
+            {metadata.sources.map((source, sourceIndex) => <li key={source.url || `${source.label}-${sourceIndex}`}>
+              {source.url
+                ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.label || (fa ? "مشاهده منبع" : "Open source")}</a>
+                : <span>{source.label}</span>}
+              {source.publishedAt && <time>{formatDate(source.publishedAt, locale)}</time>}
+            </li>)}
+          </ul>}
           <div className="kira-aiwu-article__footer">
             <small>{[post.source, post.region].filter(Boolean).map(String).join(" · ")}</small>
             <div>
