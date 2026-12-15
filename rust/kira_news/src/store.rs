@@ -128,7 +128,9 @@ pub fn canonical_url(raw: &str) -> (String, String) {
     if host.is_empty() {
         return (String::new(), String::new());
     }
-    let netloc = if port.is_empty() || port == "80" || port == "443" {
+    let is_default_port = (scheme == "http" && port == "80")
+        || (scheme == "https" && port == "443");
+    let netloc = if port.is_empty() || is_default_port {
         host.clone()
     } else {
         format!("{host}:{port}")
@@ -1208,5 +1210,18 @@ mod reviewed_story_update_tests {
         assert!(updated[0].is_update);
         assert_eq!(updated[0].ranking.as_ref().unwrap().update_status, 80);
         assert_eq!(updated[0].supporting_sources.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod canonical_url_tests {
+    use super::canonical_url;
+
+    #[test]
+    fn strips_only_the_default_port_for_the_matching_scheme() {
+        assert_eq!(canonical_url("http://example.com:80/story").0, "http://example.com/story");
+        assert_eq!(canonical_url("https://example.com:443/story").0, "https://example.com/story");
+        assert_eq!(canonical_url("http://example.com:443/story").0, "http://example.com:443/story");
+        assert_eq!(canonical_url("https://example.com:80/story").0, "https://example.com:80/story");
     }
 }
