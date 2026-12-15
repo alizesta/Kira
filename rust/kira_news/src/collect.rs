@@ -588,7 +588,7 @@ mod bounded_fetch_tests {
         let items = results.iter().map(|(items, _, error)| {
             assert!(error.is_none(), "benchmark fixture fetch failed: {error:?}");
             items.len()
-        }).sum();
+        }).sum::<usize>();
         (elapsed, items)
     }
 
