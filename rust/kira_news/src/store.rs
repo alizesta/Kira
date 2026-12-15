@@ -534,7 +534,7 @@ impl NewsStore {
         // Seed an auditable baseline for posts created before the revision ledger existed.
         tx.execute(
             "INSERT OR IGNORE INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
-             SELECT character_id,story_key,'published',1,first_seen_at
+             SELECT character_id,story_key,'published',1,0
              FROM news_items WHERE is_post=1 AND story_key!=''",
             [],
         ).map_err(|e| e.to_string())?;
@@ -780,8 +780,8 @@ impl NewsStore {
                 if r.8 == 1 {
                     tx.execute(
                         "INSERT OR IGNORE INTO news_story_state(character_id,story_key,status,revision_no,updated_at)
-                         VALUES (?1,?2,'published',1,?3)",
-                        params![character,story_key,now],
+                         VALUES (?1,?2,'published',1,0)",
+                        params![character,story_key],
                     ).map_err(|e| e.to_string())?;
                     tx.execute(
                         "INSERT OR IGNORE INTO news_post_revisions(
