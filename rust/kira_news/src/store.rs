@@ -61,7 +61,7 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceEvidence {
     pub url: String,
     pub source_label: String,
@@ -819,7 +819,9 @@ impl NewsStore {
                             'url',canonical_url,'source_label',source_label,
                             'publisher_key',publisher_key,'published_at',published_at))
                         FROM news_story_evidence WHERE character_id=?1 AND story_key=?2),'[]')
-                     WHERE character_id=?1 AND story_key=?2 AND revision_no=1 AND revision_type='initial'",
+                     WHERE character_id=?1 AND story_key=?2
+                       AND revision_no=(SELECT MAX(revision_no) FROM news_post_revisions
+                                        WHERE character_id=?1 AND story_key=?2)",
                     params![character,story_key],
                 ).map_err(|e| e.to_string())?;
             }
