@@ -9,6 +9,14 @@ pub const CHARACTERS: [&str; 3] = ["kira", "ren", "mika"];
 const PROTECTED: &str =
     "'gaming_rumor', 'gaming_community', 'gaming_report', 'gaming_social', 'iran_health'";
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SourceEvidence {
+    pub url: String,
+    pub source_label: String,
+    pub publisher_key: String,
+    pub published_at: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct NewItem {
     pub title: String,
@@ -20,6 +28,7 @@ pub struct NewItem {
     pub source_label: String,
     pub is_post: bool,
     pub processed: bool,
+    pub supporting_sources: Vec<SourceEvidence>,
 }
 
 #[derive(Clone, Debug)]
@@ -248,11 +257,17 @@ impl NewsStore {
                 image_url TEXT NOT NULL DEFAULT '', url_key TEXT NOT NULL,
                 published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
                 expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
-                is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0);
+                is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0,
+                story_key TEXT NOT NULL DEFAULT '');
              CREATE UNIQUE INDEX IF NOT EXISTS ux_news_character_url ON news_items(character_id, url_key);
              CREATE TABLE IF NOT EXISTS news_feed_runs (
                 character_id TEXT PRIMARY KEY, refreshed_at REAL NOT NULL,
                 item_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '');
+             CREATE TABLE IF NOT EXISTS news_story_evidence (
+                character_id TEXT NOT NULL, story_key TEXT NOT NULL, canonical_url TEXT NOT NULL,
+                source_label TEXT NOT NULL, publisher_key TEXT NOT NULL, published_at TEXT NOT NULL DEFAULT '',
+                first_seen_at REAL NOT NULL, PRIMARY KEY(character_id, canonical_url));
+             CREATE INDEX IF NOT EXISTS ix_news_story_evidence ON news_story_evidence(character_id, story_key);
              CREATE TABLE IF NOT EXISTS news_source_health (
                 character_id TEXT NOT NULL, source_key TEXT NOT NULL,
                 source_label TEXT NOT NULL, status TEXT NOT NULL,
@@ -261,7 +276,17 @@ impl NewsStore {
                 error_code TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY(character_id, source_key));",
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        let has_story_key = {
+            let mut statement = db.prepare("PRAGMA table_info(news_items)").map_err(|e| e.to_string())?;
+            let columns = statement.query_map([], |row| row.get::<_, String>(1)).map_err(|e| e.to_string())?;
+            columns.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?.iter().any(|name| name == "story_key")
+        };
+        if !has_story_key {
+            db.execute("ALTER TABLE news_items ADD COLUMN story_key TEXT NOT NULL DEFAULT ''", [])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     pub fn purge_expired(&self, now: f64) -> Result<usize, String> {
