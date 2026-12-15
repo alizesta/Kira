@@ -46,7 +46,10 @@ pub fn choose_data_root(
     let defaults = local_app_data
         .map(|local| (DataRootSource::LocalAppData, local.join("Kira")))
         .into_iter()
-        .chain(std::iter::once((DataRootSource::AppDataFallback, app_data_fallback)));
+        .chain(std::iter::once((
+            DataRootSource::AppDataFallback,
+            app_data_fallback,
+        )));
     for (source, path) in defaults {
         if is_writable(&path) {
             return Ok(DataRoot { path, source });
@@ -269,13 +272,15 @@ mod tests {
     }
 }
 
-
 /// Open a bounded-diagnostics JSONL file for append without following links.
 /// Windows applies a protected owner-only DACL at creation and re-locks existing
 /// files through the opened handle. Unix uses O_NOFOLLOW and mode 0600.
 pub fn open_diagnostics_file(path: &Path) -> io::Result<std::fs::File> {
     let parent = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "diagnostics file has no parent")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "diagnostics file has no parent",
+        )
     })?;
     reject_linked_parent_components(parent)?;
     fs::create_dir_all(parent)?;
@@ -380,7 +385,11 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
     let mut options = OpenOptions::new();
-    options.append(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    options
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW);
     let file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
@@ -405,9 +414,9 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
         SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
-        EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, ACL, DACL_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenOwner, TokenUser,
+        EqualSid, GetSecurityDescriptorDacl, GetTokenInformation, TokenOwner, TokenUser, ACL,
+        DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,
@@ -482,7 +491,11 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     fn ensure_current_user_owns(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<()> {
         let user = token_info(TokenUser as i32)?;
         let default_owner = token_info(TokenOwner as i32)?;
-        let user_sid = unsafe { (*(user.as_ptr() as *const windows_sys::Win32::Security::TOKEN_USER)).User.Sid };
+        let user_sid = unsafe {
+            (*(user.as_ptr() as *const windows_sys::Win32::Security::TOKEN_USER))
+                .User
+                .Sid
+        };
         let default_owner_sid = unsafe {
             (*(default_owner.as_ptr() as *const windows_sys::Win32::Security::TOKEN_OWNER)).Owner
         };
@@ -525,11 +538,15 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
         let mut present = 0i32;
         let mut dacl: *mut ACL = std::ptr::null_mut();
         let mut defaulted = 0i32;
-        if unsafe { GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted) } == 0
+        if unsafe {
+            GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut dacl, &mut defaulted)
+        } == 0
             || present == 0
             || dacl.is_null()
         {
-            return Err(io::Error::other("owner-only diagnostics DACL could not be created"));
+            return Err(io::Error::other(
+                "owner-only diagnostics DACL could not be created",
+            ));
         }
         let status = unsafe {
             SetSecurityInfo(
@@ -558,7 +575,12 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     let handle = unsafe {
         CreateFileW(
             wide_path.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | WRITE_DAC | READ_CONTROL,
+            GENERIC_READ
+                | GENERIC_WRITE
+                | FILE_APPEND_DATA
+                | FILE_READ_ATTRIBUTES
+                | WRITE_DAC
+                | READ_CONTROL,
             0,
             &security,
             OPEN_ALWAYS,

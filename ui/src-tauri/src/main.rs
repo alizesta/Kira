@@ -12,10 +12,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 mod data_dir;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use kira_ipc::envelope::{error_response, IpcError};
 use serde_json::{json, Value};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
@@ -27,6 +27,7 @@ const HOST_DISPATCH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 const HOST_DISPATCH_STOP_GRACE: Duration = Duration::from_millis(500);
 
 struct HostDispatchJob {
+    queued_at: Instant,
     raw_json: String,
     response: SyncSender<String>,
 }
@@ -89,6 +90,12 @@ impl HostDispatchPool {
                         let Ok(job) = next else {
                             break;
                         };
+                        // UI-stall evidence: a request that waited for a free worker means every
+                        // worker was busy with slow commands (pool saturation), not that this one was slow.
+                        kira_host::dispatch_watch::record_slow_queue_wait(
+                            &job.raw_json,
+                            job.queued_at.elapsed(),
+                        );
 
                         let response = if worker_closing.load(Ordering::Acquire) {
                             dispatch_error(
@@ -146,6 +153,7 @@ impl HostDispatchPool {
         let sender = guard.as_ref().ok_or(DispatchSubmitError::Stopping)?;
         sender
             .try_send(HostDispatchJob {
+                queued_at: Instant::now(),
                 raw_json,
                 response: response_sender,
             })
@@ -201,12 +209,21 @@ impl Drop for HostDispatchPool {
     }
 }
 
-fn dispatch_error(raw_json: &str, code: &'static str, message: &'static str, recoverable: bool) -> String {
+fn dispatch_error(
+    raw_json: &str,
+    code: &'static str,
+    message: &'static str,
+    recoverable: bool,
+) -> String {
     let request_id = serde_json::from_str::<Value>(raw_json)
         .ok()
-        .and_then(|value| value.get("request_id").and_then(Value::as_str)
-            .filter(|id| !id.is_empty() && id.chars().count() <= 256)
-            .map(str::to_owned))
+        .and_then(|value| {
+            value
+                .get("request_id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty() && id.chars().count() <= 256)
+                .map(str::to_owned)
+        })
         .unwrap_or_default();
     let error = IpcError::new(code, message, recoverable);
     error_response(&request_id, &error).to_string()
@@ -260,14 +277,19 @@ fn companion_command_allowed(
     envelope_character: Option<&str>,
     active_character: Option<&str>,
 ) -> bool {
-    let Some(object) = payload.as_object() else { return false };
+    let Some(object) = payload.as_object() else {
+        return false;
+    };
     match command {
         "settings.get" => {
             envelope_character.is_none()
                 && object.len() == 1
-                && object.get("keys").and_then(Value::as_array).is_some_and(|keys| {
-                    keys.len() == 1 && keys[0].as_str() == Some("active_character_id")
-                })
+                && object
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .is_some_and(|keys| {
+                        keys.len() == 1 && keys[0].as_str() == Some("active_character_id")
+                    })
         }
         "character.list" | "voice.status" => envelope_character.is_none() && object.is_empty(),
         "emotion.current" => {
@@ -288,21 +310,28 @@ async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<Strin
         "request_id": "companion-policy-active-character",
         "command": "settings.get",
         "payload": {"keys": ["active_character_id"]}
-    }).to_string();
+    })
+    .to_string();
     let response: Value = serde_json::from_str(&dispatch_host(pool, request).await).ok()?;
     if response.get("ok").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    response.pointer("/payload/values/active_character_id")
+    response
+        .pointer("/payload/values/active_character_id")
         .and_then(Value::as_str)
         .map(str::to_owned)
 }
 
 fn window_denied(raw_json: &str) -> String {
-    let request_id = serde_json::from_str::<Value>(raw_json).ok()
-        .and_then(|value| value.get("request_id").and_then(Value::as_str)
-            .filter(|id| !id.is_empty() && id.chars().count() <= 256)
-            .map(str::to_owned))
+    let request_id = serde_json::from_str::<Value>(raw_json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("request_id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty() && id.chars().count() <= 256)
+                .map(str::to_owned)
+        })
         .unwrap_or_default();
     let error = IpcError::new(
         "window_forbidden",
@@ -312,12 +341,20 @@ fn window_denied(raw_json: &str) -> String {
     error_response(&request_id, &error).to_string()
 }
 
+/// Tauri requires an async command that borrows its inputs (`State<'_, _>`) to return a `Result`.
+/// Every Host outcome, including errors, is already a v1 response envelope, so this is always `Ok`.
 #[tauri::command]
 async fn kira_host_dispatch(
     pool: State<'_, Arc<HostDispatchPool>>,
     window: tauri::WebviewWindow,
     raw_json: String,
-) -> String {
+) -> Result<String, String> {
+    let pool = Arc::clone(pool.inner());
+    let label = window.label().to_owned();
+    Ok(route_host_dispatch(pool, &label, raw_json).await)
+}
+
+async fn route_host_dispatch(pool: Arc<HostDispatchPool>, label: &str, raw_json: String) -> String {
     if raw_json.len() > 16 * 1024 * 1024 {
         return dispatch_error(
             &raw_json,
@@ -326,8 +363,7 @@ async fn kira_host_dispatch(
             false,
         );
     }
-    let pool = Arc::clone(pool.inner());
-    match window.label() {
+    match label {
         "main" => dispatch_host(pool, raw_json).await,
         "companion" => {
             let request = match serde_json::from_str::<Value>(&raw_json) {
@@ -342,7 +378,12 @@ async fn kira_host_dispatch(
             } else {
                 None
             };
-            if companion_command_allowed(command, &payload, envelope_character, active_character.as_deref()) {
+            if companion_command_allowed(
+                command,
+                &payload,
+                envelope_character,
+                active_character.as_deref(),
+            ) {
                 dispatch_host(pool, raw_json).await
             } else {
                 window_denied(&raw_json)
@@ -364,12 +405,18 @@ fn kira_companion_toggle(
         .get_webview_window("companion")
         .ok_or_else(|| "The companion window is unavailable.".to_owned())?;
     if companion.is_visible().unwrap_or(false) {
-        companion.hide().map_err(|_| "The companion could not be hidden.".to_owned())?;
+        companion
+            .hide()
+            .map_err(|_| "The companion could not be hidden.".to_owned())?;
         Ok(false)
     } else {
         let _ = companion.unminimize();
-        companion.show().map_err(|_| "The companion could not be shown.".to_owned())?;
-        companion.set_focus().map_err(|_| "The companion could not receive focus.".to_owned())?;
+        companion
+            .show()
+            .map_err(|_| "The companion could not be shown.".to_owned())?;
+        companion
+            .set_focus()
+            .map_err(|_| "The companion could not receive focus.".to_owned())?;
         Ok(true)
     }
 }
@@ -379,14 +426,13 @@ fn kira_companion_hide(window: tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != "companion" {
         return Err("Only the companion window may hide itself.".to_owned());
     }
-    window.hide().map_err(|_| "The companion could not be hidden.".to_owned())
+    window
+        .hide()
+        .map_err(|_| "The companion could not be hidden.".to_owned())
 }
 
 #[tauri::command]
-fn kira_main_focus(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-) -> Result<(), String> {
+fn kira_main_focus(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != "companion" {
         return Err("Only the companion window may focus the main window.".to_owned());
     }
@@ -394,8 +440,10 @@ fn kira_main_focus(
         .get_webview_window("main")
         .ok_or_else(|| "The main window is unavailable.".to_owned())?;
     let _ = main.unminimize();
-    main.show().map_err(|_| "The main window could not be shown.".to_owned())?;
-    main.set_focus().map_err(|_| "The main window could not receive focus.".to_owned())
+    main.show()
+        .map_err(|_| "The main window could not be shown.".to_owned())?;
+    main.set_focus()
+        .map_err(|_| "The main window could not receive focus.".to_owned())
 }
 
 fn clamped_companion_position(
@@ -406,11 +454,13 @@ fn clamped_companion_position(
 ) -> PhysicalPosition<i32> {
     let min_x = monitor_origin.x;
     let min_y = monitor_origin.y;
-    let max_x = monitor_origin.x
+    let max_x = monitor_origin
+        .x
         .saturating_add(monitor_size.width as i32)
         .saturating_sub(window_size.width as i32)
         .max(min_x);
-    let max_y = monitor_origin.y
+    let max_y = monitor_origin
+        .y
         .saturating_add(monitor_size.height as i32)
         .saturating_sub(window_size.height as i32)
         .max(min_y);
@@ -421,8 +471,12 @@ fn clamped_companion_position(
 }
 
 fn keep_companion_visible(window: &tauri::Window, position: PhysicalPosition<i32>) {
-    let Ok(Some(monitor)) = window.current_monitor() else { return; };
-    let Ok(size) = window.outer_size() else { return; };
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
     let clamped = clamped_companion_position(position, size, *monitor.position(), *monitor.size());
     if clamped != position {
         let _ = window.set_position(Position::Physical(clamped));
@@ -430,11 +484,17 @@ fn keep_companion_visible(window: &tauri::Window, position: PhysicalPosition<i32
 }
 
 fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
-    writeln!(output, "Kira desktop host: panic captured; details redacted")
+    writeln!(
+        output,
+        "Kira desktop host: panic captured; details redacted"
+    )
 }
 
 fn write_startup_failure_notice(output: &mut impl Write) -> io::Result<()> {
-    writeln!(output, "Kira desktop host failed to start; details redacted")
+    writeln!(
+        output,
+        "Kira desktop host failed to start; details redacted"
+    )
 }
 
 fn write_startup_failure_diagnostics(
@@ -456,7 +516,9 @@ fn startup_diagnostics_path() -> std::path::PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("ProjectKira").join("diagnostics").join("startup-error.log")
+    base.join("ProjectKira")
+        .join("diagnostics")
+        .join("startup-error.log")
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -509,17 +571,13 @@ fn start_event_forwarder(
     Ok((stop, worker, done_rx))
 }
 
-fn stop_event_forwarder(
-    stop: &AtomicBool,
-    worker: JoinHandle<()>,
-    done: &Receiver<bool>,
-) -> bool {
+fn stop_event_forwarder(stop: &AtomicBool, worker: JoinHandle<()>, done: &Receiver<bool>) -> bool {
     stop.store(true, Ordering::Release);
     match done.recv_timeout(EVENT_STOP_GRACE) {
         Ok(worker_succeeded) => {
             let joined = worker.join().is_ok();
             worker_succeeded && joined
-        },
+        }
         Err(_) => {
             // A blocked event sink must not keep Runtime shutdown waiting indefinitely.
             drop(worker);
@@ -543,7 +601,12 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![kira_host_dispatch, kira_companion_toggle, kira_companion_hide, kira_main_focus])
+        .invoke_handler(tauri::generate_handler![
+            kira_host_dispatch,
+            kira_companion_toggle,
+            kira_companion_hide,
+            kira_main_focus
+        ])
         .on_window_event(|window, event| {
             if window.label() == "companion" {
                 match event {
@@ -557,10 +620,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if let Some(pool) = window
-                    .app_handle()
-                    .try_state::<Arc<HostDispatchPool>>()
-                {
+                if let Some(pool) = window.app_handle().try_state::<Arc<HostDispatchPool>>() {
                     // Never synchronously dispatch Host work from the native window callback.
                     // Prevent close briefly, then apply the owner policy from the async runtime.
                     api.prevent_close();
@@ -572,7 +632,8 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                         "request_id": "native-close-policy",
                         "command": "settings.get",
                         "payload": { "keys": ["close_to_tray"] }
-                    }).to_string();
+                    })
+                    .to_string();
                     tauri::async_runtime::spawn(async move {
                         let response = dispatch_host(pool, request).await;
                         if close_to_tray_enabled(&response) {
@@ -585,13 +646,15 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                             app_handle.exit(0);
                         }
                     });
-                } else if let Some(companion) = window.app_handle().get_webview_window("companion") {
+                } else if let Some(companion) = window.app_handle().get_webview_window("companion")
+                {
                     let _ = companion.destroy();
                 }
             }
         })
         .setup(|app| {
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../../../assets/kira_icon.png"))?;
+            let icon =
+                tauri::image::Image::from_bytes(include_bytes!("../../../assets/kira_icon.png"))?;
             let show_item = MenuItem::with_id(app, "show", "Show Kira", true, None::<&str>)?;
             let hide_item = MenuItem::with_id(app, "hide", "Hide Kira", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Kira", true, None::<&str>)?;
@@ -632,7 +695,8 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
 
     let data_dir = data_dir::resolve_data_dir(app.path().app_data_dir()?)?;
     let diagnostics_dir = data_dir.join("diagnostics");
-    let crash_file = data_dir::open_diagnostics_file(&diagnostics_dir.join("crash-evidence.jsonl"))?;
+    let crash_file =
+        data_dir::open_diagnostics_file(&diagnostics_dir.join("crash-evidence.jsonl"))?;
     let telemetry_file = data_dir::open_diagnostics_file(&diagnostics_dir.join("telemetry.jsonl"))?;
     let (host, mut runtime) = Host::start_with_file_sinks(
         HostConfig::new(data_dir),
@@ -703,8 +767,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     });
 
     dispatch_pool.shutdown();
-    let dispatch_workers_stopped =
-        dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
+    let dispatch_workers_stopped = dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
     let event_worker_stopped = stop_event_forwarder(&stop, event_worker, &event_done);
     host.close();
     runtime.shutdown();
@@ -780,12 +843,14 @@ mod tests {
     #[test]
     fn startup_failure_details_are_written_to_the_local_diagnostics_file() {
         let directory = tempfile::tempdir().expect("temporary diagnostics directory");
-        let path = directory.path().join("diagnostics").join("startup-error.log");
+        let path = directory
+            .path()
+            .join("diagnostics")
+            .join("startup-error.log");
         let cause = io::Error::new(io::ErrorKind::NotFound, "inner startup cause");
         let error = io::Error::new(io::ErrorKind::Other, cause);
 
-        super::write_startup_failure_diagnostics(&path, &error)
-            .expect("write startup diagnostics");
+        super::write_startup_failure_diagnostics(&path, &error).expect("write startup diagnostics");
 
         let contents = std::fs::read_to_string(path).expect("read startup diagnostics");
         assert!(contents.contains("startup failure at "));
@@ -838,7 +903,6 @@ mod tests {
         assert_eq!(overflow, tauri::PhysicalPosition::new(-300, 660));
     }
 }
-
 
 #[cfg(test)]
 mod host_dispatch_pool_tests {
@@ -967,12 +1031,42 @@ mod companion_dispatch_policy_tests {
 
     #[test]
     fn companion_allows_only_read_only_surface_commands() {
-        assert!(companion_command_allowed("settings.get", &json!({"keys":["active_character_id"]}), None, None));
-        assert!(companion_command_allowed("character.list", &json!({}), None, None));
-        assert!(companion_command_allowed("voice.status", &json!({}), None, None));
-        assert!(!companion_command_allowed("settings.get", &json!({"keys":["api_key"]}), None, None));
-        assert!(!companion_command_allowed("chat.submit_message", &json!({}), None, None));
-        assert!(!companion_command_allowed("providers.remove_provider", &json!({"provider_id":"custom-x"}), None, None));
+        assert!(companion_command_allowed(
+            "settings.get",
+            &json!({"keys":["active_character_id"]}),
+            None,
+            None
+        ));
+        assert!(companion_command_allowed(
+            "character.list",
+            &json!({}),
+            None,
+            None
+        ));
+        assert!(companion_command_allowed(
+            "voice.status",
+            &json!({}),
+            None,
+            None
+        ));
+        assert!(!companion_command_allowed(
+            "settings.get",
+            &json!({"keys":["api_key"]}),
+            None,
+            None
+        ));
+        assert!(!companion_command_allowed(
+            "chat.submit_message",
+            &json!({}),
+            None,
+            None
+        ));
+        assert!(!companion_command_allowed(
+            "providers.remove_provider",
+            &json!({"provider_id":"custom-x"}),
+            None,
+            None
+        ));
     }
 
     #[test]
