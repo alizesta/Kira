@@ -1,7 +1,7 @@
 //! The per-character news store. The SQLite file and schema are shared with the previous
 //! implementation (`news_feed/news.sqlite3`), so existing data keeps working unchanged.
 use rusqlite::{params, Connection, Transaction};
-use crate::identity::{publisher_key, same_story};
+use crate::identity::{compatible_categories, publisher_key, same_story};
 use std::path::{Path, PathBuf};
 
 pub const RETENTION_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
@@ -238,20 +238,20 @@ fn story_key_from_url(url: &str) -> String {
 }
 
 fn resolve_story_key(
-    tx: &Transaction<'_>, character: &str, title: &str, url: &str, published_at: &str, now: f64,
+    tx: &Transaction<'_>, character: &str, category: &str, title: &str, url: &str, published_at: &str, now: f64,
 ) -> Result<String, String> {
     let mut statement = tx.prepare(
-        "SELECT id,story_key,title,url,published_at FROM news_items
+        "SELECT id,story_key,category,title,url,published_at FROM news_items
          WHERE character_id=?1 AND expires_at > ?2 ORDER BY first_seen_at DESC LIMIT 180"
     ).map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![character, now], |row| Ok((
         row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?,
-        row.get::<_, String>(3)?, row.get::<_, String>(4)?
+        row.get::<_, String>(3)?, row.get::<_, String>(4)?, row.get::<_, String>(5)?
     ))).map_err(|e| e.to_string())?;
     let candidates = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     drop(statement);
-    for (id, existing_key, existing_title, existing_url, existing_date) in candidates {
-        if same_story(&existing_title, &existing_url, &existing_date, title, url, published_at) {
+    for (id, existing_key, existing_category, existing_title, existing_url, existing_date) in candidates {
+        if compatible_categories(&existing_category, category) && same_story(&existing_title, &existing_url, &existing_date, title, url, published_at) {
             let key = if existing_key.is_empty() { story_key_from_url(&canonical_url(&existing_url).0) } else { existing_key };
             tx.execute("UPDATE news_items SET story_key=?1 WHERE id=?2 AND story_key=''", params![key, id])
                 .map_err(|e| e.to_string())?;
@@ -426,7 +426,7 @@ impl NewsStore {
         );
         let n = rows.len();
         for r in &rows {
-            let story_key = resolve_story_key(&tx, character, &r.1, &r.4, &r.6, now)?;
+            let story_key = resolve_story_key(&tx, character, &r.0, &r.1, &r.4, &r.6, now)?;
             tx.execute(
                 &sql,
                 params![
