@@ -101,7 +101,12 @@ pub fn register(d: &mut Dispatcher, svc: Arc<NewsService>) -> Result<(), String>
                     json!({"category": p.category, "title": p.title, "summary": p.summary,
                            "source": p.source, "url": p.url, "image_url": p.image_url,
                            "published_at": p.published_at, "first_seen_at": p.first_seen_at,
-                           "expires_at": p.expires_at, "region": p.region})
+                           "expires_at": p.expires_at, "region": p.region,
+                           "story_key": p.story_key, "confidence": p.confidence,
+                           "importance": p.importance, "sentiment": p.sentiment,
+                           "update_state": p.update_state,
+                           "corroboration_count": p.corroboration_count,
+                           "updated_at": p.updated_at, "sources": p.sources})
                 })
                 .collect();
             let next_offset = offset.saturating_add(posts.len());
