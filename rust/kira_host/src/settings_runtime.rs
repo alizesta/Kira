@@ -267,33 +267,6 @@ impl JsonFileSettingsRepository {
         }
         Ok(())
     }
-}
-
-impl SettingsRepository for JsonFileSettingsRepository {
-    fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
-        self.remove_orphan_temp_files();
-        let Some(bytes) = self.read_bytes()? else {
-            return Ok(None);
-        };
-        let settings: Value =
-            serde_json::from_slice(&bytes).map_err(|_| SettingsError::CorruptDocument)?;
-        if !settings.is_object() {
-            return Err(SettingsError::CorruptDocument);
-        }
-        self.reconcile_migration_marker(&settings)?;
-        Ok(Some(SettingsSnapshot {
-            revision: revision_of(&bytes),
-            settings,
-        }))
-    }
-
-    fn commit(
-        &mut self,
-        expected_revision: u64,
-        settings: &Value,
-    ) -> Result<u64, SettingsError> {
-        self.commit_with_hook(expected_revision, settings, |_| Ok(()))
-    }
 
     /// Deterministic fault-injection seam. An error from the hook deliberately leaves the synced
     /// temp and any migration marker behind, as a process interruption would.
@@ -369,6 +342,34 @@ impl SettingsRepository for JsonFileSettingsRepository {
         prune_settings_backups(&self.path);
         Ok(revision_of(&serialized))
     }
+}
+
+impl SettingsRepository for JsonFileSettingsRepository {
+    fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+        self.remove_orphan_temp_files();
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(None);
+        };
+        let settings: Value =
+            serde_json::from_slice(&bytes).map_err(|_| SettingsError::CorruptDocument)?;
+        if !settings.is_object() {
+            return Err(SettingsError::CorruptDocument);
+        }
+        self.reconcile_migration_marker(&settings)?;
+        Ok(Some(SettingsSnapshot {
+            revision: revision_of(&bytes),
+            settings,
+        }))
+    }
+
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        settings: &Value,
+    ) -> Result<u64, SettingsError> {
+        self.commit_with_hook(expected_revision, settings, |_| Ok(()))
+    }
+
 
     fn preserve_corrupt(&mut self) -> Result<(), SettingsError> {
         let Some(bytes) = self.read_bytes()? else {
