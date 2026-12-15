@@ -230,7 +230,9 @@ fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
     let changed = change_events.last().expect("SettingsChanged event reaches Host stream");
     assert_eq!(changed["payload"]["key"], json!("appearance.glow"));
     assert_eq!(changed["payload"]["apply_mode"], json!("live"));
-    assert_eq!(changed["payload"]["revision"], written["payload"]["revision"]);
+    assert!(written["payload"]["generation"].is_number());
+    assert_eq!(changed["payload"]["generation"], written["payload"]["generation"]);
+    assert!(changed["payload"].get("revision").is_none(), "events carry the generation, never the ETag");
     assert!(changed["payload"].get("value").is_none(), "events must remain metadata-only");
 
     let reread = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));

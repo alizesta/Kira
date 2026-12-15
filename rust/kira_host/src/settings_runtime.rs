@@ -507,14 +507,14 @@ fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
     Ok(())
 }
 
+/// Opaque content ETag for compare-and-swap only: the first 64 bits of the SHA-256 of the document.
+/// It is not ordered; commit order is the persisted `settings_generation`.
 fn revision_of(bytes: &[u8]) -> u64 {
-    // A compact concurrency token, not a security digest. File integrity is checked separately.
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut prefix = [0u8; 8];
+    prefix.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(prefix)
 }
 
 /// Windows DPAPI adapter compatible with the existing dpapi:<base64> settings representation.
@@ -1431,7 +1431,7 @@ mod tests {
 
     impl SettingsChangeSink for RevisionSink {
         fn publish(&self, change: SettingsChanged) {
-            self.0.lock().expect("revision events").push(change.revision);
+            self.0.lock().expect("revision events").push(change.generation);
         }
     }
 
@@ -2107,6 +2107,40 @@ mod tests {
         assert_eq!(fs::read(premigration).expect("premigration backup"), serde_json::to_vec_pretty(&old).expect("serialize"));
         assert_eq!(names(&directory, ".pre-migration-").len(), 1,
             "a schema upgrade must write one canonical immutable rollback copy");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn generation_survives_restart_and_never_goes_backwards() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-generation-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        let open = || {
+            SettingsService::open(
+                JsonFileSettingsRepository::new(&path),
+                DpapiSecretStore,
+                AllowAll,
+                SettingsSchema::current().expect("schema"),
+                None,
+            )
+            .expect("open settings")
+        };
+        let mut service = open();
+        let created = service.generation();
+        let current = service.get("appearance.glow", None).expect("value");
+        service.set("appearance.glow", serde_json::json!(current.as_i64().expect("integer") - 1), None).expect("change");
+        service.set("appearance.glow", current, None).expect("change back");
+        let committed = service.generation();
+        assert_eq!(committed, created + 2);
+        drop(service);
+
+        let reopened = open();
+        assert_eq!(reopened.generation(), committed, "the counter is persisted in the document");
+        let document = fs::read_to_string(&path).expect("document");
+        assert!(document.contains("settings_generation"));
         fs::remove_dir_all(directory).expect("cleanup");
     }
 }

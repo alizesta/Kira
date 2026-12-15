@@ -52,7 +52,7 @@ impl SettingsChangeSink for HostSettingsChangeSink {
             payload: serde_json::json!({
                 "key": change.key,
                 "apply_mode": apply_mode,
-                "revision": change.revision,
+                "generation": change.generation,
             }),
         });
     }
@@ -159,7 +159,7 @@ where
         let value = r.payload.get("value").cloned().unwrap_or(Value::Null);
         let scope = s(r, "character_id").map(String::from).or_else(|| r.character_id.clone());
         let w = hh.set(&key, value, scope.as_deref()).map_err(map)?;
-        Ok(json!({"key": w.key, "value": w.value, "apply_mode": format!("{:?}", w.apply_mode), "revision": w.revision}))
+        Ok(json!({"key": w.key, "value": w.value, "apply_mode": format!("{:?}", w.apply_mode), "revision": w.revision, "generation": w.generation}))
     }))?;
     let hh = h.clone();
     d.register(
@@ -177,7 +177,7 @@ where
                 .set_secret(&key, value.as_bytes(), provider.as_deref())
                 .map_err(map)?;
             // only presence ever leaves the Core
-            Ok(json!({"key": w.key, "configured": w.configured, "revision": w.revision}))
+            Ok(json!({"key": w.key, "configured": w.configured, "revision": w.revision, "generation": w.generation}))
         }),
     )?;
     let hh = h.clone();
@@ -208,7 +208,7 @@ where
             let w = hh
                 .reset(key.as_deref(), group.as_deref(), scope.as_deref())
                 .map_err(map)?;
-            Ok(json!({"reset": w.reset, "revision": w.revision}))
+            Ok(json!({"reset": w.reset, "revision": w.revision, "generation": w.generation}))
         }),
     )?;
     let export_handle = h.clone();
@@ -232,6 +232,7 @@ where
             Ok(json!({
                 "imported_keys": result.imported_keys,
                 "revision": result.revision,
+                "generation": result.generation,
                 "warnings": result.warnings
             }))
         }),

@@ -48,6 +48,7 @@ const RETIRED_GROQ_MODELS: &[(&str, &str)] = &[
 ];
 
 const RUNTIME_ONLY_KEYS: &[&str] = &[
+    "settings_generation",
     "api_registry",
     "ollama_models",
     "model_catalog_refreshed_at",
@@ -503,7 +504,8 @@ pub struct SettingsChanged {
     pub key: String,
     pub character_id: Option<String>,
     pub apply_mode: ApplyMode,
-    pub revision: u64,
+    /// Monotonic commit generation (not the compare-and-swap ETag).
+    pub generation: u64,
 }
 
 /// Narrow application-owned read port for consumers that must not receive the mutable
@@ -524,10 +526,12 @@ pub struct SettingsReadSnapshot {
     schema: SettingsSchema,
     settings: Value,
     revision: u64,
+    generation: u64,
 }
 
 impl SettingsReadSnapshot {
     pub fn revision(&self) -> u64 { self.revision }
+    pub fn generation(&self) -> u64 { self.generation }
     pub fn schema_version(&self) -> u32 { self.schema.version }
     pub fn catalog(&self) -> Vec<Value> { self.schema.catalog() }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
@@ -641,6 +645,7 @@ pub struct SettingsService<R, S, A> {
     schema: SettingsSchema,
     settings: Value,
     revision: u64,
+    generation: u64,
     warnings: Vec<String>,
     events: Option<Arc<dyn SettingsChangeSink>>,
 }
@@ -722,7 +727,10 @@ where
             changed = true;
         }
         set_schema_version(&mut settings, schema.version);
+        let mut generation = read_generation(&settings);
         if changed {
+            generation += 1;
+            set_generation(&mut settings, generation);
             revision = repository.commit(revision, &settings)?;
         }
 
@@ -733,6 +741,7 @@ where
             schema,
             settings,
             revision,
+            generation,
             warnings,
             events,
         })
@@ -746,6 +755,11 @@ where
         self.revision
     }
 
+    /// Strictly increasing commit counter; use this (never the ETag) to order changes.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Builds the next immutable reader view. This is called by the Host writer after a
     /// successful operation; any vault probes happen here, never under the snapshot RwLock.
     pub fn read_snapshot(&self) -> SettingsReadSnapshot {
@@ -753,6 +767,7 @@ where
             schema: self.schema.clone(),
             settings: self.settings.clone(),
             revision: self.revision,
+            generation: self.generation,
         }
     }
 
@@ -826,7 +841,7 @@ where
         }
         if next == self.settings {
             // Identical update: no commit, no file change, no event.
-            return Ok(SettingsWriteResult { key: key.into(), value, scope, apply_mode, revision: self.revision });
+            return Ok(SettingsWriteResult { key: key.into(), value, scope, apply_mode, revision: self.revision, generation: self.generation });
         }
         self.persist(next)?;
         self.publish_change(key, character, apply_mode);
@@ -836,6 +851,7 @@ where
             scope,
             apply_mode,
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
@@ -905,6 +921,7 @@ where
                 scope,
                 apply_mode,
                 revision: self.revision,
+                generation: self.generation,
             }
         }).collect())
     }
@@ -935,6 +952,7 @@ where
             key: target,
             configured,
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
@@ -1145,6 +1163,7 @@ where
             group: group.map(str::to_owned),
             reset: changed.into_iter().map(|(key, _, _)| key).collect(),
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
@@ -1174,6 +1193,9 @@ where
             .cloned()
             .filter(|value| value.is_object())
             .ok_or(SettingsError::InvalidImport)?;
+        if let Some(object) = imported.as_object_mut() {
+            object.remove(SETTINGS_GENERATION_KEY);
+        }
         let source_version = read_schema_version(&imported)?;
         if source_version != envelope_version {
             return Err(SettingsError::InvalidImport);
@@ -1192,6 +1214,7 @@ where
         merge_defaults(&mut imported, &self.schema.defaults);
         let _ = validate_known_settings(&mut imported, &self.schema, &mut warnings);
         set_schema_version(&mut imported, self.schema.version);
+        set_generation(&mut imported, self.generation);
 
         let mut changed_keys = Vec::new();
         collect_changed_paths(&self.settings, &imported, "", &mut changed_keys);
@@ -1211,6 +1234,7 @@ where
         Ok(SettingsImportResult {
             imported_keys: changed_keys,
             revision: self.revision,
+            generation: self.generation,
             warnings,
         })
     }
@@ -1248,10 +1272,13 @@ where
         }
     }
 
-    fn persist(&mut self, next: Value) -> Result<(), SettingsError> {
+    fn persist(&mut self, mut next: Value) -> Result<(), SettingsError> {
+        let generation = self.generation.checked_add(1).ok_or(SettingsError::Persistence)?;
+        set_generation(&mut next, generation);
         let revision = self.repository.commit(self.revision, &next)?;
         self.settings = next;
         self.revision = revision;
+        self.generation = generation;
         Ok(())
     }
 
@@ -1261,7 +1288,7 @@ where
                 key: key.into(),
                 character_id,
                 apply_mode,
-                revision: self.revision,
+                generation: self.generation,
             });
         }
     }
@@ -1274,6 +1301,7 @@ pub struct SettingsWriteResult {
     pub scope: SettingScope,
     pub apply_mode: ApplyMode,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -1281,6 +1309,7 @@ pub struct SecretWriteResult {
     pub key: String,
     pub configured: bool,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -1289,12 +1318,14 @@ pub struct SettingsResetResult {
     pub group: Option<String>,
     pub reset: Vec<String>,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct SettingsImportResult {
     pub imported_keys: Vec<String>,
     pub revision: u64,
+    pub generation: u64,
     pub warnings: Vec<String>,
 }
 
@@ -1470,6 +1501,20 @@ fn read_schema_version(settings: &Value) -> Result<u32, SettingsError> {
         _ => None,
     };
     version.ok_or(SettingsError::CorruptDocument)
+}
+
+/// Reserved top-level metadata: a monotonic commit counter persisted in the same atomic replace as
+/// the document. It is not a setting: it is never in the catalog, public reads, exports or imports.
+const SETTINGS_GENERATION_KEY: &str = "settings_generation";
+
+fn read_generation(settings: &Value) -> u64 {
+    settings.get(SETTINGS_GENERATION_KEY).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn set_generation(settings: &mut Value, generation: u64) {
+    if let Some(object) = settings.as_object_mut() {
+        object.insert(SETTINGS_GENERATION_KEY.into(), Value::from(generation));
+    }
 }
 
 fn set_schema_version(settings: &mut Value, version: u32) {
@@ -2511,7 +2556,7 @@ mod tests {
         assert!(results.iter().all(|result| result.revision == committed_revision));
         let published = log.0.lock().expect("event log");
         assert_eq!(published.len(), 2);
-        assert!(published.iter().all(|event| event.revision == committed_revision));
+        assert!(published.iter().all(|event| event.generation == service.generation()));
     }
 
     #[test]
@@ -3030,7 +3075,7 @@ mod tests {
                     key: "enabled".into(),
                     character_id: None,
                     apply_mode: ApplyMode::Live,
-                    revision: service.revision(),
+                    generation: service.generation(),
                 },
             }]
         );
@@ -3045,7 +3090,7 @@ mod tests {
         let events = log.0.lock().expect("event lock");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].key, "enabled");
-        assert_eq!(events[0].revision, service.revision());
+        assert_eq!(events[0].generation, service.generation());
     }
 
     #[test]
@@ -3370,6 +3415,48 @@ mod tests {
             serde_json::json!({"configured": false})
         );
         assert_eq!(service.revision(), revision_before);
+        assert!(log.0.lock().expect("event log").is_empty());
+    }
+
+    #[test]
+    fn generation_counts_commits_ignores_noops_and_is_reserved_metadata() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let start = service.generation();
+        let current = service.get("enabled", None).expect("value");
+        service.set("enabled", current.clone(), None).expect("identical");
+        assert_eq!(service.generation(), start, "a no-op is not a commit");
+        service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).expect("change");
+        assert_eq!(service.generation(), start + 1);
+        assert!(service.get("settings_generation", None).is_err(), "reserved metadata is not a setting");
+        assert!(!service.export().to_string().contains("settings_generation"));
+    }
+
+    #[test]
+    fn import_cannot_reset_or_lower_the_generation() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let current = service.get("enabled", None).expect("value");
+        service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).expect("first");
+        service.set("enabled", current.clone(), None).expect("second");
+        let before = service.generation();
+        let mut document = service.export();
+        document["settings"]["enabled"] = Value::Bool(!current.as_bool().expect("bool"));
+        document["settings"]["settings_generation"] = Value::from(0);
+        service.import(&document).expect("import");
+        assert_eq!(service.generation(), before + 1, "an import is one commit and never lowers the counter");
+    }
+
+    #[test]
+    fn failed_commit_keeps_the_generation_and_publishes_nothing() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository { fail_commits: Some(Arc::clone(&fail_commits)), ..MemoryRepository::default() };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        let generation = service.generation();
+        let current = service.get("enabled", None).expect("value");
+        fail_commits.store(true, Ordering::SeqCst);
+        assert!(service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).is_err());
+        assert_eq!(service.generation(), generation);
         assert!(log.0.lock().expect("event log").is_empty());
     }
 

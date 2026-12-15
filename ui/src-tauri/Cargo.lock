@@ -2073,7 +2073,6 @@ dependencies = [
 name = "kira-app"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "kira-core",
  "kira-emotional-engine",
  "kira-memory-engine",
@@ -2083,6 +2082,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "url",
+ "zeroize",
  "zip",
 ]
 
@@ -2111,6 +2111,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -2178,11 +2179,14 @@ dependencies = [
  "kira-vision",
  "kira-voice-live-bridge",
  "kira-voice-runtime",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -2230,9 +2234,11 @@ name = "kira-providers"
 version = "0.1.0"
 dependencies = [
  "kira-chat",
+ "kira-core",
  "serde_json",
  "ureq",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -2270,7 +2276,6 @@ dependencies = [
  "kira-voice-asr-protocol",
  "kira-voice-text",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
