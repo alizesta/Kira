@@ -473,6 +473,21 @@ mod bounded_fetch_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
+    fn pre_cancelled_collection_does_not_start_source_workers() {
+        let cancellation = CancellationToken::default();
+        cancellation.cancel();
+        let report = collect_character_detailed_cancellable(
+            "kira",
+            Guard::offline(),
+            1_800_000_000.0,
+            &cancellation,
+        );
+        assert!(report.items.is_empty());
+        assert!(report.sources.is_empty());
+        assert!(report.errors.iter().any(|error| error == "cancelled"));
+    }
+
+    #[test]
     fn retries_only_transient_transport_and_server_failures() {
         for error in ["timeout", "unreachable", "read_failed", "http_408", "http_425", "http_429", "http_500", "http_599"] {
             assert!(retryable_fetch_error(error), "{error} should be retried");
