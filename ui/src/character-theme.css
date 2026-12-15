@@ -333,3 +333,8 @@
   opacity: .7;
   font-size: .75rem;
 }
+
+.kira-aiwu-badge--update-conflicting {
+  border-style: dashed;
+  border-color: var(--kira-accent, currentColor);
+}
