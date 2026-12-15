@@ -2066,3 +2066,21 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تغییر Active Character و آماده‌سازی Emotion باید از یک Command/Workflow با نتیجهٔ روشن و سیاست rollback یا commit قطعی انجام شود.
 - اگر Preference عمداً مستقل است، UI باید پس از موفقیت آن فوراً state فعال را به‌روزرسانی کند و شکست Emotion را به‌عنوان خطای ثانویه گزارش کند؛ نباید کل تغییر را ناموفق جلوه دهد.
 - تست با EmotionHandle که `advance` آن Fail می‌کند: state UI و persisted active_id باید طبق قرارداد واحد و بدون اختلاف باقی بمانند.
+
+### BUG-091 — News Settings Panel پاسخ دیررس Character قبلی را بدون Guard روی Character جدید اعمال می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از Effect/Loader**
+
+**مکان‌ها**
+- `ui/packages/settings/src/domain-panels.tsx:925-945` — `load` و Effect مربوط به News panel
+
+**Root Cause**
+- `load`، `currentCharacter` را در closure نگه می‌دارد و پس از `await client.call("news.list", ...)` مستقیماً `setPosts` می‌کند.
+- Effect هنگام تغییر Character، متغیر `active` را در cleanup false می‌کند؛ اما این Flag فقط در `catch` بررسی می‌شود و جلوی `setPosts` داخل خود Loader را نمی‌گیرد.
+- اگر پاسخ News شخصیت A بعد از پاسخ شخصیت B برسد، داده‌های A در پنل B نمایش داده می‌شود.
+
+**اثر**
+- خبرهای Characterها در Settings جابه‌جا نمایش داده می‌شوند و کاربر ممکن است تصور کند Feed شخصیت فعلی از منابع/تنظیمات شخصیت دیگری آمده است.
+
+**اصلاح و پذیرش**
+- Loader باید generation یا AbortSignal مربوط به Character داشته باشد و پیش از هر State Update، شناسهٔ Character فعال را بررسی کند.
+- تست دو درخواست کنترل‌شده برای A و B با پاسخ معکوس: پس از تغییر به B فقط Feed شخصیت B باید باقی بماند؛ خطا و busy/status نیز نباید از درخواست stale تغییر کند.
