@@ -516,16 +516,18 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
 pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
+    secret_store: S,
     events: Option<Arc<dyn SettingsChangeSink>>,
     pending_events: Arc<PendingSettingsEvents>,
     writer_order: Arc<Mutex<()>>,
 }
 
-impl<A, R, S> Clone for SettingsHandle<A, R, S> {
+impl<A, R, S: Clone> Clone for SettingsHandle<A, R, S> {
     fn clone(&self) -> Self {
         Self {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
+            secret_store: self.secret_store.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),
@@ -539,29 +541,6 @@ where
     R: SettingsRepository,
     S: SecretStore,
 {
-    /// Runs one operation against the sole Settings owner. The handle is unavailable until
-    /// Runtime recovery completes and becomes unavailable again after Runtime shutdown.
-    fn with<T>(
-        &self,
-        operation: impl FnOnce(
-            &mut SettingsService<R, S, Arc<Mutex<A>>>,
-        ) -> Result<T, SettingsError>,
-    ) -> Result<T, SettingsError> {
-        let wait_started = Instant::now();
-        let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
-        record_settings_latency("writer_lock_wait", wait_started.elapsed(), "success", "exclusive");
-        let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
-        let operation_started = Instant::now();
-        let result = operation(service);
-        record_settings_latency(
-            "exclusive_operation",
-            operation_started.elapsed(),
-            if result.is_ok() { "success" } else { "error" },
-            "exclusive",
-        );
-        result
-    }
-
     /// Clone the immutable snapshot handle under a short read lock; all interpretation happens
     /// after the lock is released. Readers never wait for disk, vault, provider or event work.
     fn read_snapshot(&self) -> Result<Arc<SettingsReadSnapshot>, SettingsError> {
@@ -658,15 +637,40 @@ where
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         self.with_snapshot("snapshot_search", |snapshot| snapshot.search(query, limit))
     }
+    fn get_from_snapshot(
+        &self,
+        snapshot: &SettingsReadSnapshot,
+        key: &str,
+        character_id: Option<&str>,
+    ) -> Result<Value, SettingsError> {
+        if snapshot.is_sensitive(key) {
+            let Some(protected) = snapshot.protected_secret(key)? else {
+                return Ok(serde_json::json!({ "configured": false }));
+            };
+            let configured = self
+                .secret_store
+                .with_secret(&protected, |bytes| !bytes.is_empty())
+                .unwrap_or(false);
+            return Ok(serde_json::json!({ "configured": configured }));
+        }
+        snapshot.get(key, character_id)
+    }
+
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
-        self.with_snapshot("snapshot_get", |snapshot| snapshot.get(key, character_id))
+        self.with_snapshot("snapshot_get", |snapshot| self.get_from_snapshot(snapshot, key, character_id))
     }
     pub fn get_many(
         &self,
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.with_snapshot("snapshot_get_many", |snapshot| snapshot.get_many(keys, character_id))
+        self.with_snapshot("snapshot_get_many", |snapshot| {
+            let mut result = BTreeMap::new();
+            for key in keys {
+                result.insert(key.clone(), self.get_from_snapshot(snapshot, key, character_id)?);
+            }
+            Ok(result)
+        })
     }
     pub fn set(
         &self,
@@ -692,26 +696,37 @@ where
         self.with_mutation(|s| s.set_secret(key, value, provider_id))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
-        self.with(|s| Ok(s.secret_state(key)))
-    }
-    /// Runs `consume` with the decrypted bytes while the vault owner is locked.
-    /// Use this to create a request-scoped lease; never run provider I/O in this closure.
-    pub fn with_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<T, SettingsError> {
-        self.with(|s| s.with_secret_for_provider(key, consume))
+        let snapshot = self.read_snapshot()?;
+        let Some(protected) = snapshot.protected_secret(key)? else {
+            return Ok(SecretState::NotConfigured);
+        };
+        match self.secret_store.with_secret(&protected, |bytes| !bytes.is_empty()) {
+            Ok(true) => Ok(SecretState::Readable),
+            _ => Ok(SecretState::Unreadable),
+        }
     }
 
-    /// Fetches a secret exactly once into zeroizing request-owned memory. The callback must
-    /// only construct the lease; provider/network work happens after this method returns.
+    /// Resolves the protected vault reference from one immutable Settings snapshot, then
+    /// decrypts it without holding the broad Settings mutex or snapshot read lock.
     pub fn read_secret_for_provider(
         &self,
         key: &str,
         consume: impl FnOnce(&[u8]) -> SecretLease,
     ) -> Result<SecretLease, SettingsError> {
-        self.with(|service| service.with_secret_for_provider(key, consume))
+        let snapshot = self.read_snapshot()?;
+        let protected = snapshot.protected_secret(key)?.ok_or(SettingsError::SecretUnavailable)?;
+        self.secret_store.with_secret(&protected, consume)
+    }
+
+    /// The lease remains alive only for this closure; the Settings and vault locks are released
+    /// before the caller consumes it.
+    pub fn with_secret_for_provider<T>(
+        &self,
+        key: &str,
+        consume: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, SettingsError> {
+        let lease = self.read_secret_for_provider(key, |bytes| SecretLease::new(bytes.to_vec()))?;
+        Ok(consume(lease.as_bytes()))
     }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
@@ -750,7 +765,7 @@ where
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.with_snapshot("snapshot_reader_get_many", |snapshot| snapshot.get_many(keys, character_id))
+        self.get_many(keys, character_id)
     }
 }
 
@@ -794,10 +809,14 @@ where
         }
     }
 
-    pub fn handle(&self) -> SettingsHandle<A, R, S> {
+    pub fn handle(&self) -> SettingsHandle<A, R, S>
+    where
+        S: Clone,
+    {
         SettingsHandle {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
+            secret_store: self.secret_store.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),

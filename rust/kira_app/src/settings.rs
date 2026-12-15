@@ -534,12 +534,35 @@ impl SettingsReadSnapshot {
         self.schema.search(query, limit)
     }
 
+    pub fn is_sensitive(&self, key: &str) -> bool {
+        let schema_sensitive = self.schema.resolve(key).is_some_and(|spec| spec.sensitive);
+        let registered_custom_provider_secret = key
+            .strip_prefix("providers.")
+            .and_then(|path| path.strip_suffix(".api_key"))
+            .is_some_and(|provider_id| {
+                valid_provider_id(provider_id)
+                    && read_path(&self.settings, &format!("providers.{provider_id}"))
+                        .is_some_and(Value::is_object)
+            });
+        schema_sensitive || registered_custom_provider_secret
+    }
+
+    /// Returns only the protected vault reference; plaintext is never part of a Settings snapshot.
+    pub fn protected_secret(&self, key: &str) -> Result<Option<String>, SettingsError> {
+        if !self.is_sensitive(key) {
+            return Err(SettingsError::SecretUnavailable);
+        }
+        Ok(read_path(&self.settings, key)
+            .and_then(Value::as_str)
+            .filter(|stored| !stored.is_empty())
+            .map(str::to_owned))
+    }
+
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
         let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
         if spec.sensitive {
-            return Ok(serde_json::json!({
-                "configured": self.secret_configured.get(key).copied().unwrap_or(false)
-            }));
+            // Host must resolve readability through the active SecretStore, never ciphertext presence.
+            return Err(SettingsError::SecretUnavailable);
         }
         if spec.scope == SettingScope::Character {
             let character = validate_character_id(character_id)?;
@@ -726,20 +749,10 @@ where
     /// Builds the next immutable reader view. This is called by the Host writer after a
     /// successful operation; any vault probes happen here, never under the snapshot RwLock.
     pub fn read_snapshot(&self) -> SettingsReadSnapshot {
-        let secret_configured = self.schema.specs.iter()
-            .filter(|spec| spec.sensitive)
-            .map(|spec| {
-                let protected = read_path(&self.settings, &spec.key)
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                (spec.key.clone(), self.secret_store.is_configured(protected))
-            })
-            .collect();
         SettingsReadSnapshot {
             schema: self.schema.clone(),
             settings: self.settings.clone(),
             revision: self.revision,
-            secret_configured,
         }
     }
 
