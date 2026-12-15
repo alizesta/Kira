@@ -278,7 +278,7 @@ impl EmotionHandle {
         // after releasing it; the returned projection remains an isolated read snapshot.
         let snapshot = {
             let current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
-            Arc::clone(current.as_ref())
+            Arc::clone(&*current)
         };
         let mut candidate = snapshot.as_ref().clone();
         let requested = self.timestamp()?;
