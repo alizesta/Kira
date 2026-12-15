@@ -49,7 +49,8 @@ impl PostGenerator for GatewayGenerator {
         };
         match self.gateway.run(&plan, &request, cancel, &mut |_| {}).0 {
             Outcome::Completed { text, .. } => Ok(text),
-            _ => Err("the character model did not answer".into()),
+            Outcome::Cancelled { .. } => Err("cancelled".into()),
+            Outcome::Failed { .. } => Err("the character model did not answer".into()),
         }
     }
 }
