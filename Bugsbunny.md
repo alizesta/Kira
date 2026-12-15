@@ -1319,3 +1319,21 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - برای URLهای HTTP غیر-loopback، پیش از ذخیره خطای واضح بدهید؛ HTTP فقط برای loopback مجاز باشد.
 - تست برای `api_key`, `token`, `access_token`, `password`, userinfo، fragment، query بی‌خطر و HTTP remote اضافه شود.
 - تست ثابت کند هیچ Secret از ورودی نامعتبر وارد فایل Registry نمی‌شود.
+
+### BUG-055 — زمان پیام‌های SQLite به‌عنوان Local Time تفسیر می‌شود، درحالی‌که UTC ذخیره شده است
+**شدت: Minor | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_host/src/sqlite_store.rs:794-806` — ثبت `created_at` با `datetime('now')` (UTC بدون suffix منطقه زمانی)
+- `ui/src/chat/ChatWorkspace.jsx:150-158` — تبدیل مستقیم با `new Date(value)`
+
+**شواهد**
+- SQLite مقدار `datetime('now')` را به شکل `YYYY-MM-DD HH:MM:SS` و بر مبنای UTC ذخیره می‌کند، اما بدون `Z` یا offset.
+- JavaScript رشتهٔ Date-Time فاقد timezone را به‌عنوان زمان محلی تفسیر می‌کند؛ بنابراین timestampهای پیام با اختلاف منطقه زمانی دستگاه نمایش داده می‌شوند.
+
+**اثر**
+- ساعت پیام‌ها در Chat می‌تواند به‌اندازهٔ offset منطقه زمانی کاربر جلو/عقب باشد؛ اختلاف DST نیز ممکن است نمایش را تغییر دهد.
+
+**اصلاح و پذیرش**
+- خروجی IPC را به ISO-8601 صریح UTC مثل `2026-12-15T12:34:56Z` تبدیل کنید، یا parser مرکزی بسازید که قالب SQLite را صریحاً UTC بداند.
+- تست timezone با UTC، UTC+3:30 و منطقه دارای DST اضافه شود؛ یک timestamp واحد باید در هر محیط به ساعت محلی صحیح تبدیل شود.
