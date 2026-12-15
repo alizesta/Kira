@@ -94,6 +94,7 @@ export function normalizeEvent(rawValue) {
         session_id: typeof envelope.session_id === "string" ? envelope.session_id : undefined,
         sequence: sequenceMatch ? Number(sequenceMatch[1]) : 0,
         chunk: typeof payload.chunk === "string" ? payload.chunk : "",
+        truncated: payload.truncated === true,
         done: false
       }
     });
