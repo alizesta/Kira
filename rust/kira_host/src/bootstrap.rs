@@ -465,7 +465,7 @@ impl Host {
         news.set_profile_style_provider(Arc::new(move |character| {
             let profile = news_profiles
                 .with(|store| Ok(store.get(character)))
-                .map_err(|error| format!("character profile unavailable: {error:?}"))?
+                .map_err(|_| "character profile store unavailable".to_owned())?
                 .ok_or_else(|| "character profile not found".to_owned())?;
             let traits = profile
                 .traits
@@ -474,13 +474,24 @@ impl Host {
                 .map(|(name, value)| format!("{name}: {:.2}", value.clamp(0.0, 1.0)))
                 .collect::<Vec<_>>()
                 .join(", ");
+            let extra = |keys: &[&str], limit: usize| -> String {
+                keys.iter()
+                    .find_map(|key| profile.extra.get(*key))
+                    .and_then(|value| serde_json::to_string(value).ok())
+                    .map(|value| value.chars().take(limit).collect::<String>())
+                    .unwrap_or_default()
+            };
             Ok(format!(
-                "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}",
+                "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}\nEditorial preferences: {}\nPreferred vocabulary: {}\nTone boundaries: {}\nSubject exclusions: {}",
                 profile.name.chars().take(100).collect::<String>(),
                 profile.description.chars().take(500).collect::<String>(),
                 profile.notes.chars().take(500).collect::<String>(),
                 profile.system_prompt.chars().take(700).collect::<String>(),
                 traits,
+                extra(&["editorial_preferences", "editorialPreferences", "news_editorial_preferences"], 400),
+                extra(&["preferred_vocabulary", "vocabulary"], 300),
+                extra(&["tone_boundaries", "toneBoundaries"], 300),
+                extra(&["subject_exclusions", "excluded_topics", "subjectExclusions"], 400),
             ))
         }))?;
         if !cfg.news_offline {
