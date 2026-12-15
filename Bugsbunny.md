@@ -1821,3 +1821,22 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در `finish()`، Reservation و Decision مربوط به Frame نهایی را حذف کنید اما Timestamp آن را در `sent` نگه دارید تا Rate Limit شصت‌ثانیه‌ای درست بماند.
 - برای Decisionهای Drop نیز سیاست پاک‌سازی bounded با سقف ثابت و بدون نگه‌داشتن Frameهای تمام‌شده اعمال شود.
 - تست هزاران Capture موفق: `reserved` و `decisions` باید bounded بمانند و `sent` فقط پنجرهٔ Rate Limit را نگه دارد؛ تست `abandon()` نیز باید بودجه را فوراً آزاد کند.
+
+### BUG-079 — انتخاب Device هنگام بازشدن Voice Session، Session درحال‌راه‌اندازی را متوقف نمی‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از شرط‌های Handler**
+
+**مکان‌ها**
+- `rust/kira_host/src/device.rs:1109-1147` — شاخهٔ `select_devices`
+- `rust/kira_host/src/device.rs:1098-1107` — شاخهٔ `set_route` برای مقایسهٔ رفتار صحیح
+
+**Root Cause**
+- `set_route` در صورت `active_route.is_some() || opening`، Session فعلی را می‌بندد.
+- اما `select_devices` فقط `active_route.is_some()` را بررسی می‌کند و `opening` را نادیده می‌گیرد.
+- در نتیجه اگر کاربر هنگام `VoicePhase::Opening` دستگاه ورودی/خروجی را تغییر دهد، Handler تنظیمات جدید را ذخیره می‌کند ولی Worker بازشدن Voice که قبلاً با Config قدیمی ساخته شده، بدون Cancel ادامه می‌دهد و ممکن است با Device قبلی فعال شود.
+
+**اثر**
+- UI انتخاب دستگاه جدید را موفق نشان می‌دهد اما Voice Session تازه‌فعال‌شده می‌تواند همچنان از دستگاه قبلی استفاده کند؛ وضعیت ذخیره‌شده و Runtime از هم واگرا می‌شوند.
+
+**اصلاح و پذیرش**
+- شرط توقف Session در `select_devices` باید `active_route.is_some() || opening` باشد؛ ترتیب Stop و Persist نیز باید اتمیک/قابل‌بازیابی باقی بماند.
+- تست Integration با Voice open worker مسدودشده: انتخاب دستگاه در حالت Opening باید Open قبلی را Cancel کند، تنظیمات جدید ذخیره شود و هیچ Session با Device قدیمی Active نشود.
