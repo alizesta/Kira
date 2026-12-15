@@ -297,6 +297,7 @@ export interface CommandPayloadMap {
   };
   "news.refresh": {
     "character_id": string;
+    "cancel"?: boolean;
   };
   "settings.get": {
     "keys": Array<string>;
