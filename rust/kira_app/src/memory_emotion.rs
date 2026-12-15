@@ -1603,7 +1603,9 @@ impl MemoryHandle {
         character_id: &CharacterId,
         message_ids: &[String],
     ) -> Result<usize, MemoryEmotionError> {
-        let _ = self.flush_observations();
+        // Do not invalidate while an older queued observation may still be running.
+        // A timeout or unavailable worker must fail closed so stale work cannot repopulate Memory.
+        let _diagnostics = self.flush_observations()?;
         let store = self.store_for(character_id)?;
         store
             .invalidate_message_sources(character_id, message_ids)
