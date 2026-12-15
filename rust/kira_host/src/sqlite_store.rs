@@ -665,33 +665,71 @@ impl ChatStore for SqliteChatStore {
         conversation: &str,
         turn: &str,
     ) -> Result<Option<String>, String> {
-        if !self.owns(character, conversation)? {
+        let (original, _) = self.rewind_turn_with_deleted_ids(character, conversation, turn)?;
+        Ok(original)
+    }
+
+    fn rewind_turn_with_deleted_ids(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+    ) -> Result<(Option<String>, Vec<u64>), String> {
+        let mut con = self.con();
+        let tx = con.transaction().map_err(e)?;
+        let owner: Option<String> = tx
+            .query_row(
+                "SELECT character_id FROM conversations WHERE id=?",
+                [conversation],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        if owner.as_deref() != Some(character) {
             return Err("unknown conversation".into());
         }
-        let con = self.con();
-        let first: Option<i64> = con
+        let first: Option<i64> = tx
             .query_row(
                 "SELECT MIN(id) FROM messages WHERE character_id=? AND conversation_id=? AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=?",
                 params![character, conversation, turn],
-                |r| r.get(0),
+                |row| row.get(0),
             )
             .map_err(e)?;
         let Some(first) = first else {
             return Err("unknown turn".into());
         };
-        let user_text: Option<String> = con
+        let original: Option<String> = tx
             .query_row(
-                "SELECT content FROM messages WHERE id=? AND role='user'",
-                [first],
-                |r| r.get(0),
+                "SELECT content FROM messages WHERE character_id=? AND conversation_id=? AND role='user' AND id>=? ORDER BY id ASC LIMIT 1",
+                params![character, conversation, first],
+                |row| row.get(0),
             )
-            .ok();
-        con.execute(
-            "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
-            params![character, conversation, first],
-        )
-        .map_err(e)?;
-        Ok(user_text)
+            .optional()
+            .map_err(e)?;
+        let deleted_ids = {
+            let mut statement = tx
+                .prepare("SELECT id FROM messages WHERE character_id=? AND conversation_id=? AND id>=? ORDER BY id")
+                .map_err(e)?;
+            let rows = statement
+                .query_map(params![character, conversation, first], |row| row.get::<_, i64>(0))
+                .map_err(e)?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(e)?
+                .into_iter()
+                .map(|id| u64::try_from(id).map_err(|_| "invalid chat message ID".to_owned()))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let deleted_count = tx
+            .execute(
+                "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
+                params![character, conversation, first],
+            )
+            .map_err(e)?;
+        if deleted_count != deleted_ids.len() {
+            return Err("chat rewind deleted-message count changed inside transaction".into());
+        }
+        tx.commit().map_err(e)?;
+        Ok((original, deleted_ids))
     }
 
     fn rewind_message_ids(
@@ -734,8 +772,27 @@ impl ChatStore for SqliteChatStore {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
-        // Rewind and replacement append are one SQLite transaction: a failed append
-        // must never leave the original turn and all later messages deleted.
+        let (replacement, id, _) = self.replace_turn_with_deleted_ids(
+            character,
+            conversation,
+            turn,
+            new_text,
+            new_turn_id,
+            allow_empty,
+        )?;
+        Ok((replacement, id))
+    }
+
+    fn replace_turn_with_deleted_ids(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+        new_text: &str,
+        new_turn_id: &str,
+        allow_empty: bool,
+    ) -> Result<(String, u64, Vec<u64>), String> {
+        // Rewind, exact deleted-ID capture and replacement append share one transaction.
         let mut con = self.con();
         let tx = con.transaction().map_err(e)?;
         let owner: Option<String> = tx
@@ -775,24 +832,41 @@ impl ChatStore for SqliteChatStore {
         if replacement.trim().is_empty() && !allow_empty {
             return Err("unknown turn".into());
         }
-        tx.execute(
-            "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
-            params![character, conversation, first],
-        )
-        .map_err(e)?;
+        let deleted_ids = {
+            let mut statement = tx
+                .prepare("SELECT id FROM messages WHERE character_id=? AND conversation_id=? AND id>=? ORDER BY id")
+                .map_err(e)?;
+            let rows = statement
+                .query_map(params![character, conversation, first], |row| row.get::<_, i64>(0))
+                .map_err(e)?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(e)?
+                .into_iter()
+                .map(|id| u64::try_from(id).map_err(|_| "invalid chat message ID".to_owned()))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let deleted_count = tx
+            .execute(
+                "DELETE FROM messages WHERE character_id=? AND conversation_id=? AND id>=?",
+                params![character, conversation, first],
+            )
+            .map_err(e)?;
+        if deleted_count != deleted_ids.len() {
+            return Err("chat replace deleted-message count changed inside transaction".into());
+        }
         tx.execute(
             "INSERT INTO messages(role, content, created_at, character_id, conversation_id, metadata, status) VALUES ('user', ?, datetime('now'), ?, ?, ?, 'complete')",
             params![replacement, character, conversation, json!({"turn_id": new_turn_id}).to_string()],
         )
         .map_err(e)?;
-        let id = tx.last_insert_rowid() as u64;
+        let id = u64::try_from(tx.last_insert_rowid()).map_err(|_| "invalid replacement message ID".to_owned())?;
         tx.execute(
             "UPDATE conversations SET updated_at=datetime('now') WHERE id=? AND character_id=?",
             params![conversation, character],
         )
         .map_err(e)?;
         tx.commit().map_err(e)?;
-        Ok((replacement, id))
+        Ok((replacement, id, deleted_ids))
     }
 
     fn recent(
