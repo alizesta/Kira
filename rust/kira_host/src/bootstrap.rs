@@ -52,6 +52,18 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+fn profile_extra_projection(
+    profile: &kira_app::character_profiles::CharacterProfile,
+    keys: &[&str],
+    limit: usize,
+) -> String {
+    keys.iter()
+        .find_map(|key| profile.extra.get(*key))
+        .and_then(|value| serde_json::to_string(value).ok())
+        .map(|value| value.chars().take(limit).collect::<String>())
+        .unwrap_or_default()
+}
+
 struct HostCrashEvidenceStderrSink;
 
 impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
@@ -474,13 +486,6 @@ impl Host {
                 .map(|(name, value)| format!("{name}: {:.2}", value.clamp(0.0, 1.0)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let extra = |keys: &[&str], limit: usize| -> String {
-                keys.iter()
-                    .find_map(|key| profile.extra.get(*key))
-                    .and_then(|value| serde_json::to_string(value).ok())
-                    .map(|value| value.chars().take(limit).collect::<String>())
-                    .unwrap_or_default()
-            };
             Ok(format!(
                 "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}\nEditorial preferences: {}\nPreferred vocabulary: {}\nTone boundaries: {}\nSubject exclusions: {}",
                 profile.name.chars().take(100).collect::<String>(),
@@ -488,10 +493,10 @@ impl Host {
                 profile.notes.chars().take(500).collect::<String>(),
                 profile.system_prompt.chars().take(700).collect::<String>(),
                 traits,
-                extra(&["editorial_preferences", "editorialPreferences", "news_editorial_preferences"], 400),
-                extra(&["preferred_vocabulary", "vocabulary"], 300),
-                extra(&["tone_boundaries", "toneBoundaries"], 300),
-                extra(&["subject_exclusions", "excluded_topics", "subjectExclusions"], 400),
+                profile_extra_projection(&profile, &["editorial_preferences", "editorialPreferences", "news_editorial_preferences"], 400),
+                profile_extra_projection(&profile, &["preferred_vocabulary", "vocabulary"], 300),
+                profile_extra_projection(&profile, &["tone_boundaries", "toneBoundaries"], 300),
+                profile_extra_projection(&profile, &["subject_exclusions", "excluded_topics", "subjectExclusions"], 400),
             ))
         }))?;
         if !cfg.news_offline {
@@ -804,4 +809,49 @@ pub fn iso_now() -> String {
 
 pub fn parse_value(s: &str) -> Option<Value> {
     serde_json::from_str(s).ok()
+}
+
+
+#[cfg(test)]
+mod news_profile_projection_tests {
+    use super::*;
+    use kira_app::character_profiles::CharacterProfile;
+
+    #[test]
+    fn projects_only_allowlisted_editorial_profile_fields_with_bounds() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([
+                ("subject_exclusions".to_owned(), serde_json::json!(["politics", "war"])),
+                ("unrelated_secret".to_owned(), serde_json::json!("must not be projected")),
+                ("preferred_vocabulary".to_owned(), serde_json::json!("friendly")),
+            ]),
+            ..CharacterProfile::default()
+        };
+
+        assert_eq!(
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            r#"["politics","war"]"#
+        );
+        assert_eq!(
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+            r#""friendly""#
+        );
+        assert!(profile_extra_projection(&profile, &["unlisted_field"], 400).is_empty());
+        assert!(!profile_extra_projection(&profile, &["unrelated_secret"], 400).is_empty());
+    }
+
+    #[test]
+    fn bounds_serialized_editorial_profile_metadata() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([(
+                "editorial_preferences".to_owned(),
+                serde_json::json!("x".repeat(1_000)),
+            )]),
+            ..CharacterProfile::default()
+        };
+        assert_eq!(
+            profile_extra_projection(&profile, &["editorial_preferences"], 24).chars().count(),
+            24
+        );
+    }
 }
