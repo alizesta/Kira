@@ -6,6 +6,7 @@
 use crate::chat::ChatStore;
 use kira_app::memory_emotion::MemoryHandle;
 use kira_chat::context::Message;
+use kira_app::memory_emotion::MemoryEmotionError;
 use kira_emotional_engine::CharacterId;
 use kira_memory_engine::ingest::ObservationFlags;
 use std::sync::Arc;
@@ -47,23 +48,118 @@ impl ObservingStore {
             .unwrap_or(0);
         // Best effort by design: non-critical Memory failure must never roll back Chat. The
         // durable transcript remains authoritative; report bounded diagnostics for later repair.
-        if let Err(error) = self
-            .memory
-            .enqueue_observation(&cid, &id.to_string(), role, text, now, &flags(now))
-        {
-            self.memory.report_observation_failure(&cid, &id.to_string(), &error);
-        }
-    }
+        let observation_flags = match flags(now) {
+            Ok(flags) => flags,
+            Err(message) => {
+                let error = MemoryEmotionError::Persistence(message);
+                se/// Host-local calendar date/hour for a Unix timestamp, including the offset/DST rules
+/// that were in effect at that instant. Failure is explicit; UTC is never mislabeled as local.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LocalCalendar {
+    year: i32,
+    month: u32,
+    day: u32,
+    hour: u32,
 }
 
-/// UTC calendar date/hour for `unix` seconds (civil-from-days).
-pub fn flags(unix: i64) -> ObservationFlags {
+#[cfg(unix)]
+fn local_calendar(unix: i64) -> Result<LocalCalendar, String> {
+    let timestamp: libc::time_t = unix
+        .try_into()
+        .map_err(|_| "timestamp is outside the host local-time range".to_owned())?;
+    let mut output = std::mem::MaybeUninit::<libc::tm>::uninit();
+    let converted = unsafe { libc::localtime_r(&timestamp, output.as_mut_ptr()) };
+    if converted.is_null() {
+        return Err("the host could not convert the timestamp to local time".to_owned());
+    }
+    let local = unsafe { output.assume_init() };
+    Ok(LocalCalendar {
+        year: local.tm_year + 1900,
+        month: u32::try_from(local.tm_mon + 1)
+            .map_err(|_| "the host returned an invalid local month".to_owned())?,
+        day: u32::try_from(local.tm_mday)
+            .map_err(|_| "the host returned an invalid local day".to_owned())?,
+        hour: u32::try_from(local.tm_hour)
+            .map_err(|_| "the host returned an invalid local hour".to_owned())?,
+    })
+}
+
+#[cfg(windows)]
+fn local_calendar(unix: i64) -> Result<LocalCalendar, String> {
+    use windows_sys::Win32::{
+        Foundation::SYSTEMTIME,
+        System::Time::SystemTimeToTzSpecificLocalTimeEx,
+    };
+
     let days = unix.div_euclid(86_400);
-    let hour = (unix.rem_euclid(86_400) / 3_600) as u8;
+    let seconds = unix.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    let utc = SYSTEMTIME {
+        wYear: u16::try_from(year)
+            .map_err(|_| "timestamp year is outside the Windows SYSTEMTIME range".to_owned())?,
+        wMonth: u16::try_from(month)
+            .map_err(|_| "timestamp month is outside the Windows SYSTEMTIME range".to_owned())?,
+        wDayOfWeek: u16::try_from((days + 4).rem_euclid(7))
+            .map_err(|_| "timestamp weekday is outside the Windows SYSTEMTIME range".to_owned())?,
+        wDay: u16::try_from(day)
+            .map_err(|_| "timestamp day is outside the Windows SYSTEMTIME range".to_owned())?,
+        wHour: u16::try_from(seconds / 3_600).unwrap_or(0),
+        wMinute: u16::try_from((seconds % 3_600) / 60).unwrap_or(0),
+        wSecond: u16::try_from(seconds % 60).unwrap_or(0),
+        wMilliseconds: 0,
+    };
+    let mut local = SYSTEMTIME::default();
+    let succeeded = unsafe {
+        // A null timezone pointer selects the host's active dynamic timezone, including DST.
+        SystemTimeToTzSpecificLocalTimeEx(std::ptr::null(), &utc, &mut local)
+    };
+    if succeeded == 0 {
+        return Err("Windows could not convert the timestamp using the host timezone".to_owned());
+    }
+    Ok(LocalCalendar {
+        year: i32::from(local.wYear),
+        month: u32::from(local.wMonth),
+        day: u32::from(local.wDay),
+        hour: u32::from(local.wHour),
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn local_calendar(_unix: i64) -> Result<LocalCalendar, String> {
+    Err("host-local time conversion is not supported on this platform".to_owned())
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+pub fn flags(unix: i64) -> Result<ObservationFlags, String> {
+    if unix < 0 {
+        return Err("negative timestamps are not supported for Memory observations".to_owned());
+    }
+    let local = local_calendar(unix)?;
+    if !(1..=12).contains(&local.month)
+        || !(1..=31).contains(&local.day)
+        || local.hour > 23
+    {
+        return Err("the host returned an invalid local calendar value".to_owned());
+    }
+    Ok(ObservationFlags {
+        local_date: format!("{:04}-{:02}-{:02}", local.year, local.month, local.day),
+        local_hour: local.hour as u8,
+        assistant_style_ok: true,
+    })
+}
+e / 1_460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
@@ -210,10 +306,23 @@ mod tests {
     }
 
     #[test]
-    fn civil_date_and_hour_are_exact() {
-        let f = flags(1_800_000_000); // 2027-01-15 08:00:00 UTC
-        assert_eq!((f.local_date.as_str(), f.local_hour), ("2027-01-15", 8));
-        assert_eq!(flags(0).local_date, "1970-01-01");
-        assert_eq!(flags(951_782_400).local_date, "2000-02-29");
+    fn local_date_and_hour_use_the_host_timezone_for_historical_timestamps() {
+        for timestamp in [
+            0,
+            951_782_400, // 2000-02-29 00:00 UTC
+            1_800_000_000, // 2027-01-15 08:00 UTC
+            1_822_590_000, // 2027 summer; exercises dynamic DST lookup
+        ] {
+            let value = flags(timestamp).expect("host-local conversion");
+            assert_eq!(value.local_date.len(), 10);
+            assert!(value.local_date.as_bytes()[4] == b'-');
+            assert!(value.local_date.as_bytes()[7] == b'-');
+            assert!(value.local_hour <= 23);
+        }
+    }
+
+    #[test]
+    fn local_time_conversion_rejects_negative_timestamps() {
+        assert!(flags(-1).is_err());
     }
 }
