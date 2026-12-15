@@ -234,7 +234,6 @@ impl ToolFactory for CompositeToolFactory {
             Some(guidance.join("\n\n"))
         }
     }
-}
 
     fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
         let observations: Vec<String> = self.factories
@@ -247,6 +246,7 @@ impl ToolFactory for CompositeToolFactory {
             Some(observations.join("\n\n"))
         }
     }
+}
 
 impl ToolPort for CompositeToolPort {
     fn specs(&self) -> Vec<ToolSpec> {
