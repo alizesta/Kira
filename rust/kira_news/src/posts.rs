@@ -297,11 +297,16 @@ fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Opti
             let label = clean(&source.source_label, 80);
             if !label.is_empty() && !labels.contains(&label) { labels.push(label); }
         }
+        let confidence_code = match cand["confidence"].as_str().unwrap_or("reported") {
+            "confirmed" if confidence == "تأییدشده" => "confirmed",
+            "unverified" => "unverified",
+            _ => "reported",
+        };
+        let sentiment_code = cand["sentiment"].as_str().unwrap_or("neutral").to_owned();
+        let importance = primary.ranking.as_ref().map(|rank| rank.band.as_str()).unwrap_or("normal");
+        let corroboration_count = publishers;
         let mut summary = format!("{body}\n\nسطح اطمینان: {confidence}");
-        match clean(cand["sentiment"].as_str().unwrap_or(""), 16)
-            .to_lowercase()
-            .as_str()
-        {
+        match sentiment_code.as_str() {
             "positive" => summary.push_str("\nحس خبر: مثبت"),
             "negative" => summary.push_str("\nحس خبر: منفی"),
             "neutral" => summary.push_str("\nحس خبر: خنثی"),
@@ -346,6 +351,11 @@ fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Opti
             processed: true,
             supporting_sources: evidence,
             ranking: None,
+            confidence: confidence_code.into(),
+            importance: importance.into(),
+            sentiment: sentiment_code,
+            update_state: if selected.iter().any(|(_, source)| source.is_update) { "updated".into() } else { "new".into() },
+            corroboration_count,
             is_update: false,
         });
         consumed.extend(selected.iter().map(|(i, _)| *i));
