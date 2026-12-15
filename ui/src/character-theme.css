@@ -256,3 +256,30 @@
 .kira-app .kira-info-card {
   border-color: color-mix(in srgb, var(--kira-accent) 30%, transparent);
 }
+
+/* Ren's market/news sentiment is semantic, not the character's brand accent:
+   positive stories use deep chalkboard green; negative stories use wine burgundy. */
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] {
+  --kira-news-sentiment: oklch(43% .09 155);
+  border-color: color-mix(in srgb, var(--kira-news-sentiment) 72%, transparent);
+  border-inline-start: 3px solid var(--kira-news-sentiment);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 15%, transparent), transparent 62%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 22%, transparent),
+    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 10%, transparent);
+}
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] {
+  --kira-news-sentiment: oklch(40% .13 8);
+  border-color: color-mix(in srgb, var(--kira-news-sentiment) 76%, transparent);
+  border-inline-start: 3px solid var(--kira-news-sentiment);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 16%, transparent), transparent 62%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 24%, transparent),
+    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 11%, transparent);
+}
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] .kira-aiwu-article__meta > span,
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] .kira-aiwu-article__meta > span {
+  padding: .2rem .55rem;
+  border: 1px solid color-mix(in srgb, var(--kira-news-sentiment) 62%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--kira-news-sentiment) 72%, white);
+  background: color-mix(in srgb, var(--kira-news-sentiment) 20%, transparent);
+}
