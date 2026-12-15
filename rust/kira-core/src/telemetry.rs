@@ -189,6 +189,43 @@ impl JsonlTelemetryFileSink {
         })
     }
 
+    /// Read a bounded, chronological tail of the already-redacted telemetry JSONL file.
+    /// The same lock serializes this read with appends so the shared file cursor is safe.
+    pub fn recent(&self, limit: usize) -> Result<Vec<serde_json::Value>, String> {
+        let limit = limit.clamp(1, 100);
+        let mut state = self.state.lock().map_err(|_| "telemetry log is busy".to_owned())?;
+        let end = state.file.seek(SeekFrom::End(0))
+            .map_err(|_| "telemetry log is unavailable".to_owned())?;
+        let bytes_to_read = end.min(256 * 1024);
+        let start = end.saturating_sub(bytes_to_read);
+        state.file.seek(SeekFrom::Start(start))
+            .map_err(|_| "telemetry log is unavailable".to_owned())?;
+        let mut bytes = Vec::with_capacity(bytes_to_read as usize);
+        (&mut state.file).take(bytes_to_read).read_to_end(&mut bytes)
+            .map_err(|_| "telemetry log is unavailable".to_owned())?;
+        state.file.seek(SeekFrom::End(0))
+            .map_err(|_| "telemetry log is unavailable".to_owned())?;
+
+        if start > 0 {
+            let Some(first_record) = bytes.iter().position(|byte| *byte == b'\\n') else {
+                return Ok(Vec::new());
+            };
+            bytes.drain(..=first_record);
+        }
+
+        let mut records = Vec::new();
+        for line in bytes.split(|byte| *byte == b'\\n').filter(|line| !line.is_empty()) {
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
+                continue;
+            };
+            if is_runtime_event_record(&value) {
+                records.push(value);
+            }
+        }
+        let skip = records.len().saturating_sub(limit);
+        Ok(records.into_iter().skip(skip).collect())
+    }
+
     fn record(&self, event: RuntimeEvent) -> Result<(), ()> {
         let event = sanitize_event(event);
         let mut line = serde_json::to_vec(&event).map_err(|_| ())?;
@@ -236,6 +273,15 @@ pub fn install_jsonl_file_sink(
     file: File,
     max_bytes: u64,
 ) -> Result<(), TelemetryFileSinkError> {
+    install_jsonl_file_sink_with_reader(file, max_bytes).map(|_| ())
+}
+
+/// Install the writer and return a shared, bounded read-only tail interface for
+/// the Harness diagnostics capability. The returned handle never exposes the file path.
+pub fn install_jsonl_file_sink_with_reader(
+    file: File,
+    max_bytes: u64,
+) -> Result<Arc<JsonlTelemetryFileSink>, TelemetryFileSinkError> {
     let sink = Arc::new(JsonlTelemetryFileSink::new(file, max_bytes)?);
     let writer = Arc::clone(&sink);
     if install_sink(move |event| {
@@ -243,7 +289,7 @@ pub fn install_jsonl_file_sink(
             SINK_FAILURES.fetch_add(1, Ordering::Relaxed);
         }
     }) {
-        Ok(())
+        Ok(sink)
     } else {
         Err(TelemetryFileSinkError::InstallFailed)
     }
