@@ -979,7 +979,7 @@ Do not fill this section until OPT-040 passes.
 
 ### 2026-12-15 — OPT-049 incremental local build/update caching
 
-- Updated update_kira.bat to skip the build entirely when no Rust/UI/Python/assets/build-pipeline inputs changed and the desktop, ASR and frontend outputs already exist. Restored local edits conservatively force a build; missing outputs also force a build.
+- Updated update_kira.bat to skip the build entirely when no build inputs changed and the desktop, ASR and frontend outputs already exist. The diff filter excludes documentation and UI test-only paths; restored local edits conservatively force a build, and missing outputs force a build.
 - Added scripts/ensure-ui-dependencies.mjs: npm dependencies are reused when package-lock.json, npm configuration, dependency-relevant package.json fields, Node/npm versions and architecture match. npm ci runs only when that fingerprint changes or required Vite/Tauri executables are missing. Script-only changes do not invalidate the dependency cache.
 - Added ui/scripts/build-if-changed.mjs and routed the existing npm run build / Tauri beforeBuildCommand through it. It fingerprints UI source, shared packages, public assets, Vite/config/lock inputs, .env*, Node version and VITE_* variables. When unchanged, it validates the cached dist file manifest and skips Vite; npm run build:force explicitly bypasses the cache.
 - Added /rust/target/ to the root .gitignore so the shared Cargo cache survives Git updates and is not committed.
