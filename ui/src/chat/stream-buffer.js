@@ -38,3 +38,16 @@ export function appendUtf8WithinLimit(currentBytes, chunk, byteLimit = MAX_STREA
   }
   return takeUtf8Prefix(chunk, byteLimit - current);
 }
+/**
+ * Commit text waiting for the next animation frame before a request terminal can
+ * cancel that frame. The injected functions keep the scheduling edge testable.
+ */
+export function flushPendingStreamText(pendingText, frameId, cancelFrame, appendText) {
+  if (frameId && typeof cancelFrame === "function") cancelFrame(frameId);
+  if (typeof pendingText !== "string" || pendingText.length === 0) return false;
+  if (typeof appendText !== "function") {
+    throw new TypeError("A text append callback is required when pending text exists");
+  }
+  appendText(pendingText);
+  return true;
+}
