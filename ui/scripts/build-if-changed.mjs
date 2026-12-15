@@ -30,7 +30,7 @@ const fixedInputs = [
   "tsconfig.js.json",
   "scripts/build-if-changed.mjs"
 ];
-const inputDirectories = ["src", "packages", "public"];
+const inputDirectories = ["src", "packages", "catalogue", "public"];
 
 async function collectFiles(directory, relativeDirectory = "") {
   let entries;
@@ -112,30 +112,36 @@ async function collectOutputs(directory = distRoot, relativeDirectory = "") {
     if (entry.isDirectory()) {
       outputs.push(...await collectOutputs(absolute, relative));
     } else if (entry.isFile()) {
-      outputs.push({ path: relative, size: (await stat(absolute)).size });
+      const contents = await readFile(absolute);
+      outputs.push({
+        path: relative,
+        size: contents.length,
+        sha256: createHash("sha256").update(contents).digest("hex")
+      });
     }
   }
   return outputs.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 async function cacheIsUsable(cache, fingerprint) {
-  if (cache?.fingerprint !== fingerprint || !Array.isArray(cache.outputs) || cache.outputs.length === 0) {
+  if (cache?.version !== 2 || cache.fingerprint !== fingerprint ||
+      !Array.isArray(cache.outputs) || cache.outputs.length === 0) {
     return false;
   }
-  if (!cache.outputs.some(output => output.path === "index.html")) return false;
 
-  for (const output of cache.outputs) {
-    if (typeof output.path !== "string" || path.isAbsolute(output.path)) return false;
-    const absolute = path.resolve(distRoot, output.path);
-    if (!absolute.startsWith(distRoot + path.sep)) return false;
-    try {
-      const metadata = await stat(absolute);
-      if (!metadata.isFile() || metadata.size !== output.size) return false;
-    } catch {
-      return false;
-    }
+  const currentOutputs = await collectOutputs();
+  if (!currentOutputs.some(output => output.path === "index.html") ||
+      currentOutputs.length !== cache.outputs.length) {
+    return false;
   }
-  return true;
+
+  return currentOutputs.every((current, index) => {
+    const cached = cache.outputs[index];
+    return cached &&
+      cached.path === current.path &&
+      cached.size === current.size &&
+      cached.sha256 === current.sha256;
+  });
 }
 
 const fingerprint = await fingerprintInputs();
@@ -170,7 +176,7 @@ if (!outputs.some(output => output.path === "index.html")) {
 await mkdir(cacheRoot, { recursive: true });
 const temporaryCache = cacheFile + ".tmp";
 await writeFile(temporaryCache, JSON.stringify({
-  version: 1,
+  version: 2,
   fingerprint,
   outputs
 }, null, 2), "utf8");
