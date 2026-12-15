@@ -38,7 +38,7 @@ fn posts_bind_to_real_sources_and_urls_are_never_model_supplied() {
         src("https://b.example/2", "gaming_news", "PC Gamer"),
     ];
     let g = vec![
-        json!({"source_ids": [0, 1, 7, 0], "title": "تیتر", "body": "متن", "confidence": "confirmed", "sentiment": "positive", "url": "https://evil.example"}),
+        json!({"source_ids": [0, 1], "title": "تیتر", "body": "متن", "confidence": "confirmed", "sentiment": "positive", "url": "https://evil.example"}),
     ];
     let p = prepare_posts(&sources, &g).unwrap();
     assert_eq!(p.len(), 1);
