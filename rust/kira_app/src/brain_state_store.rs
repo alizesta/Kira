@@ -15,9 +15,10 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 pub const MAX_BRAIN_STATE_BYTES: u64 = 1_048_576;
+const BRAIN_LOCK_STRIPES: usize = 64;
 const LEGACY_SOURCE_REVISION_KEY: &str = "_legacy_source_revision";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -74,7 +75,9 @@ enum BrainStorageMode {
 pub struct BrainStateRepository {
     root: PathBuf,
     mode: BrainStorageMode,
-    gate: Mutex<()>,
+    // Hashed character stripes allow independent characters to read/write concurrently.
+    // Collisions are bounded (64 stripes) without retaining an unbounded lock registry.
+    gates: Vec<Mutex<()>>,
 }
 
 impl BrainStateRepository {
@@ -93,8 +96,16 @@ impl BrainStateRepository {
         Self {
             root: root.into(),
             mode,
-            gate: Mutex::new(()),
+            gates: (0..BRAIN_LOCK_STRIPES).map(|_| Mutex::new(())).collect(),
         }
+    }
+
+    fn lock_for(&self, character_id: &CharacterId) -> Result<MutexGuard<'_, ()>, BrainRepositoryError> {
+        let hash = character_id.as_str().bytes().fold(0xcbf29ce484222325_u64, |state, byte| {
+            (state ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        });
+        let index = (hash as usize) % self.gates.len();
+        self.gates[index].lock().map_err(|_| BrainRepositoryError::Persistence)
     }
 
     /// Kira retains the historical root file. Other characters retain the
@@ -126,8 +137,8 @@ impl BrainStateRepository {
         character_id: CharacterId,
         now: f64,
     ) -> Result<BrainStateSnapshot, BrainRepositoryError> {
-        let _guard = self.gate.lock().map_err(|_| BrainRepositoryError::Persistence)?;
         let character_id = canonical_character_id(&character_id)?;
+        let _guard = self.lock_for(&character_id)?;
         let path = self.storage_path_for(&character_id);
         if !self.ensure_parent_directories(&path, false)? {
             return Ok(BrainStateSnapshot {
@@ -214,7 +225,6 @@ impl BrainStateRepository {
         state: &BrainStateDocument,
         expected_revision: u64,
     ) -> Result<u64, BrainRepositoryError> {
-        let _guard = self.gate.lock().map_err(|_| BrainRepositoryError::Persistence)?;
         if state.schema_version != crate::brain_state::BRAIN_STATE_SCHEMA_VERSION {
             return Err(BrainRepositoryError::CorruptDocument);
         }
@@ -222,6 +232,7 @@ impl BrainStateRepository {
         if canonical != state.character_id {
             return Err(BrainRepositoryError::State(BrainStateError::InvalidCharacterScope));
         }
+        let _guard = self.lock_for(&canonical)?;
         let path = self.storage_path_for(&state.character_id);
         if !self.ensure_parent_directories(&path, true)? {
             return Err(BrainRepositoryError::Persistence);
