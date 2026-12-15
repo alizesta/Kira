@@ -749,6 +749,65 @@ mod tests {
     }
 
     #[test]
+    fn terminal_cancellations_are_preserved_when_the_event_queue_is_full() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = FakeEngine {
+            calls: Arc::clone(&calls),
+            fail_first: false,
+            wait_for_cancel: true,
+        };
+        let config = TtsSchedulerConfig {
+            prefetch_window: 2,
+            event_capacity: 1,
+            max_retries: 0,
+        };
+        let scheduler = TtsScheduler::new(engine, config, 1).expect("scheduler");
+
+        let (active, profile) = request(1, 1, "kira");
+        scheduler.submit(active, profile, 0).expect("submit active request");
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while calls.load(Ordering::Acquire) == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(calls.load(Ordering::Acquire), 1, "first request must be active");
+
+        for id in [2, 3] {
+            let (pending, profile) = request(id, 1, "kira");
+            scheduler.submit(pending, profile, id as u32).expect("submit pending request");
+        }
+
+        // Fill the normal event capacity with one pending cancellation.
+        assert!(scheduler.cancel_request(2, 1));
+        // This cancels the remaining pending request and the active request while the event
+        // queue is already full. All three requests must still receive exactly one terminal event.
+        scheduler.begin_turn(2).expect("advance turn");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut events = Vec::new();
+        while events.len() < 3 && Instant::now() < deadline {
+            events.extend(scheduler.poll_events(8));
+            if events.len() < 3 {
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+
+        assert_eq!(events.len(), 3, "no terminal cancellation may be dropped");
+        let mut request_ids = events
+            .into_iter()
+            .map(|event| match event {
+                TtsEvent::SynthesisCancelled { request_id, turn_epoch } => {
+                    assert_eq!(turn_epoch, 1);
+                    request_id
+                }
+                other => panic!("unexpected TTS event: {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        request_ids.sort_unstable();
+        assert_eq!(request_ids, vec![1, 2, 3]);
+        assert_eq!(scheduler.metrics().dropped_events, 0);
+    }
+
+    #[test]
     fn bounded_retry_runs_no_more_than_the_configured_attempts() {
         let calls = Arc::new(AtomicUsize::new(0));
         let engine = FakeEngine { calls: Arc::clone(&calls), fail_first: true, wait_for_cancel: false };
