@@ -271,8 +271,6 @@ impl EmotionHandle {
         character_id: &CharacterId,
     ) -> Result<SelfAwarenessView, MemoryEmotionError> {
         let lease = self.runtime_for(character_id)?;
-        // Clone under the character lock, then release it before calculating the projection.
-        // This keeps a UI read from blocking message/reply transitions for the same character.
         // Publish each committed generation behind an Arc. A read clones only the
         // Arc while holding the character lock, then performs the expensive deep clone
         // after releasing it; the returned projection remains an isolated read snapshot.
