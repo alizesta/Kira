@@ -5,11 +5,70 @@ use crate::sources::{for_character, is_health_text, Source};
 use crate::store::{NewItem, SourceEvidence, SourceHealth};
 use crate::identity::{compatible_categories, publisher_key, same_story};
 use crate::store::{canonical_url, published_epoch};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const WORKERS: usize = 6;
 const PER_FEED: usize = 6;
+const MAX_GLOBAL_FETCHES: usize = 6;
+const FEED_DEADLINE: Duration = Duration::from_secs(18);
+const FETCH_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
+static GLOBAL_FETCH_SLOTS: OnceLock<(Mutex<usize>, Condvar)> = OnceLock::new();
+
+struct FetchPermit;
+
+impl FetchPermit {
+    fn acquire(deadline: Instant) -> Result<Self, String> {
+        let (active, wake) = GLOBAL_FETCH_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
+        let mut count = active.lock().map_err(|_| "fetch_limiter_poisoned".to_owned())?;
+        loop {
+            if *count < MAX_GLOBAL_FETCHES {
+                *count += 1;
+                return Ok(Self);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("fetch_capacity_timeout".to_owned());
+            }
+            let (next, wait) = wake
+                .wait_timeout(count, remaining)
+                .map_err(|_| "fetch_limiter_poisoned".to_owned())?;
+            count = next;
+            if wait.timed_out() && *count >= MAX_GLOBAL_FETCHES {
+                return Err("fetch_capacity_timeout".to_owned());
+            }
+        }
+    }
+}
+
+impl Drop for FetchPermit {
+    fn drop(&mut self) {
+        if let Some((active, wake)) = GLOBAL_FETCH_SLOTS.get() {
+            if let Ok(mut count) = active.lock() {
+                *count = count.saturating_sub(1);
+                wake.notify_one();
+            }
+        }
+    }
+}
+
+fn retryable_fetch_error(error: &str) -> bool {
+    if matches!(error, "timeout" | "unreachable" | "read_failed") {
+        return true;
+    }
+    error
+        .strip_prefix("http_")
+        .and_then(|code| code.parse::<u16>().ok())
+        .is_some_and(|code| matches!(code, 408 | 425 | 429) || (500..=599).contains(&code))
+}
+
+fn retry_delay(source_key: &str, attempt: u32) -> Duration {
+    // Stable per-source jitter spreads retries without introducing a random dependency.
+    let hash = source_key.bytes().fold(0xcbf29ce484222325_u64, |state, byte| {
+        (state ^ byte as u64).wrapping_mul(0x100000001b3)
+    });
+    Duration::from_millis(100 + hash.rotate_left(attempt) % 201 + attempt as u64 * 100)
+}
 const GAME_WORDS: &[&str] = &[
     "gaming", "video game", "video games", "game industry", "esport", "esports",
     "steam", "playstation", "xbox", "nintendo", "epic games", "valve", "videogame",
@@ -53,7 +112,8 @@ fn safe_error_code(error: &str) -> String {
         return error.to_owned();
     }
     if matches!(error, "offline" | "unsupported_scheme" | "port_not_allowed" | "address is not allowed"
-        | "timeout" | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large") {
+        | "timeout" | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large"
+        | "fetch_capacity_timeout" | "fetch_limiter_poisoned") {
         return error.replace(' ', "_");
     }
     if let Some(code) = error.strip_prefix("http_") {
@@ -64,12 +124,45 @@ fn safe_error_code(error: &str) -> String {
 
 fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHealth, Option<String>) {
     let started = Instant::now();
-    let result = (|| {
-        let body = fetch(&s.feed_url(), guard, MAX_FEED_FETCH_BYTES, Duration::from_secs(7))?;
-        let health: &dyn Fn(&str) -> bool = &is_health_text;
-        parse_feed_detailed(&body, PER_FEED, s.is_google(), s.health_filter.then_some(health))
-            .map_err(str::to_owned)
-    })();
+    let deadline = started + FEED_DEADLINE;
+    let source_key = format!("{}::{}", s.category, s.label);
+    let mut result = None;
+    for attempt in 0..=1 {
+        let fetched = (|| {
+            let body = {
+                let _permit = FetchPermit::acquire(deadline)?;
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err("timeout".to_owned());
+                }
+                fetch(
+                    &s.feed_url(),
+                    guard,
+                    MAX_FEED_FETCH_BYTES,
+                    remaining.min(FETCH_ATTEMPT_TIMEOUT),
+                )?
+            };
+            let health: &dyn Fn(&str) -> bool = &is_health_text;
+            parse_feed_detailed(&body, PER_FEED, s.is_google(), s.health_filter.then_some(health))
+                .map_err(str::to_owned)
+        })();
+        match fetched {
+            Err(error) if attempt == 0 && retryable_fetch_error(&error) => {
+                let delay = retry_delay(&source_key, attempt);
+                if Instant::now() + delay < deadline {
+                    std::thread::sleep(delay);
+                    continue;
+                }
+                result = Some(Err(error));
+                break;
+            }
+            other => {
+                result = Some(other);
+                break;
+            }
+        }
+    }
+    let result = result.unwrap_or_else(|| Err("timeout".to_owned()));
     let elapsed = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
     let key = format!("{}::{}", s.category, s.label);
     match result {
@@ -261,5 +354,53 @@ mod story_dedup_tests {
         let grouped = deduplicate_story_items(items);
         assert_eq!(grouped.len(), 2);
         assert_eq!(deduplicate_story_items(grouped.clone()).len(), 2);
+    }
+}
+
+
+#[cfg(test)]
+mod bounded_fetch_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn retries_only_transient_transport_and_server_failures() {
+        for error in ["timeout", "unreachable", "read_failed", "http_408", "http_425", "http_429", "http_500", "http_599"] {
+            assert!(retryable_fetch_error(error), "{error} should be retried");
+        }
+        for error in ["offline", "unsupported_scheme", "port_not_allowed", "http_400", "http_401", "http_404", "http_501x", "malformed_xml"] {
+            assert!(!retryable_fetch_error(error), "{error} must not be retried");
+        }
+    }
+
+    #[test]
+    fn global_fetch_permits_bound_concurrent_network_work() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let maximum = Arc::new(AtomicUsize::new(0));
+        let workers: Vec<_> = (0..18).map(|_| {
+            let (active, maximum) = (active.clone(), maximum.clone());
+            std::thread::spawn(move || {
+                let _permit = FetchPermit::acquire(Instant::now() + Duration::from_secs(2))
+                    .expect("global fetch permit");
+                let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                maximum.fetch_max(current, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(10));
+                active.fetch_sub(1, Ordering::SeqCst);
+            })
+        }).collect();
+        for worker in workers {
+            worker.join().expect("fetch worker");
+        }
+        assert!(maximum.load(Ordering::SeqCst) <= MAX_GLOBAL_FETCHES);
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn retry_backoff_is_bounded_and_varies_by_source() {
+        let first = retry_delay("kira::source-a", 0);
+        let second = retry_delay("ren::source-b", 0);
+        assert!((Duration::from_millis(100)..=Duration::from_millis(300)).contains(&first));
+        assert!((Duration::from_millis(100)..=Duration::from_millis(300)).contains(&second));
+        assert_ne!(first, second);
     }
 }
