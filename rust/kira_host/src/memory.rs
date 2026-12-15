@@ -1,7 +1,8 @@
 //! `memory.*` handlers over the Rust Memory owner. Every call is scoped to one character and
 //! never touches another character's store; unknown/unsupported characters fail closed.
+use crate::memory_observer::flags as observation_flags;
 use crate::sqlite_store::SqliteChatStore;
-use kira_app::memory_emotion::MemoryHandle;
+use kira_app::memory_emotion::{BackfillMessage, MemoryHandle};
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -72,6 +73,68 @@ pub fn register(
         Box::new(move |r| {
             let ok = mm.delete_item(&who(r)?, text(r, "item_id")).map_err(fail)?;
             Ok(json!({"deleted": ok}))
+        }),
+    )?;
+    let mm = m.clone();
+    let backfill_chat = Arc::clone(&chat);
+    d.register(
+        "memory.backfill_history",
+        Box::new(move |r| {
+            const DEFAULT_LIMIT: usize = 200;
+            const MAX_LIMIT: usize = 500;
+            const MAX_CONTENT_BYTES: usize = 32 * 1024;
+
+            let character = who(r)?;
+            let limit = r
+                .payload
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(DEFAULT_LIMIT as u64)
+                .clamp(1, MAX_LIMIT as u64) as usize;
+            let watermark = mm.history_backfill_watermark(&character).map_err(fail)?;
+            let fetch_limit = limit.saturating_add(1);
+            let page = backfill_chat
+                .history_after_id(character.as_str(), watermark, fetch_limit)
+                .map_err(|_| IpcError::new("internal_error", "history unavailable", true))?;
+            let has_more = page.len() > limit;
+            let rows = page
+                .into_iter()
+                .take(limit)
+                .map(|row| {
+                    let mut content = row.content;
+                    if content.len() > MAX_CONTENT_BYTES {
+                        let marker = "\n[truncated for Memory]";
+                        let mut end = MAX_CONTENT_BYTES.saturating_sub(marker.len());
+                        while !content.is_char_boundary(end) {
+                            end = end.saturating_sub(1);
+                        }
+                        content.truncate(end);
+                        content.push_str(marker);
+                    }
+                    BackfillMessage {
+                        message_id: row.id.to_string(),
+                        role: row.role,
+                        content,
+                        timestamp: row.timestamp,
+                        flags: observation_flags(row.timestamp),
+                    }
+                })
+                .collect::<Vec<_>>();
+            let report = mm
+                .backfill_history_batch(&character, &rows, limit)
+                .map_err(fail)?;
+            let next_watermark = report
+                .last_message_id
+                .as_deref()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(watermark);
+            Ok(json!({
+                "processed": report.processed,
+                "newly_observed": report.newly_observed,
+                "duplicates": report.duplicates,
+                "watermark": next_watermark.to_string(),
+                "has_more": has_more
+            }))
         }),
     )?;
     let mm = m.clone();
