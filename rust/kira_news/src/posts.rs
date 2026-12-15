@@ -128,19 +128,26 @@ pub fn parse_posts(raw: &str) -> Result<Vec<Value>, String> {
         .get("posts")
         .and_then(Value::as_array)
         .ok_or("model did not return a posts array")?;
-    let posts: Vec<Value> = posts
-        .iter()
-        .take(MAX_POSTS)
-        .filter(|p| p.is_object())
-        .cloned()
-        .collect();
-    if posts
-        .iter()
-        .any(|p| !p["title"].is_string() || !p["body"].is_string())
-    {
-        return Err("a post has no title/body".into());
+    let posts = posts.as_slice();
+    if posts.len() > MAX_POSTS {
+        return Err(format!("too many posts: {} (maximum {MAX_POSTS})", posts.len()));
     }
-    Ok(posts)
+    let mut validated = Vec::with_capacity(posts.len());
+    for (index, post) in posts.iter().enumerate() {
+        if !post.is_object() { return Err(format!("post {index} is not an object")); }
+        let title = post["title"].as_str().ok_or_else(|| format!("post {index} has no string title"))?;
+        let body = post["body"].as_str().ok_or_else(|| format!("post {index} has no string body"))?;
+        if !(4..=100).contains(&title.trim().chars().count()) { return Err(format!("post {index} title length is outside 4..=100")); }
+        if !(3..=220).contains(&body.trim().chars().count()) { return Err(format!("post {index} body length is outside 3..=220")); }
+        if !contains_persian(title) || !contains_persian(body) { return Err(format!("post {index} must be authored in Persian")); }
+        if title.contains("http") || body.contains("http") || title.contains("www.") || body.contains("www.") { return Err(format!("post {index} contains a model-supplied URL")); }
+        let ids = post["source_ids"].as_array().ok_or_else(|| format!("post {index} has no source_ids array"))?;
+        if ids.is_empty() || ids.iter().any(|id| id.as_u64().is_none()) { return Err(format!("post {index} must cite one or more integer source IDs")); }
+        if !matches!(post["confidence"].as_str(), Some("confirmed" | "reported" | "unverified")) { return Err(format!("post {index} has an invalid confidence enum")); }
+        if !matches!(post["sentiment"].as_str(), Some("positive" | "negative" | "neutral")) { return Err(format!("post {index} has an invalid sentiment enum")); }
+        validated.push(post.clone());
+    }
+    Ok(validated)
 }
 
 fn clean(v: &str, n: usize) -> String {
@@ -154,25 +161,83 @@ fn clean(v: &str, n: usize) -> String {
         .to_owned()
 }
 
+
+/// Returns true when text contains at least one Persian/Arabic-script character.
+fn contains_persian(value: &str) -> bool {
+    value.chars().any(|ch| matches!(ch as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF))
+}
+
+fn numeric_tokens(value: &str) -> BTreeSet<String> {
+    let mut tokens = BTreeSet::new();
+    let mut current = String::new();
+    for ch in value.chars() {
+        let digit = match ch {
+            '۰'..='۹' => Some((ch as u32 - '۰' as u32) as u8 + b'0'),
+            '٠'..='٩' => Some((ch as u32 - '٠' as u32) as u8 + b'0'),
+            '0'..='9' => Some(ch as u8),
+            _ => None,
+        };
+        if let Some(digit) = digit { current.push(digit as char); }
+        else if !current.is_empty() { tokens.insert(std::mem::take(&mut current)); }
+    }
+    if !current.is_empty() { tokens.insert(current); }
+    tokens
+}
+
+fn category_belongs_to(character: &str, category: &str) -> bool {
+    match character {
+        "kira" => matches!(category, "gaming_news" | "gaming_report" | "gaming_rumor" | "gaming_community" | "gaming_social" | "game_releases" | "gaming_hardware"),
+        "ren" => matches!(category, "economy_markets" | "crypto" | "digital_technology"),
+        "mika" => matches!(category, "weather" | "nutrition" | "medical_science" | "seasonal_wellness" | "iran_health"),
+        _ => false,
+    }
+}
+
 /// Binds posts to real sources; never accepts model-invented URLs.
 pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<NewItem>, String> {
+    prepare_posts_inner(sources, generated, None)
+}
+
+/// Character-scoped evidence gate used by the production refresh pipeline.
+pub fn prepare_posts_for_character(character: &str, sources: &[NewItem], generated: &[Value]) -> Result<Vec<NewItem>, String> {
+    if !matches!(character, "kira" | "ren" | "mika") { return Err("unknown news character".into()); }
+    prepare_posts_inner(sources, generated, Some(character))
+}
+
+fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Option<&str>)(sources: &[NewItem], generated: &[Value]) -> Result<Vec<NewItem>, String> {
     let mut posts = Vec::new();
     let mut consumed: BTreeSet<usize> = BTreeSet::new();
     for cand in generated.iter().take(MAX_POSTS) {
         let mut selected: Vec<(usize, &NewItem)> = Vec::new();
-        for raw in cand["source_ids"].as_array().into_iter().flatten() {
-            let Some(i) = raw.as_u64().map(|v| v as usize) else {
-                continue;
-            };
-            if i < sources.len() && !consumed.contains(&i) && !selected.iter().any(|(j, _)| *j == i)
-            {
-                selected.push((i, &sources[i]));
+        let ids = cand["source_ids"].as_array().ok_or("post has no source_ids array")?;
+        if ids.is_empty() { return Err("post has no evidence source IDs".into()); }
+        for raw in ids {
+            let i = raw.as_u64().ok_or("source ID is not an unsigned integer")? as usize;
+            if i >= sources.len() { return Err(format!("source ID {i} is not in the supplied evidence")); }
+            if consumed.contains(&i) || selected.iter().any(|(j, _)| *j == i) {
+                return Err(format!("source ID {i} is duplicated across editorial posts"));
             }
+            selected.push((i, &sources[i]));
         }
         let title = clean(cand["title"].as_str().unwrap_or(""), 180);
         let body = clean(cand["body"].as_str().unwrap_or(""), 650);
-        if selected.is_empty() || title.is_empty() || body.is_empty() {
-            continue;
+        if selected.is_empty() || title.is_empty() || body.is_empty() { return Err("post has empty title, body or evidence".into()); }
+        if !(4..=100).contains(&title.chars().count()) || !(3..=220).contains(&body.chars().count()) { return Err("post title/body length is outside editorial limits".into()); }
+        if !contains_persian(&title) || !contains_persian(&body) { return Err("post title/body must be authored in Persian".into()); }
+        if title.contains("http") || body.contains("http") || title.contains("www.") || body.contains("www.") { return Err("post contains a model-supplied URL".into()); }
+        if !matches!(cand["confidence"].as_str(), Some("confirmed" | "reported" | "unverified"))
+            || !matches!(cand["sentiment"].as_str(), Some("positive" | "negative" | "neutral")) {
+            return Err("post has an invalid confidence or sentiment enum".into());
+        }
+        if let Some(character) = character {
+            if selected.iter().any(|(_, source)| !category_belongs_to(character, &source.category)) {
+                return Err(format!("post evidence category does not belong to {character}"));
+            }
+        }
+        let evidence_text = selected.iter().map(|(_, source)| format!("{} {} {}", source.title, source.summary, source.published_at)).collect::<Vec<_>>().join(" ");
+        let supported_numbers = numeric_tokens(&evidence_text);
+        if numeric_tokens(&format!("{title} {body}")).difference(&supported_numbers).next().is_some() {
+            return Err("post contains a numeric claim absent from its selected source evidence".into());
         }
         let primary = selected[0].1;
         let (primary_url, _) = canonical_url(&primary.url);
