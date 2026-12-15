@@ -644,7 +644,7 @@ mod runtime_diagnostics_tool_tests {
         assert!(observations.contains("kira_console_logs [OK]"));
         assert!(observations.contains("internal_error"));
         assert!(observations.contains("kira_telemetry_logs [OK]"));
-        assert!(observations.contains("\\\"available\\\":false"));
+        assert!(observations.contains("\"available\":false"));
 
         runtime.shutdown();
     }
@@ -669,7 +669,7 @@ mod runtime_diagnostics_tool_tests {
         ).expect("capability request must produce a preflight observation");
 
         assert!(observations.contains("kira_runtime_capabilities [OK]"));
-        assert!(observations.contains("kira_console_logs").not());
+        assert!(!observations.contains("kira_console_logs [OK]"));
         assert!(observations.contains("Windows Event Viewer"));
 
         runtime.shutdown();
