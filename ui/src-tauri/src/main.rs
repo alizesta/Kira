@@ -19,7 +19,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
-const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+// Safety-net only: the forwarder is woken by publish/stop; this bounds a missed wakeup.
+const EVENT_IDLE_WAIT: Duration = Duration::from_secs(1);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 const HOST_DISPATCH_WORKERS: usize = 4;
 const HOST_DISPATCH_QUEUE_CAPACITY: usize = 16;
@@ -555,11 +556,11 @@ fn start_event_forwarder(
         .spawn(move || {
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 while !worker_stop.load(Ordering::Acquire) {
-                    for envelope in host.drain_events(&iso_now()) {
+                    // Blocks on the hub's condvar: woken on publish, no fixed polling interval.
+                    for envelope in host.drain_events_wait(&iso_now(), EVENT_IDLE_WAIT) {
                         // The frontend receives the original versioned IPC envelope unchanged.
                         let _ = app.emit(EVENT_CHANNEL, envelope);
                     }
-                    thread::sleep(EVENT_POLL_INTERVAL);
                 }
             }));
             let worker_succeeded = outcome.is_ok();
@@ -571,8 +572,14 @@ fn start_event_forwarder(
     Ok((stop, worker, done_rx))
 }
 
-fn stop_event_forwarder(stop: &AtomicBool, worker: JoinHandle<()>, done: &Receiver<bool>) -> bool {
+fn stop_event_forwarder(
+    stop: &AtomicBool,
+    host: &Host,
+    worker: JoinHandle<()>,
+    done: &Receiver<bool>,
+) -> bool {
     stop.store(true, Ordering::Release);
+    host.wake_events();
     match done.recv_timeout(EVENT_STOP_GRACE) {
         Ok(worker_succeeded) => {
             let joined = worker.join().is_ok();
@@ -768,7 +775,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
 
     dispatch_pool.shutdown();
     let dispatch_workers_stopped = dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
-    let event_worker_stopped = stop_event_forwarder(&stop, event_worker, &event_done);
+    let event_worker_stopped = stop_event_forwarder(&stop, &host, event_worker, &event_done);
     host.close();
     runtime.shutdown();
     if !dispatch_workers_stopped

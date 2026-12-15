@@ -702,8 +702,26 @@ impl Host {
 
     /// Events as ready-to-send v1 envelopes (redacted). Lagged subscribers are reported.
     pub fn drain_events(&self, now_iso: &str) -> Vec<String> {
+        self.render_deliveries(self.events.drain(), now_iso)
+    }
+
+    /// Blocks until an event is published (or `timeout` elapses), then drains as envelopes.
+    pub fn drain_events_wait(&self, now_iso: &str, timeout: std::time::Duration) -> Vec<String> {
+        self.render_deliveries(self.events.drain_wait(timeout), now_iso)
+    }
+
+    /// Wakes a blocked `drain_events_wait` (shutdown).
+    pub fn wake_events(&self) {
+        self.events.wake();
+    }
+
+    fn render_deliveries(
+        &self,
+        deliveries: Vec<Delivery<HostEvent>>,
+        now_iso: &str,
+    ) -> Vec<String> {
         let mut out = Vec::new();
-        for d in self.events.drain() {
+        for d in deliveries {
             match d {
                 Delivery::Event { seq, event } => {
                     let mut payload = event.payload;

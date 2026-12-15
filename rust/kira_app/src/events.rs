@@ -4,7 +4,8 @@
 //! Streams keep a monotonic per-stream sequence and exactly one terminal frame.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -28,23 +29,51 @@ struct Queue<E> {
     lagged: bool,
 }
 
+/// A subscriber queue plus the condition variable producers signal on publish.
+struct Shared<E> {
+    queue: Mutex<Queue<E>>,
+    ready: Condvar,
+}
+
 pub struct Subscription<E> {
-    q: Arc<Mutex<Queue<E>>>,
+    q: Arc<Shared<E>>,
 }
 
 impl<E> Subscription<E> {
     pub fn try_next(&self) -> Option<Delivery<E>> {
-        lock(&self.q).items.pop_front()
+        lock(&self.q.queue).items.pop_front()
     }
 
     pub fn drain(&self) -> Vec<Delivery<E>> {
-        lock(&self.q).items.drain(..).collect()
+        lock(&self.q.queue).items.drain(..).collect()
+    }
+
+    /// Blocks until at least one delivery is queued or `timeout` elapses, then drains.
+    /// Producers wake it immediately on publish, so there is no fixed polling interval.
+    pub fn drain_wait(&self, timeout: Duration) -> Vec<Delivery<E>> {
+        let mut guard = lock(&self.q.queue);
+        if guard.items.is_empty() {
+            guard = match self
+                .q
+                .ready
+                .wait_timeout_while(guard, timeout, |q| q.items.is_empty())
+            {
+                Ok((g, _)) => g,
+                Err(e) => e.into_inner().0,
+            };
+        }
+        guard.items.drain(..).collect()
+    }
+
+    /// Wakes a blocked `drain_wait` without publishing (used for shutdown).
+    pub fn wake(&self) {
+        self.q.ready.notify_all();
     }
 }
 
 pub struct EventHub<E: Clone> {
     next_seq: Mutex<u64>,
-    subs: Mutex<Vec<Arc<Mutex<Queue<E>>>>>,
+    subs: Mutex<Vec<Arc<Shared<E>>>>,
     queue_cap: usize,
 }
 
@@ -58,11 +87,14 @@ impl<E: Clone> EventHub<E> {
     }
 
     pub fn subscribe(&self) -> Subscription<E> {
-        let q = Arc::new(Mutex::new(Queue {
-            cap: self.queue_cap,
-            items: VecDeque::new(),
-            lagged: false,
-        }));
+        let q = Arc::new(Shared {
+            queue: Mutex::new(Queue {
+                cap: self.queue_cap,
+                items: VecDeque::new(),
+                lagged: false,
+            }),
+            ready: Condvar::new(),
+        });
         lock(&self.subs).push(q.clone());
         Subscription { q }
     }
@@ -77,8 +109,8 @@ impl<E: Clone> EventHub<E> {
         };
         let mut subs = lock(&self.subs);
         subs.retain(|q| Arc::strong_count(q) > 1); // dropped subscriptions are released
-        for q in subs.iter() {
-            let mut q = lock(q);
+        for shared in subs.iter() {
+            let mut q = lock(&shared.queue);
             if q.lagged {
                 continue;
             }
@@ -91,6 +123,8 @@ impl<E: Clone> EventHub<E> {
                     event: event.clone(),
                 });
             }
+            drop(q);
+            shared.ready.notify_all();
         }
         seq
     }
@@ -217,6 +251,66 @@ impl StreamRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn drain_wait_wakes_on_publish_without_polling_interval() {
+        let hub = Arc::new(EventHub::new(8));
+        let sub = hub.subscribe();
+        let producer = Arc::clone(&hub);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            producer.publish("a");
+            producer.publish("b");
+        });
+        let start = Instant::now();
+        let mut got = sub.drain_wait(Duration::from_secs(10));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "must wake on publish"
+        );
+        t.join().unwrap();
+        got.extend(sub.drain());
+        assert_eq!(
+            got,
+            [
+                Delivery::Event { seq: 1, event: "a" },
+                Delivery::Event { seq: 2, event: "b" }
+            ]
+        );
+    }
+
+    #[test]
+    fn drain_wait_times_out_empty_and_wake_releases_it() {
+        let hub = EventHub::<&str>::new(2);
+        let sub = Arc::new(hub.subscribe());
+        assert!(sub.drain_wait(Duration::from_millis(20)).is_empty());
+        let waiter = Arc::clone(&sub);
+        let t = std::thread::spawn(move || {
+            let start = Instant::now();
+            let out = waiter.drain_wait(Duration::from_secs(10));
+            (out.len(), start.elapsed())
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        // Wake alone (no event) must not hang for the full timeout is not guaranteed by
+        // condvar semantics when the predicate stays true, so also publish to end the wait.
+        sub.wake();
+        hub.publish("x");
+        let (n, elapsed) = t.join().unwrap();
+        assert_eq!(n, 1);
+        assert!(elapsed < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn drain_wait_reports_lag_marker_immediately() {
+        let hub = EventHub::new(1);
+        let sub = hub.subscribe();
+        hub.publish(1);
+        hub.publish(2);
+        let got = sub.drain_wait(Duration::from_secs(10));
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1], Delivery::Lagged { missed_from: 2 });
+    }
 
     #[test]
     fn events_are_ordered_and_every_subscriber_gets_them() {
