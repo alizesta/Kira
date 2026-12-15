@@ -38,15 +38,17 @@ fn classify_post_revision(previous_title: &str, previous_summary: &str, next_tit
     let new_body = clean(next_summary, 900);
     if old_title == new_title && old_body == new_body { return None; }
     let combined = format!("{} {}", next_title, next_summary).to_lowercase();
-    if ["پس گرفته", "پس‌گرفته", "پس‌گرفته‌شده", "عقب‌نشینی از خبر", "retracted", "withdrawn"]
+    if ["پس گرفته", "پس‌گرفته", "پس‌گرفته‌شده", "عقب‌نشینی از خبر", "ابطال", "retracted", "withdrawn"]
         .iter().any(|marker| combined.contains(marker)) {
         return Some("retraction");
     }
-    if ["اصلاحیه", "تصحیح", "تکذیب", "ابطال", "corrected", "correction", "rebuttal"]
+    if ["اصلاحیه", "تصحیح", "corrected", "correction"]
         .iter().any(|marker| combined.contains(marker)) {
         return Some("correction");
     }
-    if ["گزارش‌های متناقض", "روایت‌های متناقض", "اطلاعات متناقض", "conflicting reports", "disputed"]
+    if ["گزارش‌های متناقض", "روایت‌های متناقض", "اطلاعات متناقض", "تکذیب", "رد کرد",
+        "رد می‌کند", "رد شده", "متناقض", "تناقض", "روایت متفاوت",
+        "conflicting reports", "disputed", "denied", "contradict"]
         .iter().any(|marker| combined.contains(marker)) {
         return Some("conflicting_report");
     }
