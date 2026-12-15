@@ -164,7 +164,7 @@ fn rejects_fabricated_numeric_claims_and_wrong_character_sources() {
     assert!(prepare_posts(&[source.clone()], &timestamp_only_claim).is_err());
 
     let wrong_character = vec![json!({
-        "source_ids":[0], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "source_ids":[0], "title":"خبر مهم", "body":"این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند",
         "confidence":"reported", "sentiment":"neutral"
     })];
     assert!(prepare_posts_for_character("ren", &[source], &wrong_character).is_err());
@@ -174,13 +174,13 @@ fn rejects_fabricated_numeric_claims_and_wrong_character_sources() {
 fn rejects_missing_or_invalid_editorial_enums_and_source_ids() {
     let source = src("https://a.example/1", "gaming_news", "IGN");
     let missing_enum = vec![json!({
-        "source_ids":[0], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "source_ids":[0], "title":"خبر مهم", "body":"این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند",
         "confidence":"certain", "sentiment":"neutral"
     })];
     assert!(prepare_posts(&[source.clone()], &missing_enum).is_err());
 
     let fabricated_id = vec![json!({
-        "source_ids":[7], "title":"خبر مهم", "body":"متن خبر کوتاه",
+        "source_ids":[7], "title":"خبر مهم", "body":"این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند",
         "confidence":"reported", "sentiment":"neutral"
     })];
     assert!(prepare_posts(&[source], &fabricated_id).is_err());
