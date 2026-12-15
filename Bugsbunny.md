@@ -1583,6 +1583,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - `RuntimeDiagnosticsAdapter::execute` نیز `cancel` را با نام `_cancel` نادیده می‌گیرد؛ بنابراین Health/File Read پس از Cancel یا Timeout می‌تواند ادامه پیدا کند.
 - `rust/kira_host/src/mcp_http.rs:226-255, 262-296` — `HttpTransport::take_response` بدنهٔ پاسخ را با `read_to_end` تا سقف ۳MB به‌صورت blocking می‌خواند؛ `request_inner` فقط قبل از درخواست و پس از پایان کامل Read، Cancel را بررسی می‌کند. در نتیجه Cancel در حین پاسخ HTTP تا پایان Read یا Timeout (حداکثر ۴۰ ثانیه) اثر نمی‌کند.
 - `rust/kira_host/src/mcp_runtime.rs:470-493` — هر درخواست برای همان Server روی `client.lock()` به‌صورت blocking منتظر می‌ماند؛ این انتظار نه cancellation-aware است و نه Deadline جداگانه دارد. یک Tool call گیرکرده می‌تواند تمام درخواست‌های بعدی همان MCP Server را تا پایان قفل معطل کند؛ حتی اگر درخواست منتظرکننده از سمت Broker Timeout شده باشد.
+- `rust/kira_research/src/mcp/http.rs:80-103` و `rust/kira_research/src/adapter_ureq.rs:186-258` — HTTP MCP نیز فقط پیش از شروع POST، Cancel را بررسی می‌کند؛ `ureq` POST به‌صورت blocking تا Timeout ادامه می‌یابد و Cancel حین ارسال/انتظار پاسخ نمی‌تواند آن را متوقف کند.
 
 **اثر**
 - لغو Tool ممکن است تا پایان Adapter یا کل Deadline تأخیر داشته باشد؛ چت در وضعیت Cancelled سریع به پایان نمی‌رسد.
