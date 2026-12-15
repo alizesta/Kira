@@ -681,14 +681,14 @@ impl NewsStore {
             if reviewed {
                 item.is_update = db.query_row(
                     "SELECT EXISTS(
-                        SELECT 1 FROM news_story_evidence current
-                        WHERE current.character_id=?1 AND current.story_key=?2
-                          AND current.first_seen_at >= ?3 AND current.publisher_key!=''
+                        SELECT 1 FROM news_story_evidence fresh
+                        WHERE fresh.character_id=?1 AND fresh.story_key=?2
+                          AND fresh.first_seen_at >= ?3 AND fresh.publisher_key!=''
                           AND NOT EXISTS (
                             SELECT 1 FROM news_story_evidence prior
-                            WHERE prior.character_id=current.character_id
-                              AND prior.story_key=current.story_key
-                              AND prior.publisher_key=current.publisher_key
+                            WHERE prior.character_id=fresh.character_id
+                              AND prior.story_key=fresh.story_key
+                              AND prior.publisher_key=fresh.publisher_key
                               AND prior.first_seen_at < ?3
                           )
                     )",
