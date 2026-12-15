@@ -107,6 +107,7 @@ pub struct Host {
     diagnostics: DiagnosticsHandle,
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
+    diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
     kode: Arc<crate::kode::KodeService>,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
@@ -481,6 +482,8 @@ impl Host {
         );
         chat.attach_crash_evidence(crash_evidence.clone());
         kode.attach_chat_approvals(chat.approvals());
+        let console = Arc::new(crate::device::ConsoleLog::default());
+        let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
         let mut tool_factories: Vec<Arc<dyn crate::chat_tools::ToolFactory>> = Vec::new();
         {
             let ws = cfg.data_dir.join("workspace");
@@ -488,6 +491,11 @@ impl Host {
                 tool_factories.push(Arc::new(crate::chat_tools::WorkspaceTools::new(ws)));
             }
         }
+        tool_factories.push(Arc::new(crate::chat_tools::RuntimeDiagnosticsTools::new(
+            console.clone(),
+            diagnostics.clone(),
+            diagnostics_files.clone(),
+        )));
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes
@@ -544,7 +552,6 @@ impl Host {
         )?;
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat.clone())?;
-        let console = Arc::new(crate::device::ConsoleLog::default());
         crate::device::register_with_mic_factory_and_crash_evidence(
             &mut dispatcher,
             settings_handle.clone(),
@@ -590,6 +597,7 @@ impl Host {
                 diagnostics,
                 startup_health,
                 console,
+                diagnostics_files,
                 kode,
                 research,
                 credential_vault,
@@ -610,13 +618,22 @@ impl Host {
             JsonlCrashEvidenceFileSink::new(crash_file, max_file_bytes)
                 .map_err(|error| error.to_string())?,
         );
-        let (host, mut runtime) = Self::start_with_crash_evidence_sink(cfg, crash_sink)?;
-        if let Err(error) =
-            kira_core::telemetry::install_jsonl_file_sink(telemetry_file, max_file_bytes)
+        let (host, mut runtime) =
+            Self::start_with_crash_evidence_sink(cfg, crash_sink.clone())?;
+        let telemetry_sink = match
+            kira_core::telemetry::install_jsonl_file_sink_with_reader(telemetry_file, max_file_bytes)
         {
+            Ok(sink) => sink,
+            Err(error) => {
+                host.close();
+                runtime.shutdown();
+                return Err(error.to_string());
+            }
+        };
+        if let Err(error) = host.diagnostics_files.attach(crash_sink, telemetry_sink) {
             host.close();
             runtime.shutdown();
-            return Err(error.to_string());
+            return Err(error);
         }
         Ok((host, runtime))
     }
