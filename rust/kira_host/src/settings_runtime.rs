@@ -10,7 +10,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -473,15 +473,20 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
     authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
+    snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
 
 pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
+    snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
 
 impl<A, R, S> Clone for SettingsHandle<A, R, S> {
     fn clone(&self) -> Self {
-        Self { shared: Arc::clone(&self.shared) }
+        Self {
+            shared: Arc::clone(&self.shared),
+            snapshot: Arc::clone(&self.snapshot),
+        }
     }
 }
 
@@ -503,6 +508,35 @@ where
         let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
         operation(service)
     }
+
+    /// Clone the immutable snapshot handle under a short read lock; all interpretation happens
+    /// after the lock is released. Readers never wait for disk, vault, provider or event work.
+    fn read_snapshot(&self) -> Result<Arc<SettingsReadSnapshot>, SettingsError> {
+        self.snapshot
+            .read()
+            .map_err(|_| SettingsError::LockPoisoned)?
+            .as_ref()
+            .cloned()
+            .ok_or(SettingsError::NotReady)
+    }
+
+    /// Serialize mutations through the sole owner, then atomically publish a fresh immutable view.
+    fn with_mutation<T>(
+        &self,
+        operation: impl FnOnce(
+            &mut SettingsService<R, S, Arc<Mutex<A>>>,
+        ) -> Result<T, SettingsError>,
+    ) -> Result<T, SettingsError> {
+        let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+        let result = operation(service);
+        if result.is_ok() {
+            let next = Arc::new(service.read_snapshot());
+            let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+            *published = Some(next);
+        }
+        result
+    }
 }
 
 /// Typed Host command facade over the single Settings owner. Each method runs one short
@@ -514,23 +548,23 @@ where
     S: SecretStore,
 {
     pub fn schema_version(&self) -> Result<u32, SettingsError> {
-        self.with(|s| Ok(s.schema_version()))
+        self.read_snapshot().map(|snapshot| snapshot.schema_version())
     }
     pub fn catalog(&self) -> Result<Vec<Value>, SettingsError> {
-        self.with(|s| Ok(s.catalog()))
+        self.read_snapshot().map(|snapshot| snapshot.catalog())
     }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
-        self.with(|s| s.search(query, limit))
+        self.read_snapshot()?.search(query, limit)
     }
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
-        self.with(|s| s.get(key, character_id))
+        self.read_snapshot()?.get(key, character_id)
     }
     pub fn get_many(
         &self,
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.with(|s| s.get_many(keys, character_id))
+        self.read_snapshot()?.get_many(keys, character_id)
     }
     pub fn set(
         &self,
@@ -538,14 +572,14 @@ where
         value: Value,
         character_id: Option<&str>,
     ) -> Result<SettingsWriteResult, SettingsError> {
-        self.with(|s| s.set(key, value, character_id))
+        self.with_mutation(|s| s.set(key, value, character_id))
     }
     pub fn set_many(
         &self,
         values: &BTreeMap<String, Value>,
         character_id: Option<&str>,
     ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
-        self.with(|s| s.set_many(values, character_id))
+        self.with_mutation(|s| s.set_many(values, character_id))
     }
     pub fn set_secret(
         &self,
@@ -553,7 +587,7 @@ where
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
-        self.with(|s| s.set_secret(key, value, provider_id))
+        self.with_mutation(|s| s.set_secret(key, value, provider_id))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
         self.with(|s| Ok(s.secret_state(key)))
@@ -567,13 +601,13 @@ where
         self.with(|s| s.with_secret_for_provider(key, consume))
     }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
-        self.with(|s| s.register_provider(provider_id))
+        self.with_mutation(|s| s.register_provider(provider_id))
     }
     pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
-        self.with(|s| s.remove_provider(provider_id))
+        self.with_mutation(|s| s.remove_provider(provider_id))
     }
     pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
-        self.with(|s| Ok(s.legacy_provider_routing_settings()))
+        self.read_snapshot().map(|snapshot| snapshot.legacy_provider_routing_settings())
     }
     pub fn reset(
         &self,
@@ -581,13 +615,13 @@ where
         group: Option<&str>,
         character_id: Option<&str>,
     ) -> Result<SettingsResetResult, SettingsError> {
-        self.with(|s| s.reset(key, group, character_id))
+        self.with_mutation(|s| s.reset(key, group, character_id))
     }
     pub fn export(&self) -> Result<Value, SettingsError> {
-        self.with(|s| Ok(s.export()))
+        self.read_snapshot().map(|snapshot| snapshot.export())
     }
     pub fn import(&self, document: &Value) -> Result<SettingsImportResult, SettingsError> {
-        self.with(|s| s.import(document))
+        self.with_mutation(|s| s.import(document))
     }
 }
 
@@ -603,7 +637,7 @@ where
         keys: &[String],
         character_id: Option<&str>,
     ) -> Result<BTreeMap<String, Value>, SettingsError> {
-        self.with(|settings| settings.get_many(keys, character_id))
+        self.read_snapshot()?.get_many(keys, character_id)
     }
 }
 
@@ -641,11 +675,15 @@ where
             authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
             shared: Arc::new(Mutex::new(None)),
+            snapshot: Arc::new(RwLock::new(None)),
         }
     }
 
     pub fn handle(&self) -> SettingsHandle<A, R, S> {
-        SettingsHandle { shared: Arc::clone(&self.shared) }
+        SettingsHandle {
+            shared: Arc::clone(&self.shared),
+            snapshot: Arc::clone(&self.snapshot),
+        }
     }
 
     pub fn with_events(mut self, events: Arc<dyn SettingsChangeSink>) -> Self {
@@ -678,8 +716,10 @@ where
             schema,
             self.events.clone(),
         ).map_err(|error| error.to_string())?;
+        let snapshot = Arc::new(service.read_snapshot());
         let mut guard = self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?;
         *guard = Some(service);
+        *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(snapshot);
         Ok(())
     }
 
@@ -694,6 +734,7 @@ where
         if let Ok(mut guard) = self.shared.lock() {
             let _ = guard.take();
         }
+        *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 
@@ -755,6 +796,63 @@ mod tests {
                 .collect();
             Ok(consume(&bytes))
         }
+    }
+
+    struct BlockingAuthorizer {
+        entered: std::sync::mpsc::Sender<()>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl SettingsAuthorizer for BlockingAuthorizer {
+        fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
+            let _ = self.entered.send(());
+            self.release.lock().expect("release lock").recv().expect("release signal");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn immutable_snapshot_reads_do_not_wait_for_a_blocked_writer() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let service = SettingsRuntimeService::with_adapters(
+            make,
+            FakeVault,
+            BlockingAuthorizer { entered: entered_tx, release: Mutex::new(release_rx) },
+        );
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+        let before = handle.get("ui_font_scale", None).expect("initial snapshot");
+
+        let writer_handle = handle.clone();
+        let writer = std::thread::spawn(move || {
+            writer_handle.set("ui_font_scale", serde_json::json!(110), None)
+        });
+        entered_rx.recv_timeout(Duration::from_secs(2)).expect("writer reached authorization");
+
+        let reader_handle = handle.clone();
+        let (read_tx, read_rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let _ = read_tx.send(reader_handle.get("ui_font_scale", None));
+        });
+        let read_result = read_rx.recv_timeout(Duration::from_secs(2));
+
+        release_tx.send(()).expect("release writer");
+        writer.join().expect("writer thread").expect("writer commit");
+        reader.join().expect("reader thread");
+        assert_eq!(read_result.expect("snapshot read must not wait for writer").expect("read"), before);
+        assert_eq!(handle.get("ui_font_scale", None).expect("published snapshot"), serde_json::json!(110));
+        runtime.shutdown();
     }
 
     #[test]

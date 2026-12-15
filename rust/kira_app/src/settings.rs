@@ -516,6 +516,102 @@ pub trait SettingsReader: Send + Sync {
     ) -> Result<BTreeMap<String, Value>, SettingsError>;
 }
 
+/// Immutable, revisioned view published after each successful Settings commit.
+/// Readers clone an Arc to this value under a short RwLock read and do all work after
+/// releasing the lock. Vault availability is sampled by the single writer when publishing.
+#[derive(Clone, Debug)]
+pub struct SettingsReadSnapshot {
+    schema: SettingsSchema,
+    settings: Value,
+    revision: u64,
+    secret_configured: BTreeMap<String, bool>,
+}
+
+impl SettingsReadSnapshot {
+    pub fn revision(&self) -> u64 { self.revision }
+    pub fn schema_version(&self) -> u32 { self.schema.version }
+    pub fn catalog(&self) -> Vec<Value> { self.schema.catalog() }
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
+        self.schema.search(query, limit)
+    }
+
+    pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
+        let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
+        if spec.sensitive {
+            return Ok(serde_json::json!({
+                "configured": self.secret_configured.get(key).copied().unwrap_or(false)
+            }));
+        }
+        if spec.scope == SettingScope::Character {
+            let character = validate_character_id(character_id)?;
+            let profiles = read_path(&self.settings, key);
+            return Ok(profiles
+                .and_then(|value| value.get(character.as_str()).cloned())
+                .unwrap_or_else(|| spec.default.clone()));
+        }
+        Ok(read_path(&self.settings, key).cloned().unwrap_or_else(|| spec.default.clone()))
+    }
+
+    pub fn get_many(
+        &self,
+        keys: &[String],
+        character_id: Option<&str>,
+    ) -> Result<BTreeMap<String, Value>, SettingsError> {
+        if keys.len() > MAX_READ_KEYS {
+            return Err(SettingsError::TooManyKeys);
+        }
+        let mut result = BTreeMap::new();
+        for key in keys {
+            result.insert(key.clone(), self.get(key, character_id)?);
+        }
+        Ok(result)
+    }
+
+    pub fn legacy_provider_routing_settings(&self) -> (Value, Value) {
+        let providers = read_path(&self.settings, "providers")
+            .and_then(Value::as_object)
+            .map(|items| {
+                let mut safe = Map::new();
+                for (id, provider) in items {
+                    let Some(source) = provider.as_object() else { continue };
+                    let mut metadata = Map::new();
+                    for key in ["base_url", "label", "name", "local", "enabled"] {
+                        if let Some(value) = source.get(key) {
+                            metadata.insert(key.to_owned(), value.clone());
+                        }
+                    }
+                    safe.insert(id.clone(), Value::Object(metadata));
+                }
+                Value::Object(safe)
+            })
+            .unwrap_or(Value::Null);
+        let routes = read_path(&self.settings, "routes")
+            .and_then(Value::as_array)
+            .map(|items| Value::Array(items.iter().filter_map(|route| {
+                let source = route.as_object()?;
+                let mut metadata = Map::new();
+                for key in ["id", "provider", "model", "enabled", "timeout", "cooldown"] {
+                    if let Some(value) = source.get(key) {
+                        metadata.insert(key.to_owned(), value.clone());
+                    }
+                }
+                Some(Value::Object(metadata))
+            }).collect()))
+            .unwrap_or(Value::Null);
+        (providers, routes)
+    }
+
+    pub fn export(&self) -> Value {
+        let mut settings = self.settings.clone();
+        redact_export(&mut settings, "", &self.schema);
+        let mut object = Map::new();
+        object.insert("format".into(), Value::String("kira-settings".into()));
+        object.insert("schema_version".into(), Value::from(self.schema.version));
+        object.insert("settings".into(), settings);
+        Value::Object(object)
+    }
+}
+
 pub struct SettingsService<R, S, A> {
     repository: R,
     secret_store: S,
@@ -626,6 +722,26 @@ where
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Builds the next immutable reader view. This is called by the Host writer after a
+    /// successful operation; any vault probes happen here, never under the snapshot RwLock.
+    pub fn read_snapshot(&self) -> SettingsReadSnapshot {
+        let secret_configured = self.schema.specs.iter()
+            .filter(|spec| spec.sensitive)
+            .map(|spec| {
+                let protected = read_path(&self.settings, &spec.key)
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                (spec.key.clone(), self.secret_store.is_configured(protected))
+            })
+            .collect();
+        SettingsReadSnapshot {
+            schema: self.schema.clone(),
+            settings: self.settings.clone(),
+            revision: self.revision,
+            secret_configured,
+        }
     }
 
     pub fn warnings(&self) -> &[String] {
