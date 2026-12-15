@@ -3,6 +3,7 @@ import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwi
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
 import { DomainSettingsPanel } from "./domain-panels";
+import { ProviderConnectionTestPanel } from "./provider-connection-test-panel";
 import type { SettingsDomainClient } from "./domain-client";
 import "./settings.css";
 
@@ -782,6 +783,7 @@ export function SettingsWorkspace({
       {domainClient && <DomainSettingsPanel group={group} client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa}
         onCharacterChange={setSelectedCharacterId} />}
+      {domainClient && group === "connections" && <ProviderConnectionTestPanel client={domainClient} fa={fa} />}
       <div className="kira-settings__list">
         {visibleSpecs.map(spec => <SettingEditor key={spec.key} spec={spec}
           value={spec.sensitive ? "" : values[spec.key] ?? spec.default}
