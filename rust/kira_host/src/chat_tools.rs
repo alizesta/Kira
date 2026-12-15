@@ -511,3 +511,108 @@ impl ToolFactory for RuntimeDiagnosticsTools {
         )
     }
 }
+
+
+#[cfg(test)]
+mod runtime_diagnostics_tool_tests {
+    use super::*;
+    use kira_app::diagnostics::{DiagnosticsRuntimeService, ProbeResult};
+    use std::time::Duration;
+
+    fn tool_context(user_text: &str) -> ToolContext {
+        ToolContext {
+            character: "kira".to_owned(),
+            session: "session-diagnostics-test".to_owned(),
+            run_id: "run-diagnostics-test".to_owned(),
+            user_text: user_text.to_owned(),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[test]
+    fn chat_can_read_console_and_health_through_the_capability_broker() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        diagnostics.register_probe(
+            "chat_tools_test",
+            Duration::from_secs(1),
+            true,
+            ProbeResult::healthy,
+        ).expect("register test health probe");
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let console = Arc::new(ConsoleLog::default());
+        console.record("error", "chat.dispatch failed: internal_error");
+        let files = Arc::new(DiagnosticsFileAccess::default());
+        let factory = RuntimeDiagnosticsTools::new(console, diagnostics, files);
+        let port = factory.open(
+            tool_context("Please inspect the Kira logs and diagnostics"),
+            Arc::new(|_| false),
+        ).expect("open diagnostics tool port");
+
+        let exposed: Vec<String> = port.specs().into_iter().map(|spec| spec.name).collect();
+        assert!(exposed.contains(&"kira_console_logs".to_owned()));
+        assert!(exposed.contains(&"kira_diagnostics_health".to_owned()));
+        assert!(exposed.contains(&"kira_telemetry_logs".to_owned()));
+        assert!(exposed.contains(&"kira_crash_evidence".to_owned()));
+
+        let console_result = port.execute(
+            &ToolCall {
+                id: "console-test".to_owned(),
+                name: "kira_console_logs".to_owned(),
+                arguments: json!({"limit": 20}),
+            },
+            &AtomicBool::new(false),
+        );
+        assert!(!console_result.is_error);
+        assert!(console_result.text.contains("internal_error"));
+
+        let health_result = port.execute(
+            &ToolCall {
+                id: "health-test".to_owned(),
+                name: "kira_diagnostics_health".to_owned(),
+                arguments: json!({}),
+            },
+            &AtomicBool::new(false),
+        );
+        assert!(!health_result.is_error);
+        assert!(health_result.text.contains("HEALTHY"));
+
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn runtime_diagnostics_refuse_calls_without_current_turn_intent() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            diagnostics,
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let port = factory.open(tool_context("Hello there"), Arc::new(|_| false))
+            .expect("open diagnostics tool port");
+        let denied = port.execute(
+            &ToolCall {
+                id: "denied-test".to_owned(),
+                name: "kira_console_logs".to_owned(),
+                arguments: json!({}),
+            },
+            &AtomicBool::new(false),
+        );
+        assert!(denied.is_error);
+        assert!(denied.text.contains("IntentRequired"));
+
+        runtime.shutdown();
+    }
+}
