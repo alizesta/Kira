@@ -100,3 +100,41 @@
     animation: none;
   }
 }
+
+/* 8. Scroll ownership: keep one scroll container per visible column.
+   The sidebar and conversation rail wrap the conversation list; they must not
+   become additional nested scroll containers. */
+.kira-app .nav.kira-side {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kira-app #kira-side-conversations .kira-conversation-rail {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kira-app #kira-side-conversations .kira-conversation-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 260px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* The right information rail owns its scroll; inner news cards do not. */
+.kira-app .kira-chat-side-rail {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.kira-app .kira-chat-side-rail .kira-news-card {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+  scrollbar-width: auto;
+}
