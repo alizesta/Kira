@@ -1016,7 +1016,16 @@ impl ChatService {
                 plan.swap(0, index);
             }
         }
-        let system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
+        let flag = job.token.flag();
+        let tool_context = ToolContext {
+            character: character.into(),
+            session: session.into(),
+            run_id: rid.clone(),
+            user_text: user_text.clone(),
+            cancel: Arc::clone(&flag),
+        };
+        let tool_factory = lock(&self.tools).clone();
+        let mut system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
             (Some(config), Some(decision)) => {
                 let route = plan.first().map(|route| PromptRouteInfo {
                     kind: match route.kind {
@@ -1042,6 +1051,12 @@ impl ChatService {
             }
             _ => ctx.system_prompt.clone(),
         };
+        if let Some(guidance) = tool_factory.as_ref()
+            .and_then(|factory| factory.system_guidance(&tool_context))
+        {
+            system_prompt.push_str("\\n\\n");
+            system_prompt.push_str(&guidance);
+        }
         self.emit("request_started", job, json!({"request_id": rid}));
         let model = ModelRequest {
             system_prompt,
@@ -1087,8 +1102,7 @@ impl ChatService {
                 start = end;
             }
         };
-        let flag = job.token.flag();
-        let tool_port = lock(&self.tools).clone().and_then(|factory| {
+        let tool_port = tool_factory.and_then(|factory| {
             let board = Arc::clone(&self.approvals);
             let (hub, scope, token, rid_a, sess) = (
                 Arc::clone(&self.hub),
@@ -1121,16 +1135,7 @@ impl ChatService {
                 board.close(&rid_a);
                 answer
             });
-            factory.open(
-                ToolContext {
-                    character: character.into(),
-                    session: session.into(),
-                    run_id: rid.clone(),
-                    user_text: user_text.clone(),
-                    cancel: Arc::clone(&flag),
-                },
-                approve,
-            )
+            factory.open(tool_context.clone(), approve)
         });
         struct Progress<'a> {
             svc: &'a ChatService,
