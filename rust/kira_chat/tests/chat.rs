@@ -539,14 +539,14 @@ fn response_has_exactly_one_terminal_and_ignores_late_events() {
         t.chunk("r", "s", "a"),
         Some(Frame::Chunk {
             chunk: "a".into(),
-            content: "a".into()
+            received: 1
         })
     );
     assert_eq!(
         t.chunk("r", "s", "b"),
         Some(Frame::Chunk {
             chunk: "b".into(),
-            content: "ab".into()
+            received: 2
         })
     );
     assert_eq!(

@@ -1004,13 +1004,13 @@ impl ChatService {
             if first_token_ms.get().is_none() {
                 first_token_ms.set(Some(job.submitted_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
             }
-            if let Some(Frame::Chunk { content, .. }) =
+            if let Some(Frame::Chunk { received, .. }) =
                 lock(&self.tracker).chunk(&rid, session, chunk)
             {
                 self.emit(
                     "stream_chunk_received",
                     job,
-                    json!({"request_id": rid, "chunk": chunk, "content": content}),
+                    json!({"request_id": rid, "chunk": chunk, "received_bytes": received}),
                 );
             }
         };

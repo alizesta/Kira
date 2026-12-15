@@ -117,7 +117,9 @@ impl ChatQueues {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Frame {
-    Chunk { chunk: String, content: String },
+    /// `received` is the number of response bytes buffered so far (not the text itself): sending
+    /// the whole accumulated text with every chunk made streaming cost quadratic.
+    Chunk { chunk: String, received: usize },
     Final { content: String, status: Status },
 }
 
@@ -128,9 +130,13 @@ pub enum Status {
     Cancelled,
 }
 
+/// Hard cap on the streamed text buffered per request. Chunks past the cap are still forwarded to
+/// the UI, but not kept; the provider's final text is authoritative when it is non-empty.
+pub const MAX_STREAMED_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 struct Live {
     session: String,
-    chunks: Vec<String>,
+    buffer: String,
 }
 
 /// Aggregates streamed chunks; a terminal removes the request so late chunks and duplicate
@@ -166,7 +172,7 @@ impl ResponseTracker {
             request_id.into(),
             Live {
                 session: session.into(),
-                chunks: Vec::new(),
+                buffer: String::new(),
             },
         );
         true
@@ -177,10 +183,12 @@ impl ResponseTracker {
             .live
             .get_mut(request_id)
             .filter(|l| l.session == session)?;
-        l.chunks.push(chunk.into());
+        if l.buffer.len().saturating_add(chunk.len()) <= MAX_STREAMED_RESPONSE_BYTES {
+            l.buffer.push_str(chunk);
+        }
         Some(Frame::Chunk {
             chunk: chunk.into(),
-            content: l.chunks.concat(),
+            received: l.buffer.len(),
         })
     }
 
@@ -209,7 +217,7 @@ impl ResponseTracker {
                 }
             }
         }
-        let streamed = l.chunks.concat();
+        let streamed = l.buffer;
         let content = if text.is_empty() {
             streamed
         } else {
@@ -249,6 +257,26 @@ mod response_tracker_tests {
         // The oldest terminal ID has aged out of the bounded deduplication window.
         // Production request IDs are monotonic and are not reused.
         assert!(tracker.begin("req-0", "session-1"));
+    }
+
+    #[test]
+    fn streamed_buffer_is_capped_but_chunks_keep_flowing() {
+        let mut tracker = ResponseTracker::default();
+        assert!(tracker.begin("req-1", "session-1"));
+        let big = "x".repeat(super::MAX_STREAMED_RESPONSE_BYTES);
+        assert_eq!(
+            tracker.chunk("req-1", "session-1", &big),
+            Some(Frame::Chunk { chunk: big.clone(), received: super::MAX_STREAMED_RESPONSE_BYTES })
+        );
+        // Over the cap: still forwarded, not buffered.
+        assert_eq!(
+            tracker.chunk("req-1", "session-1", "y"),
+            Some(Frame::Chunk { chunk: "y".into(), received: super::MAX_STREAMED_RESPONSE_BYTES })
+        );
+        assert_eq!(
+            tracker.finish("req-1", "session-1", Status::Completed, "final"),
+            Some(Frame::Final { content: "final".into(), status: Status::Completed })
+        );
     }
 
     #[test]
