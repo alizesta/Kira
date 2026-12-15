@@ -977,7 +977,7 @@ impl NewsStore {
                         MAX(n.corroboration_count,
                             (SELECT COUNT(DISTINCT e.publisher_key) FROM news_story_evidence e
                              WHERE e.character_id=n.character_id AND e.story_key=n.story_key)),
-                        CASE WHEN COALESCE(s.revision_no,1)>1 THEN s.updated_at ELSE 0 END,
+                        CASE WHEN COALESCE(s.revision_no,1)>1 THEN s.updated_at ELSE 0.0 END,
                         COALESCE((SELECT json_group_array(json_object(
                             'url',e.canonical_url,'source_label',e.source_label,'publisher_key',e.publisher_key,
                             'published_at',e.published_at))
@@ -991,7 +991,7 @@ impl NewsStore {
             .map_err(|e| e.to_string())?;
         let rows = st
             .query_map(params![character, now, MAX_ITEMS_PER_CHARACTER], |r| {
-                let sources_json: String = r.get(16)?;
+                let sources_json: String = r.get(17)?;
                 let sources: Vec<SourceEvidence> = serde_json::from_str::<Vec<serde_json::Value>>(&sources_json)
                     .unwrap_or_default()
                     .into_iter()
@@ -1021,7 +1021,7 @@ impl NewsStore {
                     sentiment: r.get(13)?,
                     update_state: r.get(14)?,
                     corroboration_count: r.get::<_, i64>(15)?.max(0) as usize,
-                    updated_at: r.get(17)?,
+                    updated_at: r.get(16)?,
                     sources,
                 })
             })
@@ -1455,7 +1455,8 @@ mod mixed_source_health_tests {
         assert_eq!(health.healthy_sources, 1);
         assert_eq!(health.failed_sources, 1);
         assert_eq!(health.empty_sources, 1);
-        assert_eq!(health.stale_sources, 0);
+        // A failed source with no prior successful observation is also stale.
+        assert_eq!(health.stale_sources, 1);
         assert!(store.source_health("kira").unwrap().is_empty());
     }
 }
@@ -1667,10 +1668,11 @@ mod story_evidence_store_tests {
         let directory = tempfile::tempdir().unwrap();
         let store = NewsStore::open(directory.path()).unwrap();
         let now = 1_800_000_000.0;
-        let raw = observed_story(
+        let mut raw = observed_story(
             "Weather agency issues a major storm warning today",
             "https://a.example/weather","Weather Agency","2027-01-15T10:00:00Z"
         );
+        raw.category = "weather".into();
         store.upsert_items("mika",&[raw],"",now).unwrap();
         let pending = store.unprocessed("mika",8).unwrap();
         assert_eq!(pending.len(),1);
