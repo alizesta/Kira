@@ -392,6 +392,19 @@ pub trait SettingsRepository: Send {
     /// Called only after load reports a malformed file. Implementations must preserve its bytes
     /// before making the original path available for a clean schema-default document.
     fn preserve_corrupt(&mut self) -> Result<(), SettingsError>;
+    /// Called before the first committed write of a document that must be migrated from
+    /// `from_version`. Implementations durably keep an immutable, verified copy of the current
+    /// document and fail (so the migration is not committed) when that cannot be guaranteed.
+    fn preserve_pre_migration(&mut self, from_version: u32) -> Result<(), SettingsError> {
+        let _ = from_version;
+        Ok(())
+    }
+    /// Called only after `preserve_corrupt`: the newest verified, parseable earlier document, if
+    /// any. The caller migrates and re-commits it; it never silently falls back to defaults while
+    /// a recoverable copy exists.
+    fn recover_from_backup(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+        Ok(None)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -528,17 +541,29 @@ where
         events: Option<Arc<dyn SettingsChangeSink>>,
     ) -> Result<Self, SettingsError> {
         let mut warnings = Vec::new();
+        let mut recovered = false;
         let loaded = match repository.load() {
             Ok(value) => value,
             Err(SettingsError::CorruptDocument) => {
                 repository.preserve_corrupt()?;
-                warnings.push("The corrupt settings file was preserved; defaults were restored.".into());
-                None
+                match repository.recover_from_backup()? {
+                    Some(snapshot) => {
+                        warnings.push("The settings file was corrupt; it was preserved and the last verified backup was restored.".into());
+                        recovered = true;
+                        Some(snapshot)
+                    }
+                    None => {
+                        warnings.push("The corrupt settings file was preserved; defaults were restored.".into());
+                        None
+                    }
+                }
             }
             Err(error) => return Err(error),
         };
 
         let (mut settings, mut revision, mut changed) = match loaded {
+            // A recovered document replaced a removed corrupt file, so it is committed at revision 0.
+            Some(snapshot) if recovered => (snapshot.settings, 0, true),
             Some(snapshot) => (snapshot.settings, snapshot.revision, false),
             None => (schema.defaults.clone(), 0, true),
         };
@@ -558,6 +583,10 @@ where
             return Err(SettingsError::FutureSchema(source_version));
         }
         if source_version < schema.version {
+            // Never migrate in memory and commit without a verified copy of what is on disk.
+            if revision != 0 {
+                repository.preserve_pre_migration(source_version)?;
+            }
             migrate_settings(&mut settings, source_version, &schema, &mut warnings)?;
             changed = true;
         }

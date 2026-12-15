@@ -60,6 +60,29 @@ impl JsonFileSettingsRepository {
         }
     }
 
+    /// An interrupted commit can only leave a never-renamed temp file; the live document is
+    /// untouched by it. The single owner removes such leftovers when it loads.
+    fn remove_orphan_temp_files(&self) {
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let prefix = format!(".{}.", self.file_name());
+        let Ok(entries) = fs::read_dir(parent) else { return };
+        for entry in entries.flatten() {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            if file.starts_with(&prefix) && file.ends_with(".tmp") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    fn file_name(&self) -> String {
+        self.path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("settings.json")
+            .to_owned()
+    }
+
     fn corrupt_backup_path(&self) -> PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -76,6 +99,7 @@ impl JsonFileSettingsRepository {
 
 impl SettingsRepository for JsonFileSettingsRepository {
     fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+        self.remove_orphan_temp_files();
         let Some(bytes) = self.read_bytes()? else {
             return Ok(None);
         };
@@ -159,6 +183,57 @@ impl SettingsRepository for JsonFileSettingsRepository {
         }
         fs::remove_file(&self.path).map_err(|_| SettingsError::Persistence)?;
         Ok(())
+    }
+
+    fn preserve_pre_migration(&mut self, from_version: u32) -> Result<(), SettingsError> {
+        let Some(bytes) = self.read_bytes()? else {
+            return Ok(());
+        };
+        let backup = self.path.with_file_name(format!(
+            "{}.pre-migration-v{from_version}-{:016x}",
+            self.file_name(),
+            revision_of(&bytes)
+        ));
+        if !backup.exists() {
+            write_new_synced(&backup, &bytes)?;
+        }
+        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        if verified != bytes {
+            return Err(SettingsError::BackupVerification);
+        }
+        Ok(())
+    }
+
+    fn recover_from_backup(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        let name = self.file_name();
+        let prefixes = [format!("{name}.backup-"), format!("{name}.pre-migration-")];
+        let Ok(entries) = fs::read_dir(parent) else {
+            return Ok(None);
+        };
+        let mut candidates: Vec<(SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter(|entry| {
+                let file = entry.file_name();
+                let file = file.to_string_lossy();
+                prefixes.iter().any(|prefix| file.starts_with(prefix.as_str()))
+            })
+            .filter_map(|entry| {
+                let modified = entry.metadata().ok()?.modified().ok()?;
+                Some((modified, entry.path()))
+            })
+            .collect();
+        // Newest first; the name breaks timestamp ties deterministically.
+        candidates.sort_by(|a, b| b.cmp(a));
+        for (_, path) in candidates {
+            let Ok(bytes) = fs::read(&path) else { continue };
+            // A backup must parse as a settings object; corrupt backups are skipped, not deleted.
+            let Ok(settings) = serde_json::from_slice::<Value>(&bytes) else { continue };
+            if settings.is_object() {
+                return Ok(Some(SettingsSnapshot { revision: 0, settings }));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -703,6 +778,193 @@ mod tests {
         runtime.start().expect("restart");
         assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
         runtime.shutdown();
+    }
+
+    fn durable_dir(tag: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-{tag}-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&directory).expect("settings directory");
+        directory
+    }
+
+    fn open_file_service(
+        path: &Path,
+    ) -> Result<SettingsService<JsonFileSettingsRepository, FakeVault, AllowAll>, SettingsError> {
+        SettingsService::open(
+            JsonFileSettingsRepository::new(path),
+            FakeVault,
+            AllowAll,
+            SettingsSchema::current().expect("schema"),
+            None,
+        )
+    }
+
+    fn names(directory: &Path, needle: &str) -> Vec<String> {
+        let mut found: Vec<String> = fs::read_dir(directory)
+            .expect("read dir")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(needle))
+            .collect();
+        found.sort();
+        found
+    }
+
+    fn set_mtime(path: &Path, seconds_ago: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).expect("open for mtime");
+        file.set_modified(SystemTime::now() - std::time::Duration::from_secs(seconds_ago))
+            .expect("set mtime");
+    }
+
+    #[test]
+    fn upgrade_matrix_migrates_every_supported_version_with_verified_backup_and_idempotence() {
+        for version in 0..CURRENT_SETTINGS_SCHEMA_VERSION {
+            let directory = durable_dir("matrix");
+            let path = directory.join("settings.json");
+            let original = serde_json::to_vec(&serde_json::json!({
+                "settings_version": version,
+                "custom_extension": {"keep": version}
+            })).expect("fixture");
+            fs::write(&path, &original).expect("write fixture");
+
+            let service = open_file_service(&path).expect("migrate");
+            assert_eq!(service.schema_version(), CURRENT_SETTINGS_SCHEMA_VERSION);
+            drop(service);
+
+            let migrated: Value = serde_json::from_slice(&fs::read(&path).expect("read")).expect("json");
+            assert_eq!(migrated["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
+            assert_eq!(migrated["custom_extension"]["keep"], version);
+            // an immutable, byte-identical pre-migration copy exists
+            let backups = names(&directory, ".pre-migration-");
+            assert_eq!(backups.len(), 1, "v{version}: {backups:?}");
+            assert!(backups[0].contains(&format!("-v{version}-")));
+            assert_eq!(fs::read(directory.join(&backups[0])).expect("backup"), original);
+
+            // idempotent: a second open changes nothing and makes no further pre-migration copy
+            let before = fs::read(&path).expect("read");
+            drop(open_file_service(&path).expect("reopen"));
+            assert_eq!(fs::read(&path).expect("read"), before);
+            assert_eq!(names(&directory, ".pre-migration-").len(), 1);
+            fs::remove_dir_all(directory).expect("cleanup");
+        }
+    }
+
+    #[test]
+    fn rollback_restores_the_pre_migration_document_and_migrates_again_identically() {
+        let directory = durable_dir("rollback");
+        let path = directory.join("settings.json");
+        fs::write(&path, br#"{"settings_version": 3, "custom_extension": {"keep": true}}"#).expect("fixture");
+        drop(open_file_service(&path).expect("migrate"));
+        let migrated = fs::read(&path).expect("migrated");
+        let backups = names(&directory, ".pre-migration-");
+        fs::copy(directory.join(&backups[0]), &path).expect("rollback copy");
+        assert!(String::from_utf8_lossy(&fs::read(&path).expect("rolled back")).contains("\"settings_version\": 3"));
+        drop(open_file_service(&path).expect("migrate again"));
+        assert_eq!(fs::read(&path).expect("again"), migrated);
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn future_schema_fails_closed_and_leaves_the_document_untouched() {
+        let directory = durable_dir("future");
+        let path = directory.join("settings.json");
+        let future = br#"{"settings_version": 99, "from_the_future": {"x": 1}}"#;
+        fs::write(&path, future).expect("fixture");
+        assert!(matches!(open_file_service(&path), Err(SettingsError::FutureSchema(99))));
+        assert_eq!(fs::read(&path).expect("untouched"), future);
+        assert!(names(&directory, ".backup-").is_empty() && names(&directory, ".corrupt-").is_empty());
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn interrupted_write_leaves_the_live_document_intact_and_orphan_temp_is_cleaned() {
+        let directory = durable_dir("interrupted");
+        let path = directory.join("settings.json");
+        drop(open_file_service(&path).expect("create"));
+        let good = fs::read(&path).expect("good");
+        // a crash after the temp write but before the rename
+        let orphan = directory.join(".settings.json.4242.7.tmp");
+        fs::write(&orphan, b"{\"settings_version\": 12, \"trunc").expect("orphan");
+        let service = open_file_service(&path).expect("open after crash");
+        assert!(service.warnings().is_empty());
+        drop(service);
+        assert!(!orphan.exists());
+        assert_eq!(fs::read(&path).expect("live"), good);
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn corrupt_document_is_preserved_and_the_newest_valid_backup_is_restored_with_a_notice() {
+        let directory = durable_dir("restore");
+        let path = directory.join("settings.json");
+        let valid = |n: u32| serde_json::to_vec(&serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION, "custom_extension": {"n": n}
+        })).expect("fixture");
+        fs::write(directory.join("settings.json.backup-0000000000000001"), valid(1)).expect("old");
+        fs::write(directory.join("settings.json.backup-0000000000000002"), valid(2)).expect("newer");
+        fs::write(directory.join("settings.json.backup-0000000000000003"), b"{not json").expect("corrupt newest");
+        set_mtime(&directory.join("settings.json.backup-0000000000000001"), 300);
+        set_mtime(&directory.join("settings.json.backup-0000000000000002"), 200);
+        set_mtime(&directory.join("settings.json.backup-0000000000000003"), 100);
+        fs::write(&path, b"{ definitely corrupt").expect("corrupt live");
+
+        let service = open_file_service(&path).expect("recover");
+        assert!(service.warnings().iter().any(|w| w.contains("last verified backup was restored")), "{:?}", service.warnings());
+        drop(service);
+        let live: Value = serde_json::from_slice(&fs::read(&path).expect("live")).expect("valid json");
+        assert_eq!(live["custom_extension"]["n"], 2, "corrupt newest backup is skipped");
+        let preserved = names(&directory, ".corrupt-");
+        assert_eq!(preserved.len(), 1);
+        assert_eq!(fs::read(directory.join(&preserved[0])).expect("preserved"), b"{ definitely corrupt");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn corrupt_document_with_only_corrupt_backups_preserves_everything_and_restores_defaults_visibly() {
+        let directory = durable_dir("allcorrupt");
+        let path = directory.join("settings.json");
+        fs::write(directory.join("settings.json.backup-0000000000000001"), b"nope").expect("bad backup");
+        fs::write(&path, b"[1,2").expect("corrupt live");
+        let service = open_file_service(&path).expect("defaults");
+        assert!(service.warnings().iter().any(|w| w.contains("defaults were restored")));
+        drop(service);
+        assert_eq!(names(&directory, ".corrupt-").len(), 1);
+        assert_eq!(fs::read(directory.join("settings.json.backup-0000000000000001")).expect("kept"), b"nope");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn migration_is_not_committed_when_the_pre_migration_copy_cannot_be_verified() {
+        struct NoBackup(Arc<AtomicU64>);
+        impl SettingsRepository for NoBackup {
+            fn load(&mut self) -> Result<Option<SettingsSnapshot>, SettingsError> {
+                Ok(Some(SettingsSnapshot {
+                    settings: serde_json::json!({"settings_version": 3}),
+                    revision: 7,
+                }))
+            }
+            fn commit(&mut self, _: u64, _: &Value) -> Result<u64, SettingsError> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(8)
+            }
+            fn preserve_corrupt(&mut self) -> Result<(), SettingsError> { Ok(()) }
+            fn preserve_pre_migration(&mut self, _: u32) -> Result<(), SettingsError> {
+                Err(SettingsError::BackupVerification)
+            }
+        }
+        let commits = Arc::new(AtomicU64::new(0));
+        let result = SettingsService::open(
+            NoBackup(commits.clone()),
+            FakeVault,
+            AllowAll,
+            SettingsSchema::current().expect("schema"),
+            None,
+        );
+        assert!(matches!(result, Err(SettingsError::BackupVerification)));
+        assert_eq!(commits.load(Ordering::SeqCst), 0);
     }
 
     #[test]
