@@ -1495,6 +1495,7 @@ mod story_evidence_store_tests {
         assert_eq!(revised.len(),1,"same story must update the existing AIWU card");
         assert!(revised[0].summary.starts_with("اصلاحیه:"));
         assert_eq!(revised[0].update_state,"corrected");
+        assert_eq!(revised[0].update_state,"corrected");
         assert!(revised[0].updated_at > 0.0);
         assert_eq!(revised[0].sources.len(),2,"revision response includes retained source history");
         let revisions = store.post_revisions("ren",&story_key).unwrap();
@@ -1533,6 +1534,7 @@ mod story_evidence_store_tests {
         let posts = store.list_posts("ren",10,now+120.0).unwrap();
         assert_eq!(posts.len(),1);
         assert!(posts[0].summary.contains("نرخ بهره را افزایش داد"));
+        assert_eq!(posts[0].update_state,"updated");
         let revisions = store.post_revisions("ren",&key).unwrap();
         assert_eq!(revisions.len(),2,"replaying the same observation must not create another revision");
         assert_eq!(revisions[1].revision_type,"material_update");
@@ -1571,6 +1573,7 @@ mod story_evidence_store_tests {
         assert!(after[0].summary.contains("پیروزی تیم الف"),"conflicting evidence must not silently replace the published claim");
         assert_eq!(store.story_state("kira",&story_key).unwrap().unwrap().status,"conflicting");
         assert_eq!(after[0].update_state,"conflicting");
+        assert_eq!(after[0].update_state,"conflicting");
         assert!(after[0].updated_at > 0.0);
         assert_eq!(store.post_revisions("kira",&story_key).unwrap()[1].revision_type,"conflicting_report");
     }
@@ -1601,6 +1604,7 @@ mod story_evidence_store_tests {
         let after = store.list_posts("mika",10,now+20.0).unwrap();
         assert_eq!(after.len(),1);
         assert!(after[0].summary.contains("پس گرفته شده است"));
+        assert_eq!(after[0].update_state,"retracted");
         assert_eq!(store.story_state("mika",&key).unwrap().unwrap().status,"retracted");
         assert_eq!(after[0].update_state,"retracted");
         assert!(after[0].updated_at > 0.0);
@@ -1632,6 +1636,7 @@ mod story_evidence_store_tests {
         )], "", now + 20.0).unwrap();
         assert!(store.unprocessed("mika", 8).unwrap().is_empty(),
             "a same-publisher mirror must not reopen an already-published story");
+        assert_eq!(store.list_posts("mika",10,now+20.0).unwrap()[0].update_state,"duplicate");
 
         store.upsert_items("mika", &[observed_story(
             "Weather agency issues major storm warning today!",
@@ -1644,6 +1649,10 @@ mod story_evidence_store_tests {
             "the candidate should be anchored to the newly independent source, not an older mirror");
         assert_eq!(update[0].source_label,"Another Publisher");
         assert_eq!(update[0].supporting_sources.len(),3);
+        assert_eq!(store.list_posts("mika",10,now+30.0).unwrap()[0].update_state,"updated");
+        store.mark_processed("mika",&[update[0].url.clone()]).unwrap();
+        assert_eq!(store.list_posts("mika",10,now+30.0).unwrap()[0].update_state,"duplicate",
+            "an update with no material editorial change is downgraded to a duplicate observation");
     }
 }
 
