@@ -32,10 +32,16 @@ test("active character accents reach chat controls and conversation surfaces", a
     ".kira-send-button",
     ".kira-message--user .kira-message__bubble",
     ".avatar-slot",
-    ".kira-companion-window[data-kira-character] .kira-companion-card"
+    ".kira-companion-window[data-kira-character] .kira-companion-card",
+    ".kira-app .backdrop",
+    ".kira-app .kira-titlebar-brand span",
+    ".kira-app .kira-chat-companion-button"
   ]) assert.ok(theme.includes(selector), `missing theme selector: ${selector}`);
   assert.match(theme, /--violet:\s*var\(--kira-accent\)/);
   assert.match(theme, /--cyan:\s*var\(--kira-secondary\)/);
+  assert.match(theme, /\.kira-app \.kira-send-button[\s\S]*var\(--kira-accent\)/);
+  assert.match(theme, /\.kira-app \.kira-titlebar-brand span[\s\S]*var\(--kira-character-accent\)/);
+  assert.match(theme, /\.kira-app \.backdrop[\s\S]*var\(--kira-accent\)/);
 });
 
 test("the app shell publishes the selected character on the theme root", async () => {
