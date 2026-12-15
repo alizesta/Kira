@@ -235,7 +235,7 @@ fn prepare_posts_inner(sources: &[NewItem], generated: &[Value], character: Opti
                 return Err(format!("post evidence category does not belong to {character}"));
             }
         }
-        let evidence_text = selected.iter().map(|(_, source)| format!("{} {} {}", source.title, source.summary, source.published_at)).collect::<Vec<_>>().join(" ");
+        let evidence_text = selected.iter().map(|(_, source)| format!("{} {}", source.title, source.summary)).collect::<Vec<_>>().join(" ");
         let supported_numbers = numeric_tokens(&evidence_text);
         if numeric_tokens(&format!("{title} {body}")).difference(&supported_numbers).next().is_some() {
             return Err("post contains a numeric claim absent from its selected source evidence".into());
