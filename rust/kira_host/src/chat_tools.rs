@@ -566,7 +566,7 @@ impl ToolFactory for RuntimeDiagnosticsTools {
                 arguments: json!({"limit": 30}),
             });
         }
-        if contains_any(&["health", "status", "سلامت", "وضعیت", "سرویس"]) {
+        if contains_any(&["health", "status", "latency", "slow", "hang", "freeze", "سلامت", "وضعیت", "سرویس", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ"]) {
             calls.push(ToolCall {
                 id: "self_observation_health".to_owned(),
                 name: "kira_diagnostics_health".to_owned(),
