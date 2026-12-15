@@ -15,6 +15,7 @@ import {
   flushPendingStreamText
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
+import { mergeSupplementalMessages } from "./message-threading.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -166,18 +167,10 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
   const didInitialScroll = useRef(false);
   // Keep the persisted/supplemental transcript stable while stream chunks arrive.
   // Rebuilding this array and its text Set for every token made long chats O(history) per frame.
-  const rendered = useMemo(() => {
-    const result = messages.slice();
-    const persistedText = new Set(result.map(item => String(item.text || "").trim()).filter(Boolean));
-    for (const item of supplementalMessages) {
-      const normalized = String(item.text || "").trim();
-      if (normalized && !persistedText.has(normalized)) {
-        result.push(item);
-        persistedText.add(normalized);
-      }
-    }
-    return result;
-  }, [messages, supplementalMessages]);
+  const rendered = useMemo(
+    () => mergeSupplementalMessages(messages, supplementalMessages),
+    [messages, supplementalMessages]
+  );
   const hasStreaming = Boolean(streamingText);
   const itemCount = rendered.length + (hasStreaming ? 1 : 0);
   const latestUserTurnId = useMemo(() => {
@@ -505,6 +498,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [messages, roleFilter, find]);
   const streamSequence = useRef(0);
   const streamGenerationRef = useRef(0);
+  const pendingKodeAnchorRef = useRef(null);
+  const kodeRunAnchorsRef = useRef(new Map());
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
   const activityWasActiveRef = useRef(false);
@@ -674,6 +669,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setDraft("");
         setPendingEditTurn(null);
         setKodeOutputs([]);
+        pendingKodeAnchorRef.current = null;
+        kodeRunAnchorsRef.current.clear();
         setLocalMessages([]);
       }
       if (selectedId) {
@@ -836,12 +833,31 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             }, approvalCharacter).catch(() => {});
           }
         }
-        if (outputText) {
+        const runId = String(payload.run_id || "").trim();
+        const pendingAnchor = pendingKodeAnchorRef.current;
+        const eventCharacterId = String(eventCharacter || activeCharacterRef.current || "");
+        const eventSessionId = String(eventSession || activeSessionRef.current || "");
+        const anchor = (runId && kodeRunAnchorsRef.current.get(runId)) || (
+          pendingAnchor
+          && pendingAnchor.characterId === eventCharacterId
+          && pendingAnchor.sessionId === eventSessionId
+            ? pendingAnchor
+            : null
+        );
+        if (outputText && runId && anchor?.turnId
+          && anchor.characterId === activeCharacterRef.current
+          && anchor.conversationId === activeConversationRef.current) {
+          // Kode may publish its first event before coding.start resolves. The pending
+          // anchor handles that race; the run-id map handles every later event.
+          kodeRunAnchorsRef.current.set(runId, anchor);
           setKodeOutputs(current => [...current, {
             id: "kode-output-" + String(envelope.event?.event_id || Date.now()),
             role: "assistant",
             kind: String(payload.kind || payload.role || "assistant"),
             text: outputText,
+            turnId: anchor.turnId,
+            runId,
+            threadOnly: true,
             createdAt: envelope.event?.timestamp || null
           }]);
         }
@@ -920,6 +936,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
+        pendingKodeAnchorRef.current = null;
+        kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       await loadMessages(activeCharacterRef.current, id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -945,6 +963,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setAttachments([]);
       setMessages([]);
       setKodeOutputs([]);
+        pendingKodeAnchorRef.current = null;
+        kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
       return true;
@@ -1169,8 +1189,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         ...(typeof text === "string" ? { text } : {}),
         ...(typeof mime === "string" ? { mime } : {})
       }));
+      const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
+      const kodeTurnId = kodeMatch && activeCharacterRef.current === "kira"
+        ? "kode-turn-" + Date.now().toString(36)
+        : "";
       const optimistic = {
-        id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true,
+        id: "pending-" + Date.now(), role: "user", text: messageText,
+        createdAt: kodeTurnId ? new Date().toISOString() : null, pending: true,
+        ...(kodeTurnId ? { turnId: kodeTurnId } : {}),
         attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
       };
       setMessages(current => {
@@ -1185,17 +1211,29 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setBusy(true);
       setStreamingText("");
       streamSequence.current = 0;
-      const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
       if (kodeMatch && activeCharacterRef.current === "kira") {
         if (replacementTurnId) throw new Error(fa ? "برای اجرای Kode ابتدا ویرایش پیام را لغو کن." : "Cancel the pending edit before starting a Kode task.");
-        setMessages(current => current.filter(item => item.id !== optimistic.id));
+        const anchor = {
+          turnId: optimistic.turnId,
+          conversationId,
+          characterId: "kira",
+          sessionId: activeSessionRef.current
+        };
+        pendingKodeAnchorRef.current = anchor;
         setBusy(false);
-        await call("coding.start", {
-          session_id: activeSessionRef.current,
-          character_id: "kira",
-          workspace: kodeMatch[1],
-          task: kodeMatch[2]
-        }, "kira");
+        try {
+          const started = await call("coding.start", {
+            session_id: activeSessionRef.current,
+            character_id: "kira",
+            workspace: kodeMatch[1],
+            task: kodeMatch[2]
+          }, "kira");
+          const runId = String(started?.run_id || started?.runId || "").trim();
+          if (!runId) throw new Error(fa ? "شناسه اجرای Kode از هسته دریافت نشد." : "Core did not return a Kode run id.");
+          kodeRunAnchorsRef.current.set(runId, anchor);
+        } finally {
+          if (pendingKodeAnchorRef.current === anchor) pendingKodeAnchorRef.current = null;
+        }
         return;
       }
       const result = await call("chat.submit_message", {
@@ -1533,6 +1571,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (result === false || result?.success === false) throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
       setConversations(current => current.filter(item => conversationIdOf(item) !== id));
       setKodeOutputs([]);
+        pendingKodeAnchorRef.current = null;
+        kodeRunAnchorsRef.current.clear();
       setStatusMessage(text.conversationTrashed);
       closeDeleteDialog();
     } catch (cause) {
@@ -1584,6 +1624,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
         setKodeOutputs([]);
+        pendingKodeAnchorRef.current = null;
+        kodeRunAnchorsRef.current.clear();
         setLocalMessages([]);
         if (nextId) {
           const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
