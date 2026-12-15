@@ -19,7 +19,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 
 const EVENT_CHANNEL: &str = "kira-ipc-event";
-const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const EVENT_STOP_GRACE: Duration = Duration::from_millis(250);
 const HOST_DISPATCH_WORKERS: usize = 4;
 const HOST_DISPATCH_QUEUE_CAPACITY: usize = 16;
