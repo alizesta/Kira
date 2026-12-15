@@ -205,7 +205,6 @@ pub fn fetch_conditional(
                 }
                 return Err("unreachable".into());
             }
-            Err(_) => return Err("unreachable".into()),
         };
         if resp.status() == 304 {
             return Ok(FetchOutcome::NotModified);
