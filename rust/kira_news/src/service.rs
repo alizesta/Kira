@@ -292,21 +292,24 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
                             .into_iter()
                             .map(|post| (post.title, post.summary))
                             .collect();
-                        let profile_style = match self.profile_style_provider.lock() {
-                            Ok(provider) => match provider.as_ref() {
-                                Some(read_profile) => match read_profile(c) {
-                                    Ok(style) => style,
-                                    Err(_) => {
-                                        errors.push("character profile unavailable; using built-in editorial guidance".to_owned());
-                                        String::new()
-                                    }
-                                },
-                                None => String::new(),
-                            },
+                        // Clone the reader while holding the mutex, then call it after the
+                        // lock is released. Profile I/O must never hold the service configuration lock.
+                        let profile_reader = match self.profile_style_provider.lock() {
+                            Ok(provider) => provider.clone(),
                             Err(_) => {
                                 errors.push("character profile reader unavailable; using built-in editorial guidance".to_owned());
-                                String::new()
+                                None
                             }
+                        };
+                        let profile_style = match profile_reader {
+                            Some(read_profile) => match read_profile(c) {
+                                Ok(style) => style,
+                                Err(_) => {
+                                    errors.push("character profile unavailable; using built-in editorial guidance".to_owned());
+                                    String::new()
+                                }
+                            },
+                            None => String::new(),
                         };
                         let (mut system, user) = build_prompts(c, &pending, &existing, "");
                         append_profile_context(&mut system, &profile_style);
@@ -530,7 +533,7 @@ mod profile_provider_tests {
             Ok(format!("EDITORIAL_PROFILE::{character}"))
         })).expect("install profile provider");
 
-        for character in ["kira", "ren"] {
+        for character in ["kira", "ren", "mika"] {
             service.store().upsert_items(
                 character,
                 &[NewItem {
@@ -547,7 +550,7 @@ mod profile_provider_tests {
         }
 
         let captured = prompts.lock().expect("read captured prompts");
-        assert_eq!(captured.len(), 2);
+        assert_eq!(captured.len(), 3);
         for (character, system) in captured.iter() {
             assert!(system.contains(&format!("EDITORIAL_PROFILE::{character}")));
             let other = if character == "kira" { "ren" } else { "kira" };
