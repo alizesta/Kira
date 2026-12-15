@@ -1,26 +1,28 @@
 # وضعیت رفع باگ‌های Bugsbunny.md — 2026-12-15
 
-مبنا: HEAD شاخه `new-main` در زمان بررسی (`4df728c`). کار بدون Clone و بدون اجرای `cargo`/تست انجام شد (اتصال GitHub به سشن لینک نبود)؛ هیچ‌کدام از تغییرات Build یا تست نشده‌اند و باید در CI/محلی اجرا شوند.
+بررسی‌شده با HEAD شاخه `new-main` در زمان کار. Build/تست روی Linux (cargo) برای Crateهای تغییرکرده اجرا شد؛ Target ویندوز در سندباکس در دسترس نبود.
 
-## اصلاح‌شده در این سشن (Commit روی new-main)
+## اصلاح‌شده توسط این سشن (هر مورد Commit جدا + تست)
 
-| باگ | فایل | تغییر |
-|---|---|---|
-| BUG-017 | `rust/kira_host/src/memory_observer.rs` | `ObservingStore::replace_turn` اکنون به Store زیرین Delegate می‌کند (تراکنش اتمیک حفظ می‌شود) و پیام جایگزین را Observe می‌کند؛ تست اضافه شد. |
-| BUG-015 | `rust/emotional_engine/src/journaled_store.rs` | با نبود فایل اصلی، `load_checkpoint` از جدیدترین Backup معتبر Restore می‌کند؛ `has_database` هم Backup را حساب می‌کند؛ تست اضافه شد. |
-| BUG-016 | `rust/emotional_engine/src/journaled_store.rs` | شکست اعتبارسنجی/Backup بعد از Commit دیگر `Err` برنمی‌گرداند (فقط هشدار)؛ اگر Backup وجود نداشته باشد در Save بعدی دوباره تلاش می‌شود. |
+| باگ | تغییر |
+|---|---|
+| BUG-015 | `journaled_store.rs`: با نبود فایل اصلی Emotion از Backup معتبر Restore می‌شود. |
+| BUG-016 | `journaled_store.rs`: شکست Backup/اعتبارسنجی بعد از Commit دیگر Save را ناموفق گزارش نمی‌کند. |
+| BUG-017 | `memory_observer.rs`: `ObservingStore::replace_turn` به Store اتمیک Delegate می‌کند. |
+| BUG-018 | `MemoryStore::invalidate_message_sources` + `MemoryHandle::invalidate_messages` + `ChatStore::rewind_message_ids`؛ Edit/Regenerate فکت‌های مختص پیام‌های حذف‌شده را پاک می‌کند. |
+| BUG-021 | `Frame::Chunk` فقط `received` می‌فرستد (نه کل متن)؛ بافر پاسخ سقف 4 MiB دارد. |
+| BUG-022 | TTS: Terminal Event هرگز Drop نمی‌شود؛ `submit` در صف پر Backpressure می‌دهد. |
+| BUG-023 | ASR: در سقف 64 لغو فقط قدیمی‌ترین Epoch فراموش می‌شود. |
+| BUG-024 | News: Redirect نسبی با `Url::join` Resolve می‌شود. |
+| BUG-025 | `chat.export_transcript` سقف 8 MiB دارد و `truncated` گزارش می‌کند. |
 
-## قبلاً در HEAD اصلاح شده بود (بدون تغییر از طرف من)
+## قبلاً/هم‌زمان در HEAD اصلاح شده (تأییدشده با کد)
 
-- BUG-001: `identity.rs` اکنون از `CharacterSessionCoordinator` برای create/delete استفاده می‌کند.
-- BUG-014: `.git` در `SENSITIVE_DIRS` است و `resolve` آن را مسدود می‌کند؛ تست‌ها موجودند.
+BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004، 005، 007، 008، 009 (SEC-*)، 010، 012، 014، 019 (`memory.backfill_history`)، 020 (ساعت محلی)، 030.
 
-## متعلق به تسک‌های SEC-* (سشن/کار دیگر؛ دست نخورد)
+## باقی‌مانده
 
-BUG-004، 005، 006، 007، 008، 009 (Settings/Secret/Backup/Lock) با کمیت‌های SEC-002/005/009/016/024 هم‌پوشانی دارند. پس از اتمام SEC-*، دوباره با HEAD تطبیق داده شوند.
-
-## باقی‌مانده (نیازمند Checkout و Build)
-
-- BUG-002 (Forget All + Backup)، BUG-003 (MCP env Secret)، BUG-018 (پاک‌سازی Memory هنگام Rewind)
-- BUG-019 (Backfill در Host/UI)، BUG-020 (ساعت محلی؛ نیازمند `Win32_System_Time` یا وابستگی زمانی)
-- BUG-021 (سقف Stream)، BUG-022 (Terminal Event در TTS)، BUG-023 (Tombstone ASR)، BUG-025 (Export Transcript)
+- **BUG-006 (بخشی):** `device.rs` (Gemini Live) هنوز `bytes.to_vec()` را به `String` تبدیل می‌کند. با بازنویسی در حال انجام API سکرت (`with_secret_for_provider`/`read_secret_for_provider`) هم‌پوشانی دارد؛ بعد از پایدارشدن آن انجام شود.
+- **BUG-011:** کلید Tavily مصرف‌کننده ندارد (تصمیم محصول: Adapter یا حذف فیلد).
+- **BUG-013 و BUG-026..043:** مستندات و Refactor معماری؛ در این دور انتخاب نشده بودند.
+- **هشدار:** در لحظه بررسی، HEAD روی Linux کامپایل نمی‌شد (`device.rs`، `bootstrap.rs`، `provider_test.rs`، `settings_runtime.rs`: تغییر نوع بازگشتی API سکرت).
