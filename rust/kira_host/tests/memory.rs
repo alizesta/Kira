@@ -417,6 +417,53 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
 }
 
 #[test]
+fn chat_export_transcript_ipc_is_byte_bounded_and_keeps_the_newest_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let chat_path = SqliteChatStore::preferred_path(dir.path());
+    let chat = SqliteChatStore::open(&chat_path).unwrap();
+    chat.create_conversation("kira", "export-host", "", &json!({}))
+        .unwrap();
+    chat.append_turn(
+        "kira",
+        "export-host",
+        "user",
+        "older transcript entry",
+        "export-turn-1",
+    )
+    .unwrap();
+    let large_message = "x".repeat(8 * 1024 * 1024 + 128);
+    chat.append_turn(
+        "kira",
+        "export-host",
+        "assistant",
+        &large_message,
+        "export-turn-2",
+    )
+    .unwrap();
+    drop(chat);
+
+    let exported = call(
+        &host,
+        "chat.export_transcript",
+        json!({"character_id":"kira","conversation_id":"export-host"}),
+    );
+    assert_eq!(exported["ok"], true, "{exported}");
+    let transcript = exported["payload"]["transcript"]
+        .as_str()
+        .expect("transcript string");
+    assert!(transcript.len() <= 8 * 1024 * 1024);
+    assert_eq!(exported["payload"]["message_count"], 1);
+    assert_eq!(exported["payload"]["total_messages"], 2);
+    assert_eq!(exported["payload"]["truncated"], true);
+    assert!(transcript.contains("[message truncated]"));
+    assert!(!transcript.contains("older transcript entry"));
+
+    host.close();
+    rt.shutdown();
+}
+
+#[test]
 fn chat_history_backfill_resumes_by_memory_watermark_and_is_character_scoped() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
