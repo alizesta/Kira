@@ -63,9 +63,16 @@ fn open_pinned_directory(path: &Path) -> Result<fs::File, WsError> {
 }
 
 #[cfg(windows)]
-fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
+fn pin_directory_chain(
+    root: &Path,
+    root_handle: Option<&fs::File>,
+    relative: &Path,
+) -> Result<ParentDirectoryGuard, WsError> {
     let mut handles = Vec::new();
-    handles.push(open_pinned_directory(root)?);
+    let root_handle = root_handle.ok_or_else(|| {
+        WsError::Io("workspace root handle is not pinned".to_owned())
+    })?;
+    handles.push(root_handle.try_clone().map_err(WsError::from)?);
     let mut current = root.to_path_buf();
     for component in relative.components() {
         let name = match component {
@@ -85,11 +92,15 @@ fn pin_directory_chain(root: &Path, relative: &Path) -> Result<ParentDirectoryGu
 #[cfg(windows)]
 fn ensure_parent_directories(
     root: &Path,
+    root_handle: Option<&fs::File>,
     relative_file: &Path,
 ) -> Result<ParentDirectoryGuard, WsError> {
     let relative_parent = relative_file.parent().unwrap_or(Path::new(""));
     let mut handles = Vec::new();
-    handles.push(open_pinned_directory(root)?);
+    let root_handle = root_handle.ok_or_else(|| {
+        WsError::Io("workspace root handle is not pinned".to_owned())
+    })?;
+    handles.push(root_handle.try_clone().map_err(WsError::from)?);
     let mut current = root.to_path_buf();
 
     for component in relative_parent.components() {
@@ -119,25 +130,31 @@ fn ensure_parent_directories(
 }
 
 #[cfg(not(windows))]
-fn pin_directory_chain(_root: &Path, _relative: &Path) -> Result<ParentDirectoryGuard, WsError> {
+fn pin_directory_chain(
+    _root: &Path,
+    _root_handle: Option<&fs::File>,
+    _relative: &Path,
+) -> Result<ParentDirectoryGuard, WsError> {
     Ok(ParentDirectoryGuard {})
 }
 
 #[cfg(not(windows))]
 fn ensure_parent_directories(
     root: &Path,
+    root_handle: Option<&fs::File>,
     relative_file: &Path,
 ) -> Result<ParentDirectoryGuard, WsError> {
     let relative_parent = relative_file.parent().unwrap_or(Path::new(""));
     fs::create_dir_all(root.join(relative_parent))?;
-    pin_directory_chain(root, relative_parent)
+    pin_directory_chain(root, root_handle, relative_parent)
 }
 
 fn pin_parent_directories(
     root: &Path,
+    root_handle: Option<&fs::File>,
     relative_file: &Path,
 ) -> Result<ParentDirectoryGuard, WsError> {
-    pin_directory_chain(root, relative_file.parent().unwrap_or(Path::new("")))
+    pin_directory_chain(root, root_handle, relative_file.parent().unwrap_or(Path::new("")))
 }
 
 #[cfg(windows)]
@@ -216,6 +233,8 @@ fn read_bounded_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>, WsError> {
 pub struct Workspace {
     root: PathBuf,
     root_str: String,
+    #[cfg(windows)]
+    root_handle: fs::File,
 }
 
 fn to_str(p: &Path) -> String {
@@ -225,10 +244,24 @@ fn to_str(p: &Path) -> String {
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self, WsError> {
         let root = fs::canonicalize(root)?;
+        #[cfg(windows)]
+        let root_handle = open_pinned_directory(&root)?;
         Ok(Self {
             root_str: to_str(&root),
             root,
+            #[cfg(windows)]
+            root_handle,
         })
+    }
+
+    #[cfg(windows)]
+    fn root_anchor(&self) -> Option<&fs::File> {
+        Some(&self.root_handle)
+    }
+
+    #[cfg(not(windows))]
+    fn root_anchor(&self) -> Option<&fs::File> {
+        None
     }
 
     pub fn root(&self) -> &Path {
@@ -278,7 +311,11 @@ impl Workspace {
 
     pub fn read(&self, rel: &str, max_bytes: u64) -> Result<String, WsError> {
         let p = self.resolve(rel)?;
-        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
+        let _parent_guard =
+            pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
+        // Validate again after pinning: a path swapped before the guard was acquired must
+        // not silently become the object this operation reads.
+        self.resolve(rel)?;
         let bytes = read_bounded_file(&p, max_bytes.min(MAX_FILE_BYTES))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
@@ -291,7 +328,8 @@ impl Workspace {
         let parent = p.parent().ok_or(WsError::Escape)?;
         // Create missing directories one by one while pinning each validated ancestor.
         // This closes the pre-write gap before the previous guard was acquired.
-        let _parent_guard = ensure_parent_directories(&self.root, Path::new(rel))?;
+        let _parent_guard =
+            ensure_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
         self.resolve(rel)?;
 
         // CREATE_NEW prevents a pre-planted temp symlink/reparse point from redirecting the
@@ -366,7 +404,8 @@ impl Workspace {
 
     pub fn delete(&self, rel: &str) -> Result<(), WsError> {
         let p = self.resolve(rel)?;
-        let _parent_guard = pin_parent_directories(&self.root, Path::new(rel))?;
+        let _parent_guard =
+            pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
         // Revalidate after the parent chain is pinned, closing the check-to-use window.
         self.resolve(rel)?;
         if p == self.root {
@@ -386,7 +425,8 @@ impl Workspace {
         let mut stack = vec![self.root.clone()];
         while let Some(dir) = stack.pop() {
             let relative_dir = dir.strip_prefix(&self.root).map_err(|_| WsError::Escape)?;
-            let _directory_guard = pin_directory_chain(&self.root, relative_dir)?;
+            let _directory_guard =
+                pin_directory_chain(&self.root, self.root_anchor(), relative_dir)?;
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -453,7 +493,8 @@ impl Workspace {
         let mut stack = vec![self.root.clone()];
         while let Some(dir) = stack.pop() {
             let relative_dir = dir.strip_prefix(&self.root).map_err(|_| WsError::Escape)?;
-            let _directory_guard = pin_directory_chain(&self.root, relative_dir)?;
+            let _directory_guard =
+                pin_directory_chain(&self.root, self.root_anchor(), relative_dir)?;
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -482,7 +523,8 @@ impl Workspace {
                     let relative_file = entry_path
                         .strip_prefix(&self.root)
                         .map_err(|_| WsError::Escape)?;
-                    let _parent_guard = pin_parent_directories(&self.root, relative_file)?;
+                    let _parent_guard =
+                        pin_parent_directories(&self.root, self.root_anchor(), relative_file)?;
                     let bytes = read_bounded_file(&entry_path, MAX_FILE_BYTES)?;
                     let digest = Sha256::digest(bytes);
                     out.insert(rel, digest.iter().map(|b| format!("{b:02x}")).collect());
@@ -545,7 +587,8 @@ mod workspace_boundary_tests {
         let moved = root.path().join("moved");
         std::fs::create_dir(&parent).expect("create parent");
 
-        let guard = pin_directory_chain(root.path(), Path::new("parent"))
+        let workspace = Workspace::open(root.path()).expect("open workspace");
+        let guard = pin_directory_chain(workspace.root(), workspace.root_anchor(), Path::new("parent"))
             .expect("pin parent chain");
         assert!(
             std::fs::rename(&parent, &moved).is_err(),
@@ -565,8 +608,13 @@ mod workspace_boundary_tests {
         let parent = root.path().join("parent");
         let moved = root.path().join("moved");
 
-        let guard = ensure_parent_directories(root.path(), Path::new("parent/child/file.txt"))
-            .expect("create and pin nested parents");
+        let workspace = Workspace::open(root.path()).expect("open workspace");
+        let guard = ensure_parent_directories(
+            workspace.root(),
+            workspace.root_anchor(),
+            Path::new("parent/child/file.txt"),
+        )
+        .expect("create and pin nested parents");
         assert!(parent.join("child").is_dir());
         assert!(
             std::fs::rename(&parent, &moved).is_err(),
@@ -574,6 +622,48 @@ mod workspace_boundary_tests {
         );
         drop(guard);
         std::fs::rename(&parent, &moved).expect("rename after releasing guard");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn workspace_root_cannot_be_replaced_while_workspace_is_alive() {
+        let container = tempfile::tempdir().expect("workspace container");
+        let root = container.path().join("workspace");
+        let moved = container.path().join("moved-workspace");
+        std::fs::create_dir(&root).expect("create workspace root");
+
+        let workspace = Workspace::open(&root).expect("open and pin workspace root");
+        assert!(
+            std::fs::rename(&root, &moved).is_err(),
+            "the workspace root cannot be renamed while its root handle is alive"
+        );
+        drop(workspace);
+        std::fs::rename(&root, &moved).expect("rename after workspace is dropped");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_junction_parent_before_read_or_write() {
+        use std::process::Command;
+
+        let root = tempfile::tempdir().expect("workspace root");
+        let outside = tempfile::tempdir().expect("outside directory");
+        std::fs::write(outside.path().join("secret.txt"), "outside-secret")
+            .expect("write outside file");
+        let junction = root.path().join("junction");
+        let output = Command::new("cmd.exe")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(outside.path())
+            .output()
+            .expect("create junction command");
+        assert!(output.status.success(), "junction creation failed: {}", String::from_utf8_lossy(&output.stderr));
+
+        let workspace = Workspace::open(root.path()).expect("open workspace");
+        assert_eq!(workspace.resolve("junction/secret.txt"), Err(WsError::Escape));
+        assert!(workspace.read("junction/secret.txt", 1024).is_err());
+        assert!(workspace.write("junction/created.txt", "must not escape").is_err());
+        assert!(!outside.path().join("created.txt").exists());
     }
 
     #[cfg(unix)]
