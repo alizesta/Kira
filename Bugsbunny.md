@@ -1919,3 +1919,22 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **اصلاح و پذیرش**
 - هر دو مقدار پس از clamp/normalize در یک BTreeMap ساخته و با یک `set_many` Commit شوند.
 - تست با Repository که Commit را Fail می‌کند: هر دو مقدار و Revision باید بدون تغییر بمانند؛ تست موفق نیز باید هر دو مقدار را با یک Revision منتشر کند.
+
+### BUG-084 — vision.allow_window از الگوی Read-Modify-Write غیراتمیک استفاده می‌کند و Ruleهای هم‌زمان را گم می‌کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از Handler**
+
+**مکان‌ها**
+- `rust/kira_host/src/device.rs:982-1008` — Handler مربوط به `vision.allow_window`
+- `rust/kira_host/src/settings_runtime.rs:864-893` — Read و Write مستقل Settings
+
+**Root Cause**
+- Handler ابتدا Allowlist فعلی را با `get` می‌خواند، سپس Rule جدید را در حافظه اضافه می‌کند و در پایان با `set` ذخیره می‌کند.
+- دو درخواست هم‌زمان می‌توانند هر دو مقدار قدیمی را بخوانند؛ سپس هر کدام نسخهٔ جداگانه را ذخیره می‌کند و Commit آخر، Rule درخواست دیگر را overwrite می‌کند.
+- قفل داخلی Settings فقط هر Read یا Write را جداگانه Serialize می‌کند و کل چرخهٔ Read-Modify-Write را اتمیک نمی‌کند.
+
+**اثر**
+- افزودن هم‌زمان چند استثنای Privacy می‌تواند باعث حذف بی‌صدای Ruleهای قبلی از Allowlist شود.
+
+**اصلاح و پذیرش**
+- عملیات Add Rule باید داخل یک Mutation اتمیک در Settings Runtime اجرا شود؛ بررسی Duplicate و Append باید در همان writer transaction باشند.
+- تست دو درخواست هم‌زمان با Barrier: هر دو Rule باید پس از پایان درخواست‌ها در Allowlist باقی بمانند و هیچ‌کدام روی دیگری overwrite نشود.
