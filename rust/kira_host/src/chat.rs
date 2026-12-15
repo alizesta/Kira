@@ -104,6 +104,16 @@ pub trait ChatStore: Send + Sync {
     ) -> Result<Option<String>, String> {
         Err("rewind is not supported by this store".into())
     }
+    /// Ids of the messages a rewind of `turn` deletes (the turn's first message and everything
+    /// after it), so dependent data such as Memory can be invalidated. Default: unknown/none.
+    fn rewind_message_ids(
+        &self,
+        _character: &str,
+        _conversation: &str,
+        _turn: &str,
+    ) -> Result<Vec<u64>, String> {
+        Ok(Vec::new())
+    }
     /// Atomically rewind the chosen turn and append its replacement user message.
     /// Stores should override this with a transaction; the default preserves compatibility.
     fn replace_turn(

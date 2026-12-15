@@ -21,6 +21,22 @@ impl ObservingStore {
         Self { inner, memory }
     }
 
+    /// After a rewind deleted `ids`, drop what Memory learned only from them. Best effort like
+    /// every Memory call: a failure becomes a bounded diagnostic and never fails Chat.
+    fn invalidate(&self, character: &str, ids: &[u64]) {
+        let Some(first) = ids.first() else {
+            return;
+        };
+        let Ok(cid) = CharacterId::new(character) else {
+            return;
+        };
+        let message_ids: Vec<String> = ids.iter().map(u64::to_string).collect();
+        if let Err(error) = self.memory.invalidate_messages(&cid, &message_ids) {
+            self.memory
+                .report_observation_failure(&cid, &format!("rewind-from-{first}"), &error);
+        }
+    }
+
     fn observe(&self, character: &str, id: u64, role: &str, text: &str) {
         let Ok(cid) = CharacterId::new(character) else {
             return;
@@ -85,7 +101,14 @@ impl ChatStore for ObservingStore {
     }
 
     fn rewind_turn(&self, character: &str, conversation: &str, turn: &str) -> Result<Option<String>, String> {
-        self.inner.rewind_turn(character, conversation, turn)
+        let doomed = self.inner.rewind_message_ids(character, conversation, turn).unwrap_or_default();
+        let result = self.inner.rewind_turn(character, conversation, turn)?;
+        self.invalidate(character, &doomed);
+        Ok(result)
+    }
+
+    fn rewind_message_ids(&self, character: &str, conversation: &str, turn: &str) -> Result<Vec<u64>, String> {
+        self.inner.rewind_message_ids(character, conversation, turn)
     }
 
     /// Must delegate: the trait default is rewind + append (two commits) and would bypass the
@@ -99,9 +122,12 @@ impl ChatStore for ObservingStore {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
+        let doomed = self.inner.rewind_message_ids(character, conversation, turn).unwrap_or_default();
         let (text, id) = self
             .inner
             .replace_turn(character, conversation, turn, new_text, new_turn_id, allow_empty)?;
+        // Memory learned from the deleted messages must not outlive them (BUG-018).
+        self.invalidate(character, &doomed);
         self.observe(character, id, "user", &text);
         Ok((text, id))
     }

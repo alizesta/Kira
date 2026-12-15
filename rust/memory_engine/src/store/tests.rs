@@ -356,3 +356,37 @@ fn startup_resumes_pending_forget_before_any_backup_can_be_restored() {
     drop(recovered);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn rewinding_messages_removes_only_facts_learned_exclusively_from_them() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("kira-memory-invalidate-{nonce}"));
+    let character = CharacterId::new("ren").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
+
+    let only_deleted = store.create_fact(&character, &fact_draft("from deleted"), 10).unwrap();
+    let shared = store.create_fact(&character, &fact_draft("shared"), 11).unwrap();
+    let untouched = store.create_fact(&character, &fact_draft("untouched"), 12).unwrap();
+    assert!(store.add_evidence(&character, &only_deleted.id, Some("5"), "user", "q1", 10).unwrap());
+    assert!(store.add_evidence(&character, &shared.id, Some("5"), "user", "q2", 11).unwrap());
+    assert!(store.add_evidence(&character, &shared.id, Some("2"), "user", "q3", 11).unwrap());
+    assert!(store.add_evidence(&character, &untouched.id, Some("1"), "user", "q4", 12).unwrap());
+
+    let deleted = store
+        .invalidate_message_sources(&character, &["5".to_owned(), "6".to_owned()])
+        .unwrap();
+    assert_eq!(deleted, 1);
+    assert!(store.get_fact(&character, &only_deleted.id).unwrap().is_none());
+    assert!(store.get_fact(&character, &shared.id).unwrap().is_some());
+    assert!(store.get_fact(&character, &untouched.id).unwrap().is_some());
+    let remaining = store.evidence_for_fact(&character, &shared.id).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].message_id.as_deref(), Some("2"));
+    assert_eq!(store.invalidate_message_sources(&character, &[]).unwrap(), 0);
+
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}

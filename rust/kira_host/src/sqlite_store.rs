@@ -694,6 +694,37 @@ impl ChatStore for SqliteChatStore {
         Ok(user_text)
     }
 
+    fn rewind_message_ids(
+        &self,
+        character: &str,
+        conversation: &str,
+        turn: &str,
+    ) -> Result<Vec<u64>, String> {
+        if !self.owns(character, conversation)? {
+            return Err("unknown conversation".into());
+        }
+        let con = self.con();
+        let first: Option<i64> = con
+            .query_row(
+                "SELECT MIN(id) FROM messages WHERE character_id=? AND conversation_id=? AND json_valid(metadata) AND json_extract(metadata,'$.turn_id')=?",
+                params![character, conversation, turn],
+                |r| r.get(0),
+            )
+            .map_err(e)?;
+        let Some(first) = first else {
+            return Err("unknown turn".into());
+        };
+        let mut statement = con
+            .prepare("SELECT id FROM messages WHERE character_id=? AND conversation_id=? AND id>=? ORDER BY id")
+            .map_err(e)?;
+        let ids = statement
+            .query_map(params![character, conversation, first], |r| r.get::<_, i64>(0))
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        Ok(ids.into_iter().filter_map(|id| u64::try_from(id).ok()).collect())
+    }
+
     fn replace_turn(
         &self,
         character: &str,
@@ -819,6 +850,11 @@ mod path_selection_tests {
         store.append_turn("kira", "conv-1", "assistant", "generated answer", "turn-3").unwrap();
         let (regenerated, _) = store.replace_turn("kira", "conv-1", "turn-3", "", "turn-4", false).unwrap();
         assert_eq!(regenerated, "edited prompt");
+
+        // The ids a rewind would delete are reported so Memory can be invalidated.
+        let doomed = store.rewind_message_ids("kira", "conv-1", "turn-4").unwrap();
+        assert_eq!(doomed.len(), 1);
+        assert!(store.rewind_message_ids("kira", "conv-1", "missing").is_err());
 
         // A missing turn fails before deletion; the previous transcript is unchanged.
         assert!(store.replace_turn("kira", "conv-1", "missing", "must not replace", "turn-5", false).is_err());

@@ -1595,6 +1595,21 @@ impl MemoryHandle {
         lifecycle::delete_item(&store, character_id, item_id).map_err(Into::into)
     }
 
+    /// Chat messages were deleted (Edit/Regenerate). Drops the facts learned only from them and
+    /// their evidence/processed markers. Queued observations are drained first so a message that
+    /// was still waiting in the queue cannot re-create memory after the invalidation.
+    pub fn invalidate_messages(
+        &self,
+        character_id: &CharacterId,
+        message_ids: &[String],
+    ) -> Result<usize, MemoryEmotionError> {
+        let _ = self.flush_observations();
+        let store = self.store_for(character_id)?;
+        store
+            .invalidate_message_sources(character_id, message_ids)
+            .map_err(Into::into)
+    }
+
     /// User-triggered forget-all is atomic and sets the chat-history watermark before backfill.
     pub fn forget_all(
         &self,
