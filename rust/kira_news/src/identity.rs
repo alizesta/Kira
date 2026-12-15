@@ -78,7 +78,7 @@ pub fn independent_publisher_count<'a>(sources: impl IntoIterator<Item=(&'a str,
 
 #[cfg(test)]
 mod tests {
-    use super::{independent_publisher_count, normalize_story_title, same_story};
+    use super::{compatible_categories, independent_publisher_count, normalize_story_title, same_story};
 
     #[test]
     fn folds_persian_arabic_variants() {
@@ -105,6 +105,14 @@ mod tests {
             "Government announces new policy for education system","https://b.example/2","2026-12-15T10:30:00Z"));
         assert!(!same_story("Breaking news today","https://a.example/1","2026-12-15T10:00:00Z",
             "Breaking news today","https://b.example/2","2026-12-15T10:10:00Z"));
+    }
+
+    #[test]
+    fn categories_only_share_identity_inside_the_same_editorial_family() {
+        assert!(compatible_categories("gaming_news", "gaming_report"));
+        assert!(compatible_categories("economy", "economy"));
+        assert!(!compatible_categories("economy", "health"));
+        assert!(!compatible_categories("gaming_news", "economy"));
     }
 
     #[test]
