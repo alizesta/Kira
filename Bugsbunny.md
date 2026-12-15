@@ -1496,3 +1496,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - برای فرمان‌هایی که امکان Cancel ندارند، پس از Timeout وضعیت `still_running`/request handle بدهید و Retry را idempotent یا deduplicated کنید.
 - Shutdown باید ابتدا پذیرش درخواست جدید را ببندد، درخواست‌های فعال را Cancel/Drain کند و تا پایان امن آن‌ها Runtime را متوقف نکند؛ اگر عملیات غیرقابل‌قطع است، ترتیب Shutdown باید آن را لحاظ کند.
 - تست با Handler کند: Timeout نباید باعث اجرای دوبارهٔ side effect شود؛ Shutdown نباید قبل از پایان/لغو Handler، Runtime را متوقف کند.
+
+### BUG-063 — شکست Build در Update در اجرای بعدی تشخیص داده نمی‌شود و Binary قدیمی دوباره به‌عنوان Up-to-date پذیرفته می‌شود
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `update_kira.bat:52-63` — مقایسهٔ Commit فعلی و Remote؛ در اجرای بعدی هر دو برابرند.
+- `update_kira.bat:130-158` — تشخیص Build فقط بر اساس اختلاف Commit فعلی، وجود فایل‌های خروجی و تغییرات Worktree است.
+- `update_kira.bat:160-165` — در شکست Build فقط خطا اعلام و خارج می‌شود؛ هیچ نشانگر Build ناموفق ثبت نمی‌شود.
+
+**Root Cause**
+1. Update کد را Fast-forward می‌کند؛ بنابراین `HEAD` روی Commit جدید قرار می‌گیرد.
+2. اگر Build شکست بخورد، خروجی‌های قدیمی قبلی همچنان روی دیسک باقی می‌مانند و فایل‌های revision/build marker به‌روزرسانی نمی‌شوند.
+3. اجرای بعدی، `OLD_REV == REMOTE_REV` می‌بیند و چون exe، ASR exe و `ui/dist/index.html` قدیمی هنوز وجود دارند و Worktree تمیز است، `BUILD_REQUIRED` خالی می‌ماند.
+4. Updater بدون Build، Binary قدیمی را اجرا و پیام SUCCESS نمایش می‌دهد؛ درحالی‌که Source جدید هرگز Build موفق نشده است.
+
+**اثر**
+- پس از یک Build ناموفق، اجرای بعدی Updater می‌تواند نسخهٔ قدیمی را به‌عنوان نسخهٔ جدید و سالم معرفی کند؛ باگ‌های سورس جدید در برنامهٔ اجراشده باقی می‌مانند و کاربر تصور می‌کند Update موفق شده است.
+
+**اصلاح و پذیرش**
+- یک `built_revision.txt` یا Build Manifest مستقل از Git revision نگه دارید؛ فقط پس از موفقیت کامل Build، SHA فعلی را در آن ثبت کنید.
+- در ابتدای هر اجرا، اگر `built_revision != HEAD` باشد Build اجباری شود، حتی اگر exe و dist قدیمی وجود داشته باشند.
+- در شکست Build، manifest نباید تغییر کند و اجرای برنامهٔ قدیمی باید با پیام صریح `source updated / build pending` گزارش شود، نه Success.
+- تست اسکریپت: Build اول عمداً Fail شود؛ اجرای دوم بدون تغییر Git باید دوباره Build را اجرا کند و تا موفقیت Build اجازهٔ اعلام Up-to-date ندهد.
