@@ -107,6 +107,32 @@ pub fn save_checkpoint(
     captured_at: f64,
     aggregate_json: &str,
 ) -> Result<PathBuf, String> {
+    save_checkpoint_with_backup(
+        directory,
+        id,
+        captured_at,
+        aggregate_json,
+        |connection, directory, id| {
+            let prefix = backup_prefix(id);
+            create_rotating_backup(connection, directory, &prefix, ".sqlite3", 3, |backup| {
+                validate(backup, id)
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+        },
+    )
+}
+
+fn save_checkpoint_with_backup<F>(
+    directory: &Path,
+    id: &CharacterId,
+    captured_at: f64,
+    aggregate_json: &str,
+    backup: F,
+) -> Result<PathBuf, String>
+where
+    F: FnOnce(&Connection, &Path, &CharacterId) -> Result<(), String>,
+{
     if !captured_at.is_finite() || captured_at < 0.0 {
         return Err("emotion checkpoint timestamp is invalid".to_owned());
     }
@@ -196,12 +222,10 @@ pub fn save_checkpoint(
         eprintln!("kira-emotion: post-commit validation failed after durable commit: {error}");
     }
     if generation == 1 || generation % BACKUP_INTERVAL == 0 || !has_backup(directory, id) {
-        let prefix = backup_prefix(id);
-        if let Err(error) =
-            create_rotating_backup(&connection, directory, &prefix, ".sqlite3", 3, |backup| {
-                validate(backup, id)
-            })
-        {
+        // The checkpoint transaction is already committed. Backup failure is a degraded
+        // recovery signal, not a failed state transition: callers must publish the new
+        // in-memory aggregate so Runtime and SQLite cannot diverge.
+        if let Err(error) = backup(&connection, directory, id) {
             eprintln!("kira-emotion: verified emotion backup failed after durable commit: {error}");
         }
     }
@@ -357,6 +381,42 @@ mod tests {
         assert!(save_checkpoint(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).is_err());
         let (captured_at, _) = load_checkpoint(&directory, &kira).unwrap().unwrap();
         assert_eq!(captured_at, 12.0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn backup_failure_after_commit_does_not_fail_or_rollback_checkpoint() {
+        let directory = test_directory();
+        let kira = character("kira");
+        let first = aggregate(&kira, 30.0);
+        let second = aggregate(&kira, 31.0);
+
+        save_checkpoint_with_backup(&directory, &kira, 30.0, &first, |_, _, _| {
+            Ok(())
+        })
+        .unwrap();
+
+        let result = save_checkpoint_with_backup(
+            &directory,
+            &kira,
+            31.0,
+            &second,
+            |_, _, _| Err("injected backup failure".to_owned()),
+        );
+        assert!(result.is_ok(), "durable commit must remain successful: {result:?}");
+
+        let (captured_at, payload) = load_checkpoint(&directory, &kira)
+            .unwrap()
+            .expect("committed primary checkpoint remains readable");
+        assert_eq!(captured_at, 31.0);
+        assert_eq!(payload, second);
+
+        // A later successful write retries the missing/failed backup path.
+        save_checkpoint(&directory, &kira, 32.0, &aggregate(&kira, 32.0)).unwrap();
+        assert!(has_backup(&directory, &kira));
+        let (latest, _) = load_checkpoint(&directory, &kira).unwrap().unwrap();
+        assert_eq!(latest, 32.0);
+
         fs::remove_dir_all(directory).unwrap();
     }
 
