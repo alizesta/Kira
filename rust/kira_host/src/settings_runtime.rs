@@ -1868,6 +1868,15 @@ mod tests {
         assert!(rollback.exists(), "immutable rollback remains after migration");
         let committed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(committed, migrated);
+
+        // Simulate a crash after the atomic rename but before migration-marker deletion.
+        let rollback_bytes = fs::read(&rollback).expect("rollback bytes");
+        restarted.begin_migration(11, &rollback, &rollback_bytes).expect("recreate stale marker");
+        assert!(marker.exists());
+        let mut recovered = JsonFileSettingsRepository::new(&path);
+        let recovered_snapshot = recovered.load().expect("reconcile committed migration").unwrap();
+        assert_eq!(recovered_snapshot.settings, migrated);
+        assert!(!marker.exists(), "a marker for an already-live schema is retired on startup");
         assert_eq!(names(&directory, ".pre-migration-").len(), 1,
             "migration retries must not create duplicate rollback copies");
         fs::remove_dir_all(directory).unwrap();
