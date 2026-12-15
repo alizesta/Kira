@@ -1,6 +1,7 @@
 //! Character-voiced posts: prompt building, strict output parsing and binding of every post to
 //! real source records. The model never supplies URLs; only source ids from the input are valid.
-use crate::store::{canonical_url, published_epoch, NewItem};
+use crate::store::{canonical_url, published_epoch, NewItem, SourceEvidence};
+use crate::identity::{independent_publisher_count, publisher_key};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -192,20 +193,30 @@ pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<New
         if cats.contains("iran_health") && confidence == "تأییدشده" {
             confidence = "گزارش‌شده";
         }
-        let hosts: BTreeSet<String> = selected
-            .iter()
-            .map(|(_, s)| host_of(&s.url))
-            .filter(|h| !h.is_empty())
-            .collect();
-        if confidence == "تأییدشده" && hosts.len() < 2 {
+        let evidence: Vec<SourceEvidence> = selected.iter().flat_map(|(_, source)| {
+            if source.supporting_sources.is_empty() {
+                vec![SourceEvidence {
+                    url: source.url.clone(), source_label: source.source_label.clone(),
+                    publisher_key: publisher_key(&source.source_label, &source.url),
+                    published_at: source.published_at.clone(),
+                }]
+            } else {
+                source.supporting_sources.clone()
+            }
+        }).fold(Vec::new(), |mut all, evidence| {
+            if !all.iter().any(|known: &SourceEvidence| known.url == evidence.url) { all.push(evidence); }
+            all
+        });
+        let publishers = independent_publisher_count(
+            evidence.iter().map(|source| (source.source_label.as_str(), source.url.as_str()))
+        );
+        if confidence == "تأییدشده" && publishers < 2 {
             confidence = "گزارش‌شده";
         }
         let mut labels: Vec<String> = Vec::new();
-        for (_, s) in &selected {
-            let l = clean(&s.source_label, 80);
-            if !l.is_empty() && !labels.contains(&l) {
-                labels.push(l);
-            }
+        for source in &evidence {
+            let label = clean(&source.source_label, 80);
+            if !label.is_empty() && !labels.contains(&label) { labels.push(label); }
         }
         let mut summary = format!("{body}\n\nسطح اطمینان: {confidence}");
         match clean(cand["sentiment"].as_str().unwrap_or(""), 16)
@@ -217,12 +228,10 @@ pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<New
             "neutral" => summary.push_str("\nحس خبر: خنثی"),
             _ => {}
         }
-        let extra: Vec<String> = selected
-            .iter()
-            .skip(1)
-            .take(3)
-            .filter(|(_, s)| !canonical_url(&s.url).0.is_empty())
-            .map(|(_, s)| format!("{}: {}", clean(&s.source_label, 70), clean(&s.url, 260)))
+        let extra: Vec<String> = evidence.iter()
+            .filter(|source| canonical_url(&source.url).0 != primary_url)
+            .take(4)
+            .map(|source| format!("{}: {}", clean(&source.source_label, 70), clean(&source.url, 260)))
             .collect();
         if !extra.is_empty() {
             summary.push_str(&format!("\nمنابع تکمیلی: {}", extra.join(" | ")));
@@ -256,6 +265,7 @@ pub fn prepare_posts(sources: &[NewItem], generated: &[Value]) -> Result<Vec<New
                 .join("، "),
             is_post: true,
             processed: true,
+            supporting_sources: evidence,
         });
         consumed.extend(selected.iter().map(|(i, _)| *i));
     }
