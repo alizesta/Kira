@@ -282,7 +282,9 @@ export default function AIWUPage() {
           {feedHealth.sources.map((source, index) => <li key={source.sourceKey || `${source.label}-${index}`}>
             <strong>{source.label}</strong>
             <span>{sourceStatusLabels[source.status] || sourceStatusLabels.fetch_error}</span>
+            {source.lastAttemptAt > 0 && <small>{(fa ? "آخرین تلاش: " : "Last attempt: ") + formatDate(source.lastAttemptAt, locale)}</small>}
             {source.lastSuccessAt > 0 && <small>{(fa ? "آخرین موفقیت: " : "Last success: ") + formatDate(source.lastSuccessAt, locale)}</small>}
+            <small>{fa ? `${source.itemCount} آیتم · ${source.durationMs}ms` : `${source.itemCount} items · ${source.durationMs}ms`}</small>
             {source.errorCode && <code>{source.errorCode}</code>}
           </li>)}
         </ul>
