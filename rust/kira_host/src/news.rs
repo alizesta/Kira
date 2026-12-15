@@ -26,7 +26,13 @@ struct GatewayGenerator {
 }
 
 impl PostGenerator for GatewayGenerator {
-    fn generate(&self, character: &str, system: &str, user: &str) -> Result<String, String> {
+    fn generate(
+        &self,
+        character: &str,
+        system: &str,
+        user: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
         let plan = (self.planner)(character);
         if plan.is_empty() {
             return Err("no model route is available".into());
@@ -41,8 +47,7 @@ impl PostGenerator for GatewayGenerator {
             replay_policy: ReplayPolicy::ReadOnly,
             timeout: Duration::from_secs(120),
         };
-        let cancel = AtomicBool::new(false);
-        match self.gateway.run(&plan, &request, &cancel, &mut |_| {}).0 {
+        match self.gateway.run(&plan, &request, cancel, &mut |_| {}).0 {
             Outcome::Completed { text, .. } => Ok(text),
             _ => Err("the character model did not answer".into()),
         }
