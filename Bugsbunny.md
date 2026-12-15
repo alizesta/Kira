@@ -1519,3 +1519,27 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - در ابتدای هر اجرا، اگر `built_revision != HEAD` باشد Build اجباری شود، حتی اگر exe و dist قدیمی وجود داشته باشند.
 - در شکست Build، manifest نباید تغییر کند و اجرای برنامهٔ قدیمی باید با پیام صریح `source updated / build pending` گزارش شود، نه Success.
 - تست اسکریپت: Build اول عمداً Fail شود؛ اجرای دوم بدون تغییر Git باید دوباره Build را اجرا کند و تا موفقیت Build اجازهٔ اعلام Up-to-date ندهد.
+
+### BUG-064 — Local Voice در نسخهٔ نصب‌شده مسیر ASR Host را پیدا نمی‌کند و Installer آن را Bundle نمی‌کند
+**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از مسیرهای فعلی**
+
+**مکان‌ها**
+- `rust/kira_host/src/device.rs:184-195` — `project_root` فقط Ancestor دارای `rust/Cargo.toml` را می‌پذیرد.
+- `rust/kira_host/src/device.rs:249-268` — `asr_host` فقط از `KIRA_VOICE_ASR_HOST` یا `<project_root>/rust/target/{release,debug}/kira_voice_asr_host.exe` استفاده می‌کند.
+- `build_kira.bat:38-43` — ASR Host جداگانه در `rust/target/release` Build می‌شود، اما کپی/Bundle نمی‌شود.
+- `ui/src-tauri/tauri.conf.json:39-53` — `bundle.resources` برای ASR Host تعریف نشده است.
+- `.github/workflows/windows-desktop.yml:64-89` — Workflow Installer فقط پکیج‌های مشخص‌شده را تست و Tauri Installer را Build می‌کند؛ ASR Host جداگانه Build/Bundle نمی‌شود.
+
+**Root Cause**
+- در اجرای Development، مسیر exe زیر `rust/target/release` است و یکی از Ancestorها Repository Root را پیدا می‌کند.
+- پس از نصب، exe داخل مسیر نصب (مثلاً Program Files) قرار می‌گیرد؛ هیچ Ancestor آن `rust/Cargo.toml` ندارد.
+- Installer نیز `kira_voice_asr_host.exe` را به‌عنوان Resource همراه برنامه قرار نمی‌دهد و هیچ‌کدام از `KIRA_PROJECT_ROOT` یا `KIRA_VOICE_ASR_HOST` در Launcher/Installer تنظیم نمی‌شوند.
+- بنابراین `local_voice_config` در نسخهٔ نصب‌شده با خطای Configuration برمی‌گردد و Local Voice/ASR بالا نمی‌آید، حتی اگر مدل‌ها و Piper در Data Directory نصب باشند.
+
+**اثر**
+- Local Voice در اجرای Development می‌تواند کار کند اما در نسخهٔ نصب‌شده از کار می‌افتد؛ این یک اختلاف جدی بین Build و Installer است.
+
+**اصلاح و پذیرش**
+- ASR Host را در Windows Installer به‌صورت Resource/sidecar نسخه‌بندی‌شده Bundle کنید و مسیر آن را از Tauri resource directory یا مسیر نصب معتبر resolve کنید؛ وابستگی به Repository Root حذف شود.
+- Workflow ویندوز باید ASR Host را با همان target/profile بسازد، وجود فایل را assert کند و محتوای Installer را برای حضور آن بررسی کند.
+- تست نصب واقعی روی ماشین/مسیر فاقد سورس Git: اجرای Local Voice باید ASR host را از مسیر نصب پیدا کند؛ هیچ متغیر محیطی دستی یا Repository checkout نباید لازم باشد.
