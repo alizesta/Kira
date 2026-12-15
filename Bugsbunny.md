@@ -1526,7 +1526,8 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **مکان‌ها**
 - `rust/kira_host/src/device.rs:184-195` — `project_root` فقط Ancestor دارای `rust/Cargo.toml` را می‌پذیرد.
 - `rust/kira_host/src/device.rs:249-268` — `asr_host` فقط از `KIRA_VOICE_ASR_HOST` یا `<project_root>/rust/target/{release,debug}/kira_voice_asr_host.exe` استفاده می‌کند.
-- `build_kira.bat:38-43` — ASR Host جداگانه در `rust/target/release` Build می‌شود، اما کپی/Bundle نمی‌شود.
+- `build_kira.bat:38-43` — ASR Host جداگانه در `rust/target/release` Build می‌شود، اما کپی/Bundle نمی‌شود؛ شکست این Build نیز فقط Warning می‌دهد و Exit Code موفق برمی‌گرداند.
+- `update_kira.bat:137-158` — وجود ASR exe بررسی می‌شود، اما نسخهٔ جدید آن در Installer/Resource قرار نمی‌گیرد.
 - `ui/src-tauri/tauri.conf.json:39-53` — `bundle.resources` برای ASR Host تعریف نشده است.
 - `.github/workflows/windows-desktop.yml:64-89` — Workflow Installer فقط پکیج‌های مشخص‌شده را تست و Tauri Installer را Build می‌کند؛ ASR Host جداگانه Build/Bundle نمی‌شود.
 
@@ -1541,5 +1542,5 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 
 **اصلاح و پذیرش**
 - ASR Host را در Windows Installer به‌صورت Resource/sidecar نسخه‌بندی‌شده Bundle کنید و مسیر آن را از Tauri resource directory یا مسیر نصب معتبر resolve کنید؛ وابستگی به Repository Root حذف شود.
-- Workflow ویندوز باید ASR Host را با همان target/profile بسازد، وجود فایل را assert کند و محتوای Installer را برای حضور آن بررسی کند.
+- Workflow ویندوز باید ASR Host را با همان target/profile بسازد، وجود فایل را assert کند و محتوای Installer را برای حضور آن بررسی کند. اگر Build آن شکست خورد، Pipeline باید Fail شود؛ Warning همراه Exit Code صفر کافی نیست.
 - تست نصب واقعی روی ماشین/مسیر فاقد سورس Git: اجرای Local Voice باید ASR host را از مسیر نصب پیدا کند؛ هیچ متغیر محیطی دستی یا Repository checkout نباید لازم باشد.
