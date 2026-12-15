@@ -8,7 +8,7 @@
 **Architecture reference:** [Platform Rebuild Architecture](docs/PLATFORM_REBUILD_ARCHITECTURE.md)  
 **Settings/Secrets architecture:** [Rust-native Settings and Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md)
 
-**Current bug-fix summary:** [BUGS.md](BUGS.md) — Voice IPC, Companion polling, Rust locks, worker lifecycle and event forwarding.
+**Current bug-fix summary:** [bugsbunny.md](bugsbunny.md) — Voice IPC, Companion polling, Rust locks, worker lifecycle and event forwarding.
 
 > This is the single active implementation tracker for the next quality phase. Its purpose is to make the existing Kira Core and Web Shell measurably independent, modular, secure, reliable, observable and performant. Improve the existing architecture in place; do not perform a wholesale rewrite or introduce parallel runtimes.
 
