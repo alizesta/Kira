@@ -100,19 +100,18 @@ fn port_ok(value: &str) -> bool {
         && matches!(url.port_or_known_default(), Some(80 | 443))
 }
 
+/// Resolve a `Location` header against the current URL with the standard URL algorithm
+/// (absolute, protocol-relative, root-relative, `next.xml`, `../feed`, `?page=2`). The caller
+/// re-validates scheme, port and resolver on the result, so a hostile target is still refused.
 fn resolve_location(base: &str, loc: &str) -> String {
-    if loc.starts_with("http://") || loc.starts_with("https://") {
-        return loc.to_owned();
+    let loc = loc.trim();
+    if loc.is_empty() {
+        return String::new();
     }
-    let scheme_end = base.find("://").map_or(0, |i| i + 3);
-    let origin_end = base[scheme_end..]
-        .find('/')
-        .map_or(base.len(), |i| scheme_end + i);
-    if loc.starts_with('/') {
-        format!("{}{}", &base[..origin_end], loc)
-    } else {
-        String::new()
-    }
+    url::Url::parse(base)
+        .and_then(|base| base.join(loc))
+        .map(String::from)
+        .unwrap_or_default()
 }
 
 /// Downloads at most `max_bytes`; errors are short, typed strings (never URL or body text).
@@ -173,4 +172,21 @@ pub fn fetch(
         return Ok(body);
     }
     Err("too_many_redirects".into())
+}
+
+#[cfg(test)]
+mod redirect_resolution_tests {
+    use super::resolve_location;
+
+    #[test]
+    fn standard_relative_redirects_resolve_and_empty_is_rejected() {
+        let base = "https://example.com/feeds/a/index.xml";
+        assert_eq!(resolve_location(base, "https://other.org/x"), "https://other.org/x");
+        assert_eq!(resolve_location(base, "/root.xml"), "https://example.com/root.xml");
+        assert_eq!(resolve_location(base, "next.xml"), "https://example.com/feeds/a/next.xml");
+        assert_eq!(resolve_location(base, "../feed"), "https://example.com/feeds/feed");
+        assert_eq!(resolve_location(base, "?page=2"), "https://example.com/feeds/a/index.xml?page=2");
+        assert_eq!(resolve_location(base, "//cdn.example.com/f.xml"), "https://cdn.example.com/f.xml");
+        assert_eq!(resolve_location(base, ""), "");
+    }
 }
