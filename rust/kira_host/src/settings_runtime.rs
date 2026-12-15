@@ -465,6 +465,29 @@ fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
     Ok(bytes)
 }
 
+/// Collects committed Settings events so the Host can publish them only after the matching
+/// immutable read snapshot is visible to readers.
+#[derive(Default)]
+struct PendingSettingsEvents {
+    changes: Mutex<Vec<SettingsChanged>>,
+}
+
+impl PendingSettingsEvents {
+    fn take(&self) -> Vec<SettingsChanged> {
+        let mut changes = self.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *changes)
+    }
+}
+
+impl SettingsChangeSink for PendingSettingsEvents {
+    fn publish(&self, change: SettingsChanged) {
+        self.changes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(change);
+    }
+}
+
 /// Registers the single Settings owner with the application Runtime. The authorizer is
 /// injected by the capability layer; this adapter deliberately has no permissive default.
 pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
@@ -472,6 +495,8 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
     secret_store: S,
     authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
+    pending_events: Arc<PendingSettingsEvents>,
+    writer_order: Arc<Mutex<()>>,
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
@@ -479,6 +504,9 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
 pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
+    events: Option<Arc<dyn SettingsChangeSink>>,
+    pending_events: Arc<PendingSettingsEvents>,
+    writer_order: Arc<Mutex<()>>,
 }
 
 impl<A, R, S> Clone for SettingsHandle<A, R, S> {
@@ -486,6 +514,9 @@ impl<A, R, S> Clone for SettingsHandle<A, R, S> {
         Self {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
+            events: self.events.clone(),
+            pending_events: Arc::clone(&self.pending_events),
+            writer_order: Arc::clone(&self.writer_order),
         }
     }
 }
@@ -527,13 +558,29 @@ where
             &mut SettingsService<R, S, Arc<Mutex<A>>>,
         ) -> Result<T, SettingsError>,
     ) -> Result<T, SettingsError> {
-        let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
-        let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
-        let result = operation(service);
+        // Serialize commit + snapshot publication + event publication. Snapshot readers do not
+        // acquire this mutex, so a slow event consumer cannot block Settings reads.
+        let _writer_order = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        let (result, changes) = {
+            let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
+            let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+            let result = operation(service);
+            if result.is_ok() {
+                let next = Arc::new(service.read_snapshot());
+                let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+                *published = Some(next);
+            }
+            // The internal service only writes to this buffer. External event consumers are
+            // invoked after the Settings mutex has been released and the new snapshot is visible.
+            (result, self.pending_events.take())
+        };
+
         if result.is_ok() {
-            let next = Arc::new(service.read_snapshot());
-            let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
-            *published = Some(next);
+            if let Some(events) = &self.events {
+                for change in changes {
+                    events.publish(change);
+                }
+            }
         }
         result
     }
@@ -674,6 +721,8 @@ where
             secret_store,
             authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
+            pending_events: Arc::new(PendingSettingsEvents::default()),
+            writer_order: Arc::new(Mutex::new(())),
             shared: Arc::new(Mutex::new(None)),
             snapshot: Arc::new(RwLock::new(None)),
         }
@@ -683,6 +732,9 @@ where
         SettingsHandle {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
+            events: self.events.clone(),
+            pending_events: Arc::clone(&self.pending_events),
+            writer_order: Arc::clone(&self.writer_order),
         }
     }
 
@@ -709,12 +761,16 @@ where
         let repository = (self.make_repository)();
         // Keep the injected authority owned by the Runtime service as well as the recovered
         // Settings service. A failed recovery is retryable because Runtime remains Built.
+        let buffered_events: Option<Arc<dyn SettingsChangeSink>> = self
+            .events
+            .as_ref()
+            .map(|_| self.pending_events.clone());
         let service = SettingsService::open(
             repository,
             self.secret_store.clone(),
             Arc::clone(&self.authorizer),
             schema,
-            self.events.clone(),
+            buffered_events,
         ).map_err(|error| error.to_string())?;
         let snapshot = Arc::new(service.read_snapshot());
         let mut guard = self.shared.lock().map_err(|_| "settings lock is poisoned".to_owned())?;
@@ -852,6 +908,58 @@ mod tests {
         reader.join().expect("reader thread");
         assert_eq!(read_result.expect("snapshot read must not wait for writer").expect("read"), before);
         assert_eq!(handle.get("ui_font_scale", None).expect("published snapshot"), serde_json::json!(110));
+        runtime.shutdown();
+    }
+
+    struct SnapshotObservingSink {
+        reader: Mutex<Option<Box<dyn Fn() -> Value + Send + Sync>>>,
+        observed: Mutex<Vec<Value>>,
+    }
+
+    impl SettingsChangeSink for SnapshotObservingSink {
+        fn publish(&self, _change: SettingsChanged) {
+            let reader = self.reader.lock().expect("snapshot reader lock");
+            if let Some(reader) = reader.as_ref() {
+                self.observed.lock().expect("observed events lock").push(reader());
+            }
+        }
+    }
+
+    #[test]
+    fn settings_event_observers_see_the_new_snapshot_revision() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let sink = Arc::new(SnapshotObservingSink {
+            reader: Mutex::new(None),
+            observed: Mutex::new(Vec::new()),
+        });
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink.clone());
+        let handle = service.handle();
+        let observer_handle = handle.clone();
+        *sink.reader.lock().expect("snapshot reader lock") = Some(Box::new(move || {
+            observer_handle.get("ui_font_scale", None).expect("published snapshot")
+        }));
+
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        handle
+            .set("ui_font_scale", serde_json::json!(110), None)
+            .expect("settings commit");
+
+        assert_eq!(
+            *sink.observed.lock().expect("observed events lock"),
+            vec![serde_json::json!(110)],
+            "event consumers must never observe the previous snapshot"
+        );
         runtime.shutdown();
     }
 
