@@ -157,7 +157,7 @@ if not exist "rust\target\release\kira-desktop.exe" set "BUILD_REQUIRED=1"
 if not exist "rust\target\release\kira_voice_asr_host.exe" set "BUILD_REQUIRED=1"
 if not exist "ui\dist\index.html" set "BUILD_REQUIRED=1"
 if not "%OLD_REV%"=="%REMOTE_REV%" (
-  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust ui kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs') do set "BUILD_REQUIRED=1"
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/.env ui/.env.* ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do set "BUILD_REQUIRED=1"
 )
 rem Restored local edits are conservatively treated as build inputs.
 set "LOCAL_CHANGES="
