@@ -42,6 +42,12 @@ pub trait ToolFactory: Send + Sync {
     fn system_guidance(&self, _ctx: &ToolContext) -> Option<String> {
         None
     }
+
+    /// Execute deterministic, read-only observations required by the current user request.
+    /// Implementations must use their normal capability authorization and broker path.
+    fn preflight_observation(&self, _ctx: &ToolContext) -> Option<String> {
+        None
+    }
 }
 
 /// Kode capabilities bound to one workspace folder. Only the owner character (kira) gets tools,
@@ -229,6 +235,18 @@ impl ToolFactory for CompositeToolFactory {
         }
     }
 }
+
+    fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
+        let observations: Vec<String> = self.factories
+            .iter()
+            .filter_map(|factory| factory.preflight_observation(ctx))
+            .collect();
+        if observations.is_empty() {
+            None
+        } else {
+            Some(observations.join("\n\n"))
+        }
+    }
 
 impl ToolPort for CompositeToolPort {
     fn specs(&self) -> Vec<ToolSpec> {
@@ -510,6 +528,62 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             "KIRA SELF-OBSERVATION RULE: When the user asks about Kira's own logs, errors, crashes, health, latency, or tool/access capabilities, inspect the relevant runtime tools before answering. For a capability/access question call kira_runtime_capabilities. For app log/error questions call kira_console_logs and kira_telemetry_logs; call kira_crash_evidence for crash or worker-exit questions; call kira_diagnostics_health for current component health. Do not claim that Kira has no access until these tools have been attempted. Base claims only on their returned records. These tools cover Kira's own local application diagnostics only; they do not read Windows Event Viewer, provider-server logs, or arbitrary machine files. If a source reports unavailable, name that exact limitation instead of making a blanket access claim."
                 .to_owned(),
         )
+    }
+
+    fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
+        let normalized = normalize_text(&ctx.user_text);
+        let contains_any = |keywords: &[&str]| {
+            keywords.iter().any(|keyword| normalized.contains(&normalize_text(keyword)))
+        };
+
+        let mut calls: Vec<ToolCall> = Vec::new();
+        let mut add = |name: &str, arguments: Value| {
+            calls.push(ToolCall {
+                id: format!("self_observation_{name}"),
+                name: name.to_owned(),
+                arguments,
+            });
+        };
+
+        // The exact request determines this small read-only set. Every call still
+        // passes through the same Authorizer and ExecutionBroker as model-proposed calls.
+        if contains_any(CAPABILITY_INTENT) {
+            add("kira_runtime_capabilities", json!({}));
+        }
+        if contains_any(DIAGNOSTIC_INTENT) {
+            add("kira_console_logs", json!({"limit": 100}));
+            add("kira_telemetry_logs", json!({"limit": 50}));
+        }
+        if contains_any(&["crash", "crashes", "panic", "worker exit", "کرش", "پانیک"]) {
+            add("kira_crash_evidence", json!({"limit": 30}));
+        }
+        if contains_any(&["health", "status", "سلامت", "وضعیت", "سرویس"]) {
+            add("kira_diagnostics_health", json!({}));
+        }
+        if calls.is_empty() {
+            return None;
+        }
+
+        let port = self.open(ctx.clone(), Arc::new(|_| false))?;
+        let mut observations = Vec::with_capacity(calls.len());
+        for call in calls {
+            if ctx.cancel.load(Ordering::SeqCst) {
+                break;
+            }
+            let result = port.execute(&call, &ctx.cancel);
+            observations.push(format!(
+                "{} [{}]: {}",
+                call.name,
+                if result.is_error { "ERROR" } else { "OK" },
+                result.text
+            ));
+        }
+
+        if observations.is_empty() {
+            None
+        } else {
+            Some(observations.join("\n\n"))
+        }
     }
 }
 
