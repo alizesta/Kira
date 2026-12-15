@@ -283,3 +283,53 @@
   color: color-mix(in srgb, var(--kira-news-sentiment) 72%, white);
   background: color-mix(in srgb, var(--kira-news-sentiment) 20%, transparent);
 }
+
+
+/* AIWU structured editorial metadata; neutral by default and RTL-safe. */
+.kira-aiwu-article__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+}
+.kira-aiwu-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--kira-border, rgba(255,255,255,.14));
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.kira-aiwu-badge--importance-urgent,
+.kira-aiwu-badge--importance-high {
+  border-color: var(--kira-accent, currentColor);
+}
+.kira-aiwu-badge--confidence {
+  opacity: .88;
+}
+.kira-aiwu-badge--update-corrected,
+.kira-aiwu-badge--update-retracted {
+  border-color: var(--kira-accent, currentColor);
+  font-weight: 650;
+}
+.kira-aiwu-article__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin: 0.75rem 0;
+  padding-inline-start: 1.15rem;
+}
+.kira-aiwu-article__sources li {
+  padding-inline-start: 0.1rem;
+}
+.kira-aiwu-article__sources a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.kira-aiwu-article__sources time {
+  display: block;
+  opacity: .7;
+  font-size: .75rem;
+}
