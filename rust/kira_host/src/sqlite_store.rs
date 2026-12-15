@@ -1155,4 +1155,84 @@ mod path_selection_tests {
 
         fs::remove_dir_all(root).expect("remove temporary data directory");
     }
+    #[test]
+    fn rewind_and_replace_return_exact_ids_removed_by_their_transactions() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "kira-chat-rewind-ids-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
+        store
+            .create_conversation("kira", "conv-1", "", &json!({}))
+            .unwrap();
+        store
+            .append_turn("kira", "conv-1", "user", "original prompt", "turn-1")
+            .unwrap();
+        store
+            .append_turn("kira", "conv-1", "assistant", "original answer", "turn-1")
+            .unwrap();
+        store
+            .append_turn("kira", "conv-1", "user", "later prompt", "turn-2")
+            .unwrap();
+
+        let before_replace = store.messages("kira", "conv-1", 20, 0).unwrap();
+        let expected_replace_ids: Vec<u64> = before_replace
+            .iter()
+            .map(|message| {
+                u64::try_from(message["id"].as_i64().expect("message ID"))
+                    .expect("non-negative message ID")
+            })
+            .collect();
+        let (replacement, replacement_id, deleted_by_replace) = store
+            .replace_turn_with_deleted_ids(
+                "kira",
+                "conv-1",
+                "turn-1",
+                "edited prompt",
+                "turn-3",
+                false,
+            )
+            .unwrap();
+        assert_eq!(replacement, "edited prompt");
+        assert_eq!(deleted_by_replace, expected_replace_ids);
+        let after_replace = store.messages("kira", "conv-1", 20, 0).unwrap();
+        assert_eq!(after_replace.len(), 1);
+        assert_eq!(after_replace[0]["content"], "edited prompt");
+        assert_eq!(after_replace[0]["id"].as_i64(), Some(replacement_id as i64));
+
+        store
+            .append_turn(
+                "kira",
+                "conv-1",
+                "assistant",
+                "edited answer",
+                "turn-3",
+            )
+            .unwrap();
+        let before_rewind = store.messages("kira", "conv-1", 20, 0).unwrap();
+        let expected_rewind_ids: Vec<u64> = before_rewind
+            .iter()
+            .map(|message| {
+                u64::try_from(message["id"].as_i64().expect("message ID"))
+                    .expect("non-negative message ID")
+            })
+            .collect();
+        let (original, deleted_by_rewind) = store
+            .rewind_turn_with_deleted_ids("kira", "conv-1", "turn-3")
+            .unwrap();
+        assert_eq!(original.as_deref(), Some("edited prompt"));
+        assert_eq!(deleted_by_rewind, expected_rewind_ids);
+        assert!(store.messages("kira", "conv-1", 20, 0).unwrap().is_empty());
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
 }
