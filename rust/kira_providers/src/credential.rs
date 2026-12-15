@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn secret_lease_debug_is_redacted_and_secret_is_borrowed() {
-        let lease = SecretLease::new(b"credential-value".to_vec());
+        let lease = SecretLease::new(b"credential-value".to_vec()).unwrap();
         assert_eq!(lease.as_bytes(), b"credential-value");
         assert_eq!(lease.as_str(), Ok("credential-value"));
         assert!(!format!("{lease:?}").contains("credential-value"));

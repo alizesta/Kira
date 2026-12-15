@@ -371,6 +371,7 @@ impl Host {
         ));
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
+            use kira_app::credentials::SecretBufferError;
             use kira_app::settings::SecretState;
             use kira_providers::credential::{CredentialAvailability, SecretLease};
             let key = format!("providers.{id}.api_key");
@@ -380,8 +381,9 @@ impl Host {
                 Err(_) => Err(CredentialAvailability::VaultUnavailable),
                 Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
                 Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
-                Ok(Ok(lease)) if lease.is_empty() => Err(CredentialAvailability::NotConfigured),
-                Ok(Ok(lease)) => Ok(lease),
+                Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
+                Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
+                Ok(Ok(Ok(lease))) => Ok(lease),
             }
         });
         let route_limits_registry = route_registry.clone();

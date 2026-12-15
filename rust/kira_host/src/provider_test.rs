@@ -2,6 +2,7 @@
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
 use crate::providers::RouteRegistry;
+use kira_app::credentials::SecretBufferError;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
 use crate::settings_runtime::{SettingsHandle};
 use kira_ipc::dispatch::Dispatcher;
@@ -60,8 +61,9 @@ where
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
-        Ok(Ok(lease)) if lease.is_empty() => Err(CredentialAvailability::NotConfigured),
-        Ok(Ok(lease)) => Ok(lease),
+        Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
+        Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
+        Ok(Ok(Ok(lease))) => Ok(lease),
     }
 }
 

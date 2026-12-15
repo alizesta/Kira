@@ -110,15 +110,15 @@ mod tests {
         assert!(!format!("{bytes:?}").contains("C3"));
         assert!(!format!("{lease:?}").contains("C3"));
         assert_eq!(
-            SecretBytes::new(vec![b'x'; MAX_CREDENTIAL_BYTES + 1]),
-            Err(SecretBufferError::TooLarge)
+            SecretBytes::new(vec![b'x'; MAX_CREDENTIAL_BYTES + 1]).unwrap_err(),
+            SecretBufferError::TooLarge
         );
         assert_eq!(
-            SecretLease::new(vec![b'x'; MAX_CREDENTIAL_BYTES + 1]),
-            Err(SecretBufferError::TooLarge)
+            SecretLease::new(vec![b'x'; MAX_CREDENTIAL_BYTES + 1]).unwrap_err(),
+            SecretBufferError::TooLarge
         );
-        assert_eq!(SecretBytes::new(Vec::new()), Err(SecretBufferError::Empty));
-        assert_eq!(SecretLease::new(Vec::new()), Err(SecretBufferError::Empty));
+        assert_eq!(SecretBytes::new(Vec::new()).unwrap_err(), SecretBufferError::Empty);
+        assert_eq!(SecretLease::new(Vec::new()).unwrap_err(), SecretBufferError::Empty);
     }
 
     #[test]
