@@ -114,6 +114,18 @@ fn resolve_location(base: &str, loc: &str) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct FetchValidators {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum FetchOutcome {
+    Modified { body: Vec<u8>, validators: FetchValidators },
+    NotModified,
+}
+
 /// Downloads at most `max_bytes`; errors are short, typed strings (never URL or body text).
 pub fn fetch(
     url: &str,
@@ -121,6 +133,20 @@ pub fn fetch(
     max_bytes: usize,
     timeout: Duration,
 ) -> Result<Vec<u8>, String> {
+    match fetch_conditional(url, guard, max_bytes, timeout, None)? {
+        FetchOutcome::Modified { body, .. } => Ok(body),
+        FetchOutcome::NotModified => Err("unexpected_not_modified".into()),
+    }
+}
+
+/// Conditional retrieval. A 304 is returned only to callers that can supply the cached body.
+pub fn fetch_conditional(
+    url: &str,
+    guard: Guard,
+    max_bytes: usize,
+    timeout: Duration,
+    validators: Option<&FetchValidators>,
+) -> Result<FetchOutcome, String> {
     if guard.offline {
         return Err("offline".into());
     }
@@ -148,8 +174,18 @@ pub fn fetch(
         if !guard.allow_private && !port_ok(&current) {
             return Err("port_not_allowed".into());
         }
-        let resp = match agent.get(&current).call() {
+        let mut request = agent.get(&current);
+        if let Some(headers) = validators.filter(|_| current == url) {
+            if let Some(etag) = headers.etag.as_deref() {
+                request = request.set("If-None-Match", etag);
+            }
+            if let Some(modified) = headers.last_modified.as_deref() {
+                request = request.set("If-Modified-Since", modified);
+            }
+        }
+        let resp = match request.call() {
             Ok(r) => r,
+            Err(ureq::Error::Status(304, _)) => return Ok(FetchOutcome::NotModified),
             Err(ureq::Error::Status(code, r)) => {
                 if !(300..400).contains(&code) {
                     return Err(format!("http_{code}"));
@@ -175,6 +211,14 @@ pub fn fetch(
         if resp.status() >= 400 {
             return Err(format!("http_{}", resp.status()));
         }
+        let response_validators = FetchValidators {
+            etag: resp.header("etag")
+                .filter(|value| value.len() <= 256 && !value.contains(['\\r', '\\n']))
+                .map(str::to_owned),
+            last_modified: resp.header("last-modified")
+                .filter(|value| value.len() <= 256 && !value.contains(['\\r', '\\n']))
+                .map(str::to_owned),
+        };
         let mut body = Vec::new();
         resp.into_reader()
             .take(max_bytes as u64 + 1)
@@ -183,7 +227,7 @@ pub fn fetch(
         if body.len() > max_bytes {
             return Err("too_large".into());
         }
-        return Ok(body);
+        return Ok(FetchOutcome::Modified { body, validators: response_validators });
     }
     Err("too_many_redirects".into())
 }
