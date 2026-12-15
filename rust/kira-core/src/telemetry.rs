@@ -207,14 +207,14 @@ impl JsonlTelemetryFileSink {
             .map_err(|_| "telemetry log is unavailable".to_owned())?;
 
         if start > 0 {
-            let Some(first_record) = bytes.iter().position(|byte| *byte == b'\\n') else {
+            let Some(first_record) = bytes.iter().position(|byte| *byte == b'\n') else {
                 return Ok(Vec::new());
             };
             bytes.drain(..=first_record);
         }
 
         let mut records = Vec::new();
-        for line in bytes.split(|byte| *byte == b'\\n').filter(|line| !line.is_empty()) {
+        for line in bytes.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()) {
             let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
                 continue;
             };
