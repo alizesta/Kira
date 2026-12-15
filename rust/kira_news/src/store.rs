@@ -384,6 +384,9 @@ impl NewsStore {
 
     fn ensure_schema(&self) -> Result<(), String> {
         let mut db = self.db()?;
+        let current_version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0))
+            .map_err(|e| e.to_string())?;
+        if current_version > 2 { return Err(format!("news database schema version {current_version} is newer than supported version 2")); }
         let tx = db.transaction().map_err(|e| e.to_string())?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS news_items (
@@ -538,6 +541,18 @@ impl NewsStore {
             "DELETE FROM news_story_evidence WHERE NOT EXISTS (
                 SELECT 1 FROM news_items n WHERE n.character_id=news_story_evidence.character_id
                   AND n.story_key=news_story_evidence.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
+        db.execute(
+            "DELETE FROM news_post_revisions WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_post_revisions.character_id
+                  AND n.story_key=news_post_revisions.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
+        db.execute(
+            "DELETE FROM news_story_state WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_story_state.character_id
+                  AND n.story_key=news_story_state.story_key)",
             [],
         ).map_err(|e| e.to_string())?;
         Ok(removed)
@@ -796,6 +811,18 @@ impl NewsStore {
             "DELETE FROM news_story_evidence WHERE NOT EXISTS (
                 SELECT 1 FROM news_items n WHERE n.character_id=news_story_evidence.character_id
                   AND n.story_key=news_story_evidence.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM news_post_revisions WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_post_revisions.character_id
+                  AND n.story_key=news_post_revisions.story_key)",
+            [],
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM news_story_state WHERE NOT EXISTS (
+                SELECT 1 FROM news_items n WHERE n.character_id=news_story_state.character_id
+                  AND n.story_key=news_story_state.story_key)",
             [],
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -1332,7 +1359,7 @@ mod story_evidence_store_tests {
         assert_eq!(original.len(),1);
         let story_key = format!("url:{}", original[0].url);
         let update = NewItem {
-            title: "بانک مرکزی نرخ بهره را افزایش داد".into(),
+            title: "بانک مرکزی نرخ بهره را ثابت نگه داشت".into(),
             summary: "اصلاحیه: بانک مرکزی پس از جلسه اضطراری نرخ بهره را افزایش داد و تصمیم جدید رسماً اعلام شد.".into(),
             url: "https://b.example/rates".into(), source_label: "Publisher B".into(),
             category: "economy_markets".into(), is_post: true, processed: true,
@@ -1349,6 +1376,40 @@ mod story_evidence_store_tests {
         assert!(revisions[1].previous_summary.contains("بدون تغییر"));
         assert_eq!(store.story_state("ren",&story_key).unwrap().unwrap().status,"corrected");
         assert!(store.post_revisions("kira",&story_key).unwrap().is_empty());
+    }
+
+
+    #[test]
+    fn evidence_backed_material_update_revises_the_same_story_and_is_idempotent() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = NewsStore::open(directory.path()).unwrap();
+        let now = 1_800_000_000.0;
+        let first = NewItem {
+            title: "بانک مرکزی تصمیم تازه‌ای درباره نرخ بهره اعلام کرد".into(),
+            summary: "بانک مرکزی امروز نرخ بهره را ثابت نگه داشت و تصمیم رسمی خود را منتشر کرد.".into(),
+            url: "https://a.example/rates".into(), source_label: "Publisher A".into(),
+            category: "economy_markets".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("ren",&[first],"",now).unwrap();
+        let published = store.list_posts("ren",10,now).unwrap().remove(0);
+        let key = format!("url:{}",published.url);
+        let update = NewItem {
+            title: "بانک مرکزی تصمیم تازه‌ای درباره نرخ بهره اعلام کرد".into(),
+            summary: "بانک مرکزی پس از نشست فوق‌العاده نرخ بهره را افزایش داد و جزئیات اجرای تصمیم را منتشر کرد.".into(),
+            url: "https://b.example/rates".into(), source_label: "Publisher B".into(),
+            category: "economy_markets".into(), is_post: true, processed: true,
+            ..Default::default()
+        };
+        store.upsert_items("ren",&[update.clone()],"",now+60.0).unwrap();
+        store.upsert_items("ren",&[update],"",now+120.0).unwrap();
+        let posts = store.list_posts("ren",10,now+120.0).unwrap();
+        assert_eq!(posts.len(),1);
+        assert!(posts[0].summary.contains("نرخ بهره را افزایش داد"));
+        let revisions = store.post_revisions("ren",&key).unwrap();
+        assert_eq!(revisions.len(),2,"replaying the same observation must not create another revision");
+        assert_eq!(revisions[1].revision_type,"material_update");
+        assert_eq!(store.story_state("ren",&key).unwrap().unwrap().revision_no,2);
     }
 
     #[test]
