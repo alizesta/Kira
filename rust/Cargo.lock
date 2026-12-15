@@ -1136,6 +1136,7 @@ dependencies = [
  "kira-vision",
  "kira-voice-live-bridge",
  "kira-voice-runtime",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
