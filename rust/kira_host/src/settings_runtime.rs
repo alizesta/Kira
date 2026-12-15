@@ -814,7 +814,10 @@ where
         let buffered_events: Option<Arc<dyn SettingsChangeSink>> = self
             .events
             .as_ref()
-            .map(|_| self.pending_events.clone());
+            .map(|_| {
+                let sink: Arc<dyn SettingsChangeSink> = self.pending_events.clone();
+                sink
+            });
         let service = SettingsService::open(
             repository,
             self.secret_store.clone(),
@@ -1053,6 +1056,66 @@ mod tests {
             "settings.serialized_write_under_contention",
             writes.lock().expect("write timing samples").clone(),
         );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn concurrent_snapshot_readers_and_writers_preserve_all_commits() {
+        use std::sync::Barrier;
+
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+
+        let values = vec![
+            ("ui_font_scale", serde_json::json!(110)),
+            ("ui_reduce_motion", serde_json::json!(true)),
+            ("ui_high_contrast", serde_json::json!(true)),
+            ("ui_reduce_transparency", serde_json::json!(true)),
+        ];
+        let keys: Vec<String> = values.iter().map(|(key, _)| (*key).to_owned()).collect();
+        let start = Arc::new(Barrier::new(values.len() + 1));
+
+        let reader_handle = handle.clone();
+        let reader_start = Arc::clone(&start);
+        let reader_keys = keys.clone();
+        let reader = std::thread::spawn(move || {
+            reader_start.wait();
+            for _ in 0..500 {
+                let snapshot = reader_handle.get_many(&reader_keys, None).expect("snapshot read");
+                assert_eq!(snapshot.len(), reader_keys.len());
+            }
+        });
+
+        let writers: Vec<_> = values
+            .into_iter()
+            .map(|(key, value)| {
+                let writer_handle = handle.clone();
+                let writer_start = Arc::clone(&start);
+                std::thread::spawn(move || {
+                    writer_start.wait();
+                    writer_handle.set(key, value, None).expect("serialized settings write");
+                })
+            })
+            .collect();
+
+        start.wait();
+        for writer in writers {
+            writer.join().expect("writer thread");
+        }
+        reader.join().expect("reader thread");
+
+        assert_eq!(handle.get("ui_font_scale", None).expect("font scale"), serde_json::json!(110));
+        assert_eq!(handle.get("ui_reduce_motion", None).expect("reduce motion"), serde_json::json!(true));
+        assert_eq!(handle.get("ui_high_contrast", None).expect("high contrast"), serde_json::json!(true));
+        assert_eq!(handle.get("ui_reduce_transparency", None).expect("reduce transparency"), serde_json::json!(true));
         runtime.shutdown();
     }
 
