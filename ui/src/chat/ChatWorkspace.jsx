@@ -161,6 +161,8 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
   const [measureVersion, setMeasureVersion] = useState(0);
   const stickToBottom = useRef(true);
   const didInitialScroll = useRef(false);
+  // Keep the persisted/supplemental transcript stable while stream chunks arrive.
+  // Rebuilding this array and its text Set for every token made long chats O(history) per frame.
   const rendered = useMemo(() => {
     const result = messages.slice();
     const persistedText = new Set(result.map(item => String(item.text || "").trim()).filter(Boolean));
@@ -171,9 +173,10 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
         persistedText.add(normalized);
       }
     }
-    if (streamingText) result.push({ id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true });
     return result;
-  }, [messages, supplementalMessages, streamingText]);
+  }, [messages, supplementalMessages]);
+  const hasStreaming = Boolean(streamingText);
+  const itemCount = rendered.length + (hasStreaming ? 1 : 0);
   const latestUserTurnId = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       if (messages[index]?.role === "user") return String(messages[index]?.turnId || "");
@@ -195,11 +198,12 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
 
   const offsets = useMemo(() => {
     const values = [0];
-    for (let i = 0; i < rendered.length; i += 1) {
-      values.push(values[i] + (heightsRef.current.get(rendered[i].id) || 124));
+    for (let i = 0; i < itemCount; i += 1) {
+      const id = i === rendered.length ? "__streaming__" : rendered[i]?.id;
+      values.push(values[i] + (heightsRef.current.get(id) || 124));
     }
     return values;
-  }, [rendered, measureVersion]);
+  }, [rendered, itemCount, measureVersion]);
 
   useEffect(() => {
     const element = viewportRef.current;
@@ -228,9 +232,12 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       for (const entry of entries) {
         const node = entry.target;
         const index = Number(node.getAttribute("data-virtual-index"));
-        const item = rendered[index];
+        const item = index === rendered.length && hasStreaming
+          ? { id: "__streaming__" }
+          : rendered[index];
         if (!item) continue;
-        const height = Math.ceil(entry.contentRect.height);
+        // contentRect excludes the row's vertical padding; spacers replace the whole row.
+        const height = Math.ceil(node.getBoundingClientRect().height);
         if (height > 0 && heightsRef.current.get(item.id) !== height) {
           heightsRef.current.set(item.id, height);
           changed = true;
@@ -238,9 +245,26 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       }
       if (changed) setMeasureVersion(version => version + 1);
     });
+    const observeNode = node => {
+      if (!node || node.nodeType !== 1) return;
+      if (node.matches?.("[data-virtual-index]")) observer.observe(node);
+      node.querySelectorAll?.("[data-virtual-index]").forEach(child => observer.observe(child));
+    };
     element.querySelectorAll("[data-virtual-index]").forEach(node => observer.observe(node));
-    return () => observer.disconnect();
-  }, [rendered, offsets]);
+    // Virtualized rows are replaced as the user scrolls. Observe every newly mounted row too.
+    const mutations = typeof MutationObserver !== "undefined"
+      ? new MutationObserver(records => {
+        for (const record of records) {
+          record.addedNodes.forEach(observeNode);
+        }
+      })
+      : null;
+    mutations?.observe(element, { childList: true, subtree: true });
+    return () => {
+      mutations?.disconnect();
+      observer.disconnect();
+    };
+  }, [rendered, hasStreaming]);
 
   useEffect(() => {
     const element = viewportRef.current;
@@ -248,21 +272,25 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       element.scrollTop = element.scrollHeight;
       didInitialScroll.current = true;
     }
-  }, [rendered.length, streamingText, conversationId]);
+  }, [itemCount, streamingText, conversationId]);
 
   let start = 0;
-  while (start < rendered.length && offsets[start + 1] < viewport.top) start += 1;
+  while (start < itemCount && offsets[start + 1] < viewport.top) start += 1;
   const overscan = 5;
   start = Math.max(0, start - overscan);
   let end = start;
   const edge = viewport.top + viewport.height;
-  while (end < rendered.length && offsets[end] < edge) end += 1;
-  end = Math.min(rendered.length, end + overscan);
+  while (end < itemCount && offsets[end] < edge) end += 1;
+  end = Math.min(itemCount, end + overscan);
 
   return <div className="kira-message-viewport" ref={viewportRef} role="log" aria-live="polite" aria-relevant="additions text">
     <div className="kira-message-spacer" style={{ height: offsets[start] || 0 }} />
-    {rendered.slice(start, end).map((message, localIndex) => {
+    {Array.from({ length: Math.max(0, end - start) }, (_, localIndex) => {
       const index = start + localIndex;
+      const message = index === rendered.length && hasStreaming
+        ? { id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true }
+        : rendered[index];
+      if (!message) return null;
       return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
         key={message.id} data-virtual-index={index}>
         {message.role === "assistant" && <AvatarSlot size="small" label={message.character || "Kira"} />}
@@ -292,7 +320,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
         {message.role === "user" && <span className="kira-user-avatar" aria-hidden="true">●</span>}
       </article>;
     })}
-    <div className="kira-message-spacer" style={{ height: Math.max(0, offsets[rendered.length] - offsets[end]) }} />
+    <div className="kira-message-spacer" style={{ height: Math.max(0, offsets[itemCount] - offsets[end]) }} />
   </div>;
 }
 
@@ -452,6 +480,17 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [statusMessage, setStatusMessage] = useState("");
   const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
+  const supplementalMessages = useMemo(
+    () => [...kodeOutputs, ...localMessages],
+    [kodeOutputs, localMessages]
+  );
+  const visibleMessages = useMemo(() => {
+    const query = find.trim().toLowerCase();
+    return messages.filter(item =>
+      (!roleFilter || item.role === roleFilter)
+      && String(item.text || "").toLowerCase().includes(query)
+    );
+  }, [messages, roleFilter, find]);
   const streamSequence = useRef(0);
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
@@ -1633,7 +1672,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             </button>
           </div>}
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
