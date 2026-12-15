@@ -2,4 +2,7 @@
 members = ["kse-supervisor", "kira-core", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_live_bridge", "kira_harness_core", "kira_app", "kira_chat", "kira_capability", "kira_kode", "kira_vision", "kira_ipc", "kira_host", "kira_providers", "kira_news", "kira_research", "kira_dev_checks"]
 resolver = "2"
 # ADR-005 (Option A): KSE supervisor is an independent prototype, not part of the default product build.
-default-members = ["kira-core", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_live_bridge", "kira_harness_core", "kira_app", "kira_chat", "kira_capability", "kira_kode", "kira_vision", "kira_ipc", "kira_host", "kira_providers", "kira_news", "kira_research", "kira_dev_checks"]
+# Research Safe Fetch/MCP is retained as an opt-in prototype until a production Host use case
+# consumes its SSRF policy and provenance path (BUG-028). Do not build it by default as an
+# unused parallel implementation; explicit `-p kira-research` checks remain available.
+default-members = ["kira-core", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_live_bridge", "kira_harness_core", "kira_app", "kira_chat", "kira_capability", "kira_kode", "kira_vision", "kira_ipc", "kira_host", "kira_providers", "kira_news", "kira_dev_checks"]
