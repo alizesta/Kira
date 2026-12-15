@@ -14,7 +14,10 @@ use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
 use kira_chat::retry::ReplayPolicy;
 use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
 use kira_chat::gateway::ToolCall;
-use kira_chat::queue::{ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission};
+use kira_chat::queue::{
+    ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission,
+    MAX_STREAM_CHUNK_BYTES, MAX_STREAMED_RESPONSE_BYTES,
+};
 use kira_chat::route::Route;
 use kira_core::kernel::{ConversationId, Deadline, MonotonicClock, RequestId, SessionId, SystemMonotonic};
 use kira_core::telemetry::{self, RuntimeEvent};
@@ -847,7 +850,7 @@ impl ChatService {
         let _ = tracker.begin(&rid, session);
         let frame = tracker.finish(&rid, session, Status::Failed, "");
         drop(tracker);
-        if let Some(Frame::Final { content, .. }) = frame {
+        if let Some(Frame::Final { content, truncated, .. }) = frame {
             // Event delivery is best-effort during panic recovery; cleanup must still run.
             let _ = catch_unwind(AssertUnwindSafe(|| {
                 self.emit(
@@ -857,7 +860,8 @@ impl ChatService {
                         "request_id": rid,
                         "code": "worker_panic",
                         "message": "The request worker failed unexpectedly.",
-                        "content": content
+                        "content": content,
+                        "truncated": truncated
                     }),
                 );
             }));
@@ -896,10 +900,11 @@ impl ChatService {
                     details,
                 });
                 let frame = lock(&self.tracker).finish(&rid, session, status, text);
-                if let Some(Frame::Final { content, .. }) = frame {
+                if let Some(Frame::Final { content, truncated, .. }) = frame {
                     let mut p = payload;
                     p["request_id"] = json!(rid);
                     p["content"] = json!(content);
+                    p["truncated"] = json!(truncated);
                     self.emit(kind, job, p);
                 }
                 let _ = self.registry.finish(&job.request_id, outcome);
@@ -1048,14 +1053,38 @@ impl ChatService {
             if first_token_ms.get().is_none() {
                 first_token_ms.set(Some(job.submitted_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
             }
-            if let Some(Frame::Chunk { received, .. }) =
-                lock(&self.tracker).chunk(&rid, session, chunk)
-            {
-                self.emit(
-                    "stream_chunk_received",
-                    job,
-                    json!({"request_id": rid, "chunk": chunk, "received_bytes": received}),
-                );
+            // Split provider callbacks before creating IPC events. ResponseTracker enforces the
+            // cumulative cap as a second boundary and returns only the accepted UTF-8 fragment.
+            let mut start = 0usize;
+            while start < chunk.len() {
+                let mut end = start.saturating_add(MAX_STREAM_CHUNK_BYTES).min(chunk.len());
+                while !chunk.is_char_boundary(end) {
+                    end -= 1;
+                }
+                if end <= start {
+                    break;
+                }
+                let frame = lock(&self.tracker).chunk(&rid, session, &chunk[start..end]);
+                if let Some(Frame::Chunk { chunk: accepted, received, truncated }) = frame {
+                    if !accepted.is_empty() {
+                        self.emit(
+                            "stream_chunk_received",
+                            job,
+                            json!({
+                                "request_id": rid,
+                                "chunk": accepted,
+                                "received_bytes": received,
+                                "truncated": truncated
+                            }),
+                        );
+                    }
+                    if truncated && received >= MAX_STREAMED_RESPONSE_BYTES {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+                start = end;
             }
         };
         let flag = job.token.flag();
