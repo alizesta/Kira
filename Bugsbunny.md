@@ -1274,3 +1274,25 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - شناسه‌های مصنوعی باید در کل نوبت یکتا باشند؛ مثلاً Round ID + Provider Index، بدون تغییر معنای IDهای واقعی Provider.
 - Deduplication باید شناسهٔ واقعی Provider را حفظ کند، ولی ID مصنوعی را با Round namespace کند.
 - تست دو یا چند Round برای Gemini، Ollama و fallback ToolAcc اضافه شود: هر Round یک ابزار جدید با index صفر بخواهد و هر دو باید دقیقاً یک‌بار اجرا شوند؛ تکرار واقعی ID در همان Round همچنان باید مسدود بماند.
+
+### BUG-053 — تنظیم Failover در Settings به Route Planner وصل نشده است
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `rust/kira_host/src/bootstrap.rs:408-443` — ساخت PolicySettings برای Planner
+- `rust/kira_host/src/providers.rs:584-650` — خواندن و ذخیرهٔ `manual_route_id` و `failover_enabled`
+- `rust/kira_chat/src/route.rs:205-224` — رفتار انتخاب Manual Route و Failover
+
+**Root Cause**
+- Handlerهای Provider مقدار `failover_enabled` و `manual_route_id` را در Registry ذخیره می‌کنند و `providers.get_routes` نیز آن‌ها را برمی‌گرداند.
+- اما Planner در Bootstrap فقط `network_policy` و یک Preferred Route را می‌خواند. فیلدهای `PolicySettings.manual_route_id` و `PolicySettings.failover_enabled` هرگز از Settings مقداردهی نمی‌شوند و روی مقدار پیش‌فرض می‌مانند.
+- در نتیجه `select` مسیر انتخابی را صرفاً Preferred می‌داند و حتی وقتی کاربر Failover را خاموش کرده، مسیرهای جایگزین را نگه می‌دارد.
+
+**اثر**
+- خاموش‌کردن Failover در Settings رفتار واقعی Chat را تغییر نمی‌دهد؛ Gateway همچنان می‌تواند به Route دیگری منتقل شود.
+- انتخاب دستی Route نیز به‌جای Manual Route با محدودیت Failover، فقط یک ترجیح در ترتیب مسیرهاست.
+
+**اصلاح و پذیرش**
+- در Planner مقدار `manual_route_id` و `failover_enabled` را در هر نوبت از همان Registry بخوانید و به `PolicySettings` بدهید؛ رفتار Default Route را از Manual Route جدا نگه دارید.
+- تست Integration در سطح Host: Failover روشن → مسیر جایگزین اجرا شود؛ Failover خاموش + Manual Route معتبر → فقط همان Route در Plan بماند؛ Manual Route غیرمجاز → انتخاب fail-closed و بدون دور زدن Network Policy.
+- تغییر Settings باید در نوبت بعدی Chat اعمال شود، بدون نیاز به Restart.
