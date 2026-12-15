@@ -2,7 +2,7 @@
 use crate::store::{canonical_url, published_epoch};
 use std::collections::BTreeSet;
 
-const STOP: &[&str] = &["از","با","به","در","را","و","یا","برای","که","این","آن","یک","شد","شده","می","کند","کرد","کرده","است","هست","های","the","a","an","and","or","of","to","in","on","for","with","is","are","was","were","by","as","at","from"];
+const STOP: &[&str] = &["از","با","به","در","را","و","یا","برای","که","این","آن","یک","شد","شده","می","کند","کرد","کرده","است","هست","های","خبر","اخبار","فوری","امروز","جدید","گزارش","آخرین","breaking","news","today","latest","update","updates","report","reports","the","a","an","and","or","of","to","in","on","for","with","is","are","was","were","by","as","at","from"];
 
 fn normalized_char(c: char) -> Option<char> {
     match c {
