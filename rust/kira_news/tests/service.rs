@@ -1,6 +1,10 @@
+use kira_news::collect::collect_sources;
 use kira_news::fetch::Guard;
+use kira_news::sources::Source;
 use kira_news::store::NewItem;
 use std::time::{Duration, Instant};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use kira_news::service::{NewsService, PostGenerator};
 use kira_news::store::NewsStore;
 use std::sync::{Arc, Mutex};
@@ -192,4 +196,61 @@ fn database_read_write_failure_is_reported_and_refresh_recovers_after_restore() 
     let recovered = service.refresh_character("kira");
     assert_eq!(recovered.posts, 1, "{:?}", recovered.errors);
     assert_eq!(service.list_posts("kira", 10).unwrap().len(), 1);
+}
+
+
+fn serve_rss(link: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut request = [0u8; 2048];
+            let _ = stream.read(&mut request);
+            let body = format!(
+                "<rss><channel><item><title>New game update arrives</title><link>{link}</link><description>This publisher reports a substantial update to the game.</description><pubDate>Wed, 09 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>"
+            );
+            let _ = stream.write_all(
+                format!("HTTP/1.1 200 OK\\r\\nContent-Type: application/rss+xml\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}", body.len()).as_bytes()
+            );
+        }
+    });
+    format!("http://{address}/feed")
+}
+
+#[test]
+fn fetched_and_parsed_sources_flow_through_dedup_ranking_editorial_validation_and_aiwu_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let first_url: &'static str = Box::leak(serve_rss("https://publisher-a.example/story").into_boxed_str());
+    let second_url: &'static str = Box::leak(serve_rss("https://publisher-b.example/story").into_boxed_str());
+    let sources = [
+        Source { character: "kira", category: "gaming_news", label: "Publisher A", url: first_url, health_filter: false, google: None },
+        Source { character: "kira", category: "gaming_news", label: "Publisher B", url: second_url, health_filter: false, google: None },
+    ];
+    let (fetched, errors) = collect_sources(&sources, Guard::permissive_for_tests());
+    assert!(errors.is_empty(), "fetch/parse errors: {errors:?}");
+    assert_eq!(fetched.len(), 2);
+
+    let store = NewsStore::open(dir.path()).unwrap();
+    store.upsert_items("kira", &fetched, "", 1_796_810_400.0).unwrap();
+    let pending = store.unprocessed("kira", 8).unwrap();
+    assert_eq!(pending.len(), 1, "same story from two publishers is one editorial candidate");
+    assert_eq!(pending[0].supporting_sources.len(), 2);
+    assert!(pending[0].ranking.is_some(), "candidate is ranked before generation");
+
+    let service = svc(dir.path(), vec![VALID_REPLY]);
+    let report = service.refresh_character("kira");
+    assert_eq!(report.posts, 1, "{:?}", report.errors);
+    let posts = service.list_posts("kira", 10).unwrap();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].sources.len(), 2, "both publisher records survive editorial publication");
+    assert_eq!(posts[0].corroboration_count, 2);
+    assert_eq!(posts[0].update_state, "new");
+    assert!(service.store().unprocessed("kira", 8).unwrap().is_empty());
+    drop(service);
+
+    let restarted = svc(dir.path(), vec![]);
+    let restored = restarted.list_posts("kira", 10).unwrap();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].sources.len(), 2);
+    assert_eq!(restored[0].title, posts[0].title);
 }
