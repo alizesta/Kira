@@ -367,6 +367,12 @@ impl TtsScheduler {
         if request.turn_epoch != state.active_turn_epoch {
             return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
         }
+        if state.events.len() >= self.shared.config.event_capacity {
+            // The owner has not drained terminal events yet: apply backpressure instead of
+            // ever dropping a terminal event later.
+            state.metrics.queue_overflows = state.metrics.queue_overflows.saturating_add(1);
+            return Err(AudioError::QueueFull);
+        }
         if state.pending.len() >= self.shared.config.prefetch_window {
             state.metrics.queue_overflows = state.metrics.queue_overflows.saturating_add(1);
             return Err(AudioError::QueueFull);
@@ -460,12 +466,13 @@ impl Drop for TtsScheduler {
     }
 }
 
-fn push_terminal_event(shared: &Shared, state: &mut State, event: TtsEvent) {
-    if state.events.len() < shared.config.event_capacity {
-        state.events.push_back(event);
-    } else {
-        state.metrics.dropped_events = state.metrics.dropped_events.saturating_add(1);
-    }
+/// Every request ends with exactly one terminal event; dropping it would leave the owner waiting
+/// forever for a request the scheduler already finished. The queue is therefore never allowed to
+/// drop terminal events. Growth is bounded instead by `submit`, which refuses new work while
+/// `event_capacity` events are waiting, so at most `event_capacity + prefetch_window + 1`
+/// events can ever be queued (one per queued or active request).
+fn push_terminal_event(_shared: &Shared, state: &mut State, event: TtsEvent) {
+    state.events.push_back(event);
 }
 
 fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {

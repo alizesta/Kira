@@ -12,7 +12,7 @@ use std::{
     sync::{Arc, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
-    collections::{HashSet, VecDeque},
+    collections::{BTreeSet, VecDeque},
 };
 
 const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
@@ -506,7 +506,7 @@ fn asr_worker(
     };
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
-    let mut pending_cancellations = HashSet::new();
+    let mut pending_cancellations = BTreeSet::new();
     loop {
         let command = if let Some(queued) = pending_jobs.pop_front() {
             queued
@@ -548,10 +548,7 @@ fn asr_worker(
                 loop {
                     match cancellations.try_recv() {
                         Ok(cancelled_epoch) => {
-                            if pending_cancellations.len() >= 64 {
-                                pending_cancellations.clear();
-                            }
-                            pending_cancellations.insert(cancelled_epoch);
+                            remember_cancellation(&mut pending_cancellations, cancelled_epoch);
                         }
                         Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                     }
@@ -616,10 +613,7 @@ fn asr_worker(
                     loop {
                         match cancellations.try_recv() {
                             Ok(cancelled_epoch) => {
-                                if pending_cancellations.len() >= 64 {
-                                    pending_cancellations.clear();
-                                }
-                                pending_cancellations.insert(cancelled_epoch);
+                                remember_cancellation(&mut pending_cancellations, cancelled_epoch);
                             }
                             Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                         }
@@ -735,6 +729,21 @@ fn split_error_code(error: &str) -> (String, String) {
     }
 }
 
+/// Maximum cancelled epochs remembered for jobs that may still be queued.
+const MAX_PENDING_CANCELLATIONS: usize = 64;
+
+/// Remember a cancelled epoch. At the cap only the OLDEST epoch is forgotten (epochs grow
+/// monotonically, so the smallest is the least likely to still be queued); the older code cleared
+/// the whole set and let already-cancelled queued jobs run.
+fn remember_cancellation(set: &mut BTreeSet<u64>, epoch: u64) {
+    while set.len() >= MAX_PENDING_CANCELLATIONS && !set.contains(&epoch) {
+        if set.pop_first().is_none() {
+            break;
+        }
+    }
+    set.insert(epoch);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -814,5 +823,17 @@ mod tests {
             ("model_missing".to_owned(), "weights not found".to_owned()));
         assert_eq!(split_error_code("plain failure"),
             ("initialization_failed".to_owned(), "plain failure".to_owned()));
+    }
+
+    #[test]
+    fn cancellation_cap_forgets_only_the_oldest_epoch() {
+        let mut set = BTreeSet::new();
+        for epoch in 1..=MAX_PENDING_CANCELLATIONS as u64 {
+            remember_cancellation(&mut set, epoch);
+        }
+        remember_cancellation(&mut set, 1_000);
+        assert_eq!(set.len(), MAX_PENDING_CANCELLATIONS);
+        assert!(!set.contains(&1));
+        assert!(set.contains(&2) && set.contains(&1_000));
     }
 }
