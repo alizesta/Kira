@@ -159,3 +159,47 @@ fn ipc_refresh_and_list_keep_concurrent_character_feeds_isolated() {
     host.close();
     runtime.shutdown();
 }
+
+
+#[test]
+fn news_list_has_more_uses_an_actual_lookahead_post() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let store = NewsStore::open(dir.path()).unwrap();
+    let posts: Vec<NewItem> = (0..51).map(|index| NewItem {
+        title: format!("خبر آزمایشی شماره {index}"),
+        summary: "این یک متن آزمایشی برای بررسی صفحه‌بندی خبرها است.".into(),
+        url: format!("https://pagination.example/{index}"),
+        category: "gaming_news".into(),
+        source_label: "Pagination fixture".into(),
+        is_post: true,
+        processed: true,
+        ..Default::default()
+    }).collect();
+    store.upsert_items("kira", &posts, "", now).unwrap();
+
+    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    cfg.news_offline = true;
+    let (host, mut runtime) = Host::start(cfg).unwrap();
+
+    let first = call(&host, "news.list", json!({"character_id":"kira","limit":50,"offset":0}));
+    assert_eq!(first["payload"]["posts"].as_array().unwrap().len(), 50);
+    assert_eq!(first["payload"]["has_more"], true);
+
+    let second = call(&host, "news.list", json!({"character_id":"kira","limit":50,"offset":50}));
+    assert_eq!(second["payload"]["posts"].as_array().unwrap().len(), 1);
+    assert_eq!(second["payload"]["has_more"], false);
+
+    let db = rusqlite::Connection::open(dir.path().join("news_feed/news.sqlite3")).unwrap();
+    db.execute(
+        "DELETE FROM news_items WHERE character_id='kira' AND url_key='https://pagination.example/50'",
+        []
+    ).unwrap();
+    let exact = call(&host, "news.list", json!({"character_id":"kira","limit":50,"offset":0}));
+    assert_eq!(exact["payload"]["posts"].as_array().unwrap().len(), 50);
+    assert_eq!(exact["payload"]["has_more"], false);
+
+    host.close();
+    runtime.shutdown();
+}
