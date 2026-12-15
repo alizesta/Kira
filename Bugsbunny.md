@@ -1591,3 +1591,27 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Broker پس از Cancel باید وضعیت را سریع و قطعی تعیین کند؛ برای Worker غیرقابل‌قطع، مالکیت/ظرفیت محدود و سیاست reaping لازم است تا Threadهای Detached نامحدود نشوند.
 - برای Timeout نیز Workerهای باقی‌مانده باید در شمارندهٔ active باقی بمانند تا Single-flight و ظرفیت اجرا تا پایان واقعی رعایت شود.
 - تست Adapterهای cooperative و non-cooperative: Cancel سریع، Timeout، عدم رشد نامحدود Threadها، عدم اجرای موازی همان digest و حفظ نتیجهٔ terminal دقیقاً یک‌بار.
+
+### BUG-068 — Redactor در ExecutionBroker مقدار Secret چندکلمه‌ای/JSON را کامل نمی‌پوشاند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از الگوریتم**
+
+**مکان‌ها**
+- `rust/kira_capability/src/broker.rs:38-67` — `redact`
+- `rust/kira_capability/src/broker.rs:84-99` — `args_brief`
+- `rust/kira_capability/src/broker.rs:168-177` — Redaction خروجی Adapter پیش از تحویل/ثبت
+- `rust/kira_host/src/mcp_runtime.rs:603-614` — تبدیل نتیجهٔ MCP به JSON که از همین Redactor عبور می‌کند.
+
+**Root Cause**
+- Redactor مقدار Secret را فقط تا اولین whitespace بعد از marker می‌پوشاند و quoted value را به‌عنوان یک مقدار کامل parse نمی‌کند.
+- برای خروجی JSON مانند `{"api_key":"my secret phrase"}`، فقط بخش اول مقدار ممکن است پوشانده شود و ادامهٔ `secret phrase` در متن خروجی باقی بماند.
+- توکن‌های unstructured مانند `sk-...` نیز در Redactor Broker پوشش کامل ندارند؛ درحالی‌که Telemetry sanitizer مسیر مستقل و قوی‌تری دارد.
+
+**اثر**
+- بخشی از Secret خروجی ابزار خارجی/MCP می‌تواند به مدل و Journal نشت کند و سپس در درخواست Provider بعدی ارسال شود.
+- تفاوت Redactor بین Capability Broker و Telemetry باعث می‌شود کاربر تصور کند همهٔ خروجی‌ها یکسان محافظت می‌شوند، درحالی‌که چنین نیست.
+
+**اصلاح و پذیرش**
+- یک Sanitizer مرکزی و ساختاریافته برای JSON و متن بسازید؛ مقدارهای کلیدهای حساس باید کامل، از شروع تا پایان quoted/multiline value حذف شوند.
+- الگوهای توکن‌های شناخته‌شده و PEM/JWT نیز در خروجی‌های خارجی پوشش داده شوند، بدون حذف بی‌دلیل متن عادی.
+- تست برای JSON quoted multiword, escaped quotes, multiline values, Bearer, JWT, PEM, `sk-`, `ghp_`, Google keys و متن فارسی/انگلیسی اضافه شود.
+- تست ثابت کند Secret نه در متن Tool Result و نه در Audit Journal باقی نمی‌ماند.
