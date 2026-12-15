@@ -54,15 +54,6 @@ pub fn same_story(lt: &str, lu: &str, lp: &str, rt: &str, ru: &str, rp: &str) ->
     }
 }
 
-fn root_domain(host: &str) -> String {
-    let labels: Vec<&str> = host.trim_start_matches("www.").split('.').filter(|v| !v.is_empty()).collect();
-    if labels.len() < 2 { return host.to_owned(); }
-    let suffix = labels[labels.len()-2..].join(".");
-    if ["co.uk","org.uk","ac.uk","com.au","net.au","co.jp","com.br"].contains(&suffix.as_str()) && labels.len() >= 3 {
-        labels[labels.len()-3..].join(".")
-    } else { suffix }
-}
-
 /// Resolve Google News wrappers to their publisher label, not news.google.com.
 pub fn publisher_key(label: &str, url: &str) -> String {
     let normalized_label = normalize_story_title(
@@ -75,8 +66,11 @@ pub fn publisher_key(label: &str, url: &str) -> String {
         return format!("publisher:{normalized_label}");
     }
     let (_, host) = canonical_url(url);
-    let root = root_domain(&host);
-    if root.is_empty() { String::new() } else { format!("host:{root}") }
+    // Without a publisher label, use the complete host conservatively. Guessing an
+    // eTLD+1 without a public-suffix database merges unrelated multi-tenant hosts
+    // (for example, publisher.co.in and another.co.in) into one false publisher.
+    let host = host.trim_start_matches("www.");
+    if host.is_empty() { String::new() } else { format!("host:{host}") }
 }
 
 pub fn independent_publisher_count<'a>(sources: impl IntoIterator<Item=(&'a str,&'a str)>) -> usize {
@@ -121,6 +115,15 @@ mod tests {
         assert!(compatible_categories("economy", "economy"));
         assert!(!compatible_categories("economy", "health"));
         assert!(!compatible_categories("gaming_news", "economy"));
+    }
+
+    #[test]
+    fn unknown_publishers_use_full_host_without_false_suffix_collisions() {
+        assert_eq!(independent_publisher_count([
+            ("", "https://publisher.co.in/story"),
+            ("", "https://another.co.in/story"),
+            ("", "https://www.publisher.co.in/other"),
+        ]), 2);
     }
 
     #[test]
