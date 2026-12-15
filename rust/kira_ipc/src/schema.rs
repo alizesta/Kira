@@ -220,6 +220,8 @@ mod contract_regression_tests {
         assert!(validate("news.list", json!({"character_id": "mika", "limit": 101})).is_err());
         assert!(validate("news.list", json!({"limit": 10})).is_err());
         assert!(validate("news.refresh", json!({"character_id": "kira"})).is_ok());
+        assert!(validate("news.refresh", json!({"character_id": "kira", "cancel": true})).is_ok());
+        assert!(validate("news.refresh", json!({"character_id": "kira", "cancel": "yes"})).is_err());
         assert!(validate("mcp.list", json!({})).is_ok());
         assert!(validate("mcp.list", json!({"server": "untrusted"})).is_err());
     }
