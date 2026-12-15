@@ -161,12 +161,17 @@ mod tests {
             CredentialTarget::builtin(BuiltinCredentialKind::Google).as_str(),
             "Kira/Credential/builtin/google"
         );
-        for invalid in ["", "../escape", "has/slash", "has space", "x".repeat(65).as_str()] {
+        for invalid in ["", "../escape", "has/slash", "has space"] {
             assert_eq!(
                 CredentialTarget::provider(invalid),
                 Err(CredentialVaultError::InvalidTarget)
             );
         }
+        let too_long = "x".repeat(65);
+        assert_eq!(
+            CredentialTarget::provider(&too_long),
+            Err(CredentialVaultError::InvalidTarget)
+        );
     }
 
     #[test]
