@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $UiRoot = [System.IO.Path]::GetFullPath($UiRoot)
-$manifestFiles = @("package.json", "package-lock.json", ".npmrc", ".nvmrc")
+$manifestFiles = @("package-lock.json", ".npmrc", ".nvmrc")
 
 Push-Location $UiRoot
 try {
@@ -24,12 +24,34 @@ try {
         throw "npm is unavailable."
     }
 
+    $package = Get-Content -Raw -LiteralPath (Join-Path $UiRoot "package.json") | ConvertFrom-Json
+    $dependencyContract = [ordered]@{
+        packageManager = $package.packageManager
+        engines = $package.engines
+        workspaces = $package.workspaces
+        dependencies = $package.dependencies
+        devDependencies = $package.devDependencies
+        optionalDependencies = $package.optionalDependencies
+        peerDependencies = $package.peerDependencies
+        overrides = $package.overrides
+    }
+    $contractJson = ConvertTo-Json -InputObject $dependencyContract -Depth 100 -Compress
+    $contractSha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $contractDigest = [BitConverter]::ToString(
+            $contractSha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($contractJson))
+        ).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $contractSha.Dispose()
+    }
+
     $parts = foreach ($file in $manifestFiles) {
         $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $UiRoot $file)).Hash
         "$file=$digest"
     }
     $newline = [Environment]::NewLine
-    $material = (($parts -join $newline) + $newline + "node=$nodeVersion" + $newline + "npm=$npmVersion" + $newline + "arch=$env:PROCESSOR_ARCHITECTURE")
+    $material = (($parts -join $newline) + $newline + "dependency-contract=$contractDigest" + $newline + "node=$nodeVersion" + $newline + "npm=$npmVersion" + $newline + "arch=$env:PROCESSOR_ARCHITECTURE")
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $expected = [BitConverter]::ToString(
