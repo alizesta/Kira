@@ -67,3 +67,28 @@ test("keeps ordinary unscoped supplemental messages at the end", () => {
     ["u1", "local-1"]
   );
 });
+
+test("restores a local Kode turn at its timestamp after history reload and attaches later output", () => {
+  const messages = [
+    { id: "older", role: "user", turnId: "turn-old", createdAt: "2026-12-15T10:00:00.000Z" },
+    { id: "newer", role: "user", turnId: "turn-new", createdAt: "2026-12-15T12:00:00.000Z" }
+  ];
+  const localTurn = {
+    id: "kode-user-turn-k",
+    role: "user",
+    turnId: "kode-turn-k",
+    createdAt: "2026-12-15T11:00:00.000Z"
+  };
+  const tool = {
+    id: "kode-output-1",
+    role: "assistant",
+    turnId: "kode-turn-k",
+    threadOnly: true,
+    createdAt: "2026-12-15T11:01:00.000Z"
+  };
+
+  assert.deepEqual(
+    mergeSupplementalMessages(messages, [localTurn, tool]).map(item => item.id),
+    ["older", "kode-user-turn-k", "kode-output-1", "newer"]
+  );
+});
