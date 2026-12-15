@@ -567,6 +567,20 @@ mod bounded_fetch_tests {
     }
 
     #[test]
+    fn conditional_cache_respects_entry_and_byte_limits() {
+        for index in 0..(MAX_CACHE_ENTRIES + 4) {
+            cache_feed(
+                &format!("test://bounded-cache/{index}"),
+                vec![index as u8; 1024],
+                FetchValidators { etag: Some(format!("\"{index}\"")), last_modified: None },
+            );
+        }
+        let cache = FEED_CACHE.get().expect("cache initialized").lock().expect("cache lock");
+        assert!(cache.entries.len() <= MAX_CACHE_ENTRIES);
+        assert!(cache.bytes <= MAX_CACHE_BYTES);
+    }
+
+    #[test]
     fn retry_backoff_is_bounded_and_varies_by_source() {
         let first = retry_delay("kira::source-a", 0);
         let second = retry_delay("ren::source-b", 0);
