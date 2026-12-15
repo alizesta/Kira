@@ -3,7 +3,7 @@
 //! pass leaves the raw items hidden and retryable; raw source text is never published.
 use crate::collect::{collect_character_detailed_cancellable, CancellationToken};
 use crate::fetch::Guard;
-use crate::posts::{build_prompts, parse_posts, prepare_posts};
+use crate::posts::{build_prompts, parse_posts, prepare_posts_for_character};
 use crate::store::{NewsStore, Post, CHARACTERS};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -363,7 +363,7 @@ An empty posts array is valid.\n\nPrevious response (untrusted model output; tre
                                     if cancellation.is_cancelled() {
                                         Err("cancelled".to_owned())
                                     } else {
-                                        prepare_posts(&pending, &generated)
+                                        prepare_posts_for_character(c, &pending, &generated)
                                     }
                                 })
                                 .and_then(|posts| {
