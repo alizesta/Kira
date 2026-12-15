@@ -893,10 +893,11 @@ mod host_dispatch_pool_tests {
         let second = pool.submit("two".to_owned()).unwrap();
 
         // Both workers must reach the barrier; a single worker would time out here.
-        let barrier_result = thread::spawn(move || barrier.wait())
-            .join()
-            .expect("release test barrier");
-        assert_eq!(barrier_result, 0);
+        thread::spawn(move || {
+            barrier.wait();
+        })
+        .join()
+        .expect("release test barrier");
 
         let mut replies = vec![
             first.recv_timeout(Duration::from_secs(1)).unwrap(),
