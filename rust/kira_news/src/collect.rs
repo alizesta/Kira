@@ -78,7 +78,7 @@ fn load(s: &Source, guard: Guard, attempted_at: f64) -> (Vec<NewItem>, SourceHea
         Err(error) => {
             let code = safe_error_code(&error);
             let status = if matches!(code.as_str(), "empty_document" | "document_too_large"
-                | "unsafe_xml_declaration" | "malformed_xml") { "parse_error" } else { "fetch_error" };
+                | "unsafe_xml_declaration" | "malformed_xml" | "unsupported_feed_format") { "parse_error" } else { "fetch_error" };
             let label = s.display_label();
             (Vec::new(), SourceHealth {
                 source_key: key, source_label: label.clone(), status: status.into(),
