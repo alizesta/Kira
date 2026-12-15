@@ -18,10 +18,8 @@ test("Ren and Mika retain distinct canonical accent palettes", async () => {
   const tokens = await read("packages/tokens/src/tokens.css");
   assert.match(tokens, /\[data-kira-character="ren"\][^\n]*--kira-accent:\s*oklch\(40% \.13 8\)/);
   assert.match(tokens, /\[data-kira-character="ren"\][^\n]*--kira-secondary:\s*oklch\(43% \.09 155\)/);
-  assert.doesNotMatch(tokens, /\[data-kira-character="ren"\][^\n]*--kira-accent:[^;]*(?:25|350)/);
-  assert.doesNotMatch(tokens, /\[data-kira-character="ren"\][^\n]*--kira-accent:[^;]*(?:25|350)/);
-  assert.doesNotMatch(tokens, /\[data-kira-character="ren"\][^\n]*--kira-secondary:[^;]*(?:25|55|205)/);
-  assert.match(tokens, /\[data-kira-character="ren"\][^\n]*--kira-accent:\s*oklch\(40% \.13 8\)/);
+  assert.doesNotMatch(tokens, /\[data-kira-character="ren"\][^\n]*--kira-accent:[^;]*(?:\b25\b|\b350\b)/);
+  assert.doesNotMatch(tokens, /\[data-kira-character="ren"\][^\n]*--kira-secondary:[^;]*(?:\b25\b|\b55\b|\b205\b)/);
 });
 
 test("active character accents reach chat controls and conversation surfaces", async () => {
