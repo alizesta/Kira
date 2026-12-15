@@ -43,6 +43,8 @@ pub struct NewItem {
     pub processed: bool,
     pub supporting_sources: Vec<SourceEvidence>,
     pub ranking: Option<RankBreakdown>,
+    /// True when this story was already reviewed but not published and new evidence arrived.
+    pub is_update: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -654,6 +656,11 @@ impl NewsStore {
                 params![character, canonical], |row| row.get(0)
             ).unwrap_or_default();
             if story_key.is_empty() { continue; }
+            item.is_update = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM news_items WHERE character_id=?1 AND story_key=?2
+                    AND processed=1 AND is_post=0)",
+                params![character, story_key], |row| row.get::<_, bool>(0)
+            ).unwrap_or(false);
             let mut statement = db.prepare(
                 "SELECT canonical_url,source_label,publisher_key,published_at
                  FROM news_story_evidence WHERE character_id=?1 AND story_key=?2 ORDER BY publisher_key,canonical_url"
