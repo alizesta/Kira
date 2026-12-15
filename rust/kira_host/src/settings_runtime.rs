@@ -4,6 +4,7 @@
 
 use base64::Engine as _;
 use kira_app::settings::*;
+use kira_providers::credential::SecretLease;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -693,13 +694,22 @@ where
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
         self.with(|s| Ok(s.secret_state(key)))
     }
-    /// Runs `consume` with the decrypted bytes for the duration of one provider request.
+    /// Runs `consume` with the decrypted bytes while the vault owner is locked.
+    /// Use this to create a request-scoped lease; never run provider I/O in this closure.
     pub fn with_secret_for_provider<T>(
         &self,
         key: &str,
         consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError> {
         self.with(|s| s.with_secret_for_provider(key, consume))
+    }
+
+    /// Fetches a secret exactly once into zeroizing request-owned memory, then releases the
+    /// Settings mutex before the provider performs network I/O.
+    pub fn read_secret_for_provider(&self, key: &str) -> Result<SecretLease, SettingsError> {
+        self.with(|s| {
+            s.with_secret_for_provider(key, |bytes| SecretLease::new(bytes.to_vec()))
+        })?
     }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
