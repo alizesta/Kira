@@ -30,7 +30,7 @@ cargo test --release --locked --manifest-path rust\Cargo.toml -p kira-dev-checks
 if errorlevel 1 (echo ERROR: Dependency-direction fixtures failed. & exit /b 1)
 
 echo [1/3] Checking UI dependencies (reuse when lockfile and Node runtime are unchanged)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ensure_ui_dependencies.ps1" -UiRoot "%~dp0ui"
+node scripts\ensure-ui-dependencies.mjs
 if errorlevel 1 (echo ERROR: UI dependency verification failed. & exit /b 1)
 
 echo [2/3] Building the Kira app (Tauri + WebView2 + Rust core)...
