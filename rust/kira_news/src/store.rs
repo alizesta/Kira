@@ -386,6 +386,7 @@ impl NewsStore {
         let db = self.db()?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
+        if version >= 4 { return Ok(()); }
         let (busy, log_frames, checkpointed): (i64, i64, i64) = db
             .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -395,7 +396,6 @@ impl NewsStore {
             return Err("news migration backup refused: WAL checkpoint was incomplete".into());
         }
         drop(db);
-        if version >= 4 { return Ok(()); }
         let mut backup = self.path.with_extension("sqlite3.pre-opt056.bak");
         if backup.exists() {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -412,6 +412,7 @@ impl NewsStore {
         let db = self.db()?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
+        if version >= 5 { return Ok(()); }
         let (busy, log_frames, checkpointed): (i64, i64, i64) = db
             .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -421,7 +422,6 @@ impl NewsStore {
             return Err("news metadata backup refused: WAL checkpoint was incomplete".into());
         }
         drop(db);
-        if version >= 5 { return Ok(()); }
         let mut backup = self.path.with_extension("sqlite3.pre-opt058.bak");
         if backup.exists() {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
