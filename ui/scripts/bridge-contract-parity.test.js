@@ -32,7 +32,7 @@ test("generated TypeScript command and event unions cover the canonical schema e
   assert.deepEqual(generatedCommands, commands, "generated command union must not contain stale commands");
   assert.deepEqual(generatedEvents, events, "generated event union must not contain stale events");
 
-  const mapMatch = generated.match(/^export interface CommandPayloadMap\\s*\\{([\\s\\S]*?)^\\}/m);
+  const mapMatch = generated.match(/^export interface CommandPayloadMap\s*\{([\s\S]*?)^\}/m);
   assert.ok(mapMatch, "generated payload map must be present");
   const payloadMap = mapMatch[1];
   for (const command of commands) {
