@@ -635,12 +635,29 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         return Err(io::Error::other("Crash Evidence panic hook could not be installed").into());
     }
 
-    // Only the thread-safe Host is managed by Tauri. Runtime stays owned by this
-    // main-thread stack frame for its full lifetime; it is never sent to a worker.
+    // Host request work runs on a bounded pool; the non-thread-safe Application Runtime
+    // remains owned by this main-thread stack frame for its full lifetime.
+    let dispatch_pool = match HostDispatchPool::start(Arc::clone(&host)) {
+        Ok(pool) => Arc::new(pool),
+        Err(error) => {
+            host.close();
+            runtime.shutdown();
+            return Err(error.into());
+        }
+    };
     if !app.manage(Arc::clone(&host)) {
+        dispatch_pool.shutdown();
+        let _ = dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
         host.close();
         runtime.shutdown();
         return Err(io::Error::other("Tauri Host state could not be registered").into());
+    }
+    if !app.manage(Arc::clone(&dispatch_pool)) {
+        dispatch_pool.shutdown();
+        let _ = dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
+        host.close();
+        runtime.shutdown();
+        return Err(io::Error::other("Tauri Host dispatch pool could not be registered").into());
     }
 
     let (stop, event_worker, event_done) =
@@ -671,10 +688,16 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         }
     });
 
+    dispatch_pool.shutdown();
+    let dispatch_workers_stopped =
+        dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
     let event_worker_stopped = stop_event_forwarder(&stop, event_worker, &event_done);
     host.close();
     runtime.shutdown();
-    if !event_worker_stopped || startup_health.mark_clean_shutdown().is_err() {
+    if !dispatch_workers_stopped
+        || !event_worker_stopped
+        || startup_health.mark_clean_shutdown().is_err()
+    {
         if exit_code == 0 {
             return Ok(1);
         }
