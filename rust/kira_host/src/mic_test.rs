@@ -286,39 +286,54 @@ impl MicTestService {
         });
         drop(slot);
 
-        match rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(())) if !stop.load(Ordering::Acquire) && self.is_active() => Ok(()),
-            Ok(Ok(())) => {
+        let startup_deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if stop.load(Ordering::Acquire) {
                 let _ = self.stop();
-                Err(IpcError::new(
+                return Err(IpcError::new(
                     "voice.mic_test_open",
-                    "microphone test startup was cancelled before becoming active",
+                    "microphone test startup was cancelled",
                     true,
-                ))
+                ));
             }
-            Ok(Err(message)) => {
-                let _ = self.stop();
-                Err(IpcError::new("voice.mic_test_open", &message, false))
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = self.stop();
-                Err(IpcError::new(
-                    "voice.mic_test_worker_exit",
-                    "microphone test worker exited before reporting startup",
-                    true,
-                ))
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
+
+            let remaining = startup_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
                 // Request cancellation, wait only for a bounded cleanup grace, then detach
                 // if the native open call is still blocked. The active RAII guard keeps future
                 // starts rejected until that call returns and the worker actually exits.
                 stop.store(true, Ordering::Release);
                 let _ = self.stop();
-                Err(IpcError::new(
+                return Err(IpcError::new(
                     "voice.mic_test_open",
                     "microphone test startup timed out; cancellation was requested",
                     true,
-                ))
+                ));
+            }
+
+            match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
+                Ok(Ok(())) if !stop.load(Ordering::Acquire) && self.is_active() => return Ok(()),
+                Ok(Ok(())) => {
+                    let _ = self.stop();
+                    return Err(IpcError::new(
+                        "voice.mic_test_open",
+                        "microphone test startup was cancelled before becoming active",
+                        true,
+                    ));
+                }
+                Ok(Err(message)) => {
+                    let _ = self.stop();
+                    return Err(IpcError::new("voice.mic_test_open", &message, false));
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    let _ = self.stop();
+                    return Err(IpcError::new(
+                        "voice.mic_test_worker_exit",
+                        "microphone test worker exited before reporting startup",
+                        true,
+                    ));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
             }
         }
     }
