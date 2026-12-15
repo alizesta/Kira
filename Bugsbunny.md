@@ -1386,3 +1386,25 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - هر دو Runtime (`AudioDeviceRuntime` و `AudioPlaybackRuntime`) باید همین قرارداد را رعایت کنند؛ تنها Flush یک‌باره کافی نیست.
 - تست deterministic با Barrier: producer Epoch قدیمی را بخواند، callback Epoch جدید را Flush کند، سپس producer Buffer قدیمی را enqueue کند؛ هیچ sample قدیمی نباید به خروجی برسد.
 - تست ورود Bufferهای قدیمی پس از Buffer جدید و حفظ FIFO/عدم نشت صوت نیز اضافه شود.
+
+### BUG-058 — ASR QueueFull هنگام پایان گفتار Retry نمی‌شود و می‌تواند نوبت تشخیص را معلق/ادغام کند
+**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
+
+**مکان‌ها**
+- `rust/kira_voice_runtime/src/asr.rs:255-285` — `finish_turn` در QueueFull نمونه‌ها را برمی‌گرداند و `active_turn` را فعال نگه می‌دارد.
+- `rust/kira_voice_runtime/src/local.rs:513-543` — `finish_asr_turn` فقط یک بار صدا زده می‌شود و خطای QueueFull را مستقیم برمی‌گرداند.
+- `rust/kira_voice_runtime/src/local.rs:495-507, 545-559` — پس از خطای poll، هیچ صف Retry برای پایان ASR نگهداری نمی‌شود.
+
+**Root Cause**
+- کانال فرمان ASR ظرفیت ۲ دارد و صف داخلی Worker نیز ۲ Job نگه می‌دارد.
+- اگر چند گفتار پشت‌سرهم در حال پردازش باشند، `finish_turn` می‌تواند `QueueFull` برگرداند؛ در این مسیر samples به Engine بازگردانده می‌شود و `active_turn` پاک نمی‌شود.
+- LocalVoiceRuntime خطا را از `poll_capture` propagate می‌کند، اما رخداد `SpeechEnded` دوباره تکرار نمی‌شود و هیچ Retry/Deferred Finish برای آن Epoch ثبت نشده است.
+
+**اثر**
+- Transcript یک گفتار ممکن است گم شود یا نمونه‌های آن در شروع گفتار بعدی با همان Epoch باقی بماند و دو utterance ناخواسته به هم بچسبند.
+- خطای موقت فشار صف به خطای پایدار در جریان Voice تبدیل می‌شود.
+
+**اصلاح و پذیرش**
+- پایان گفتار را تا پذیرش موفق در ASR به‌صورت یک PendingFinish با Epoch و دادهٔ محدود نگه دارید؛ QueueFull باید Retry/backpressure کنترل‌شده داشته باشد، نه رهاکردن مسیر.
+- پس از Cancel/تغییر Epoch، PendingFinish قدیمی باید حذف شود و هیچ utteranceای به Epoch جدید منتقل نشود.
+- تست با Worker کند و چند utterance متوالی: QueueFull موقت باید در نهایت به یک Transcript برای هر utterance منجر شود؛ بدون ادغام، حذف یا تکرار.
