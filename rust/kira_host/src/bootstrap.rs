@@ -459,6 +459,30 @@ impl Host {
                 kira_news::fetch::Guard::strict()
             },
         )?;
+        // News authorship reads only the canonical profile owner. The projection is
+        // character-scoped and passed as untrusted style context, never as news evidence.
+        let news_profiles = profiles.clone();
+        news.set_profile_style_provider(Arc::new(move |character| {
+            let profile = news_profiles
+                .with(|store| Ok(store.get(character)))
+                .map_err(|error| format!("character profile unavailable: {error:?}"))?
+                .ok_or_else(|| "character profile not found".to_owned())?;
+            let traits = profile
+                .traits
+                .iter()
+                .take(16)
+                .map(|(name, value)| format!("{name}: {:.2}", value.clamp(0.0, 1.0)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(format!(
+                "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}",
+                profile.name.chars().take(100).collect::<String>(),
+                profile.description.chars().take(500).collect::<String>(),
+                profile.notes.chars().take(500).collect::<String>(),
+                profile.system_prompt.chars().take(700).collect::<String>(),
+                traits,
+            ))
+        }))?;
         if !cfg.news_offline {
             // legacy default: refresh each character every 6 hours
             news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
