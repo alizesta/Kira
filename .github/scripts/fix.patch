@@ -1,0 +1,84 @@
+diff --git a/rust/kira_host/src/bootstrap.rs b/rust/kira_host/src/bootstrap.rs
+index c6c3f5b..afe1c19 100644
+--- a/rust/kira_host/src/bootstrap.rs
++++ b/rust/kira_host/src/bootstrap.rs
+@@ -388,2 +388,4 @@ impl Host {
+                 Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
++                // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
++                Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
+                 Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
+diff --git a/rust/kira_host/src/device.rs b/rust/kira_host/src/device.rs
+index 1809a43..064cc1a 100644
+--- a/rust/kira_host/src/device.rs
++++ b/rust/kira_host/src/device.rs
+@@ -452,2 +452,3 @@ where
+         .ok()
++        .and_then(|state| state.ok())
+         .flatten()?;
+diff --git a/rust/kira_host/src/provider_test.rs b/rust/kira_host/src/provider_test.rs
+index 5b6f627..90d2115 100644
+--- a/rust/kira_host/src/provider_test.rs
++++ b/rust/kira_host/src/provider_test.rs
+@@ -63,2 +63,4 @@ where
+         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
++        // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
++        Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
+         Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
+diff --git a/rust/kira_host/src/settings_runtime.rs b/rust/kira_host/src/settings_runtime.rs
+index 9d9c060..d42666c 100644
+--- a/rust/kira_host/src/settings_runtime.rs
++++ b/rust/kira_host/src/settings_runtime.rs
+@@ -133,3 +133,5 @@ fn prune_settings_backups_with_limits(
+         let keep = if !candidate.verified {
+-            false
++            // Unverifiable files are only discarded once a verified recovery point exists; when none
++            // does, they may be the only salvageable material and are preserved.
++            latest_verified.is_none()
+         } else if Some(index) == latest_verified {
+@@ -1510,3 +1512,3 @@ mod tests {
+             .expect("lease");
+-        assert_eq!(read, b"canary-key");
++        assert_eq!(read, Ok(b"canary-key".to_vec()));
+         assert!(commits.load(Ordering::SeqCst) >= 1);
+@@ -1969,3 +1971,3 @@ mod tests {
+         assert_eq!(
+-            handle.with(|settings| Ok(settings.schema_version())).expect("settings handle"),
++            handle.schema_version().expect("settings handle"),
+             CURRENT_SETTINGS_SCHEMA_VERSION
+@@ -1974,3 +1976,3 @@ mod tests {
+         assert_eq!(
+-            handle.with(|_| Ok(())).err(),
++            handle.schema_version().err(),
+             Some(SettingsError::NotReady)
+@@ -1996,3 +1998,3 @@ mod tests {
+         assert_eq!(
+-            handle.with(|service| Ok(service.schema_version())),
++            handle.schema_version(),
+             Err(SettingsError::NotReady)
+@@ -2001,3 +2003,3 @@ mod tests {
+         assert_eq!(runtime.phase(), kira_app::Phase::Ready);
+-        assert_eq!(handle.with(|service| Ok(service.schema_version())), Ok(12));
++        assert_eq!(handle.schema_version(), Ok(12));
+         runtime.shutdown();
+@@ -2005,3 +2007,3 @@ mod tests {
+         assert_eq!(
+-            handle.with(|service| Ok(service.schema_version())),
++            handle.schema_version(),
+             Err(SettingsError::NotReady)
+@@ -2086,3 +2088,3 @@ mod tests {
+         }
+-        let names: Vec<String> = fs::read_dir(&directory)
++        let listing: Vec<String> = fs::read_dir(&directory)
+             .expect("list")
+@@ -2091,3 +2093,3 @@ mod tests {
+             .collect();
+-        let rolling = names.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
++        let rolling = listing.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
+         assert!(rolling <= SETTINGS_BACKUP_RETENTION, "retained {rolling} rolling backups");
+diff --git a/rust/kira_host/tests/memory.rs b/rust/kira_host/tests/memory.rs
+index 8578780..695d3c7 100644
+--- a/rust/kira_host/tests/memory.rs
++++ b/rust/kira_host/tests/memory.rs
+@@ -1 +1,2 @@
++use kira_host::chat::ChatStore;
+ use kira_host::bootstrap::{Host, HostConfig};

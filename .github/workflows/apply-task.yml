@@ -1,0 +1,46 @@
+name: Apply task
+
+on:
+  push:
+    branches:
+      - bot/sec-016
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, '[applied]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+          fetch-depth: 0
+      - name: Keep the patch from the trigger branch
+        run: |
+          git fetch origin bot/sec-016
+          git checkout origin/bot/sec-016 -- .github/scripts/fix.patch
+      - run: git apply --recount --3way .github/scripts/fix.patch
+      - name: Toolchain and system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Gate tests (must pass)
+        run: |
+          cd rust
+          cargo test -p kira-app --lib
+          cargo test -p kira-host --lib
+          for t in settings bootstrap hostd device chat app_domain_parity memory; do cargo test -p kira-host --test "$t"; done
+      - name: Commit and push to new-main
+        run: |
+          git config user.name "kira-bot"
+          git config user.email "kira-bot@users.noreply.github.com"
+          git rm -r -q --cached .github/scripts || true
+          git add -A rust
+          git commit -m "fix(host): repair build after SEC-003/021 API change; keep unverifiable backups when no verified one exists [applied]"
+          git pull --rebase origin new-main
+          git push origin HEAD:new-main
