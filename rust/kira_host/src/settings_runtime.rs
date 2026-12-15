@@ -1000,23 +1000,59 @@ mod tests {
         let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
         runtime.start().expect("start");
 
-        let mut reads = Vec::with_capacity(1_000);
-        for _ in 0..1_000 {
+        let worker_keys = [
+            ("web_search", false),
+            ("news_feed_enabled", false),
+            ("image_search", true),
+            ("web_fallback", false),
+        ];
+        let barrier = Arc::new(std::sync::Barrier::new(worker_keys.len() + 1));
+        let writes = Arc::new(Mutex::new(Vec::with_capacity(worker_keys.len() * 256)));
+        let mut writers = Vec::new();
+        for (key, first_value) in worker_keys {
+            let writer_handle = handle.clone();
+            let writer_barrier = Arc::clone(&barrier);
+            let writer_samples = Arc::clone(&writes);
+            writers.push(std::thread::spawn(move || {
+                writer_barrier.wait();
+                for index in 0..256 {
+                    let value = if index % 2 == 0 { first_value } else { !first_value };
+                    let started = Instant::now();
+                    writer_handle
+                        .set(key, serde_json::json!(value), None)
+                        .expect("concurrent settings write");
+                    writer_samples
+                        .lock()
+                        .expect("write timing samples")
+                        .push(started.elapsed().as_secs_f64() * 1_000.0);
+                }
+            }));
+        }
+
+        barrier.wait();
+        let mut reads = Vec::with_capacity(2_048);
+        for _ in 0..2_048 {
             let started = Instant::now();
-            handle.get("ui_font_scale", None).expect("snapshot read");
+            handle.get_many(
+                &[
+                    "web_search".to_owned(),
+                    "news_feed_enabled".to_owned(),
+                    "image_search".to_owned(),
+                    "web_fallback".to_owned(),
+                ],
+                None,
+            ).expect("snapshot read during concurrent writes");
             reads.push(started.elapsed().as_secs_f64() * 1_000.0);
         }
-
-        let mut writes = Vec::with_capacity(250);
-        for index in 0..250 {
-            let value = if index % 2 == 0 { 110 } else { 100 };
-            let started = Instant::now();
-            handle.set("ui_font_scale", serde_json::json!(value), None).expect("snapshot write");
-            writes.push(started.elapsed().as_secs_f64() * 1_000.0);
+        for writer in writers {
+            writer.join().expect("settings writer thread");
         }
 
-        report("settings.snapshot_read", reads);
-        report("settings.serialized_write", writes);
+        report("settings.snapshot_read_during_writes", reads);
+        report(
+            "settings.serialized_write_under_contention",
+            writes.lock().expect("write timing samples").clone(),
+        );
         runtime.shutdown();
     }
 
@@ -1068,6 +1104,78 @@ mod tests {
             *sink.observed.lock().expect("observed events lock"),
             vec![serde_json::json!(110)],
             "event consumers must never observe the previous snapshot"
+        );
+        runtime.shutdown();
+    }
+
+    #[derive(Default)]
+    struct RevisionSink(Mutex<Vec<u64>>);
+
+    impl SettingsChangeSink for RevisionSink {
+        fn publish(&self, change: SettingsChanged) {
+            self.0.lock().expect("revision events").push(change.revision);
+        }
+    }
+
+    #[test]
+    fn concurrent_settings_writers_preserve_all_keys_and_commit_event_order() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let sink = Arc::new(RevisionSink::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let writes = [
+            ("web_search", false),
+            ("news_feed_enabled", false),
+            ("image_search", true),
+            ("web_fallback", false),
+            ("speak_replies", false),
+            ("desktop_vision_enabled", true),
+            ("voice_local_fallback", false),
+            ("stream_speech", false),
+        ];
+        let barrier = Arc::new(std::sync::Barrier::new(writes.len()));
+        let mut writers = Vec::new();
+        for (key, value) in writes {
+            let writer_handle = handle.clone();
+            let writer_barrier = Arc::clone(&barrier);
+            writers.push(std::thread::spawn(move || {
+                writer_barrier.wait();
+                writer_handle.set(key, serde_json::json!(value), None)
+            }));
+        }
+        for writer in writers {
+            writer.join().expect("writer thread").expect("concurrent settings write");
+        }
+
+        for (key, value) in writes {
+            assert_eq!(
+                handle.get(key, None).expect("committed setting"),
+                serde_json::json!(value),
+                "an independent concurrent update must not be lost: {key}"
+            );
+        }
+        assert_eq!(
+            commits.load(Ordering::SeqCst),
+            1 + writes.len() as u64,
+            "one initial defaults commit plus one commit for each changed key"
+        );
+        let revisions = sink.0.lock().expect("revision events").clone();
+        assert_eq!(revisions.len(), writes.len(), "each committed mutation publishes one event");
+        assert!(
+            revisions.windows(2).all(|pair| pair[0] < pair[1]),
+            "commit event revisions must be strictly increasing: {revisions:?}"
         );
         runtime.shutdown();
     }
