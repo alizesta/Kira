@@ -29,6 +29,14 @@ export function createMemoryClient(callCore) {
       const id = requireCharacter(characterId);
       return callCore("memory.list", { character_id: id }, id);
     },
+    backfillHistory(characterId, limit = 200) {
+      const id = requireCharacter(characterId);
+      const batchSize = Number(limit);
+      if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
+        throw new TypeError("Memory history batch size must be between 1 and 500");
+      }
+      return callCore("memory.backfill_history", { character_id: id, limit: batchSize }, id);
+    },
     addNote(characterId, text) {
       const id = requireCharacter(characterId);
       const note = String(text || "").trim();
