@@ -45,7 +45,7 @@ fn safe_error_code(error: &str) -> String {
         return error.to_owned();
     }
     if matches!(error, "offline" | "unsupported_scheme" | "port_not_allowed" | "address is not allowed"
-        | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large") {
+        | "timeout" | "unreachable" | "bad_redirect" | "too_many_redirects" | "read_failed" | "too_large") {
         return error.replace(' ', "_");
     }
     if let Some(code) = error.strip_prefix("http_") {
