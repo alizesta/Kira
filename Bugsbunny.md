@@ -1251,3 +1251,26 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - اگر Job بعدی در Map پیدا نشد، Queue نباید Active یتیم باقی بماند؛ مسیر بازیابی/خطایابی صریح لازم است.
 - تست هم‌زمانی قطعی با Barrier/Hook اضافه کنید که Worker اول دقیقاً بین `queues.submit` و `jobs.insert` اجرا شود؛ درخواست دوم باید حتماً اجرا و Terminal شود و درخواست سوم نیز از صف عبور کند.
 - تست Stress چند Session و یک Session با پاسخ سریع/کند اضافه شود؛ هیچ درخواست ثبت‌شده‌ای نباید بدون Worker و Terminal event باقی بماند.
+
+### BUG-052 — شناسهٔ مصنوعی Tool Call در Gemini/Ollama بین Roundها تکرار و ابزارهای بعدی رد می‌شوند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
+
+**مکان‌ها**
+- `rust/kira_providers/src/gemini.rs:145-151` — شناسه‌سازی `call_{calls.len()}`
+- `rust/kira_providers/src/ollama.rs:91-99` — شناسه‌سازی `call_{calls.len()}`
+- `rust/kira_providers/src/common.rs:312-330` — شناسهٔ fallback مبتنی بر index برای ToolAcc
+- `rust/kira_chat/src/tools.rs:77-80, 119-128` — نگهداری Set شناسه‌ها در کل Tool Loop و رد شناسهٔ تکراری
+
+**Root Cause**
+- هر فراخوانی `stream_turn` در Gemini و Ollama، شمارندهٔ محلی `calls.len()` را از صفر شروع می‌کند؛ بنابراین اولین ابزار هر Round شناسهٔ `call_0` می‌گیرد.
+- `run_tool_loop` مجموعهٔ `executed_call_ids` را بیرون حلقهٔ Round نگه می‌دارد. پس اگر مدل بعد از دریافت نتیجهٔ ابزار اول، در Round بعدی یک ابزار جدید بخواهد، شناسهٔ `call_0` تکراری شناخته می‌شود و اجرا نمی‌شود.
+- همین مشکل برای ToolAcc وقتی Provider ID نفرستاده و fallback index استفاده می‌شود نیز ممکن است.
+
+**اثر**
+- Tool Loop چندمرحله‌ای در Gemini و Ollama عملاً پس از نخستین ابزار با خطای duplicate متوقف می‌شود؛ زنجیره‌هایی مثل «جست‌وجو سپس خواندن نتیجه» یا «خواندن فایل سپس بررسی فایل دیگر» ناقص می‌مانند.
+- این موضوع به‌خصوص روی مسیرهای Local/Ollama باعث می‌شود ابزارهای چندمرحله‌ای Harness ناقص عمل کنند.
+
+**اصلاح و پذیرش**
+- شناسه‌های مصنوعی باید در کل نوبت یکتا باشند؛ مثلاً Round ID + Provider Index، بدون تغییر معنای IDهای واقعی Provider.
+- Deduplication باید شناسهٔ واقعی Provider را حفظ کند، ولی ID مصنوعی را با Round namespace کند.
+- تست دو یا چند Round برای Gemini، Ollama و fallback ToolAcc اضافه شود: هر Round یک ابزار جدید با index صفر بخواهد و هر دو باید دقیقاً یک‌بار اجرا شوند؛ تکرار واقعی ID در همان Round همچنان باید مسدود بماند.
