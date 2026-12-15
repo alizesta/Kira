@@ -4,6 +4,7 @@ import { createNewsClient } from "../news/news-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
+import { getNewsSentiment } from "../news/news-presentation.js";
 
 const newsClient = createNewsClient(call);
 
@@ -278,7 +279,7 @@ export default function AIWUPage() {
         const title = String(post.title || (fa ? "بدون عنوان" : "Untitled"));
         const summary = String(post.summary || "");
         const id = String(post.id || post.url || title + "-" + index);
-        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article">
+        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article" data-news-sentiment={characterId === "ren" ? getNewsSentiment(post) : undefined}>
           <div className="kira-aiwu-article__meta">
             <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
             {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
