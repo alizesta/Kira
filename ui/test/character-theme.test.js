@@ -40,6 +40,7 @@ test("active character accents reach chat controls and conversation surfaces", a
 test("the app shell publishes the selected character on the theme root", async () => {
   const app = await read("src/App.jsx");
   const chat = await read("src/chat/ChatWorkspace.jsx");
+  const companion = await read("src/components/CompanionWindow.jsx");
   assert.match(app, /className="app kira-app"[^>]*data-kira-character=\{activeCharacterId\}/);
   assert.match(chat, /onActiveCharacterChange\?\.\(activeCharacterId\)/);
 });
