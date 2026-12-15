@@ -56,13 +56,12 @@ fn read_secret<A>(
 where
     A: SettingsAuthorizer + 'static,
 {
-    match settings.secret_state(key_name) {
-        Ok(SecretState::NotConfigured) => Err(CredentialAvailability::NotConfigured),
-        Ok(SecretState::Unreadable) => Err(CredentialAvailability::UnreadableForThisUser),
-        Ok(SecretState::Readable) => settings
-            .with_secret_for_provider(key_name, |bytes| SecretLease::new(bytes.to_vec()))
-            .map_err(|_| CredentialAvailability::UnreadableForThisUser),
+    match settings.read_secret_for_provider(key_name, |bytes| SecretLease::new(bytes.to_vec())) {
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
+        Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
+        Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
+        Ok(Ok(lease)) if lease.is_empty() => Err(CredentialAvailability::NotConfigured),
+        Ok(Ok(lease)) => Ok(lease),
     }
 }
 

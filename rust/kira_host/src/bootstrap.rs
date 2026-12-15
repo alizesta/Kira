@@ -372,17 +372,16 @@ impl Host {
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_app::settings::SecretState;
-            use kira_providers::credential::CredentialAvailability;
+            use kira_providers::credential::{CredentialAvailability, SecretLease};
             let key = format!("providers.{id}.api_key");
-            match secret_settings.secret_state(&key) {
-                Ok(SecretState::NotConfigured) => Err(CredentialAvailability::NotConfigured),
-                Ok(SecretState::Unreadable) => Err(CredentialAvailability::UnreadableForThisUser),
-                Ok(SecretState::Readable) => secret_settings
-                    .with_secret_for_provider(&key, |bytes| {
-                        kira_providers::credential::SecretLease::new(bytes.to_vec())
-                    })
-                    .map_err(|_| CredentialAvailability::UnreadableForThisUser),
+            match secret_settings.read_secret_for_provider(&key, |bytes| {
+                SecretLease::new(bytes.to_vec())
+            }) {
                 Err(_) => Err(CredentialAvailability::VaultUnavailable),
+                Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
+                Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
+                Ok(Ok(lease)) if lease.is_empty() => Err(CredentialAvailability::NotConfigured),
+                Ok(Ok(lease)) => Ok(lease),
             }
         });
         let route_limits_registry = route_registry.clone();
