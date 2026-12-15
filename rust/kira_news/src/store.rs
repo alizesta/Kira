@@ -729,6 +729,17 @@ impl NewsStore {
                         clean(&key,160), clean(&source.published_at,80), now],
                 ).map_err(|e| e.to_string())?;
             }
+            if r.8 == 1 {
+                tx.execute(
+                    "UPDATE news_post_revisions SET evidence_snapshot=COALESCE((
+                        SELECT json_group_array(json_object(
+                            'url',canonical_url,'source_label',source_label,
+                            'publisher_key',publisher_key,'published_at',published_at))
+                        FROM news_story_evidence WHERE character_id=?1 AND story_key=?2),'[]')
+                     WHERE character_id=?1 AND story_key=?2 AND revision_no=1 AND revision_type='initial'",
+                    params![character,story_key],
+                ).map_err(|e| e.to_string())?;
+            }
         }
         tx.execute(
             "DELETE FROM news_items WHERE character_id = ?1 AND id NOT IN (
@@ -1542,5 +1553,66 @@ mod canonical_url_tests {
         assert_eq!(canonical_url("https://example.com:443/story").0, "https://example.com/story");
         assert_eq!(canonical_url("http://example.com:443/story").0, "http://example.com:443/story");
         assert_eq!(canonical_url("https://example.com:80/story").0, "https://example.com:80/story");
+    }
+}
+
+
+#[cfg(test)]
+mod revision_migration_tests {
+    use super::NewsStore;
+    use rusqlite::Connection;
+
+    #[test]
+    fn revision_schema_is_versioned_and_keeps_a_pre_migration_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("news_feed");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("news.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE news_items (
+                id INTEGER PRIMARY KEY, character_id TEXT NOT NULL, category TEXT NOT NULL,
+                title TEXT NOT NULL, summary TEXT NOT NULL, source TEXT NOT NULL, url TEXT NOT NULL,
+                image_url TEXT NOT NULL DEFAULT '', url_key TEXT NOT NULL,
+                published_at TEXT NOT NULL DEFAULT '', first_seen_at REAL NOT NULL,
+                expires_at REAL NOT NULL, region TEXT NOT NULL DEFAULT '',
+                is_post INTEGER NOT NULL DEFAULT 0, processed INTEGER NOT NULL DEFAULT 0);
+             CREATE UNIQUE INDEX ux_news_character_url ON news_items(character_id,url_key);"
+        ).unwrap();
+        drop(db);
+
+        let store = NewsStore::open(directory.path()).unwrap();
+        let db = Connection::open(&path).unwrap();
+        let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
+        assert_eq!(version,2);
+        assert!(path.with_extension("sqlite3.pre-opt056.bak").is_file());
+        let revisions: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='news_post_revisions'",
+            [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(revisions,1);
+        drop(store);
+    }
+
+    #[test]
+    fn failed_revision_schema_migration_rolls_back_and_keeps_the_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("news_feed");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("news.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE news_items (id INTEGER PRIMARY KEY);").unwrap();
+        drop(db);
+
+        assert!(NewsStore::open(directory.path()).is_err());
+        assert!(path.with_extension("sqlite3.pre-opt056.bak").is_file());
+        let db = Connection::open(&path).unwrap();
+        let state_table: i64 = db.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='news_story_state'",
+            [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(state_table,0,"DDL created before the failure must roll back atomically");
+        let version: i64 = db.pragma_query_value(None,"user_version",|row|row.get(0)).unwrap();
+        assert_eq!(version,0);
     }
 }
