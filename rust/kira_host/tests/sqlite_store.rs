@@ -167,3 +167,35 @@ fn rewind_turn_deletes_that_turn_and_everything_after_it() {
     assert_eq!(s.rewind_turn("kira", "c1", "t1").unwrap().as_deref(), Some("one"));
     assert!(s.recent("kira", "c1", 10).unwrap().is_empty());
 }
+
+#[test]
+fn transcript_export_is_byte_bounded_utf8_safe_and_prefers_newest_rows() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = SqliteChatStore::open(&directory.path().join("chat.db")).unwrap();
+    store
+        .create_conversation("kira", "conversation", "", &json!({}))
+        .unwrap();
+    store
+        .append("kira", "conversation", "user", "older history that must not be partially appended")
+        .unwrap();
+    store
+        .append("kira", "conversation", "assistant", &"🧠".repeat(200))
+        .unwrap();
+
+    let export = store
+        .export_transcript("kira", "conversation", 128, 100_000)
+        .unwrap();
+    assert!(export.truncated);
+    assert_eq!(export.total_messages, 2);
+    assert_eq!(export.exported_messages, 1);
+    assert!(export.transcript.len() <= 128);
+    assert!(export.transcript.starts_with("assistant: "));
+    assert!(export.transcript.contains("[message truncated]"));
+    assert!(!export.transcript.contains("older history"));
+    assert!(export.transcript.is_char_boundary(export.transcript.len()));
+
+    let empty = store
+        .export_transcript("ren", "conversation", 128, 100)
+        .unwrap_err();
+    assert!(empty.contains("unknown conversation"));
+}
