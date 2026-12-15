@@ -36,6 +36,30 @@ pub struct Post {
     pub region: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SourceHealth {
+    pub source_key: String,
+    pub source_label: String,
+    pub status: String,
+    pub last_attempt_at: f64,
+    pub last_success_at: f64,
+    pub item_count: usize,
+    pub duration_ms: u64,
+    pub error_code: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CharacterHealth {
+    pub status: String,
+    pub source_count: usize,
+    pub healthy_sources: usize,
+    pub empty_sources: usize,
+    pub failed_sources: usize,
+    pub stale_sources: usize,
+    pub last_attempt_at: f64,
+    pub oldest_last_success_at: f64,
+}
+
 pub struct NewsStore {
     path: PathBuf,
 }
@@ -228,7 +252,14 @@ impl NewsStore {
              CREATE UNIQUE INDEX IF NOT EXISTS ux_news_character_url ON news_items(character_id, url_key);
              CREATE TABLE IF NOT EXISTS news_feed_runs (
                 character_id TEXT PRIMARY KEY, refreshed_at REAL NOT NULL,
-                item_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '');",
+                item_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '');
+             CREATE TABLE IF NOT EXISTS news_source_health (
+                character_id TEXT NOT NULL, source_key TEXT NOT NULL,
+                source_label TEXT NOT NULL, status TEXT NOT NULL,
+                last_attempt_at REAL NOT NULL, last_success_at REAL NOT NULL DEFAULT 0,
+                item_count INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0,
+                error_code TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(character_id, source_key));",
         )
         .map_err(|e| e.to_string())
     }
@@ -468,6 +499,83 @@ impl NewsStore {
                 .map_err(|e| e.to_string())?;
         }
         Ok(n)
+    }
+
+    /// Persist one bounded outcome per configured source. A failed attempt never erases
+    /// the last known successful timestamp.
+    pub fn record_source_health(&self, character: &str, outcomes: &[SourceHealth]) -> Result<(), String> {
+        if !CHARACTERS.contains(&character) { return Err("unknown news character".into()); }
+        let mut db = self.db()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        for outcome in outcomes {
+            let key = clean(&outcome.source_key, 120);
+            let label = clean(&outcome.source_label, 100);
+            if key.is_empty() || label.is_empty() { continue; }
+            let status = match outcome.status.as_str() {
+                "success" | "empty" | "parse_error" | "fetch_error" => outcome.status.as_str(),
+                _ => "fetch_error",
+            };
+            let error = clean(&outcome.error_code, 80);
+            tx.execute(
+                "INSERT INTO news_source_health(character_id,source_key,source_label,status,last_attempt_at,last_success_at,item_count,duration_ms,error_code)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(character_id,source_key) DO UPDATE SET
+                    source_label=excluded.source_label, status=excluded.status,
+                    last_attempt_at=excluded.last_attempt_at,
+                    last_success_at=CASE WHEN excluded.status IN ('success','empty')
+                        THEN excluded.last_success_at ELSE news_source_health.last_success_at END,
+                    item_count=excluded.item_count, duration_ms=excluded.duration_ms,
+                    error_code=excluded.error_code",
+                params![character, key, label, status, outcome.last_attempt_at,
+                    if matches!(status, "success" | "empty") { outcome.last_attempt_at } else { 0.0 },
+                    outcome.item_count.min(i64::MAX as usize) as i64,
+                    outcome.duration_ms.min(i64::MAX as u64) as i64, error],
+            ).map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn source_health(&self, character: &str) -> Result<Vec<SourceHealth>, String> {
+        if !CHARACTERS.contains(&character) { return Err("unknown news character".into()); }
+        let db = self.db()?;
+        let mut statement = db.prepare(
+            "SELECT source_key,source_label,status,last_attempt_at,last_success_at,item_count,duration_ms,error_code
+             FROM news_source_health WHERE character_id=?1 ORDER BY source_key"
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![character], |row| Ok(SourceHealth {
+            source_key: row.get(0)?, source_label: row.get(1)?, status: row.get(2)?,
+            last_attempt_at: row.get(3)?, last_success_at: row.get(4)?,
+            item_count: row.get::<_, i64>(5)?.max(0) as usize,
+            duration_ms: row.get::<_, i64>(6)?.max(0) as u64, error_code: row.get(7)?,
+        })).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    /// Aggregates source state without treating an empty but successful feed as a failure.
+    pub fn character_health(&self, character: &str, now: f64, stale_after_secs: f64) -> Result<CharacterHealth, String> {
+        let sources = self.source_health(character)?;
+        let mut health = CharacterHealth { source_count: sources.len(), ..CharacterHealth::default() };
+        if sources.is_empty() { health.status = "unknown".into(); return Ok(health); }
+        health.last_attempt_at = sources.iter().map(|s| s.last_attempt_at).fold(0.0, f64::max);
+        health.oldest_last_success_at = sources.iter().filter(|s| s.last_success_at > 0.0)
+            .map(|s| s.last_success_at).fold(f64::INFINITY, f64::min);
+        if !health.oldest_last_success_at.is_finite() { health.oldest_last_success_at = 0.0; }
+        for source in &sources {
+            match source.status.as_str() {
+                "success" => health.healthy_sources += 1,
+                "empty" => health.empty_sources += 1,
+                _ => health.failed_sources += 1,
+            }
+            if source.last_success_at <= 0.0 || now - source.last_success_at > stale_after_secs {
+                health.stale_sources += 1;
+            }
+        }
+        health.status = if health.failed_sources == health.source_count { "degraded" }
+            else if health.stale_sources > 0 { "stale" }
+            else if health.healthy_sources == 0 && health.empty_sources == health.source_count { "empty" }
+            else if health.failed_sources > 0 { "degraded" }
+            else { "healthy" }.into();
+        Ok(health)
     }
 
     pub fn record_refresh(
