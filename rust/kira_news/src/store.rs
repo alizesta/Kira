@@ -95,6 +95,11 @@ pub struct NewItem {
     pub processed: bool,
     pub supporting_sources: Vec<SourceEvidence>,
     pub ranking: Option<RankBreakdown>,
+    pub confidence: String,
+    pub importance: String,
+    pub sentiment: String,
+    pub update_state: String,
+    pub corroboration_count: usize,
     /// True when this story was already reviewed but not published and new evidence arrived.
     pub is_update: bool,
 }
@@ -111,6 +116,14 @@ pub struct Post {
     pub first_seen_at: f64,
     pub expires_at: f64,
     pub region: String,
+    pub story_key: String,
+    pub confidence: String,
+    pub importance: String,
+    pub sentiment: String,
+    pub update_state: String,
+    pub corroboration_count: usize,
+    pub updated_at: f64,
+    pub sources: Vec<SourceEvidence>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -422,7 +435,24 @@ impl NewsStore {
             tx.execute("ALTER TABLE news_items ADD COLUMN story_key TEXT NOT NULL DEFAULT ''", [])
                 .map_err(|e| e.to_string())?;
         }
-        tx.pragma_update(None, "user_version", 2).map_err(|e| e.to_string())?;
+        for (column, declaration) in [
+            ("confidence", "TEXT NOT NULL DEFAULT ''"),
+            ("importance", "TEXT NOT NULL DEFAULT ''"),
+            ("sentiment", "TEXT NOT NULL DEFAULT ''"),
+            ("update_state", "TEXT NOT NULL DEFAULT 'new'"),
+            ("corroboration_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("updated_at", "REAL NOT NULL DEFAULT 0"),
+        ] {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('news_items') WHERE name=?1)",
+                params![column], |row| row.get(0)
+            ).map_err(|e| e.to_string())?;
+            if !exists {
+                tx.execute_batch(&format!("ALTER TABLE news_items ADD COLUMN {column} {declaration}"))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.pragma_update(None, "user_version", 3).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -567,6 +597,11 @@ impl NewsStore {
                 it.is_post as i64,
                 (it.is_post || it.processed) as i64,
                 it.supporting_sources.clone(),
+                clean(&it.confidence, 24),
+                clean(&it.importance, 16),
+                clean(&it.sentiment, 16),
+                clean(&it.update_state, 16),
+                it.corroboration_count.min(1000) as i64,
             ));
         }
         self.purge_expired(now)?;
@@ -577,8 +612,9 @@ impl NewsStore {
         let tx = db.transaction().map_err(|e| e.to_string())?;
         let sql = format!(
             "INSERT INTO news_items(character_id, category, title, summary, source, url, image_url, url_key,
-                published_at, first_seen_at, expires_at, region, is_post, processed, story_key)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9,?10,?11,?12,?13,?14)
+                published_at, first_seen_at, expires_at, region, is_post, processed, story_key,
+                confidence, importance, sentiment, update_state, corroboration_count, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?9)
              ON CONFLICT(character_id, url_key) DO UPDATE SET
                 category=CASE
                     WHEN news_items.is_post=1 AND excluded.is_post=0 THEN news_items.category
@@ -599,6 +635,12 @@ impl NewsStore {
                 expires_at=MIN(news_items.expires_at, excluded.expires_at),
                 region=excluded.region,
                 is_post=MAX(news_items.is_post, excluded.is_post),
+                confidence=CASE WHEN excluded.confidence!='' THEN excluded.confidence ELSE news_items.confidence END,
+                importance=CASE WHEN excluded.importance!='' THEN excluded.importance ELSE news_items.importance END,
+                sentiment=CASE WHEN excluded.sentiment!='' THEN excluded.sentiment ELSE news_items.sentiment END,
+                update_state=CASE WHEN excluded.update_state!='new' THEN excluded.update_state ELSE news_items.update_state END,
+                corroboration_count=MAX(news_items.corroboration_count,excluded.corroboration_count),
+                updated_at=CASE WHEN excluded.is_post=1 THEN excluded.updated_at ELSE news_items.updated_at END,
                 processed=CASE
                     WHEN news_items.is_post=0 AND excluded.is_post=0
                          AND (news_items.title != excluded.title OR news_items.summary != excluded.summary) THEN 0
@@ -673,9 +715,12 @@ impl NewsStore {
                             "UPDATE news_items SET category=?1,title=?2,summary=?3,source=?4,url=?5,
                                 image_url=CASE WHEN ?6!='' THEN ?6 ELSE image_url END,
                                 published_at=CASE WHEN ?7!='' THEN ?7 ELSE published_at END,
-                                expires_at=MIN(expires_at,?8),region=?9
-                             WHERE id=?10",
-                            params![r.0,r.1,visible_summary,r.3,r.4,r.5,r.6,r.7,clean(region,220),post_id],
+                                expires_at=MIN(expires_at,?8),region=?9,
+                                confidence=?10,importance=?11,sentiment=?12,update_state=?13,
+                                corroboration_count=?14,updated_at=?15
+                             WHERE id=?16",
+                            params![r.0,r.1,visible_summary,r.3,r.4,r.5,r.6,r.7,clean(region,220),
+                                r.11,r.12,r.13,revision_type,r.15,now,post_id],
                         ).map_err(|e| e.to_string())?;
                     }
                 }
@@ -684,7 +729,7 @@ impl NewsStore {
                     &sql,
                     params![
                         character,r.0,r.1,r.2,r.3,r.4,r.5,r.6,now,r.7,
-                        clean(region,220),r.8,r.9,story_key
+                        clean(region,220),r.8,r.9,story_key,r.11,r.12,r.13,r.14,r.15
                     ],
                 ).map_err(|e| e.to_string())?;
                 if r.8 == 1 {
