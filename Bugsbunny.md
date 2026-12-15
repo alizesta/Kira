@@ -1581,6 +1581,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - `run_with_deadline` با Cancel شدن درخواست فقط `worker_cancel=true` می‌کند، اما حلقه همچنان تا دریافت پاسخ یا پایان Deadline منتظر می‌ماند؛ مسیر فوری برای بازگشت Cancelled ندارد.
 - اگر Deadline برسد، تابع `None` برمی‌گرداند و JoinHandle Worker را نگه نمی‌دارد؛ Adapter غیرهمکار پس از Timeout به‌صورت Detached ادامه می‌دهد.
 - `RuntimeDiagnosticsAdapter::execute` نیز `cancel` را با نام `_cancel` نادیده می‌گیرد؛ بنابراین Health/File Read پس از Cancel یا Timeout می‌تواند ادامه پیدا کند.
+- `rust/kira_host/src/mcp_http.rs:226-255, 262-296` — `HttpTransport::take_response` بدنهٔ پاسخ را با `read_to_end` تا سقف ۳MB به‌صورت blocking می‌خواند؛ `request_inner` فقط قبل از درخواست و پس از پایان کامل Read، Cancel را بررسی می‌کند. در نتیجه Cancel در حین پاسخ HTTP تا پایان Read یا Timeout (حداکثر ۴۰ ثانیه) اثر نمی‌کند.
 
 **اثر**
 - لغو Tool ممکن است تا پایان Adapter یا کل Deadline تأخیر داشته باشد؛ چت در وضعیت Cancelled سریع به پایان نمی‌رسد.
