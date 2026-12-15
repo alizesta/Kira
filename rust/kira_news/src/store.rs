@@ -1061,17 +1061,32 @@ impl NewsStore {
                      NOT EXISTS (
                        SELECT 1 FROM news_items p WHERE p.character_id=n.character_id
                          AND p.story_key=n.story_key AND p.story_key!='' AND p.is_post=1)
-                     OR EXISTS (
-                       SELECT 1 FROM news_story_evidence fresh
-                       WHERE fresh.character_id=n.character_id AND fresh.story_key=n.story_key
-                         AND fresh.story_key!='' AND fresh.first_seen_at >= n.first_seen_at
-                         AND fresh.publisher_key!=''
-                         AND NOT EXISTS (
-                           SELECT 1 FROM news_story_evidence prior
-                           WHERE prior.character_id=fresh.character_id AND prior.story_key=fresh.story_key
-                             AND prior.publisher_key=fresh.publisher_key
-                             AND prior.first_seen_at < n.first_seen_at
-                         )
+                     OR (
+                       EXISTS (SELECT 1 FROM news_items reviewed
+                         WHERE reviewed.character_id=n.character_id AND reviewed.story_key=n.story_key
+                           AND reviewed.processed=1)
+                       AND EXISTS (
+                         SELECT 1 FROM news_story_evidence fresh
+                         WHERE fresh.character_id=n.character_id AND fresh.story_key=n.story_key
+                           AND fresh.story_key!='' AND fresh.publisher_key!=''
+                           AND fresh.first_seen_at > COALESCE(
+                             (SELECT NULLIF(state.updated_at,0) FROM news_story_state state
+                              WHERE state.character_id=n.character_id AND state.story_key=n.story_key),
+                             (SELECT MAX(prior_item.first_seen_at) FROM news_items prior_item
+                              WHERE prior_item.character_id=n.character_id AND prior_item.story_key=n.story_key
+                                AND prior_item.processed=1),0)
+                           AND NOT EXISTS (
+                             SELECT 1 FROM news_story_evidence prior
+                             WHERE prior.character_id=fresh.character_id AND prior.story_key=fresh.story_key
+                               AND prior.publisher_key=fresh.publisher_key
+                               AND prior.first_seen_at <= COALESCE(
+                                 (SELECT NULLIF(state.updated_at,0) FROM news_story_state state
+                                  WHERE state.character_id=n.character_id AND state.story_key=n.story_key),
+                                 (SELECT MAX(prior_item.first_seen_at) FROM news_items prior_item
+                                  WHERE prior_item.character_id=n.character_id AND prior_item.story_key=n.story_key
+                                    AND prior_item.processed=1),0)
+                           )
+                       )
                      )
                    )
                    AND n.id=(SELECT MIN(i.id) FROM news_items i
@@ -1098,9 +1113,9 @@ impl NewsStore {
         let mut items = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
         for item in &mut items {
             let (canonical, _) = canonical_url(&item.url);
-            let (story_key, item_first_seen): (String, f64) = db.query_row(
-                "SELECT story_key,first_seen_at FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
-                params![character, canonical], |row| Ok((row.get(0)?, row.get(1)?))
+            let story_key: String = db.query_row(
+                "SELECT story_key FROM news_items WHERE character_id=?1 AND url_key=?2 LIMIT 1",
+                params![character, canonical], |row| row.get(0)
             ).unwrap_or_default();
             if story_key.is_empty() { continue; }
             let reviewed = db.query_row(
@@ -1117,20 +1132,27 @@ impl NewsStore {
             })).map_err(|e| e.to_string())?;
             item.supporting_sources = sources.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
             if reviewed {
+                let update_baseline: f64 = db.query_row(
+                    "SELECT COALESCE(
+                        (SELECT NULLIF(updated_at,0) FROM news_story_state WHERE character_id=?1 AND story_key=?2),
+                        (SELECT MAX(first_seen_at) FROM news_items WHERE character_id=?1 AND story_key=?2 AND processed=1),
+                        0)",
+                    params![character,story_key], |row| row.get(0)
+                ).map_err(|e| e.to_string())?;
                 let fresh_source: Option<(String,String,String)> = db.query_row(
                     "SELECT fresh.canonical_url,fresh.source_label,fresh.published_at
                      FROM news_story_evidence fresh
                      WHERE fresh.character_id=?1 AND fresh.story_key=?2
-                       AND fresh.first_seen_at >= ?3 AND fresh.publisher_key!=''
+                       AND fresh.first_seen_at > ?3 AND fresh.publisher_key!=''
                        AND NOT EXISTS (
                          SELECT 1 FROM news_story_evidence prior
                          WHERE prior.character_id=fresh.character_id
                            AND prior.story_key=fresh.story_key
                            AND prior.publisher_key=fresh.publisher_key
-                           AND prior.first_seen_at < ?3
+                           AND prior.first_seen_at <= ?3
                        )
                      ORDER BY fresh.first_seen_at DESC,fresh.canonical_url LIMIT 1",
-                    params![character,story_key,item_first_seen],
+                    params![character,story_key,update_baseline],
                     |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))
                 ).optional().map_err(|e| e.to_string())?;
                 if let Some((url,label,published_at)) = fresh_source {
