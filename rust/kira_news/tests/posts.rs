@@ -16,12 +16,12 @@ fn src(url: &str, cat: &str, label: &str) -> NewItem {
 #[test]
 fn output_parsing_tolerates_fences_and_rejects_garbage() {
     let ok = parse_posts(
-        "```json\n{\"posts\":[{\"title\":\"a\",\"body\":\"b\",\"source_ids\":[0]}]}\n```",
+        "```json\n{\"posts\":[{\"title\":\"خبر کوتاه\",\"body\":\"این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند\",\"source_ids\":[0],\"confidence\":\"reported\",\"sentiment\":\"neutral\"}]}\n```",
     )
     .unwrap();
     assert_eq!(ok.len(), 1);
     assert_eq!(
-        parse_posts("[{\"title\":\"خبر کوتاه\",\"body\":\"متن خبر\",\"source_ids\":[0],\"confidence\":\"reported\",\"sentiment\":\"neutral\"}]")
+        parse_posts("[{\"title\":\"خبر کوتاه\",\"body\":\"این خبر جزئیات تازه‌ای را درباره موضوع گزارش می‌کند\",\"source_ids\":[0],\"confidence\":\"reported\",\"sentiment\":\"neutral\"}]")
             .unwrap()
             .len(),
         1
