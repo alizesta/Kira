@@ -366,7 +366,10 @@ pub fn collect_character_detailed_cancellable(
     }).collect();
     for worker in handles { let _ = worker.join(); }
     let mut report = out.lock().map(|value| value.clone()).unwrap_or_default();
-    if cancellation.is_cancelled() && !report.errors.iter().any(|error| error == "cancelled") {
+    if cancellation.is_cancelled() {
+        // Cancellation is not a source outage; do not persist it as a failed feed.
+        report.sources.retain(|source| source.status != "cancelled");
+        report.errors.retain(|error| error != "cancelled" && !error.ends_with(": cancelled"));
         report.errors.push("cancelled".to_owned());
     }
     if character == "ren" { report.items.retain(|item| !is_gaming_news(&item.title, &item.summary)); }
