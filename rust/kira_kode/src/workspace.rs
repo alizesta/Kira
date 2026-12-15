@@ -472,18 +472,18 @@ impl Workspace {
                     if out.len() >= MAX_SNAPSHOT_FILES {
                         return Err(WsError::TooLarge);
                     }
+                    // Keep the PathBuf alive while relative_file borrows from it.
+                    let entry_path = entry.path();
                     let rel = to_str(
-                        entry
-                            .path()
+                        entry_path
                             .strip_prefix(&self.root)
                             .unwrap_or(Path::new(&name)),
                     );
-                    let relative_file = entry
-                        .path()
+                    let relative_file = entry_path
                         .strip_prefix(&self.root)
                         .map_err(|_| WsError::Escape)?;
                     let _parent_guard = pin_parent_directories(&self.root, relative_file)?;
-                    let bytes = read_bounded_file(&entry.path(), MAX_FILE_BYTES)?;
+                    let bytes = read_bounded_file(&entry_path, MAX_FILE_BYTES)?;
                     let digest = Sha256::digest(bytes);
                     out.insert(rel, digest.iter().map(|b| format!("{b:02x}")).collect());
                 }
