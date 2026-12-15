@@ -28,9 +28,10 @@ fn freshness(published_at: &str, now: f64) -> u8 {
 }
 
 fn source_reliability(character: &str, category: &str, item: &NewItem) -> u8 {
-    if matches!(category, "gaming_rumor" | "gaming_community" | "gaming_social" | "crypto") {
+    if matches!(category, "gaming_rumor" | "gaming_community" | "gaming_social") {
         return 20;
     }
+    if category == "crypto" { return 45; }
     let labels: Vec<String> = if item.supporting_sources.is_empty() {
         vec![item.source_label.to_lowercase()]
     } else {
@@ -75,9 +76,10 @@ fn materiality(character: &str, item: &NewItem) -> u8 {
     else { 35 }
 }
 
-fn update_signal(item: &NewItem) -> u8 {
-    let publishers = corroboration(item);
-    if publishers >= 65 { 75 } else { 55 }
+fn update_signal(_item: &NewItem) -> u8 {
+    // OPT-056 adds an explicit revision lifecycle. Until then, do not infer an update
+    // merely from the presence of multiple publishers; keep this component neutral.
+    50
 }
 
 fn score(parts: &RankBreakdown) -> u8 {
@@ -151,7 +153,9 @@ mod tests {
         let now = 1_800_000_000.0;
         let old = rank_candidates("ren", vec![item("economy_markets","Market report","2026-12-01T10:00:00Z","Reuters")],now);
         let fresh = rank_candidates("ren", vec![item("economy_markets","Market report","2027-01-15T09:00:00Z","Reuters")],now);
+        let future = rank_candidates("ren", vec![item("economy_markets","Market report","2027-01-17T10:00:00Z","Reuters")],now);
         assert!(fresh[0].ranking.as_ref().unwrap().freshness > old[0].ranking.as_ref().unwrap().freshness);
+        assert_eq!(future[0].ranking.as_ref().unwrap().freshness, 10);
     }
 
     #[test]
