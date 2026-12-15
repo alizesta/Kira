@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: windows-installer-${{ github.ref }}
-  cancel-in-progress: true
+  # Let the active Windows verification finish; newer pushes replace only the pending run.
+  cancel-in-progress: false
 
 jobs:
   build-windows-installer:
