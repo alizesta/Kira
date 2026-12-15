@@ -69,9 +69,8 @@ fn pin_directory_chain(
     relative: &Path,
 ) -> Result<ParentDirectoryGuard, WsError> {
     let mut handles = Vec::new();
-    let root_handle = root_handle.ok_or_else(|| {
-        WsError::Io("workspace root handle is not pinned".to_owned())
-    })?;
+    let root_handle =
+        root_handle.ok_or_else(|| WsError::Io("workspace root handle is not pinned".to_owned()))?;
     handles.push(root_handle.try_clone().map_err(WsError::from)?);
     let mut current = root.to_path_buf();
     for component in relative.components() {
@@ -154,7 +153,11 @@ fn pin_parent_directories(
     root_handle: Option<&fs::File>,
     relative_file: &Path,
 ) -> Result<ParentDirectoryGuard, WsError> {
-    pin_directory_chain(root, root_handle, relative_file.parent().unwrap_or(Path::new("")))
+    pin_directory_chain(
+        root,
+        root_handle,
+        relative_file.parent().unwrap_or(Path::new("")),
+    )
 }
 
 #[cfg(windows)]
@@ -163,7 +166,9 @@ fn reject_windows_reparse_components(root: &Path, relative: &Path) -> Result<(),
 
     let mut current = root.to_path_buf();
     for component in relative.components() {
-        let Component::Normal(name) = component else { continue };
+        let Component::Normal(name) = component else {
+            continue;
+        };
         current.push(name);
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_attributes() & 0x0000_0400 != 0 => {
@@ -311,8 +316,7 @@ impl Workspace {
 
     pub fn read(&self, rel: &str, max_bytes: u64) -> Result<String, WsError> {
         let p = self.resolve(rel)?;
-        let _parent_guard =
-            pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
+        let _parent_guard = pin_parent_directories(&self.root, self.root_anchor(), Path::new(rel))?;
         // Validate again after pinning: a path swapped before the guard was acquired must
         // not silently become the object this operation reads.
         self.resolve(rel)?;
@@ -337,10 +341,8 @@ impl Workspace {
         let mut temp = None;
         for _ in 0..16 {
             let sequence = WORKSPACE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-            let candidate = parent.join(format!(
-                ".kira-write-{}-{sequence}.tmp",
-                std::process::id()
-            ));
+            let candidate =
+                parent.join(format!(".kira-write-{}-{sequence}.tmp", std::process::id()));
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             #[cfg(unix)]
@@ -354,7 +356,10 @@ impl Workspace {
                 options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
             }
             match options.open(&candidate) {
-                Ok(file) => { temp = Some((candidate, file)); break; }
+                Ok(file) => {
+                    temp = Some((candidate, file));
+                    break;
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(WsError::from(error)),
             }
@@ -362,7 +367,9 @@ impl Workspace {
         let (temporary_path, mut file) = temp.ok_or_else(|| {
             WsError::Io("could not allocate a unique workspace temporary file".into())
         })?;
-        let write_result = file.write_all(content.as_bytes()).and_then(|_| file.sync_all());
+        let write_result = file
+            .write_all(content.as_bytes())
+            .and_then(|_| file.sync_all());
         drop(file);
         if let Err(error) = write_result {
             let _ = fs::remove_file(&temporary_path);
@@ -569,7 +576,10 @@ mod workspace_boundary_tests {
         let root = tempfile::tempdir().expect("workspace root");
         let workspace = Workspace::open(root.path()).unwrap();
         assert_eq!(workspace.resolve("../outside.txt"), Err(WsError::Escape));
-        assert_eq!(workspace.resolve(root.path().join("outside.txt").to_str().unwrap()), Err(WsError::Escape));
+        assert_eq!(
+            workspace.resolve(root.path().join("outside.txt").to_str().unwrap()),
+            Err(WsError::Escape)
+        );
         assert_eq!(workspace.resolve(".env"), Err(WsError::Sensitive));
         assert_eq!(workspace.resolve(".git/config"), Err(WsError::Sensitive));
         assert_eq!(workspace.resolve(".git/hooks/pre-commit"), Err(WsError::Sensitive));
@@ -588,8 +598,12 @@ mod workspace_boundary_tests {
         std::fs::create_dir(&parent).expect("create parent");
 
         let workspace = Workspace::open(root.path()).expect("open workspace");
-        let guard = pin_directory_chain(workspace.root(), workspace.root_anchor(), Path::new("parent"))
-            .expect("pin parent chain");
+        let guard = pin_directory_chain(
+            workspace.root(),
+            workspace.root_anchor(),
+            Path::new("parent"),
+        )
+        .expect("pin parent chain");
         assert!(
             std::fs::rename(&parent, &moved).is_err(),
             "a pinned parent must not be renamed while an operation uses it"
@@ -657,12 +671,21 @@ mod workspace_boundary_tests {
             .arg(outside.path())
             .output()
             .expect("create junction command");
-        assert!(output.status.success(), "junction creation failed: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "junction creation failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
 
         let workspace = Workspace::open(root.path()).expect("open workspace");
-        assert_eq!(workspace.resolve("junction/secret.txt"), Err(WsError::Escape));
+        assert_eq!(
+            workspace.resolve("junction/secret.txt"),
+            Err(WsError::Escape)
+        );
         assert!(workspace.read("junction/secret.txt", 1024).is_err());
-        assert!(workspace.write("junction/created.txt", "must not escape").is_err());
+        assert!(workspace
+            .write("junction/created.txt", "must not escape")
+            .is_err());
         assert!(!outside.path().join("created.txt").exists());
     }
 
@@ -676,7 +699,9 @@ mod workspace_boundary_tests {
         symlink(outside.path(), root.path().join("escape")).expect("create symlink");
         let workspace = Workspace::open(root.path()).unwrap();
         assert_eq!(workspace.resolve("escape/secret.txt"), Err(WsError::Escape));
-        assert!(workspace.write("escape/created.txt", "must not escape").is_err());
+        assert!(workspace
+            .write("escape/created.txt", "must not escape")
+            .is_err());
         assert!(!outside.path().join("created.txt").exists());
     }
 
