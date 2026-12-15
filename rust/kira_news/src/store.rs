@@ -605,6 +605,13 @@ impl NewsStore {
 
     /// Raw (not yet turned into posts) items, newest first.
     pub fn unprocessed(&self, character: &str, limit: usize) -> Result<Vec<NewItem>, String> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64()).unwrap_or(0.0);
+        self.unprocessed_at(character, limit, now)
+    }
+
+    /// Deterministic clock-injected form used by ranking tests and integration fixtures.
+    pub fn unprocessed_at(&self, character: &str, limit: usize, now: f64) -> Result<Vec<NewItem>, String> {
         if !CHARACTERS.contains(&character) {
             return Ok(vec![]);
         }
@@ -625,7 +632,7 @@ impl NewsStore {
             )
             .map_err(|e| e.to_string())?;
         let rows = st
-            .query_map(params![character, limit.clamp(1, 50) as i64], |r| {
+            .query_map(params![character, MAX_ITEMS_PER_CHARACTER], |r| {
                 Ok(NewItem {
                     category: r.get(0)?,
                     title: r.get(1)?,
@@ -655,7 +662,9 @@ impl NewsStore {
             })).map_err(|e| e.to_string())?;
             item.supporting_sources = sources.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
         }
-        Ok(items)
+        let mut ranked = crate::ranking::rank_candidates(character, items, now);
+        ranked.truncate(limit.clamp(1, 50));
+        Ok(ranked)
     }
 
     pub fn mark_processed(&self, character: &str, urls: &[String]) -> Result<usize, String> {
