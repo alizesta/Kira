@@ -462,6 +462,41 @@ mod profile_provider_tests {
     }
 
     #[test]
+    fn profile_read_failure_uses_builtin_voice_and_reports_the_fallback() {
+        let directory = tempfile::tempdir().expect("temporary news data directory");
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        let service = NewsService::open(
+            directory.path(),
+            Guard::offline(),
+            Arc::new(RecordingGenerator { prompts: prompts.clone() }),
+            Arc::new(|| 1_800_000_000.0),
+        ).expect("open news service");
+
+        service.set_profile_style_provider(Arc::new(|_| {
+            Err("profile store unavailable".to_owned())
+        })).expect("install profile provider");
+
+        service.store().upsert_items(
+            "kira",
+            &[NewItem {
+                title: "Kira fixture story".to_owned(),
+                url: "https://kira.example.test/fallback".to_owned(),
+                category: "general".to_owned(),
+                source_label: "Fixture".to_owned(),
+                ..NewItem::default()
+            }],
+            "",
+            1_800_000_000.0,
+        ).expect("insert pending source");
+
+        let report = service.refresh_character("kira");
+        assert!(report.errors.iter().any(|error| error.contains("using built-in editorial guidance")));
+        let captured = prompts.lock().expect("read captured prompts");
+        assert_eq!(captured.len(), 1);
+        assert!(captured[0].1.contains("تو کیرا هستی"));
+    }
+
+    #[test]
     fn refresh_uses_only_the_requested_characters_profile() {
         let directory = tempfile::tempdir().expect("temporary news data directory");
         let prompts = Arc::new(Mutex::new(Vec::new()));
