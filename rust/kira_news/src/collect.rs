@@ -3,7 +3,7 @@ use crate::feed::{parse_feed_detailed, FeedItem};
 use crate::fetch::{fetch, Guard, MAX_FEED_FETCH_BYTES};
 use crate::sources::{for_character, is_health_text, Source};
 use crate::store::{NewItem, SourceEvidence, SourceHealth};
-use crate::identity::{publisher_key, same_story};
+use crate::identity::{compatible_categories, publisher_key, same_story};
 use crate::store::published_epoch;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -109,7 +109,9 @@ pub fn deduplicate_story_items(items: Vec<NewItem>) -> Vec<NewItem> {
                 published_at: item.published_at.clone(),
             });
         }
-        if let Some(existing) = grouped.iter_mut().find(|candidate| same_story(
+        if let Some(existing) = grouped.iter_mut().find(|candidate| compatible_categories(
+            &candidate.category, &item.category
+        ) && same_story(
             &candidate.title, &candidate.url, &candidate.published_at,
             &item.title, &item.url, &item.published_at,
         )) {
