@@ -1109,3 +1109,46 @@ mod ranked_pending_tests {
         assert!(pending[1].ranking.is_some());
     }
 }
+
+
+#[cfg(test)]
+mod reviewed_story_update_tests {
+    use super::{NewItem, NewsStore};
+
+    #[test]
+    fn newly_observed_evidence_for_a_previously_reviewed_story_gets_update_priority() {
+        let directory = tempfile::tempdir().expect("temporary news database");
+        let store = NewsStore::open(directory.path()).expect("open store");
+        let now = 1_800_000_000.0;
+        let first = NewItem {
+            category: "economy_markets".into(),
+            title: "Central bank announces a major interest rate decision".into(),
+            summary: "First publisher report".into(),
+            url: "https://reuters.example/rates".into(),
+            source_label: "Reuters".into(),
+            published_at: "2027-01-15T07:00:00Z".into(),
+            ..Default::default()
+        };
+        store.upsert_items("ren", &[first], "", now).unwrap();
+        let initial = store.unprocessed_at("ren", 8, now).unwrap();
+        assert_eq!(initial.len(), 1);
+        assert!(!initial[0].is_update);
+        store.mark_processed("ren", &[initial[0].url.clone()]).unwrap();
+
+        let followup = NewItem {
+            category: "economy_markets".into(),
+            title: "Central bank announces major interest rate decision".into(),
+            summary: "A second publisher has reported the decision".into(),
+            url: "https://bloomberg.example/rates".into(),
+            source_label: "Bloomberg".into(),
+            published_at: "2027-01-15T08:00:00Z".into(),
+            ..Default::default()
+        };
+        store.upsert_items("ren", &[followup], "", now + 60.0).unwrap();
+        let updated = store.unprocessed_at("ren", 8, now + 60.0).unwrap();
+        assert_eq!(updated.len(), 1);
+        assert!(updated[0].is_update);
+        assert_eq!(updated[0].ranking.as_ref().unwrap().update_status, 80);
+        assert_eq!(updated[0].supporting_sources.len(), 2);
+    }
+}
