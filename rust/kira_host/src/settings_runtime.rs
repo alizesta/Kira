@@ -18,6 +18,18 @@ const SETTINGS_BACKUP_RETENTION: usize = 10;
 
 /// Atomic JSON repository that retains the historical settings.json root shape. Its owner is the
 /// single Runtime service; callers must not construct parallel writers for the same path.
+fn version_of(value: &Value) -> Option<u64> {
+    match value.get("settings_version")? {
+        Value::Number(number) => number.as_u64(),
+        Value::String(text) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+fn document_version(bytes: &[u8]) -> Option<u64> {
+    serde_json::from_slice::<Value>(bytes).ok().as_ref().and_then(version_of)
+}
+
 fn prune_settings_backups(parent: &Path, prefix: &str) {
     let Ok(entries) = fs::read_dir(parent) else {
         return;
@@ -132,8 +144,11 @@ impl SettingsRepository for JsonFileSettingsRepository {
         fs::create_dir_all(parent).map_err(|_| SettingsError::Persistence)?;
 
         if let Some(bytes) = current_bytes.as_deref() {
+            // A schema-version change is a migration: its rollback copy uses a separate prefix and is
+            // never pruned by the rolling-backup retention.
+            let kind = if document_version(bytes) != version_of(settings) { "premigration" } else { "backup" };
             let backup = self.path.with_file_name(format!(
-                "{}.backup-{current_revision:016x}",
+                "{}.{kind}-{current_revision:016x}",
                 self.path.file_name().and_then(|name| name.to_str()).unwrap_or("settings.json")
             ));
             if !backup.exists() {
@@ -1141,4 +1156,33 @@ mod tests {
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
+    #[test]
+    fn premigration_backup_survives_rolling_retention_and_updates_stay_bounded() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-premigration-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let old = serde_json::json!({"settings_version": 11, "value": 0});
+        let mut revision = repository.commit(0, &old).expect("legacy document");
+        let migrated = serde_json::json!({"settings_version": 12, "value": 0});
+        let old_revision = revision;
+        revision = repository.commit(revision, &migrated).expect("migration commit");
+        for index in 1..=300 {
+            let next = serde_json::json!({"settings_version": 12, "value": index});
+            revision = repository.commit(revision, &next).expect("update commit");
+        }
+        let names: Vec<String> = fs::read_dir(&directory)
+            .expect("list")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        let rolling = names.iter().filter(|name| name.starts_with("settings.json.backup-")).count();
+        assert!(rolling <= SETTINGS_BACKUP_RETENTION, "retained {rolling} rolling backups");
+        let premigration = path.with_file_name(format!("settings.json.premigration-{old_revision:016x}"));
+        assert_eq!(fs::read(premigration).expect("premigration backup"), serde_json::to_vec_pretty(&old).expect("serialize"));
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
 }

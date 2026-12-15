@@ -696,6 +696,10 @@ where
         } else {
             write_path(&mut next, key, value.clone())?;
         }
+        if next == self.settings {
+            // Identical update: no commit, no file change, no event.
+            return Ok(SettingsWriteResult { key: key.into(), value, scope, apply_mode, revision: self.revision });
+        }
         self.persist(next)?;
         self.publish_change(key, character, apply_mode);
         Ok(SettingsWriteResult {
@@ -2889,6 +2893,27 @@ mod tests {
             service.get("network_policy", None).expect("unchanged policy"),
             Value::String("local_only".into())
         );
+    }
+
+    #[test]
+    fn setting_an_identical_value_is_a_noop() {
+        let log = Arc::new(ChangeLog::default());
+        let sink: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(MemoryRepository::default(), Some(sink));
+        let current = service.get("enabled", None).expect("current value");
+        let revision = service.revision();
+
+        let result = service.set("enabled", current.clone(), None).expect("identical set");
+
+        assert_eq!(result.value, current);
+        assert_eq!(result.revision, revision);
+        assert_eq!(service.revision(), revision);
+        assert!(log.0.lock().expect("event log").is_empty());
+
+        let changed = Value::Bool(!current.as_bool().expect("boolean setting"));
+        service.set("enabled", changed, None).expect("real change");
+        assert_ne!(service.revision(), revision);
+        assert_eq!(log.0.lock().expect("event log").len(), 1);
     }
 
     #[test]
