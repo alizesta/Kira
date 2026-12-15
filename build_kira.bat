@@ -3,8 +3,7 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 rem Builds the Rust/Tauri application. One shared target dir so the app finds its voice host.
 set "CARGO_TARGET_DIR=%~dp0rust\target"
-rem Keep release incremental artifacts across updates; never run cargo clean here.
-set "CARGO_INCREMENTAL=1"
+rem Reuse the shared Cargo target directory across updates; never run cargo clean here.
 
 where cargo >nul 2>nul
 if errorlevel 1 (
