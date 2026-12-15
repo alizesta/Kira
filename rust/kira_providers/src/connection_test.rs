@@ -2,13 +2,14 @@
 //! state, the HTTP status code and the provider name. It never carries the key, the URL, the
 //! Authorization header or any response body. Redirects are not followed, so a key cannot be
 //! forwarded to another host.
-use crate::credential::CredentialState;
+use crate::credential::{CredentialAvailability, ProviderValidation};
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionReport {
     pub provider: String,
-    pub state: CredentialState,
+    pub availability: Option<CredentialAvailability>,
+    pub validation: ProviderValidation,
     pub http_status: Option<u16>,
 }
 
@@ -33,23 +34,25 @@ pub fn probe(probe: &ConnectionProbe<'_>) -> ConnectionReport {
     if let Some((name, value)) = probe.auth_header {
         request = request.set(name, value);
     }
-    let (state, http_status) = match request.call() {
+    let (validation, http_status) = match request.call() {
         Ok(response) => (classify(response.status()), Some(response.status())),
         Err(ureq::Error::Status(code, _)) => (classify(code), Some(code)),
-        Err(ureq::Error::Transport(_)) => (CredentialState::ProviderUnreachable, None),
+        Err(ureq::Error::Transport(_)) => (ProviderValidation::Unreachable, None),
     };
     ConnectionReport {
         provider: probe.provider.to_owned(),
-        state,
+        availability: None,
+        validation,
         http_status,
     }
 }
 
-fn classify(status: u16) -> CredentialState {
+fn classify(status: u16) -> ProviderValidation {
     match status {
-        200..=299 | 429 => CredentialState::Configured,
-        401 | 403 => CredentialState::RejectedByProvider,
-        _ => CredentialState::ProviderUnreachable,
+        200..=299 => ProviderValidation::Accepted,
+        429 => ProviderValidation::RateLimited,
+        401 | 403 => ProviderValidation::RejectedByProvider,
+        _ => ProviderValidation::Unreachable,
     }
 }
 
@@ -101,7 +104,7 @@ mod tests {
     fn accepted_key_reports_configured_with_status_only() {
         let (url, server) = one_shot_server("HTTP/1.1 200 OK");
         let report = run(&url);
-        assert_eq!(report.state, CredentialState::Configured);
+        assert_eq!(report.validation, ProviderValidation::Accepted);
         assert_eq!(report.http_status, Some(200));
         assert!(server.join().unwrap().contains(SECRET), "key was sent in the request");
         assert!(!format!("{report:?}").contains(SECRET));
@@ -112,7 +115,7 @@ mod tests {
         for line in ["HTTP/1.1 401 Unauthorized", "HTTP/1.1 403 Forbidden"] {
             let (url, server) = one_shot_server(line);
             let report = run(&url);
-            assert_eq!(report.state, CredentialState::RejectedByProvider, "{line}");
+            assert_eq!(report.validation, ProviderValidation::RejectedByProvider, "{line}");
             server.join().unwrap();
         }
     }
@@ -120,7 +123,7 @@ mod tests {
     #[test]
     fn rate_limit_still_means_the_key_is_accepted() {
         let (url, server) = one_shot_server("HTTP/1.1 429 Too Many Requests");
-        assert_eq!(run(&url).state, CredentialState::Configured);
+        assert_eq!(run(&url).validation, ProviderValidation::RateLimited);
         server.join().unwrap();
     }
 
@@ -128,7 +131,7 @@ mod tests {
     fn server_error_is_unreachable_not_a_credential_failure() {
         let (url, server) = one_shot_server("HTTP/1.1 500 Internal Server Error");
         let report = run(&url);
-        assert_eq!(report.state, CredentialState::ProviderUnreachable);
+        assert_eq!(report.validation, ProviderValidation::Unreachable);
         assert_eq!(report.http_status, Some(500));
         server.join().unwrap();
     }
@@ -139,7 +142,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let report = run(&format!("http://127.0.0.1:{port}/models"));
-        assert_eq!(report.state, CredentialState::ProviderUnreachable);
+        assert_eq!(report.validation, ProviderValidation::Unreachable);
         assert_eq!(report.http_status, None);
     }
 
@@ -147,7 +150,7 @@ mod tests {
     fn redirects_are_not_followed_so_the_key_stays_on_one_host() {
         let (url, server) = one_shot_server("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/elsewhere");
         let report = run(&url);
-        assert_eq!(report.state, CredentialState::ProviderUnreachable);
+        assert_eq!(report.validation, ProviderValidation::Unreachable);
         assert_eq!(report.http_status, Some(302));
         server.join().unwrap();
     }

@@ -6,6 +6,7 @@ use crate::settings_runtime::{SettingsHandle};
 use kira_chat::route::{Kind, Route};
 use kira_chat::gateway::{ModelProvider, ModelRequest, RouteLimits};
 use kira_chat::retry::ProviderError;
+use kira_providers::credential::{CredentialAvailability, SecretLease};
 use kira_providers::gemini::{GeminiProvider, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use kira_ipc::dispatch::Dispatcher;
@@ -428,68 +429,26 @@ fn register_crud(
     )
 }
 
-/// Looks up a provider key; `Err` says why it is unavailable (SEC-001).
+/// One request-scoped lookup; availability is returned by the same fetch.
 pub(crate) type SecretLookup = Arc<
-    dyn Fn(&str) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState>
-        + Send
-        + Sync,
+    dyn Fn(&str) -> Result<SecretLease, CredentialAvailability> + Send + Sync,
 >;
 
-/// Google credentials are stored by the Settings owner; retain the environment
-/// variable as a backwards-compatible fallback for existing developer setups.
 struct GoogleKey {
     secret: SecretLookup,
 }
 
-impl GoogleKey {
-    fn resolve_with(
-        &self,
-        environment: impl Fn(&str) -> Option<String>,
-    ) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState> {
-        let stored_state = match (self.secret)("google") {
-            Ok(key) => {
-                let key = key.trimmed();
-                if !key.is_empty() {
-                    return Ok(key);
-                }
-                kira_providers::credential::CredentialState::NotConfigured
-            }
-            Err(state) => state,
-        };
-        if let Some(key) = environment("GEMINI_API_KEY")
-             .map(|key| kira_providers::credential::SecretString::new(key).trimmed())
-            .filter(|key| !key.is_empty())
-        {
-            return Ok(key);
-        }
-        Err(stored_state)
-    }
-
-    fn resolve(&self) -> Result<kira_providers::credential::SecretString, kira_providers::credential::CredentialState> {
-        self.resolve_with(|name| std::env::var(name).ok())
-    }
-
-    fn state_with(
-        &self,
-        environment: impl Fn(&str) -> Option<String>,
-    ) -> kira_providers::credential::CredentialState {
-        self.resolve_with(environment)
-            .err()
-            .unwrap_or(kira_providers::credential::CredentialState::Configured)
+impl KeySource for GoogleKey {
+    fn lease(&self) -> Result<SecretLease, CredentialAvailability> {
+        (self.secret)("google").and_then(non_empty_lease)
     }
 }
 
-impl KeySource for GoogleKey {
-    fn key(&self) -> Option<kira_providers::credential::SecretString> {
-        self.resolve().ok()
-    }
-
-    fn unavailable(&self) -> kira_providers::credential::CredentialState {
-        self.state_with(|name| std::env::var(name).ok())
-    }
-
-    fn provider_label(&self) -> Option<String> {
-        Some("Google".to_owned())
+fn non_empty_lease(lease: SecretLease) -> Result<SecretLease, CredentialAvailability> {
+    if lease.is_empty() {
+        Err(CredentialAvailability::NotConfigured)
+    } else {
+        Ok(lease)
     }
 }
 
@@ -508,19 +467,8 @@ struct ProviderKey {
 }
 
 impl KeySource for ProviderKey {
-    fn key(&self) -> Option<kira_providers::credential::SecretString> {
-        (self.secret)(&self.provider)
-            .ok()
-            .map(kira_providers::credential::SecretString::trimmed)
-            .filter(|key| !key.is_empty())
-    }
-
-    fn unavailable(&self) -> kira_providers::credential::CredentialState {
-        (self.secret)(&self.provider).err().unwrap_or(kira_providers::credential::CredentialState::NotConfigured)
-    }
-
-    fn provider_label(&self) -> Option<String> {
-        Some(self.provider.clone())
+    fn lease(&self) -> Result<SecretLease, CredentialAvailability> {
+        (self.secret)(&self.provider).and_then(non_empty_lease)
     }
 }
 
@@ -830,40 +778,34 @@ mod route_limits_tests {
     use std::fs;
 
     #[test]
-    fn google_environment_fallback_is_reported_as_configured() {
+    fn google_key_uses_one_lookup_and_has_no_environment_fallback() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
         let key = GoogleKey {
-            secret: Arc::new(|_| {
-                Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
+            secret: Arc::new(move |_| {
+                observed.fetch_add(1, Ordering::SeqCst);
+                Err(CredentialAvailability::NotConfigured)
             }),
         };
-        let environment = |name: &str| {
-            (name == "GEMINI_API_KEY").then(|| " env-fallback-key ".to_owned())
-        };
-        assert_eq!(
-            key.resolve_with(environment).map(|key| key.as_str().to_owned()),
-            Ok("env-fallback-key".to_owned())
-        );
-        assert_eq!(
-            key.state_with(environment),
-            kira_providers::credential::CredentialState::Configured
-        );
+        assert!(matches!(key.lease(), Err(CredentialAvailability::NotConfigured)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]
-    fn google_key_reports_the_secret_store_error_when_fallback_is_absent() {
-        let key = GoogleKey {
-            secret: Arc::new(|_| {
-                Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
+    fn custom_provider_key_uses_one_lookup() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        let key = ProviderKey {
+            provider: "custom-demo".to_owned(),
+            secret: Arc::new(move |_| {
+                observed.fetch_add(1, Ordering::SeqCst);
+                Err(CredentialAvailability::UnreadableForThisUser)
             }),
         };
-        assert!(matches!(
-            key.resolve_with(|_| None),
-            Err(kira_providers::credential::CredentialState::UnreadableForThisUser)
-        ));
-        assert_eq!(
-            key.state_with(|_| None),
-            kira_providers::credential::CredentialState::UnreadableForThisUser
-        );
+        assert!(matches!(key.lease(), Err(CredentialAvailability::UnreadableForThisUser)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     fn base_route() -> Route {
