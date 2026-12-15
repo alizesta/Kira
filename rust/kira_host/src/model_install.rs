@@ -8,10 +8,27 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 10;
+const DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS: u64 = 10;
+const DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS: u64 = 2;
+const DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS: u64 = 60;
 const DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS: u64 = 30;
 const DOWNLOAD_READ_TIMEOUT_MIN_SECS: u64 = 5;
 const DOWNLOAD_READ_TIMEOUT_MAX_SECS: u64 = 180;
+
+/// The connect timeout bounds DNS/TCP/TLS connection establishment per request.
+fn download_connect_timeout_secs(value: Option<&str>) -> u64 {
+    value
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS)
+        .clamp(DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS, DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS)
+}
+
+fn download_connect_timeout() -> Duration {
+    Duration::from_secs(download_connect_timeout_secs(
+        std::env::var("KIRA_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS").ok().as_deref(),
+    ))
+}
 
 /// The read timeout is an idle-read deadline, not a total download deadline.
 /// It is configurable for slow/remote model mirrors and bounded against infinite waits.
@@ -76,7 +93,7 @@ pub fn snapshot_dir(cache: &Path, repo: &str) -> PathBuf {
 fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
-        .timeout_connect(Duration::from_secs(DOWNLOAD_CONNECT_TIMEOUT_SECS))
+        .timeout_connect(download_connect_timeout())
         .timeout_read(download_read_timeout())
         .build();
     let mut current = url.to_owned();
@@ -215,6 +232,15 @@ impl Drop for ModelInstallExitGuard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn model_download_connect_timeout_is_configurable_and_bounded() {
+        assert_eq!(super::download_connect_timeout_secs(None), super::DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("15")), 15);
+        assert_eq!(super::download_connect_timeout_secs(Some("1")), super::DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("9999")), super::DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("invalid")), super::DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS);
+    }
+
     #[test]
     fn model_download_read_timeout_is_configurable_and_bounded() {
         assert_eq!(super::download_read_timeout_secs(None), super::DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS);
