@@ -528,6 +528,54 @@ mod tests {
     }
 
     #[test]
+    fn existing_vault_credential_is_never_overwritten_by_stale_legacy_value() {
+        let faults = Faults::default();
+        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
+        v.values
+            .lock()
+            .unwrap()
+            .insert(target.as_str().to_owned(), b"new-user-entered-value".to_vec());
+
+        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
+        assert_eq!(report.failed, 1, "conflicting legacy value remains for explicit recovery");
+        assert_eq!(
+            v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
+            Some(&b"new-user-entered-value"[..]),
+            "startup migration must not replace the current Credential Manager value"
+        );
+        assert_eq!(
+            legacy_field(&d.value, "tavily_api_key"),
+            Some("dpapi:AAAA"),
+            "conflicting legacy data must remain intact"
+        );
+        assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some(""));
+    }
+
+    #[test]
+    fn retiring_tombstone_resumes_delete_before_legacy_decryption() {
+        let faults = Faults::default();
+        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
+        v.values
+            .lock()
+            .unwrap()
+            .insert(target.as_str().to_owned(), b"vault-value-to-delete".to_vec());
+        let pending = with_journal(&d.value, "tavily", &target, EntryState::Retiring);
+        d.commit(pending).expect("persist delete tombstone");
+
+        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
+        assert_eq!(report.failed, 0);
+        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
+        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "migrated");
+        assert_eq!(
+            v.read(&target).unwrap_err(),
+            CredentialVaultError::NotFound,
+            "restart must finish the pending OS-vault deletion"
+        );
+    }
+
+    #[test]
     fn happy_path_migrates_and_retires_legacy_atomically() {
         let faults = Faults::default();
         let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
