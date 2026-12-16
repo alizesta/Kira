@@ -1,5 +1,7 @@
 # Kira Optimization Tracker
 
+> **اول [AGENTS.md](AGENTS.md) را بخوانید / Read [AGENTS.md](AGENTS.md) before anything else.**
+
 **Program:** Kira Optimization  
 **Active branch:** `new-main`  
 **Tracker owner:** Project owner  
