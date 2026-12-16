@@ -693,6 +693,7 @@ impl Host {
         cfg: HostConfig,
         crash_file: File,
         telemetry_file: File,
+        startup_error_file: Option<File>,
         max_file_bytes: u64,
     ) -> Result<(Self, Runtime), String> {
         let crash_sink = Arc::new(
@@ -711,7 +712,7 @@ impl Host {
                 return Err(error.to_string());
             }
         };
-        if let Err(error) = host.diagnostics_files.attach(crash_sink, telemetry_sink) {
+        if let Err(error) = host.diagnostics_files.attach(crash_sink, telemetry_sink, startup_error_file) {
             host.close();
             runtime.shutdown();
             return Err(error);
