@@ -569,6 +569,19 @@ impl SettingsReadSnapshot {
     pub fn generation(&self) -> u64 { self.generation }
     pub fn schema_version(&self) -> u32 { self.schema.version }
     pub fn catalog(&self) -> Vec<Value> { self.schema.catalog() }
+
+    /// Registered custom Provider IDs only; credential contents never leave this snapshot.
+    pub fn registered_provider_ids(&self) -> Vec<String> {
+        read_path(&self.settings, "providers")
+            .and_then(Value::as_object)
+            .map(|providers| {
+                providers.keys()
+                    .filter(|id| valid_provider_id(id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         self.schema.search(query, limit)
     }
