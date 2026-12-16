@@ -1627,6 +1627,26 @@ mod tests {
         runtime.shutdown();
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_request_lease_reuses_the_decrypted_allocation() {
+        let store = DpapiSecretStore;
+        let protected = store.protect(b"dpapi-lease-canary").expect("protect test credential");
+        let (original_allocation, lease) = store
+            .with_secret_material(&protected, |material| {
+                let allocation = material.expose_to_provider().as_ptr();
+                let lease = material.into_lease().expect("bounded request lease");
+                (allocation, lease)
+            })
+            .expect("read DPAPI material");
+        assert_eq!(lease.as_bytes(), b"dpapi-lease-canary");
+        assert_eq!(
+            lease.as_bytes().as_ptr(),
+            original_allocation,
+            "the production DPAPI adapter must transfer, not copy, plaintext"
+        );
+    }
+
     #[test]
     fn host_injects_fake_repository_and_vault_with_one_runtime_owner() {
         let state: Shared = Arc::new(Mutex::new(None));
