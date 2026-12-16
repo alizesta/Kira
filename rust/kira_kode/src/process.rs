@@ -7,7 +7,14 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+/// How long readers may take to reach EOF after the root process exits before descendants are
+/// considered to be holding inherited pipe handles.
+const READER_JOIN_GRACE: Duration = Duration::from_millis(250);
+/// Additional wait after terminating the process tree.
+const READER_AFTER_KILL_GRACE: Duration = Duration::from_millis(750);
 
 const ENV_ALLOW: [&str; 8] = [
     "PATH",
@@ -103,22 +110,139 @@ fn drain(
     })
 }
 
-fn kill_tree(child: &mut Child) -> Option<i32> {
-    #[cfg(unix)]
-    {
-        // SAFETY: killpg on the child's own group; the child was spawned as a group leader.
+#[cfg(windows)]
+struct ProcessJob(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl ProcessJob {
+    fn create() -> Option<Self> {
+        use std::mem::size_of;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return None;
+        }
+        let job = Self(handle);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let configured = unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                &mut limits as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *mut _,
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if configured == 0 {
+            unsafe { CloseHandle(handle) };
+            return None;
+        }
+        Some(job)
+    }
+
+    fn assign(&self, child: &Child) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as _) != 0 }
+    }
+
+    fn terminate(&self) {
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
         unsafe {
-            libc::killpg(child.id() as i32, libc::SIGKILL);
+            TerminateJobObject(self.0, 1);
         }
     }
-    #[cfg(windows)]
-    {
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .output();
+}
+
+#[cfg(windows)]
+impl Drop for ProcessJob {
+    fn drop(&mut self) {
+        // KILL_ON_JOB_CLOSE also cleans up any descendant that survived the root process.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
     }
-    let _ = child.kill();
-    child.wait().ok().and_then(|status| status.code())
+}
+
+struct ProcessTree {
+    #[cfg(windows)]
+    job: Option<ProcessJob>,
+    #[cfg(unix)]
+    root_pid: u32,
+}
+
+impl ProcessTree {
+    #[cfg(windows)]
+    fn attach(child: &Child) -> Self {
+        let job = ProcessJob::create().filter(|job| job.assign(child));
+        Self { job }
+    }
+
+    #[cfg(unix)]
+    fn attach(child: &Child) -> Self {
+        Self { root_pid: child.id() }
+    }
+
+    /// Terminates the root process and every descendant, returning the root exit code if known.
+    fn terminate(&self, child: &mut Child) -> Option<i32> {
+        #[cfg(unix)]
+        {
+            // SAFETY: killpg on the child's own group; the child was spawned as a group leader.
+            unsafe {
+                libc::killpg(self.root_pid as i32, libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        {
+            match &self.job {
+                Some(job) => job.terminate(),
+                None => {
+                    let _ = Command::new("taskkill")
+                        .args(["/T", "/F", "/PID", &child.id().to_string()])
+                        .output();
+                }
+            }
+        }
+        let _ = child.kill();
+        child.wait().ok().and_then(|status| status.code())
+    }
+
+    /// Terminates descendants that kept inherited pipes open after the root process already exited.
+    fn terminate_descendants(&self, child_id: u32) {
+        #[cfg(unix)]
+        {
+            let _ = child_id;
+            // SAFETY: the root was spawned as a process-group leader; its group id is its pid.
+            unsafe {
+                libc::killpg(self.root_pid as i32, libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        {
+            match &self.job {
+                Some(job) => job.terminate(),
+                None => {
+                    let _ = Command::new("taskkill")
+                        .args(["/T", "/F", "/PID", &child_id.to_string()])
+                        .output();
+                }
+            }
+        }
+    }
+}
+
+fn join_readers_with_deadline(readers: &[JoinHandle<()>], deadline: Instant) -> bool {
+    while Instant::now() < deadline {
+        if readers.iter().all(JoinHandle::is_finished) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    readers.iter().all(JoinHandle::is_finished)
 }
 
 pub fn run(
@@ -188,15 +312,18 @@ pub fn run_with_exit_observer(
             }
         }
     };
+    let root_pid = child.id();
+    let tree = ProcessTree::attach(&child);
     let ring = Arc::new(Mutex::new(Ring::default()));
     let mut readers = Vec::new();
     if let Some(o) = child.stdout.take() {
         match drain(o, ring.clone(), max_capture, Arc::clone(&observer), "kode_stdout_reader") {
             Ok(reader) => readers.push(reader),
             Err(error) => {
-                let code = kill_tree(&mut child);
+                let code = tree.terminate(&mut child);
                 report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
-                for reader in readers.drain(..) { let _ = reader.join(); }
+                join_readers_with_deadline(&readers, Instant::now() + READER_JOIN_GRACE);
+                for reader in readers.drain(..) { if reader.is_finished() { let _ = reader.join(); } }
                 return Output { exit: Exit::SpawnFailed(error.kind().to_string()), tail: String::new(), truncated: false };
             }
         }
@@ -205,9 +332,10 @@ pub fn run_with_exit_observer(
         match drain(e, ring.clone(), max_capture, Arc::clone(&observer), "kode_stderr_reader") {
             Ok(reader) => readers.push(reader),
             Err(error) => {
-                let code = kill_tree(&mut child);
+                let code = tree.terminate(&mut child);
                 report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
-                for reader in readers.drain(..) { let _ = reader.join(); }
+                join_readers_with_deadline(&readers, Instant::now() + READER_JOIN_GRACE);
+                for reader in readers.drain(..) { if reader.is_finished() { let _ = reader.join(); } }
                 return Output { exit: Exit::SpawnFailed(error.kind().to_string()), tail: String::new(), truncated: false };
             }
         }
@@ -221,26 +349,35 @@ pub fn run_with_exit_observer(
             }
             Ok(None) => {}
             Err(_) => {
-                let code = kill_tree(&mut child);
+                let code = tree.terminate(&mut child);
                 report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
                 break Exit::Code(-1);
             }
         }
         if cancel.load(Ordering::SeqCst) {
-            let code = kill_tree(&mut child);
+            let code = tree.terminate(&mut child);
             report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
             break Exit::Cancelled;
         }
         if start.elapsed() >= timeout {
-            let code = kill_tree(&mut child);
+            let code = tree.terminate(&mut child);
             report_exit(&observer, ProcessExitKind::ChildProcess, "kode_command", code);
             break Exit::Timeout;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    for r in readers {
-        let _ = r.join();
+    // Root exit does not imply pipe EOF: a background descendant may hold inherited stdout/stderr.
+    // Wait a bounded grace, then terminate the whole job/process group and drain the readers.
+    if !join_readers_with_deadline(&readers, Instant::now() + READER_JOIN_GRACE) {
+        tree.terminate_descendants(root_pid);
+        let _ = join_readers_with_deadline(&readers, Instant::now() + READER_AFTER_KILL_GRACE);
     }
+    for r in readers {
+        if r.is_finished() {
+            let _ = r.join();
+        }
+    }
+    drop(tree);
     let g = ring.lock().unwrap_or_else(|e| e.into_inner());
     let bytes: Vec<u8> = g.buf.iter().copied().collect();
     Output {
@@ -326,6 +463,42 @@ mod tests {
         }));
         // Reader threads exiting on normal EOF are lifecycle, not crash evidence.
         assert!(!records.iter().any(|record| record.0 == ProcessExitKind::NativeWorker));
+    }
+
+    #[test]
+    fn background_descendant_holding_inherited_pipes_does_not_block_runner() {
+        let directory = tempfile::tempdir().unwrap();
+        let (program, args) = if cfg!(windows) {
+            (
+                "cmd",
+                vec![
+                    "/C".to_owned(),
+                    "echo started & start /B ping -n 30 127.0.0.1".to_owned(),
+                ],
+            )
+        } else {
+            (
+                "sh",
+                vec!["-c".to_owned(), "echo started; (sleep 30) & exit 0".to_owned()],
+            )
+        };
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let output = run(
+            program,
+            &args,
+            directory.path(),
+            Duration::from_secs(10),
+            4096,
+            &cancel,
+        );
+        let elapsed = started.elapsed();
+        assert!(matches!(output.exit, Exit::Code(0)), "unexpected exit: {:?}, tail={}", output.exit, output.tail);
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "runner waited for the background descendant: {elapsed:?}"
+        );
+        assert!(output.tail.contains("started"), "tail={}", output.tail);
     }
 
     #[test]
