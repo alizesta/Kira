@@ -31,6 +31,10 @@ This directory is the documentation hub. The active project plan remains in the 
 
 ## Historical records
 
+- [Harness Verification and Runtime Audit Archive](HARNESS_VERIFICATION_ARCHIVE.md)
+- [Rust, Settings and Platform Migration Evidence](RUST_PLATFORM_MIGRATION_EVIDENCE.md)
+- [Change History and Migration Reference](CHANGE_MIGRATION_REFERENCE.md)
+
 Dated audits, acceptance reports, tracker archives, implementation handoffs and migration evidence are historical snapshots. They are not current implementation guarantees. Use the active root tracker for current work and the consolidated references above for maintained technical guidance.
 
 ## Documentation rules
