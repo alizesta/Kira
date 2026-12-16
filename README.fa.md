@@ -36,7 +36,7 @@ React/TypeScript → Tauri 2 → Rust Host → Rust Application Runtime → Crat
 - **Memory و Emotion:** ذخیره‌سازی دامنه‌ای و وضعیت شخصیت‌محور تایپ‌شده.
 - **Voice:** اجزای گفتار محلی در صورت نصب؛ Gemini Live یک Session جدا و متصل به Cloud است.
 - **News و AIWU:** جمع‌آوری منبع‌محور، تولید محتوای تحریریه‌ای، Provenance و نمایش شخصیت‌محور.
-- **Research:** دریافت محدود URL، استخراج شواهد، رتبه‌بندی، Provenance و Session قابل‌ادامه. دسترسی به Search Provider به Integration ثبت‌شده وابسته است.
+- **Research:** زیرساخت اختیاری Rust برای Safe Fetch، سیاست URL، استخراج محدود محتوا، رتبه‌بندی و Provenance است. طبق وضعیت Workspace، اتصال کامل Use Case به Host هنوز Gate جداگانه دارد؛ فعال بودن تجربهٔ کامل Research را بدون تأیید ترکر فرض نکنید.
 - **MCP:** سرورهای stdio یا Streamable HTTP؛ اجرای ابزارها از Capability Broker و مسیر تأیید مالک عبور می‌کند.
 - **Kira Code:** Workspace محدود، تأیید صریح و فرمان‌های اعتبارسنجی پشتیبانی‌شده.
 

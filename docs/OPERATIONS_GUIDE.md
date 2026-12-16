@@ -33,7 +33,7 @@ Local inference engines and model weights are separate installations. Check engi
 
 ## 5. Chat, research and attachments
 
-Quick web search and multi-source Research are different operations. Research should cite sources and expose uncertainty or disagreement; it is not a guarantee that every online claim is correct.
+Quick web search and multi-source Research are different operations. The Rust Research foundation is currently documented as an opt-in prototype pending production Host integration; do not assume a complete user-facing Research workflow is enabled. When available, reports must expose sources, uncertainty and disagreement.
 
 Use the attachment control or supported drag/drop/paste path. Respect file type and size limits. Do not attach credentials or unrelated private data. Image understanding requires an enabled, permitted vision route and explicit capture permission where applicable.
 

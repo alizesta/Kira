@@ -1,6 +1,6 @@
 # Web Research and Safe Fetch Reference
 
-This reference describes the current Rust research boundary. It does not claim that every historical Python web-search command or provider integration remains available.
+This reference describes the Rust research prototype boundary. The current workspace marks Safe Fetch/Research as opt-in and not yet integrated into a production Host use case. Do not advertise the complete user-facing Research workflow as enabled until the active tracker confirms that integration. It does not claim that historical Python web-search commands remain available.
 
 ## 1. Architecture and ownership
 

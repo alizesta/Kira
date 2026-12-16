@@ -36,7 +36,7 @@ See [Provider and Route Manager](docs/ROUTE_MANAGER_GUIDE.md), [Character and In
 - **Memory and Emotion:** domain-owned persistence and typed character-aware state.
 - **Voice:** local speech components when installed; Gemini Live is a separate cloud-connected session.
 - **News and AIWU:** source-aware collection, editorial generation, provenance and character-specific presentation.
-- **Research:** bounded URL fetching, evidence extraction, ranking, provenance and resumable session state. Search-provider availability depends on the registered integration.
+- **Research:** an opt-in Rust safe-fetch/research foundation with URL policy, bounded extraction, ranking and provenance. The workspace currently marks its production Host use-case integration as pending; do not assume the full user-facing Research workflow is enabled.
 - **MCP:** configured stdio or Streamable HTTP servers; tool calls pass through the shared Capability Broker and owner-approval path.
 - **Kira Code:** bounded project workspace, explicit approvals and supported validation commands.
 
