@@ -239,7 +239,7 @@ fn resolve_model<'a>(selected: Option<&'a str>, fallback: &'a str) -> Result<&'a
     }
 }
 
-fn resolve_voice(selected: Option<&str>, fallback: &str) -> &str {
+fn resolve_voice<'a>(selected: Option<&'a str>, fallback: &'a str) -> &'a str {
     selected.filter(|voice| GEMINI_TTS_VOICES.contains(voice)).unwrap_or_else(|| {
         if GEMINI_TTS_VOICES.contains(&fallback) { fallback } else { DEFAULT_CLOUD_VOICE }
     })
