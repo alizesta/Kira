@@ -793,18 +793,20 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let crash_path = directory.path().join("crash-evidence.jsonl");
     let telemetry_path = directory.path().join("telemetry.jsonl");
+    let startup_error_path = directory.path().join("startup-error.log");
     let open_sink = |path: &std::path::Path| {
         OpenOptions::new()
             .create_new(true)
             .read(true)
             .append(true)
             .open(path)
-            .expect("create exclusive JSONL sink")
+            .expect("create exclusive diagnostics sink")
     };
     let (host, mut runtime) = Host::start_with_file_sinks(
         HostConfig::new(directory.path().to_path_buf()),
         open_sink(&crash_path),
         open_sink(&telemetry_path),
+        Some(open_sink(&startup_error_path)),
         1024 * 1024,
     )
     .expect("start Host with both durable sinks");
