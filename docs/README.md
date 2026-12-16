@@ -20,16 +20,12 @@ This directory is the documentation hub. The active project plan remains in the 
 
 ## Maintained standalone references
 
-- [Character and Intelligence Reference](CHARACTER_INTELLIGENCE_REFERENCE.md) — character identity, profiles, model/provider configuration, decisions, initiative and evidence memory.
-
-These documents cover distinct subjects and remain separate:
-
-- [API Manager](API_MANAGER.md)
-- [Provider and Model Setup](ADD_PROVIDER_AND_MODEL.md)
-- [Character Model](CHARACTER.md), [Character Decision Engine](CHARACTER_DECISION_ENGINE.md), [Character Profiles](CHARACTER_PROFILES.md)
-- [Brain](BRAIN.md), [Initiative Engine](INITIATIVE_ENGINE.md), [Evidence Memory](MEMORY_EVIDENCE.md)
-- [Desktop Interaction](DESKTOP.md), [File Agent](FILE_AGENT.md), [MCP Agents](MCP_AGENTS.md)
-- [Route Manager](ROUTE_MANAGER_GUIDE.md), [Web Research](WEB_RESEARCH.md)
+- [Character and Intelligence Reference](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [Desktop Interaction](DESKTOP.md)
+- [File Agent](FILE_AGENT.md)
+- [MCP Agents](MCP_AGENTS.md)
+- [Route Manager](ROUTE_MANAGER_GUIDE.md)
+- [Web Research](WEB_RESEARCH.md)
 - [UI Inventory](UI_INVENTORY.md), [UI Visual Specification](UI_VISUAL_SPEC.md), [UI Performance Protocol](UI_PERFORMANCE_PROTOCOL.md)
 - [Shared Skills](SHARED_SKILLS.md), [Version Metadata](VERSION_METADATA.md), [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
 

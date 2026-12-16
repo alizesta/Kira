@@ -20,18 +20,11 @@
 
 ## مراجع مستقل و متمایز
 
-- [مرجع شخصیت و هوشمندی](CHARACTER_INTELLIGENCE_REFERENCE_FA.md) — هویت و پروفایل شخصیت‌ها، پیکربندی مدل، تصمیم‌گیری، ابتکار عمل و حافظهٔ مبتنی بر شواهد.
-
-این اسناد موضوعات جداگانه‌ای دارند و مستقل باقی می‌مانند:
-
-- [مدیر API](API_MANAGER.md)
-- [افزودن Provider و مدل](ADD_PROVIDER_AND_MODEL.md)
-- [مدل شخصیت](CHARACTER.md)، [موتور تصمیم شخصیت](CHARACTER_DECISION_ENGINE.md)، [پروفایل شخصیت‌ها](CHARACTER_PROFILES.md)
-- [Brain](BRAIN.md)، [موتور ابتکار عمل](INITIATIVE_ENGINE.md)، [حافظهٔ مبتنی بر شواهد](MEMORY_EVIDENCE.md)
-- [تعامل دسکتاپ](DESKTOP.md)، [File Agent](FILE_AGENT.md)، [MCP Agents](MCP_AGENTS.md)
-- [Route Manager](ROUTE_MANAGER_GUIDE.md)، [تحقیق وب](WEB_RESEARCH.md)
+- [مرجع شخصیت و هوشمندی](CHARACTER_INTELLIGENCE_REFERENCE_FA.md)
+- [تعامل دسکتاپ](DESKTOP_FA.md)، [File Agent](FILE_AGENT_FA.md)، [MCP Agents](MCP_AGENTS_FA.md)
+- [Route Manager](ROUTE_MANAGER_GUIDE_FA.md)، [تحقیق وب](WEB_RESEARCH_FA.md)
 - [فهرست UI](UI_INVENTORY.md)، [مشخصات بصری UI](UI_VISUAL_SPEC.md)، [پروتکل عملکرد UI](UI_PERFORMANCE_PROTOCOL.md)
-- [Shared Skills](SHARED_SKILLS.md)، [فرادادهٔ نسخه](VERSION_METADATA.md)، [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
+- [Shared Skills](SHARED_SKILLS.md)، [فرادادهٔ نسخه](VERSION_METADATA_FA.md)، [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
 
 ## سوابق تاریخی
 

@@ -12,7 +12,7 @@ The repository's primary documentation language is **English**. Persian translat
 2. The installer prepares Kira's application dependencies and local speech components. OCR Python packages are optional. The installer offers a consent-based Tesseract installation and separate consent before downloading Persian/English language data; declining leaves the rest of Vision available. Ollama is a separate optional stage: Setup Manager reports installation, service, connection, version, model-catalog, selected-model, and inference states independently. It detects an existing engine or asks before installing it, then confirms the exact model's registry size, free disk space, and hardware fit before downloading.
 3. A downloaded model is not automatically selected. Setup Manager asks separately before changing Kira's local chat route. Rerun `install.bat` to repair the installation. Kira now runs on Tauri + Rust; Python is only used for optional local voice.
 4. Start the application with **start_kira.bat**.
-5. To configure a cloud model, open the Route settings, choose **Add API**, and enter the provider's API key. Kira validates the key and discovers models through the provider API. See the [API Manager guide](docs/API_MANAGER.md) for the current provider workflow.
+5. To configure a cloud model, open the Route settings, choose **Add API**, and enter the provider's API key. Kira validates the key and discovers models through the provider API. See the [API Manager guide](docs/CHARACTER_INTELLIGENCE_REFERENCE.md) for the current provider workflow.
 
 The updater is **update_kira.bat**. It updates code and dependencies and runs the configured focused checks.
 
@@ -50,19 +50,19 @@ See [Web Research](docs/WEB_RESEARCH.md).
 - Supported text and document formats can be read; image understanding requires a compatible vision route.
 - The Tool System can inspect permitted information about the Windows computer and perform supported actions. Sensitive file operations require explicit confirmation; it is not an unrestricted shell.
 
-See [Tools and computer access](docs/TOOLS.md).
+See [Tools and computer access](docs/RUNTIME_REFERENCE.md).
 
 ### Voice
 
 Kira supports a Gemini Live conversation path and local speech components. Local speech recognition uses the configured offline ASR engine with its supported fallback; local speech generation uses Piper. The local path does not send microphone audio to cloud speech services. Cloud Live interaction is a separate, explicitly configured mode.
 
-See [Local Voice](docs/LOCAL_VOICE.md), [Voice Routing](docs/VOICE_ROUTE.md), and [Gemini Live](docs/GEMINI_LIVE.md).
+See [Local Voice](docs/RUNTIME_REFERENCE.md), [Voice Routing](docs/RUNTIME_REFERENCE.md), and [Gemini Live](docs/RUNTIME_REFERENCE.md).
 
 ### Eye Mode
 
 Eye Mode is an explicit opt-in desktop perception feature. It samples the selected monitor, applies foreground-window and privacy checks, and maintains a bounded text context. It is not a high-frame-rate screen recorder. Raw frames are not retained as ordinary application history.
 
-See [Live Desktop Vision](docs/LIVE_DESKTOP_VISION.md).
+See [Live Desktop Vision](docs/RUNTIME_REFERENCE.md).
 
 ### Kira Code
 
@@ -74,17 +74,17 @@ The first-run interface language is **English**. To use Persian, open the Genera
 
 This preference affects the application interface only. Speech-recognition language, spoken voice, model language, and the language of conversation content are separate settings or model behaviors. A previously saved Persian preference is preserved when the application is updated.
 
-See [Language Settings](docs/LANGUAGE_SETTINGS.md) for the implementation and persistence contract.
+See [Language Settings](docs/OPERATIONS_GUIDE.md) for the implementation and persistence contract.
 
 ## Documentation
 
 - [Documentation index](docs/README.md)
-- [User Guide](docs/USER_GUIDE.md)
-- [Language Settings](docs/LANGUAGE_SETTINGS.md)
+- [User Guide](docs/OPERATIONS_GUIDE.md)
+- [Language Settings](docs/OPERATIONS_GUIDE.md)
 - [Architecture entry point](ARCHITECTURE.md)
-- [Architecture Master](docs/ARCHITECTURE_MASTER.md)
-- [Module Ownership](docs/MODULE_OWNERSHIP.md)
-- [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md)
+- [Architecture Master](docs/ARCHITECTURE_REFERENCE.md)
+- [Module Ownership](docs/PLATFORM_ARCHITECTURE_REFERENCE.md)
+- [Architecture Roadmap](docs/ARCHITECTURE_REFERENCE.md)
 
 Feature-specific English sources and Persian translations are paired in the documentation index. The index also identifies legacy English-only engineering references whose Persian translations remain outstanding.
 
