@@ -1037,14 +1037,13 @@ impl ChatService {
             }
         }
         let flag = job.token.flag();
-        let tool_context = ToolContext {
-            character: character.into(),
-            session: session.into(),
-            run_id: rid.clone(),
-            user_text: user_text.clone(),
-            cancel: Arc::clone(&flag),
-            observation_cache: Arc::new(Mutex::new(HashMap::new())),
-        };
+        let tool_context = ToolContext::new(
+            character.into(),
+            session.into(),
+            rid.clone(),
+            user_text.clone(),
+            Arc::clone(&flag),
+        );
         let tool_factory = lock(&self.tools).clone();
         let mut system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
             (Some(config), Some(decision)) => {
