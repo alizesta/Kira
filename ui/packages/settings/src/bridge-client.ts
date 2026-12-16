@@ -1,4 +1,5 @@
 import type { SettingsClient, SettingSpec, SettingsWriteResult } from "./index";
+import { normalizeSettingsSnapshot } from "./settings-snapshot.js";
 
 export type SettingsBridgeCommand =
   | "settings.catalog"
@@ -68,20 +69,7 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
   ): Promise<T> => unwrap<T>(await invoke(command, payload, characterId));
   const getSnapshot = async (keys: string[], characterId?: string) => {
     const response = await call<unknown>("settings.get", { keys }, characterId);
-    if (!response || typeof response !== "object" || Array.isArray(response)) {
-      return { values: {}, revision: 0, generation: 0 };
-    }
-    const snapshot = response as Record<string, unknown>;
-    const values = snapshot.values && typeof snapshot.values === "object" && !Array.isArray(snapshot.values)
-      ? snapshot.values as Record<string, unknown>
-      : snapshot as Record<string, unknown>;
-    const revision = Number.isSafeInteger(snapshot.revision) && Number(snapshot.revision) >= 0
-      ? Number(snapshot.revision)
-      : 0;
-    const generation = Number.isSafeInteger(snapshot.generation) && Number(snapshot.generation) >= 0
-      ? Number(snapshot.generation)
-      : 0;
-    return { values, revision, generation };
+    return normalizeSettingsSnapshot(response);
   };
 
   return {
