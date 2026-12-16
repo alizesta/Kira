@@ -23,7 +23,7 @@ See:
 ## Migration history
 
 - [KRP-010–029 migration summary](docs/MIGRATION_HISTORY_KRP_010_029.md)
-- [Voice architecture](VOICE_ARCHITECTURE_REFERENCE.md)
+- [Voice and runtime architecture](../docs/RUNTIME_REFERENCE.md)
 - [Current task specification](docs/TASKS_SPEC.md)
 - [Stage acceptance records](docs/STAGE4_ACCEPTANCE.md) · [Stage 5](docs/STAGE5_ACCEPTANCE.md)
 
