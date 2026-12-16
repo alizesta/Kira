@@ -1,6 +1,8 @@
 // Messages for the result of `providers.test_connection`. The Core returns only a state code and an
 // HTTP status; the UI never sees the key, the URL or any provider response body.
 const STATES = ["configured", "not_configured", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"];
+const AVAILABILITY = ["available", "not_configured", "unreadable_for_this_user", "vault_unavailable"];
+const VALIDATION = ["unknown", "accepted", "rate_limited", "rejected_by_provider", "unreachable"];
 
 const EN = {
   configured: (name) => `${name} accepted the saved key.`,
@@ -26,6 +28,49 @@ export function isKnownState(state) {
   return STATES.includes(state);
 }
 
+export function needsCredentialReentry(availability) {
+  return availability === "unreadable_for_this_user";
+}
+
+export function credentialAvailabilityMessage(availability, label, fa) {
+  const name = String(label || "").trim() || (fa ? "این Provider" : "this provider");
+  const messages = fa ? {
+    available: `کلید ${name} از مخزن امن محلی قابل خواندن است.`,
+    not_configured: `برای ${name} کلیدی در مخزن امن ثبت نشده است.`,
+    unreadable_for_this_user: `کلید ${name} با این کاربر ویندوز قابل خواندن نیست.`,
+    vault_unavailable: `مخزن امن اعتبارنامه برای ${name} در دسترس نیست.`
+  } : {
+    available: `The ${name} key is readable from the local secure store.`,
+    not_configured: `No credential is configured for ${name} in the local secure store.`,
+    unreadable_for_this_user: `The ${name} credential is unreadable for this Windows user.`,
+    vault_unavailable: `The local secure credential store for ${name} is unavailable.`
+  };
+  return AVAILABILITY.includes(availability)
+    ? messages[availability]
+    : (fa ? "وضعیت مخزن امن مشخص نیست." : "Local credential-store state is unknown.");
+}
+
+export function providerValidationMessage(validation, label, httpStatus, fa) {
+  const name = String(label || "").trim() || (fa ? "این Provider" : "this provider");
+  const status = Number.isInteger(httpStatus) ? ` (HTTP ${httpStatus})` : "";
+  const messages = fa ? {
+    unknown: `اعتبارسنجی ${name} انجام نشد.`,
+    accepted: `اتصال ${name} تأیید شد.`,
+    rate_limited: `اتصال ${name} برقرار است، اما Provider محدودیت نرخ اعمال کرده است.`,
+    rejected_by_provider: `Provider کلید یا درخواست ${name} را رد کرد.${status}`,
+    unreachable: `Provider ${name} در دسترس نیست.${status}`
+  } : {
+    unknown: `${name} has not been validated.`,
+    accepted: `${name} connection was accepted.`,
+    rate_limited: `${name} is reachable, but the provider rate-limited the request.`,
+    rejected_by_provider: `${name} rejected the credential or request.${status}`,
+    unreachable: `${name} could not be reached.${status}`
+  };
+  return VALIDATION.includes(validation)
+    ? messages[validation]
+    : (fa ? "وضعیت اعتبارسنجی Provider مشخص نیست." : "Provider validation state is unknown.");
+}
+
 /** One short line for the provider card. Unknown or malformed replies never claim success. */
 export function connectionTestMessage(reply, label, fa) {
   const name = String(label || "").trim() || (fa ? "این Provider" : "this provider");
@@ -39,5 +84,9 @@ export function connectionTestMessage(reply, label, fa) {
 }
 
 export function connectionTestSucceeded(reply) {
-  return Boolean(reply) && typeof reply === "object" && reply.state === "configured";
+  if (!reply || typeof reply !== "object") return false;
+  if (VALIDATION.includes(reply.validation)) {
+    return reply.validation === "accepted" || reply.validation === "rate_limited";
+  }
+  return reply.state === "configured";
 }
