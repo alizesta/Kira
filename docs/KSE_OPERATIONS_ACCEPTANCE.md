@@ -209,40 +209,7 @@ Windows ACL / process behavior; antivirus interaction; shutdown completeness; wh
 
 ---
 
-# Source: `docs/KSE_BASELINE_METRICS.md`
 
-# KSE-09.1 — Baseline Metrics & Benchmark Specification
-
-Implementation: `kira/kse/benchmark.py`. Reports are content-addressed, write-once JSON.
-
-| Metric | Unit | Min samples | Method |
-|---|---|---|---|
-| startup_time | ms | 5 | launch to ready; COLD = first launch after reboot |
-| idle_cpu | percent | 30 | 1 s interval, after 60 s idle |
-| idle_ram | MiB | 30 | working set of Kira processes, after 60 s idle |
-| task_latency | ms | 10 | same fixed task, request to completion |
-| retrieval_latency | ms | 10 | same fixed query set |
-| model_routing_latency | ms | 10 | request to provider selection, excluding model time |
-| ui_response_latency | ms | 10 | input to visible response |
-
-Each measured sample set records median (P50), P95 and P99. Missing or short samples are `UNAVAILABLE`. Compare only reports with the same origin, environment and temperature. No automatic collectors are wired in and no baseline has been recorded yet; owner hardware numbers must come from the owner's PC.
-
-
----
-
-# Source: `docs/KSE_BOTTLENECKS.md`
-
-# KSE-09.2 — Bottleneck Diagnosis & Optimization Proposals
-
-Implementation: `kira/kse/bottleneck.py`.
-
-- A bottleneck is a `MEASURED` metric whose p95 exceeds an owner-supplied budget. No default budgets exist.
-- A proposal requires scope, profile evidence hash, expected p95, regression risk, measurement method and rollback.
-- One proposal is selected at a time (worst ratio). Nothing is applied; before/after gating is KSE-09.3.
-- No real bottleneck has been demonstrated, so no optimization candidate is proposed.
-
-
----
 
 # Source: `docs/KSE_CAPABILITY_GAP.md`
 
