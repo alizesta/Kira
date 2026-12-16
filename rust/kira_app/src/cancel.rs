@@ -23,11 +23,20 @@ impl CancelToken {
     }
 
     pub fn child(&self) -> Self {
+        self.child_with_hook(|| {})
+    }
+
+    /// Atomically links a child while checking the parent's cancel flag under the same lock.
+    /// `cancel()` sets the flag before snapshotting `children`, so a racing `child()` either
+    /// lands in the snapshot or observes the flag here; it can never escape cancellation.
+    fn child_with_hook(&self, hook: impl FnOnce()) -> Self {
         let c = Self::new();
+        let mut children = lock(&self.children);
+        hook();
         if self.is_cancelled() {
             c.cancel();
         }
-        lock(&self.children).push(c.clone());
+        children.push(c.clone());
         c
     }
 
@@ -278,6 +287,47 @@ mod tests {
         let c = root.child();
         c.cancel();
         assert!(!root.is_cancelled());
+    }
+
+    #[test]
+    fn cancel_racing_child_registration_cancels_the_child() {
+        use std::sync::{Arc, Barrier};
+
+        // Deterministic interleaving: the child holds the parent's children lock after building
+        // itself but before checking the flag, while cancel() sets the flag and waits for the lock.
+        let root = CancelToken::new();
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let entered_child = Arc::clone(&entered);
+        let release_child = Arc::clone(&release);
+        let child_root = root.clone();
+        let handle = std::thread::spawn(move || {
+            child_root.child_with_hook(|| {
+                entered_child.wait();
+                release_child.wait();
+            })
+        });
+        entered.wait();
+        let cancel_root = root.clone();
+        let cancel_handle = std::thread::spawn(move || cancel_root.cancel());
+        // Wait until cancel() has set the flag; it is now blocked on the children mutex the
+        // child still owns. Releasing the child then tests the exact race window deterministically.
+        while !root.is_cancelled() {
+            std::thread::yield_now();
+        }
+        release.wait();
+        let child = handle.join().unwrap();
+        cancel_handle.join().unwrap();
+        assert!(root.is_cancelled());
+        assert!(child.is_cancelled(), "a child registered during cancel() must be cancelled");
+    }
+
+    #[test]
+    fn cancel_before_child_registration_is_seen_by_child() {
+        let root = CancelToken::new();
+        root.cancel();
+        let child = root.child();
+        assert!(child.is_cancelled());
     }
 
     #[test]
