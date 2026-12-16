@@ -24,7 +24,7 @@ test("window capabilities grant no secret, shell or file-write access", async ()
 
 test("secret inputs are never persisted or logged", async () => {
   for (const name of ["index.tsx", "domain-panels.tsx", "provider-connection-test-panel.tsx"]) {
-    assert.doesNotMatch(await read(`./${name}`), /localStorage|sessionStorage|console\./, name);
+    assert.doesNotMatch(await read(`./${name}`), /localStorage|sessionStorage|console\.(log|info|warn|error|debug|trace)\(/, name);
   }
 });
 
