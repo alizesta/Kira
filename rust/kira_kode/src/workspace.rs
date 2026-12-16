@@ -61,6 +61,7 @@ fn open_directory_for_identity(path: &Path) -> Result<fs::File, WsError> {
     Ok(handle)
 }
 
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct WindowsFileTime {
@@ -68,6 +69,7 @@ struct WindowsFileTime {
     high: u32,
 }
 
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct ByHandleFileInformation {
