@@ -156,6 +156,11 @@ impl Orchestrator {
         route
     }
 
+    /// Return the immutable route selected for a frame while its reservation is retained.
+    pub fn route_for(&self, frame_id: &str) -> Option<&Route> {
+        self.decisions.get(frame_id)
+    }
+
     fn release(&mut self, frame_id: &str) {
         self.in_flight.remove(frame_id);
         if let Some((s, t)) = self.reserved.remove(frame_id) {
@@ -177,8 +182,10 @@ impl Orchestrator {
         if job.payload.is_empty() || job.payload.len() > MAX_PAYLOAD_BYTES {
             return false;
         }
-        if self.decisions.get(&c.frame_id) != Some(&Route::Analysis)
-            || !self.reserved.contains_key(&c.frame_id)
+        if !matches!(
+            self.decisions.get(&c.frame_id),
+            Some(Route::Analysis | Route::Live)
+        ) || !self.reserved.contains_key(&c.frame_id)
             || self.in_flight.contains(&c.frame_id)
             || self
                 .pending
