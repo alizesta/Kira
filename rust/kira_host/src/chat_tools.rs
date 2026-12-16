@@ -38,8 +38,35 @@ pub struct ToolContext {
     pub run_id: String,
     pub user_text: String,
     pub cancel: Arc<AtomicBool>,
+    /// Intent is resolved exactly once when the per-turn context is created.
+    observation_plan: Option<Arc<ObservationPlan>>,
     /// Per-turn cache shared by preflight and subsequent model tool calls.
     pub observation_cache: ObservationCache,
+}
+
+impl ToolContext {
+    pub fn new(
+        character: String,
+        session: String,
+        run_id: String,
+        user_text: String,
+        cancel: Arc<AtomicBool>,
+    ) -> Self {
+        let observation_plan = ObservationPlan::resolve(&user_text).map(Arc::new);
+        Self {
+            character,
+            session,
+            run_id,
+            user_text,
+            cancel,
+            observation_plan,
+            observation_cache: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    fn observation_plan(&self) -> Option<&ObservationPlan> {
+        self.observation_plan.as_deref()
+    }
 }
 
 fn observation_cache_key(call: &ToolCall) -> String {
@@ -795,17 +822,15 @@ impl ToolFactory for RuntimeDiagnosticsTools {
     }
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
-        if !Self::guidance_requested(&ctx.user_text) {
-            return None;
-        }
-        Some(
-            "KIRA SELF-OBSERVATION RULE: When the user asks about Kira's own logs, errors, crashes, health, latency, or tool/access capabilities, inspect the relevant runtime tools before answering. For a capability/access question call kira_runtime_capabilities. For app log/error questions call kira_console_logs and kira_telemetry_logs; call kira_crash_evidence for crash or worker-exit questions; call kira_diagnostics_health for current component health. Use any verified read-only preflight observations already supplied in the context; do not repeat the same read unless fresh evidence is needed. Do not claim that Kira has no access until the relevant tools have been attempted. Base claims only on their returned records. These tools cover Kira's own local application diagnostics only; they do not read Windows Event Viewer, provider-server logs, or arbitrary machine files. If a source reports unavailable, name that exact limitation instead of making a blanket access claim."
-                .to_owned(),
-        )
+        let plan = ctx.observation_plan()?;
+        let sources = plan.sources.iter().map(|source| source.name()).collect::<Vec<_>>().join(", ");
+        Some(format!(
+            "KIRA SELF-OBSERVATION RULE: This turn's single intent plan selected only these sources: {sources}. Use the structured preflight evidence envelopes as the source of truth. Do not invoke an unlisted diagnostic source or repeat a cached read with identical arguments. A different/narrower argument set may be used only when the user explicitly needs fresher or more specific evidence. Distinguish available, partial, unavailable, permission_denied, cancelled, timed_out and failed outcomes. Preserve successful source results when another source fails. Never infer that an unread source is empty. These tools cover only Kira's running process and its configured local diagnostics; they do not read Windows Event Viewer, provider-server internals, or arbitrary machine files."
+        ))
     }
 
     fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
-        let plan = ObservationPlan::resolve(&ctx.user_text)?;
+        let plan = ctx.observation_plan()?;
         let port = self.open(ctx.clone(), Arc::new(|_| false))?;
         let mut observations = Vec::with_capacity(plan.sources.len());
         let mut cached_results = Vec::with_capacity(plan.sources.len());
