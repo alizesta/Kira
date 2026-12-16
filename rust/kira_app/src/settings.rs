@@ -1135,15 +1135,21 @@ where
             repository: &'a mut R,
             settings: &'a mut Value,
             revision: &'a mut u64,
+            generation: &'a mut u64,
         }
         impl<R: SettingsRepository> crate::secret_migration::MigrationDocument for Doc<'_, R> {
             fn document(&self) -> &Value {
                 self.settings
             }
-            fn commit(&mut self, next: Value) -> Result<(), SettingsError> {
+            fn commit(&mut self, mut next: Value) -> Result<(), SettingsError> {
+                let generation = self.generation
+                    .checked_add(1)
+                    .ok_or(SettingsError::Persistence)?;
+                set_generation(&mut next, generation);
                 let revision = self.repository.commit(*self.revision, &next)?;
                 *self.settings = next;
                 *self.revision = revision;
+                *self.generation = generation;
                 Ok(())
             }
         }
@@ -1152,6 +1158,7 @@ where
             repository: &mut self.repository,
             settings: &mut self.settings,
             revision: &mut self.revision,
+            generation: &mut self.generation,
         };
         crate::secret_migration::run_migration(&mut doc, &reader, vault, policy)
             .map_err(|_| SettingsError::Persistence)
