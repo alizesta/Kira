@@ -268,7 +268,11 @@ mod response_tracker_tests {
         assert!(matches!(tracker.chunk("req-1", "session-1", "hel"), Some(Frame::Chunk { .. })));
         assert_eq!(
             tracker.finish("req-1", "session-1", Status::Completed, "hello"),
-            Some(Frame::Final { content: "hello".into(), status: Status::Completed })
+            Some(Frame::Final {
+                content: "hello".into(),
+                status: Status::Completed,
+                truncated: false
+            })
         );
         assert_eq!(tracker.finish("req-1", "session-1", Status::Cancelled, ""), None);
         assert_eq!(tracker.chunk("req-1", "session-1", "late"), None);
@@ -292,6 +296,7 @@ mod response_tracker_tests {
     fn streamed_buffer_is_capped_but_chunks_keep_flowing() {
         let mut tracker = ResponseTracker::default();
         assert!(tracker.begin("req-1", "session-1"));
+        // Each event is capped per chunk; the response buffer is capped separately.
         let big = "x".repeat(super::MAX_STREAMED_RESPONSE_BYTES);
         assert_eq!(
             tracker.chunk("req-1", "session-1", &big),
@@ -301,12 +306,23 @@ mod response_tracker_tests {
                 truncated: true,
             })
         );
-        // Over the cap: still forwarded, not buffered.
+        let piece = "x".repeat(MAX_STREAM_CHUNK_BYTES);
+        let mut received = MAX_STREAM_CHUNK_BYTES;
+        while received < super::MAX_STREAMED_RESPONSE_BYTES {
+            let Some(Frame::Chunk { received: r, .. }) =
+                tracker.chunk("req-1", "session-1", &piece)
+            else {
+                panic!("chunk frame");
+            };
+            received = r;
+        }
+        assert_eq!(received, super::MAX_STREAMED_RESPONSE_BYTES);
+        // Over the cap: still forwarded as a frame, not buffered.
         assert_eq!(
             tracker.chunk("req-1", "session-1", "y"),
             Some(Frame::Chunk {
                 chunk: String::new(),
-                received: MAX_STREAM_CHUNK_BYTES,
+                received: super::MAX_STREAMED_RESPONSE_BYTES,
                 truncated: true,
             })
         );
