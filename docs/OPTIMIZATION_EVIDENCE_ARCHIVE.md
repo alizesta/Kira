@@ -14,7 +14,7 @@
 **Branch:** `new-main`  
 **Inspected source HEAD:** `8afd506478f08cb4bab023b5e30124c6e09fe920`  
 **Risk register:** [OPTIMIZATION_ARCHITECTURE_RISK_REGISTER_2026-12-13.json](OPTIMIZATION_ARCHITECTURE_RISK_REGISTER_2026-12-13.json)  
-**SLO proposal:** [OPTIMIZATION_SLO_PROPOSAL_2026-12-13.md](OPTIMIZATION_SLO_PROPOSAL_2026-12-13.md)
+**SLO proposal:** SLO proposal (included below)
 
 ## Executive finding
 
