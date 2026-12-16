@@ -118,6 +118,12 @@ function CharacterProfilesPanel({
     return () => { active = false; };
   }, [load, fa]);
 
+  useEffect(() => () => {
+    if (providerCreateKeyInput.current) providerCreateKeyInput.current.value = "";
+    for (const input of providerKeyInputs.current.values()) input.value = "";
+    providerKeyInputs.current.clear();
+  }, []);
+
   useEffect(() => {
     if (!current) return;
     setDraft({
@@ -325,6 +331,8 @@ function ConnectionsPanel({
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
   const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
   const [providerCreate, setProviderCreate] = useState({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
+  const providerCreateKeyInput = useRef<HTMLInputElement | null>(null);
+  const providerKeyInputs = useRef(new Map<string, HTMLInputElement>());
   const [providerRemovalPending, setProviderRemovalPending] = useState("");
   const [routeCreate, setRouteCreate] = useState({ providerId: "", model: "" });
   const [routeRemovalPending, setRouteRemovalPending] = useState("");
@@ -387,12 +395,14 @@ function ConnectionsPanel({
       providerId: normalizedProviders.some(provider => provider.provider_id === current.providerId)
         ? current.providerId : normalizedProviders[0]?.provider_id || ""
     }));
-    setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
-      provider.provider_id,
-      current[provider.provider_id] ?? {
-        label: provider.label, baseUrl: provider.base_url, apiKey: ""
-      }
-    ])));
+    setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => {
+      const previous = current[provider.provider_id];
+      return [provider.provider_id, {
+        label: previous?.label ?? provider.label,
+        baseUrl: previous?.baseUrl ?? provider.base_url,
+        apiKey: ""
+      }];
+    })));
     setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
   }, [client]);
 
@@ -485,9 +495,17 @@ function ConnectionsPanel({
       changes.label = draft.label.trim();
     }
     if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
-    const newApiKey = draft.apiKey.trim();
+    let newApiKey = draft.apiKey.trim();
+    setProviderDrafts(current => ({
+      ...current,
+      [provider.provider_id]: {
+        ...(current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }),
+        apiKey: ""
+      }
+    }));
     if (Object.keys(changes).length === 0 && !newApiKey) return;
     if (secretTooLong(newApiKey)) {
+      newApiKey = "";
       setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
       return;
     }
@@ -533,8 +551,8 @@ function ConnectionsPanel({
       const message = errorMessage(error, fa);
       if (metadataSaved && !credentialSaved) {
         setStatus(fa
-          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ کلید در فرم باقی مانده است: ${message}`
-          : `Provider details were saved, but the API key was not saved. The key remains in the form: ${message}`);
+          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ ورودی کلید پاک شد، دوباره واردش کن: ${message}`
+          : `Provider details were saved, but the API key was not saved. The key field was cleared; re-enter it to retry: ${message}`);
       } else if (savedAnything) {
         setStatus(fa
           ? `تغییرات ذخیره شدند، اما بازخوانی فهرست Provider ناموفق بود: ${message}`
@@ -543,6 +561,7 @@ function ConnectionsPanel({
         setStatus(message);
       }
     } finally {
+      newApiKey = "";
       setBusy(false);
     }
   };
@@ -550,11 +569,16 @@ function ConnectionsPanel({
   const createProvider = async () => {
     const label = providerCreate.label.trim();
     const baseUrl = providerCreate.baseUrl.trim();
+    const local = providerCreate.local;
+    let newApiKey = providerCreate.apiKey.trim();
+    setProviderCreate(current => ({ ...current, apiKey: "" }));
     if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
+      newApiKey = "";
       setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
       return;
     }
-    if (!providerCreate.local && secretTooLong(providerCreate.apiKey)) {
+    if (!local && secretTooLong(newApiKey)) {
+      newApiKey = "";
       setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
       return;
     }
@@ -562,14 +586,14 @@ function ConnectionsPanel({
     setStatus("");
     try {
       const result = await client.call("providers.add_provider", {
-        label, base_url: baseUrl, local: providerCreate.local,
+        label, base_url: baseUrl, local,
         first_model: providerCreate.firstModel.trim()
       });
       const providerId = typeof result === "string" ? result : text(asRecord(result).provider_id);
       if (!providerId) throw new Error(fa ? "هسته شناسه Provider جدید را برنگرداند." : "Core did not return the new provider ID.");
-      if (!providerCreate.local && providerCreate.apiKey.trim()) {
+      if (!local && newApiKey) {
         const secretResult = await client.call("settings.set_secret", {
-          secret_key: "provider_api_key", provider_id: providerId, value: providerCreate.apiKey.trim()
+          secret_key: "provider_api_key", provider_id: providerId, value: newApiKey
         });
         if (secretResult === false || asRecord(secretResult).success === false) {
           throw new Error(fa
@@ -582,8 +606,10 @@ function ConnectionsPanel({
       setStatus(fa ? "Provider جدید ساخته شد." : "Provider created.");
     } catch (error) {
       await load().catch(() => undefined);
+      setProviderCreate(current => ({ ...current, apiKey: "" }));
       setStatus(errorMessage(error, fa));
     } finally {
+      newApiKey = "";
       setBusy(false);
     }
   };
@@ -674,6 +700,7 @@ function ConnectionsPanel({
         {!providerCreate.local && <GlassField type="password" autoComplete="new-password" dir="ltr"
           aria-label={fa ? "API Key اولیه" : "Initial API key"}
           placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
+          ref={providerCreateKeyInput}
           value={providerCreate.apiKey} disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, apiKey: event.target.value }))} />}
         <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\/\/\S+$/i.test(providerCreate.baseUrl.trim())}
@@ -709,6 +736,10 @@ function ConnectionsPanel({
               placeholder={provider.has_api_key
                 ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
                 : (fa ? "کلید API" : "API key")}
+              ref={node => {
+                if (node) providerKeyInputs.current.set(provider.provider_id, node);
+                else providerKeyInputs.current.delete(provider.provider_id);
+              }}
               value={draft.apiKey} disabled={busy}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
                 ...current, [provider.provider_id]: { ...draft, apiKey: event.target.value }
