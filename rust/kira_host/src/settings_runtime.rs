@@ -553,6 +553,14 @@ impl SecretStore for DpapiSecretStore {
         protected: &str,
         consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError> {
+        self.with_secret_material(protected, |material| consume(material.expose_to_provider()))
+    }
+
+    fn with_secret_material<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(SecretMaterial) -> T,
+    ) -> Result<T, SettingsError> {
         let encoded = protected
             .strip_prefix("dpapi:")
             .filter(|value| !value.is_empty() && value.len() <= 8192)
@@ -563,7 +571,7 @@ impl SecretStore for DpapiSecretStore {
         #[cfg(windows)]
         {
             let material = SecretMaterial::new(dpapi_unprotect(&encrypted)?);
-            Ok(consume(material.expose_to_provider()))
+            Ok(consume(material))
         }
         #[cfg(not(windows))]
         {
@@ -929,6 +937,31 @@ where
         };
         match self.secret_store.with_secret(&protected, consume) {
             Ok(value) => Ok(Ok(value)),
+            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Reads one credential into a move-only request lease. The DPAPI adapter transfers its
+    /// zeroizing allocation directly; no second plaintext Vec is created.
+    pub fn read_secret_lease_for_provider(
+        &self,
+        key: &str,
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        let snapshot = self.read_snapshot()?;
+        let Some(protected) = snapshot.protected_secret(key)? else {
+            return Ok(Err(SecretState::NotConfigured));
+        };
+        match self.secret_store.with_secret_material(&protected, |material| material.into_lease()) {
+            Ok(Ok(lease)) => Ok(Ok(lease)),
+            Ok(Err(kira_app::credentials::SecretBufferError::Empty)) => {
+                Ok(Err(SecretState::NotConfigured))
+            }
+            Ok(Err(kira_app::credentials::SecretBufferError::TooLarge)) => {
+                Err(SettingsError::SecretTooLong)
+            }
             Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
                 Ok(Err(SecretState::Unreadable))
             }
