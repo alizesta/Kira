@@ -42,7 +42,49 @@ fn failed() -> IpcError {
     IpcError::new("internal_error", "voice settings are unavailable", true)
 }
 
-pub fn register<A>(d: &mut Dispatcher, h: SettingsHandle<A>) -> Result<(), String>
+fn availability_key(engine: &str) -> Option<&'static str> {
+    match engine.trim().to_ascii_lowercase().as_str() {
+        "piper" => Some("piper"),
+        "kitten" => Some("kitten"),
+        "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud"
+        | "cloud_wav" => Some("cloud_wav"),
+        _ => None,
+    }
+}
+
+fn unavailable_engine(values: &Map<String, Value>, data_dir: &std::path::Path) -> Option<String> {
+    let report = crate::voice_tts::availability(data_dir);
+    for key in ["default_tts_backend", "tts_engine"] {
+        let Some(engine) = values.get(key).and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(availability_key) = availability_key(engine) else {
+            continue;
+        };
+        let available = report
+            .get(availability_key)
+            .and_then(|entry| entry.get("available"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !available {
+            let reason = report
+                .get(availability_key)
+                .and_then(|entry| entry.get("reason"))
+                .and_then(Value::as_str)
+                .unwrap_or("unavailable");
+            return Some(format!(
+                "TTS engine '{engine}' is unavailable: {reason}"
+            ));
+        }
+    }
+    None
+}
+
+pub fn register<A>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    data_dir: std::path::PathBuf,
+) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -73,6 +115,9 @@ where
                     "unsupported voice setting",
                     false,
                 ));
+            }
+            if let Some(message) = unavailable_engine(&values, &data_dir) {
+                return Err(IpcError::new("invalid_payload", &message, false));
             }
             let batch: BTreeMap<String, Value> = values.into_iter().collect();
             let written = h.set_many(&batch, None)

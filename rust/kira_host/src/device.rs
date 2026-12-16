@@ -1253,6 +1253,7 @@ where
     let status_voice = voice.clone();
     let status_mic = mic_test.clone();
     let status_muted = call_muted.clone();
+    let status_dir = data_dir.clone();
     d.register(
         "voice.status",
         Box::new(move |_| {
@@ -1277,7 +1278,8 @@ where
                 "muted": status_muted.load(std::sync::atomic::Ordering::Acquire),
                 "mic_test_active": status_mic.is_active(),
                 "last_error_code": status.last_error_code,
-                "last_error_message": status.last_error_message
+                "last_error_message": status.last_error_message,
+                "tts_engines": crate::voice_tts::availability(&status_dir)
             }))
         }),
     )?;

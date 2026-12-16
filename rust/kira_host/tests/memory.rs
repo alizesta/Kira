@@ -159,6 +159,16 @@ fn voice_settings_only_touch_voice_keys() {
         json!({"values":{"network_policy":"cloud_permitted"}}),
     );
     assert_eq!(bad["ok"], false);
+    let unavailable = call(
+        &host,
+        "voice.update_settings",
+        json!({"values":{"default_tts_backend":"kitten","tts_engine":"kitten"}}),
+    );
+    assert_eq!(unavailable["ok"], false, "{unavailable}");
+    assert_eq!(unavailable["error"]["code"], "invalid_payload");
+    assert!(unavailable["error"]["message"].as_str().is_some_and(|m| m.contains("unavailable")));
+    let after = call(&host, "voice.settings_snapshot", json!({}));
+    assert_ne!(after["payload"]["values"]["default_tts_backend"], "kitten");
     host.close();
     rt.shutdown();
 }

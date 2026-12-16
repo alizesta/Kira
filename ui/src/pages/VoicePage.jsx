@@ -10,6 +10,7 @@ import {
   GlassProgress
 } from "@kira/glass";
 import { classifyModelInstallEvent } from "./voice-install-events.js";
+import { ttsEngineOptions, unavailableTtsEngines } from "./voice-tts-engines.js";
 import { call as callCore } from "../bridge/call.js";
 import { useI18n } from "@kira/i18n";
 
@@ -28,6 +29,7 @@ const WORDS = {
     asrEngine:"موتور تشخیص", asrModel:"مدل تشخیص", capabilities:"قابلیت‌ها",
     install:"دانلود و نصب مدل", cancelInstall:"لغو نصب", ready:"آماده",
     notReady:"آماده نیست", speech:"تولید گفتار (TTS)", ttsEngine:"موتور گفتار",
+    ttsUnavailable:"موتورهای بدون Backend پیکربندی‌شده قابل انتخاب نیستند:",
     rate:"سرعت گفتار", volume:"بلندی صدا", testText:"متن آزمایش",
     sampleText:"سلام، من کیرا هستم. صدای من را می‌شنوی؟", testVoice:"آزمایش صدا",
     speakReplies:"خواندن پاسخ‌ها", streamSpeech:"خواندن پیوسته",
@@ -75,6 +77,7 @@ const WORDS = {
     asrEngine:"Recognition engine", asrModel:"Recognition model", capabilities:"Capabilities",
     install:"Download and install model", cancelInstall:"Cancel installation", ready:"Ready",
     notReady:"Not ready", speech:"Speech synthesis (TTS)", ttsEngine:"Speech engine",
+    ttsUnavailable:"Engines without a configured backend cannot be selected:",
     rate:"Speech rate", volume:"Volume", testText:"Test text",
     sampleText:"Hello, I am Kira. Can you hear my voice?", testVoice:"Test voice",
     speakReplies:"Speak replies", streamSpeech:"Stream speech",
@@ -911,6 +914,13 @@ export default function VoicePage() {
   const inputLevel = clampPercent(Number(levels.input_rms ?? levels.input ?? 0) * 100);
   const outputLevel = clampPercent(Number(levels.output_rms ?? levels.output ?? 0) * 100);
   const globalBusy = Boolean(busy) || installRequesting;
+  const ttsBaseOptions = [
+    { value: "piper", label: "Piper" },
+    { value: "kitten", label: "Kitten" },
+    { value: "gemini_cloud", label: "Gemini Cloud" }
+  ];
+  const ttsOptions = ttsEngineOptions(status?.tts_engines, ttsBaseOptions, t.unavailable);
+  const unavailableTts = unavailableTtsEngines(status?.tts_engines, ttsBaseOptions);
 
   if (!connected) {
     return <section className="kira-voice-page" dir={fa ? "rtl" : "ltr"} aria-live="polite">
@@ -1010,13 +1020,14 @@ export default function VoicePage() {
       <GlassPanel tier="frost" className="kira-voice-card">
         <h2>{t.speech}</h2>
         <GlassSelect value={String(settings.default_tts_backend || "piper")}
-          options={[{value:"piper",label:"Piper"},{value:"kitten",label:"Kitten"},{value:"gemini_cloud",label:"Gemini Cloud"}]}
+          options={ttsOptions}
           label={t.ttsEngine} dir="ltr" disabled={globalBusy}
           onChange={value => {
             const values = { default_tts_backend: value };
             if (value === "piper" || value === "kitten") values.tts_engine = value;
             void saveMany(values);
           }} />
+        {unavailableTts.length > 0 && <small>{t.ttsUnavailable} {unavailableTts.map(item => `${item.label} (${item.reason || "unavailable"})`).join("، ")}</small>}
         <div className="kira-voice-field">
           <span>{t.rate} · {Number(settings.voice_rate ?? 0)}</span>
           <GlassSlider min={-30} max={30} step={1} value={Number(settings.voice_rate ?? 0)}
@@ -1047,9 +1058,7 @@ export default function VoicePage() {
         <GlassSelect value={profileDraft.engine || "__global__"}
           options={[
             { value: "__global__", label: t.inheritGlobal },
-            { value: "piper", label: "Piper" },
-            { value: "kitten", label: "Kitten" },
-            { value: "gemini_cloud", label: "Gemini Cloud" }
+            ...ttsOptions
           ]}
           label={t.engine} dir="ltr" disabled={globalBusy || profileBusy || !selectedCharacterId}
           onChange={value => setProfileDraft(previous => ({ ...previous, engine: value === "__global__" ? "" : value }))} />
