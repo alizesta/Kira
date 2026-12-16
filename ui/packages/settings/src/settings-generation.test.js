@@ -16,3 +16,9 @@ test("rejects malformed generation values", () => {
     assert.equal(isStaleSettingsGeneration(value, 0), true);
   }
 });
+
+test("only the newest load request can apply, even when an older response has a higher generation", () => {
+  assert.equal(shouldApplySettingsSnapshot(4, 5, 12, 9), false);
+  assert.equal(shouldApplySettingsSnapshot(5, 5, 9, 9), true);
+  assert.equal(shouldApplySettingsSnapshot(5, 5, 8, 9), false);
+});
