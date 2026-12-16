@@ -9,6 +9,7 @@ import {
   GlassSegmented,
   GlassProgress
 } from "@kira/glass";
+import { classifyModelInstallEvent } from "./voice-install-events.js";
 import { call as callCore } from "../bridge/call.js";
 import { useI18n } from "@kira/i18n";
 
@@ -57,7 +58,7 @@ const WORDS = {
     profileNote:"صدای هر شخصیت مستقل از تنظیمات عمومی ذخیره می‌شود؛ فیلد خالی از پیش‌فرض سراسری استفاده می‌کند.",
     characterVoices:"پروفایل صدای شخصیت‌ها", character:"شخصیت", inheritGlobal:"استفاده از پیش‌فرض سراسری", engine:"موتور اختصاصی", voiceId:"شناسه صدا / مسیر مدل", model:"مدل Kitten", saveProfile:"ذخیره پروفایل", useGlobal:"بازگشت به صدای سراسری", profileLoading:"در حال خواندن پروفایل…", profileSaved:"پروفایل صدای شخصیت ذخیره شد.", profileLoadError:"خواندن پروفایل صدای شخصیت ناموفق بود.", profileSaveError:"ذخیره پروفایل صدای شخصیت ناموفق بود.",
     selected:"انتخاب‌شده", default:"پیش‌فرض", hotplug:"فهرست دستگاه‌های صوتی تغییر کرد.",
-    installAccepted:"درخواست نصب مدل ثبت شد.", micBusy:"میکروفن در حال استفاده است.",
+    installAccepted:"درخواست نصب مدل ثبت شد.", installCancelled:"نصب مدل لغو شد.", micBusy:"میکروفن در حال استفاده است.",
     unknown:"نامشخص", cancel:"لغو", settings:"تنظیمات"
   },
   en: {
@@ -104,7 +105,7 @@ const WORDS = {
     profileNote:"Each character has an independent voice profile. Empty fields inherit the global defaults.",
     characterVoices:"Per-character voice profiles", character:"Character", inheritGlobal:"Use global default", engine:"Character TTS engine", voiceId:"Voice ID / model path", model:"Kitten model", saveProfile:"Save profile", useGlobal:"Use global voice", profileLoading:"Loading character profile…", profileSaved:"Character voice profile saved.", profileLoadError:"Could not load the character voice profile.", profileSaveError:"Could not save the character voice profile.",
     selected:"Selected", default:"Default", hotplug:"The available audio devices changed.",
-    installAccepted:"Model installation request accepted.", micBusy:"The microphone is in use.",
+    installAccepted:"Model installation request accepted.", installCancelled:"Model installation cancelled.", micBusy:"The microphone is in use.",
     unknown:"Unknown", cancel:"Cancel", settings:"Settings"
   }
 };
@@ -261,6 +262,8 @@ export default function VoicePage() {
   const [micTest, setMicTest] = useState(false);
   const [muted, setMuted] = useState(false);
   const [modelInstalling, setModelInstalling] = useState(false);
+  const [installRequesting, setInstallRequesting] = useState(false);
+  const installRequestRef = useRef(false);
   const [wavFile, setWavFile] = useState(null);
   const [wavConsent, setWavConsent] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -442,14 +445,20 @@ export default function VoicePage() {
         } else if (kind === "FileTranscriptionFailed") {
           setTranscribing(false);
           setError(String(item.message || details.message || "WAV transcription failed."));
-        } else if (kind === "ModelInstallStarted") {
-          setModelInstalling(true);
-        } else if (kind === "ModelInstallCompleted") {
-          setModelInstalling(false);
-          void load();
-        } else if (kind === "ModelInstallFailed") {
-          setModelInstalling(false);
-          setError(String(item.message || details.message || "Model installation failed."));
+        } else if (classifyModelInstallEvent(item)) {
+          const outcome = classifyModelInstallEvent(item);
+          if (outcome.phase === "started") {
+            setModelInstalling(true);
+          } else if (outcome.phase === "completed") {
+            setModelInstalling(false);
+            void load();
+          } else if (outcome.phase === "cancelled") {
+            setModelInstalling(false);
+            setLastSaved(t.installCancelled);
+          } else {
+            setModelInstalling(false);
+            setError(outcome.message || "Model installation failed.");
+          }
         } else if (kind === "Stopped" && details.source === "mic_test") {
           setMicTest(false);
         }
@@ -698,6 +707,7 @@ export default function VoicePage() {
   };
 
   const startInstall = async () => {
+    if (installRequestRef.current) return;
     const engineId = String(settings.local_voice_asr_backend || "shenava");
     const engine = catalog.find(item => item.id === engineId);
     const modelId = String(settings.local_voice_asr_model || engine?.default_model || "");
@@ -705,7 +715,8 @@ export default function VoicePage() {
       setError(fa ? "ابتدا موتور و مدل ASR را انتخاب کن." : "Select an ASR engine and model first.");
       return;
     }
-    setBusy("model");
+    installRequestRef.current = true;
+    setInstallRequesting(true);
     setError("");
     try {
       const saved = await saveMany({
@@ -719,7 +730,8 @@ export default function VoicePage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Model installation failed.");
     } finally {
-      setBusy("");
+      installRequestRef.current = false;
+      setInstallRequesting(false);
     }
   };
 
@@ -898,7 +910,7 @@ export default function VoicePage() {
   const ezafeState = record(status?.diagnostics?.performance?.ezafe);
   const inputLevel = clampPercent(Number(levels.input_rms ?? levels.input ?? 0) * 100);
   const outputLevel = clampPercent(Number(levels.output_rms ?? levels.output ?? 0) * 100);
-  const globalBusy = Boolean(busy);
+  const globalBusy = Boolean(busy) || installRequesting;
 
   if (!connected) {
     return <section className="kira-voice-page" dir={fa ? "rtl" : "ltr"} aria-live="polite">
@@ -991,7 +1003,7 @@ export default function VoicePage() {
         </div>
         <p className="kira-voice-note">{t.capabilities}: {(engineRows.find(item => item.engine_id === asrEngine)?.capabilities || []).join(", ") || "—"}</p>
         {!catalogAvailable && <small>{t.noCatalog}</small>}
-        <GlassButton disabled={globalBusy || modelInstalling || routeActive || !catalogAvailable || !modelOptions.length} onClick={() => void startInstall()}>{t.install}</GlassButton>
+        <GlassButton disabled={globalBusy || modelInstalling || installRequesting || routeActive || !catalogAvailable || !modelOptions.length} onClick={() => void startInstall()}>{t.install}</GlassButton>
         {modelInstalling && <GlassButton tone="quiet" disabled={globalBusy} onClick={() => void cancelInstall()}>{t.cancelInstall}</GlassButton>}
       </GlassPanel>
 
