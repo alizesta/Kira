@@ -9,7 +9,7 @@ use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
 use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
 use crate::device::ConsoleLog;
-use kira_core::telemetry::JsonlTelemetryFileSink;
+use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
 use kira_harness_core::engine::{ActionOutcome, ActionPort, Call};

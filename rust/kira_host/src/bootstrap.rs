@@ -703,7 +703,7 @@ impl Host {
         let (host, mut runtime) =
             Self::start_with_crash_evidence_sink(cfg, crash_sink.clone())?;
         let telemetry_sink = match
-            kira_core::telemetry::install_jsonl_file_sink_with_reader(telemetry_file, max_file_bytes)
+            crate::telemetry_file::install_jsonl_file_sink_with_reader(telemetry_file, max_file_bytes)
         {
             Ok(sink) => sink,
             Err(error) => {

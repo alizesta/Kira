@@ -6,6 +6,7 @@
 //! as workspace integration seams (including integration-test fixtures); they are not a promise
 //! that every adapter type is a stable external API. New production consumers should prefer
 //! `bootstrap::Host` and its typed command/event surface instead of depending on an adapter module.
+pub mod telemetry_file;
 pub mod capture;
 pub mod character_profile_store;
 pub mod bootstrap;
