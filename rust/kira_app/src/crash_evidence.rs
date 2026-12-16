@@ -118,6 +118,12 @@ impl CrashEvidence {
 
 fn sanitize_thread_name(value: &str) -> String {
     let lower: String = value.chars().take(256).map(|character| character.to_ascii_lowercase()).collect();
+    let normalized: String = value
+        .chars()
+        .take(256)
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
     let looks_like_path = value.contains('/') || value.contains('\\')
         || (value.as_bytes().len() >= 2
             && value.as_bytes()[0].is_ascii_alphabetic()
@@ -126,7 +132,13 @@ fn sanitize_thread_name(value: &str) -> String {
         "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
         "xox", "aiza", "tvly-", "token", "secret", "password", "credential",
         "apikey", "api_key",
-    ].iter().any(|marker| lower.contains(marker));
+    ].iter().any(|marker| lower.contains(marker))
+        || [
+            "token", "secret", "password", "credential", "apikey", "privatekey",
+            "accesstoken", "refreshtoken", "githubpat",
+        ]
+        .iter()
+        .any(|marker| normalized.contains(marker));
     if looks_like_path || contains_credential_marker {
         return "worker".to_owned();
     }
@@ -1005,6 +1017,8 @@ mod tests {
         assert_eq!(sanitize_thread_name("Kira/voice:private"), "worker");
         assert_eq!(sanitize_thread_name(r#"C:\Users\Alize\Kira"#), "worker");
         assert_eq!(sanitize_thread_name("thread-secret-token"), "worker");
+        assert_eq!(sanitize_thread_name("worker-api​_key-value"), "worker");
+        assert_eq!(sanitize_thread_name("worker-se​cret-value"), "worker");
         assert_eq!(sanitize_thread_name("KiraCrashEvidence"), "KiraCrashEvidence");
         assert_eq!(sanitize_thread_name(&"x".repeat(100)).len(), 64);
         assert_eq!(sanitize_thread_name(&format!("token{}", "x".repeat(100_000))), "worker");
