@@ -464,6 +464,19 @@ pub enum SecretState {
     Unreadable,
 }
 
+fn map_credential_vault_error(
+    error: crate::credentials::CredentialVaultError,
+) -> SettingsError {
+    use crate::credentials::CredentialVaultError as VaultError;
+    match error {
+        VaultError::NotFound | VaultError::Unreadable => SettingsError::SecretUnavailable,
+        VaultError::AccessDenied | VaultError::Unavailable => SettingsError::SecretVaultUnavailable,
+        VaultError::InvalidTarget => SettingsError::InvalidProvider,
+        VaultError::EmptySecret => SettingsError::SecretProtection,
+        VaultError::TooLarge => SettingsError::SecretTooLong,
+    }
+}
+
 /// Decrypted secret bytes. Zeroized on drop; Debug is redacted; deliberately not Clone.
 pub struct SecretMaterial {
     bytes: zeroize::Zeroizing<Vec<u8>>,
@@ -572,7 +585,7 @@ impl SettingsReadSnapshot {
         schema_sensitive || registered_custom_provider_secret
     }
 
-    /// Returns only the protected vault reference; plaintext is never part of a Settings snapshot.
+    /// Returns only the protected legacy reference; plaintext is never part of a Settings snapshot.
     pub fn protected_secret(&self, key: &str) -> Result<Option<String>, SettingsError> {
         if !self.is_sensitive(key) {
             return Err(SettingsError::SecretUnavailable);
@@ -581,6 +594,14 @@ impl SettingsReadSnapshot {
             .and_then(Value::as_str)
             .filter(|stored| !stored.is_empty())
             .map(str::to_owned))
+    }
+
+    /// A durable retirement tombstone suppresses both Vault and legacy fallback reads until
+    /// the idempotent OS-vault deletion has been reconciled.
+    pub fn credential_is_retiring(&self, key: &str) -> Result<bool, SettingsError> {
+        crate::secret_migration::credential_entry_state(&self.settings, key)
+            .map(|state| state == Some(crate::secret_migration::EntryState::Retiring))
+            .map_err(|_| SettingsError::CorruptDocument)
     }
 
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
@@ -995,6 +1016,108 @@ where
         Ok(SecretWriteResult {
             key: target,
             configured,
+            revision: self.revision,
+            generation: self.generation,
+        })
+    }
+
+    /// Writes credentials to the typed OS vault. The Settings document retains only a
+    /// migration tombstone/empty legacy field; it never receives new ciphertext.
+    pub fn set_secret_with_vault(
+        &mut self,
+        key: &str,
+        value: &[u8],
+        provider_id: Option<&str>,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<SecretWriteResult, SettingsError> {
+        let value = normalize_secret(value)?;
+        let (field, apply_mode) = self.resolve_secret_target(key, provider_id)?;
+        let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+            .map_err(|_| SettingsError::InvalidProvider)?;
+        self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
+
+        if !value.is_empty() {
+            let secret = crate::credentials::SecretBytes::new(value.to_vec())
+                .map_err(|error| match error {
+                    SecretBufferError::Empty => SettingsError::SecretProtection,
+                    SecretBufferError::TooLarge => SettingsError::SecretTooLong,
+                })?;
+            vault.store(&target, secret).map_err(map_credential_vault_error)?;
+            let verified = vault.read(&target).map_err(map_credential_vault_error)?;
+            if !crate::secret_migration::constant_time_eq(verified.as_bytes(), value) {
+                return Err(SettingsError::SecretProtection);
+            }
+
+            let mut next = crate::secret_migration::with_credential_entry_state(
+                &self.settings,
+                &field,
+                &target,
+                crate::secret_migration::EntryState::Migrated,
+            ).map_err(|_| SettingsError::CorruptDocument)?;
+            write_path(&mut next, &field, Value::String(String::new()))?;
+            // Increment the document generation for every successful secret rotation, even
+            // when the legacy field was already empty and only the OS-vault value changed.
+            self.persist(next)?;
+            self.publish_change(&field, None, apply_mode);
+            return Ok(SecretWriteResult {
+                key: field,
+                configured: true,
+                revision: self.revision,
+                generation: self.generation,
+            });
+        }
+
+        let state = crate::secret_migration::credential_entry_state(&self.settings, &field)
+            .map_err(|_| SettingsError::CorruptDocument)?;
+        let has_legacy = read_path(&self.settings, &field)
+            .and_then(Value::as_str)
+            .is_some_and(|stored| !stored.is_empty());
+        let has_vault_value = match vault.read(&target) {
+            Ok(_lease) => true,
+            Err(crate::credentials::CredentialVaultError::NotFound) => false,
+            Err(error) => return Err(map_credential_vault_error(error)),
+        };
+
+        if !has_legacy && !has_vault_value && state != Some(crate::secret_migration::EntryState::Retiring) {
+            return Ok(SecretWriteResult {
+                key: field,
+                configured: false,
+                revision: self.revision,
+                generation: self.generation,
+            });
+        }
+
+        // Persist the tombstone before removing the OS credential. A crash or vault failure
+        // after this point cannot fall back to the old DPAPI value; startup retries the delete.
+        if state != Some(crate::secret_migration::EntryState::Retiring) {
+            let mut retiring = crate::secret_migration::with_credential_entry_state(
+                &self.settings,
+                &field,
+                &target,
+                crate::secret_migration::EntryState::Retiring,
+            ).map_err(|_| SettingsError::CorruptDocument)?;
+            if read_path(&retiring, &field).is_none() {
+                write_path(&mut retiring, &field, Value::String(String::new()))?;
+            }
+            self.persist(retiring)?;
+            self.publish_change(&field, None, apply_mode);
+        }
+
+        vault.remove(&target).map_err(map_credential_vault_error)?;
+        let mut completed = crate::secret_migration::with_credential_entry_state(
+            &self.settings,
+            &field,
+            &target,
+            crate::secret_migration::EntryState::Migrated,
+        ).map_err(|_| SettingsError::CorruptDocument)?;
+        write_path(&mut completed, &field, Value::String(String::new()))?;
+        if completed != self.settings {
+            self.persist(completed)?;
+            self.publish_change(&field, None, apply_mode);
+        }
+        Ok(SecretWriteResult {
+            key: field,
+            configured: false,
             revision: self.revision,
             generation: self.generation,
         })
