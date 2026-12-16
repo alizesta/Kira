@@ -709,7 +709,11 @@ export function SettingsWorkspace({
     setBusy(true);
     setStatus("");
     try {
-      await client.setSecret(target.secretKey, target.providerId, value);
+      const result = await client.setSecret(target.secretKey, target.providerId, value);
+      if (Number.isSafeInteger(result.generation) && result.generation! >= latestGeneration.current) {
+        latestGeneration.current = result.generation!;
+      }
+      latestLoadRequest.current += 1;
       setStatus(fa ? "کلید به‌صورت امن ذخیره شد." : "Credential saved securely.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
