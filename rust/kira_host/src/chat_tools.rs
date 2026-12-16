@@ -354,13 +354,13 @@ impl ObservationSource {
         ToolCall { id: id.to_owned(), name: name.to_owned(), arguments }
     }
 
-    fn tool_name(self) -> &'static str {
+    fn capability_id(self) -> &'static str {
         match self {
-            Self::CapabilityInventory => "kira_runtime_capabilities",
-            Self::ConsoleLogs => "kira_console_logs",
-            Self::Telemetry => "kira_telemetry_logs",
-            Self::CrashEvidence => "kira_crash_evidence",
-            Self::Health => "kira_diagnostics_health",
+            Self::CapabilityInventory => "kira.runtime.capabilities",
+            Self::ConsoleLogs => "kira.console.logs",
+            Self::Telemetry => "kira.telemetry.logs",
+            Self::CrashEvidence => "kira.crash.evidence",
+            Self::Health => "kira.diagnostics.health",
         }
     }
 
@@ -772,7 +772,7 @@ impl ToolFactory for RuntimeDiagnosticsTools {
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
         let plan = ctx.observation_plan()?;
         let selected_tools = plan.sources.iter()
-            .map(|source| source.tool_name())
+            .map(|source| source.capability_id())
             .collect::<Vec<_>>();
         let mut catalogue = Catalogue::new();
         register_diagnostics_capabilities(&mut catalogue).ok()?;
