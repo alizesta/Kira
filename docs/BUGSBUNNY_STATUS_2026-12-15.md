@@ -54,3 +54,20 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | تست قدیمی | `domain_parity.rs:410` (`5ac2274`): Event از SEC-018 به بعد `generation` دارد نه `revision`؛ تست به‌روز شد. |
 | باقی‌مانده | BUG-053/054/057..059، 077..081، 083..092، 094 و ادامه (SQLite/Telemetry adapters در BUG-029، Channel اختصاصی BUG-031، Hook قطعی BUG-051، BUG-032..043) در این دور انجام نشد. |
 | غیر مربوط | `collect.rs:172` E0382 اصلاح شد؛ `cargo test -p kira-news` هنوز 9 تست lib ناموفق دارد و تست `service` به‌خاطر امضای `generate` کامپایل نمی‌شود (کار سشن دیگر). |
+
+## دور سوم (Claude 4، 2026-12-16)
+
+| باگ | وضعیت |
+|---|---|
+| BUG-080/081 | اصلاح شد (`696c14a`): `message-load-guard.js` پاسخ دیررس بارگذاری اولیه و «قدیمی‌تر» را رد می‌کند (تست دارد). |
+| BUG-092 | اصلاح شد (`5143ea9`): `news-refresh.js` شناسه Character ابتدای عملیات را برای هر دو IPC نگه می‌دارد. |
+| BUG-091 | اصلاح شد (`984021e`): `latest-load.js` برای پنل News/Skills/Brain در Settings. |
+| BUG-090 | اصلاح شد (`e2f94b7`): UI پس از Commit موفق `character.set_active` عوض می‌شود؛ خطای Emotion خطای ثانویه است. |
+| BUG-083/084 | اصلاح شد (`439afc1`): `set_budget` با یک `set_many`؛ `SettingsHandle::append_unique_string` اتمیک (تست هم‌زمانی). |
+| BUG-053 | اصلاح شد (`4d45113`): Planner هر نوبت `manual_route_id` و `failover_enabled` را می‌خواند (تست Plan). |
+| BUG-054 | اصلاح شد (`2fd3284`): `clean_url` با `url::Url`؛ userinfo/query/fragment و HTTP غیر-loopback رد می‌شود. |
+| BUG-057 | اصلاح شد (`9e6eab2`): `submit_for_epoch` و رد Bufferهای Epoch دیگر در `next_sample` (تست). |
+| BUG-058 | اصلاح شد (`d3455a9`): QueueFull پایان گفتار را Defer و Retry می‌کند (تست Helperها؛ تست با Sherpa واقعی ندارد). |
+| BUG-059 | اصلاح شد: Reset ورودی Resampler/Framer هنگام تغییر Epoch؛ اعتبارسنجی Epoch هر Capture Frame انجام نشد. |
+| باقی‌مانده | BUG-077..079، 085..089، 094 (بررسی نشد)؛ BUG-032..043 عمداً رد شد. |
+| غیر مربوط | تست `bootstrap::a_user_added_local_route_serves_the_turn_through_the_openai_driver` روی HEAD قبل از تغییرات نیز ناموفق است؛ `cargo check` تایپ UI به‌خاطر نبود `react` در Sandbox خطای TS7026 می‌دهد. |
