@@ -953,14 +953,35 @@ mod runtime_diagnostics_tool_tests {
             diagnostics,
             Arc::new(DiagnosticsFileAccess::default()),
         );
-        let observations = factory.preflight_observation(
-            &tool_context("از فایل های لاگت میتونی ببینی")
-        ).expect("diagnostic request must produce a preflight observation");
+        let context = tool_context("از فایل های لاگت میتونی ببینی");
+        let observations = factory.preflight_observation(&context)
+            .expect("diagnostic request must produce a preflight observation");
+        let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
+        let sources = batch["observations"].as_array().expect("observation array");
 
-        assert!(observations.contains("kira_console_logs [OK]"));
-        assert!(observations.contains("internal_error"));
-        assert!(observations.contains("kira_telemetry_logs [OK]"));
-        assert!(observations.contains("\"available\":false"));
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0]["source"], "console_logs");
+        assert_eq!(sources[0]["status"], "available");
+        assert!(sources[0]["payload"].to_string().contains("internal_error"));
+        assert_eq!(sources[1]["source"], "telemetry");
+        assert_eq!(sources[1]["status"], "unavailable");
+        assert_eq!(sources[1]["payload"]["available"], false);
+
+        // A subsequent model tool call with identical arguments reuses the preflight evidence.
+        let port = factory.open(context.clone(), Arc::new(|_| false))
+            .expect("open cached diagnostic tool port");
+        let cached = port.execute(
+            &ToolCall {
+                id: "same-console-read".to_owned(),
+                name: "kira_console_logs".to_owned(),
+                arguments: json!({"limit": 100}),
+            },
+            &context.cancel,
+        );
+        let cached_envelope: Value = serde_json::from_str(&cached.text)
+            .expect("cached result remains an evidence envelope");
+        assert!(!cached.is_error);
+        assert_eq!(cached_envelope["source"], "console_logs");
 
         runtime.shutdown();
     }
@@ -983,9 +1004,13 @@ mod runtime_diagnostics_tool_tests {
         let observations = factory.preflight_observation(
             &tool_context("Show Kira worker panic evidence")
         ).expect("worker panic request must produce a preflight observation");
+        let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
+        let sources = batch["observations"].as_array().expect("observation array");
 
-        assert!(observations.contains("kira_crash_evidence [OK]"));
-        assert!(observations.contains("\"available\":false"));
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["source"], "crash_evidence");
+        assert_eq!(sources[0]["status"], "unavailable");
+        assert_eq!(sources[0]["payload"]["available"], false);
 
         runtime.shutdown();
     }
@@ -1008,10 +1033,13 @@ mod runtime_diagnostics_tool_tests {
         let observations = factory.preflight_observation(
             &tool_context("سلف آوارنس و هارنس برای چی بود؟")
         ).expect("capability request must produce a preflight observation");
+        let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
+        let sources = batch["observations"].as_array().expect("observation array");
 
-        assert!(observations.contains("kira_runtime_capabilities [OK]"));
-        assert!(!observations.contains("kira_console_logs [OK]"));
-        assert!(observations.contains("Windows Event Viewer"));
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["source"], "capability_inventory");
+        assert_eq!(sources[0]["status"], "available");
+        assert!(sources[0]["payload"].to_string().contains("Windows Event Viewer"));
 
         runtime.shutdown();
     }
