@@ -119,7 +119,9 @@ pub(crate) fn credential_entry_state(
     document: &Value,
     field: &str,
 ) -> Result<Option<EntryState>, MigrationError> {
-    let id = credential_journal_id(field).ok_or(MigrationError::CorruptJournal)?;
+    let Some(id) = credential_journal_id(field) else {
+        return Ok(None);
+    };
     journal_state(document, &id)
 }
 
