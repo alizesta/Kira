@@ -26,7 +26,7 @@ For an update, use **update_kira.bat**. Review the update output if dependency i
 4. Add or enable a route, then choose its priority and model.
 5. Save the settings.
 
-A provider listed in the application is not automatically enabled. Keep API keys private and enter them only in the application's provider settings. See [API Manager](API_MANAGER_FA.md) and [Route Manager](ROUTE_MANAGER_GUIDE_FA.md).
+A provider listed in the application is not automatically enabled. Keep API keys private and enter them only in the application's provider settings. See [API Manager](CHARACTER_INTELLIGENCE_REFERENCE_FA.md) and [Route Manager](ROUTE_MANAGER_GUIDE_FA.md).
 
 ## 3. Choose the interface language
 
@@ -63,7 +63,7 @@ Kira has a Gemini Live conversation mode and local speech components.
 - Gemini Live is a separate cloud-connected mode and requires its configured provider and model.
 - Microphone input and speaker output can be selected in Voice settings.
 
-Voice engine, recognition language, and interface language are independent settings. See [Local Voice](LOCAL_VOICE_FA.md), [Voice Routing](VOICE_ROUTE_FA.md), and [Gemini Live](GEMINI_LIVE_FA.md).
+Voice engine, recognition language, and interface language are independent settings. See [Local Voice](RUNTIME_REFERENCE_FA.md), [Voice Routing](RUNTIME_REFERENCE_FA.md), and [Gemini Live](RUNTIME_REFERENCE_FA.md).
 
 ## 8. Eye Mode and desktop tools
 

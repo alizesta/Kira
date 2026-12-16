@@ -5,7 +5,7 @@
 
 ---
 
-# Source: `docs/KIRA_SELF_EVOLVING_ARCHITECTURE.md`
+# Source: `docs/KSE_ENGINEERING_REFERENCE.md`
 
 # Kira Self-Evolving Engine (KSE)
 
@@ -79,7 +79,7 @@ The tracker assigns a single primary agent role to each task: Architecture, Runt
 
 ## 6A. Reference architecture and cross-cutting control plane
 
-KSE adopts patterns, not whole products. OpenHands informs separation of agent runtime from scheduling/workspace lifecycle; SWE-agent/SWE-ReX informs separation of reasoning from isolated execution and a constrained ACI; Aider informs evidence-backed repository maps and Git-aware changes; AutoMaxFix/RepairAgent inform reproducible fault-to-patch-to-validation workflows. These projects are references, not proof their security controls are suitable for Kira or Windows. Detailed adopt/adapt/reject decisions belong in docs/KSE_REFERENCE_ARCHITECTURE.md.
+KSE adopts patterns, not whole products. OpenHands informs separation of agent runtime from scheduling/workspace lifecycle; SWE-agent/SWE-ReX informs separation of reasoning from isolated execution and a constrained ACI; Aider informs evidence-backed repository maps and Git-aware changes; AutoMaxFix/RepairAgent inform reproducible fault-to-patch-to-validation workflows. These projects are references, not proof their security controls are suitable for Kira or Windows. Detailed adopt/adapt/reject decisions belong in docs/PLATFORM_ARCHITECTURE_REFERENCE.md.
 
 ### Logical architecture and ownership
 
@@ -202,12 +202,12 @@ KSE is complete only when:
 
 ---
 
-# Source: `docs/KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md`
+# Source: `docs/KSE_ENGINEERING_REFERENCE.md`
 
 # موتور خودتکاملی کیرا (KSE)
 
 **وضعیت:** KSE یک پروفایل قابلیت در هارنس یکپارچهٔ کیراست؛ این سند مسئولیت‌های دامنهٔ KSE را تعریف می‌کند، نه یک حلقهٔ مستقل ایجنت یا سامانهٔ ارکستریشن جداگانه.  
-**معماری مرجع:** [معماری هارنس کیرا](KIRA_HARNESS_ARCHITECTURE.md) · [نسخهٔ فارسی](KIRA_HARNESS_ARCHITECTURE_FA.md)  
+**معماری مرجع:** [معماری هارنس کیرا](ARCHITECTURE_REFERENCE.md) · [نسخهٔ فارسی](ARCHITECTURE_REFERENCE.md)  
 **ترکر فعال:** [`../PROJECT_TRACKER.md`](../PROJECT_TRACKER.md) — تنها برنامهٔ اجرایی فعال هارنس.  
 **سوابق کارهای قبلی:** [آرشیو ترکر صوت](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [آرشیو ترکر رابط کاربری](UI_TRACKER_ARCHIVE_2026-12-03.md)
 
@@ -276,7 +276,7 @@ KSE نباید اختیار نامحدود روی سیستم‌عامل داشت
 
 ## ۶-الف. معماری مرجع و صفحهٔ کنترل مشترک
 
-KSE باید الگوهای موفق را اقتباس کند، نه اینکه یک محصول کامل را کپی کند. OpenHands الگوی جداسازی Runtime ایجنت از زمان‌بندی و چرخهٔ عمر Workspace را ارائه می‌دهد؛ SWE-agent/SWE-ReX جداسازی استدلال از اجرای ایزوله و ACI محدود را نشان می‌دهد؛ Aider برای نقشهٔ مبتنی بر شواهد مخزن و تغییرات Gitمحور مرجع است؛ AutoMaxFix/RepairAgent الگوی تشخیص قابل‌بازتولید، Patch محدود و اعتبارسنجی هدفمند را ارائه می‌کنند. این پروژه‌ها مرجع طراحی‌اند، نه اثبات امنیت مناسب برای Kira یا Windows. تصمیم‌های دقیق adopt/adapt/reject در docs/KSE_REFERENCE_ARCHITECTURE.md ثبت می‌شوند.
+KSE باید الگوهای موفق را اقتباس کند، نه اینکه یک محصول کامل را کپی کند. OpenHands الگوی جداسازی Runtime ایجنت از زمان‌بندی و چرخهٔ عمر Workspace را ارائه می‌دهد؛ SWE-agent/SWE-ReX جداسازی استدلال از اجرای ایزوله و ACI محدود را نشان می‌دهد؛ Aider برای نقشهٔ مبتنی بر شواهد مخزن و تغییرات Gitمحور مرجع است؛ AutoMaxFix/RepairAgent الگوی تشخیص قابل‌بازتولید، Patch محدود و اعتبارسنجی هدفمند را ارائه می‌کنند. این پروژه‌ها مرجع طراحی‌اند، نه اثبات امنیت مناسب برای Kira یا Windows. تصمیم‌های دقیق adopt/adapt/reject در docs/PLATFORM_ARCHITECTURE_REFERENCE.md ثبت می‌شوند.
 
 ### معماری منطقی و مالکیت اجزا
 
@@ -399,15 +399,15 @@ KSE فقط زمانی تکمیل است که:
 
 ---
 
-# Source: `docs/KSE_REFERENCE_ARCHITECTURE.md`
+# Source: `docs/PLATFORM_ARCHITECTURE_REFERENCE.md`
 
 # KSE Reference Architecture & Design Decisions
 
 **Status:** Historical KSE design reference; implementation is not implied. Its run/orchestration ownership is superseded by the unified Harness.  
 **Reviewed:** 2026-12-04  
 **Target branch:** new-main  
-**Canonical architecture:** [Kira Harness](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md)  
-**KSE domain scope:** [KSE capability specification](KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
+**Canonical architecture:** [Kira Harness](ARCHITECTURE_REFERENCE.md) · [Persian](ARCHITECTURE_REFERENCE.md)  
+**KSE domain scope:** [KSE capability specification](KSE_ENGINEERING_REFERENCE.md) · [Persian](KSE_ENGINEERING_REFERENCE.md)  
 **Active execution plan:** [Unified Harness tracker](../PROJECT_TRACKER.md); old KSE task IDs are archived.
 
 ## 1. Executive decision
@@ -738,7 +738,7 @@ No Windows ACL, sandbox escape resistance, named-pipe security, power-loss safet
 **Status:** Contract v1 draft complete — static review only; owner verification pending  
 **Branch:** `new-main`  
 **Depends on:** KSE-00, KSE-00.5  
-**Architecture source:** [KSE Reference Architecture](KSE_REFERENCE_ARCHITECTURE.md)  
+**Architecture source:** [KSE Reference Architecture](PLATFORM_ARCHITECTURE_REFERENCE.md)  
 **Schema bundle:** [`kira/kse/schemas/v1/`](../kira/kse/schemas/v1/)
 
 ## 1. Scope and implementation boundary
@@ -1121,13 +1121,13 @@ The client permission mask is derived from the pipe data/metadata read and write
 
 ## Transactional deployment and pointer durability (KSE-06.2)
 
-The pre-deployment gates, free-space budget, PREPARED-before-copy journal ordering, immutable snapshot materialization, health-gated commit and first-install rollback behavior are documented in [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md).
+The pre-deployment gates, free-space budget, PREPARED-before-copy journal ordering, immutable snapshot materialization, health-gated commit and first-install rollback behavior are documented in [KSE-06.2 Deployment & Rollback](KSE_OPERATIONS_ACCEPTANCE.md).
 
 The fixed active-version pointer now uses two 320-byte checksummed slots (640 bytes total). The service reads the pointer through the protected deployment-state opener, which enforces the v2 maximum size. Updates write and sync the inactive slot before replacing the older generation; the previous valid slot remains available if a write is torn. Legacy two-line pointers are accepted for migration. If neither slot validates, the pointer is treated as untrusted and the durable deployment journal controls startup reconciliation.
 
-Before materialization, the supervisor also requires a manifest-listed `validation-report.json` bound to the exact source commit. The report must be OWNER_LOCAL/PASS and contain evidence-backed PASS results for all seven required KSE-06.1 baseline checks. The report file is re-hashed from a safe handle against its signed-manifest entry; missing, stale or incomplete evidence blocks activation. See [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md).
+Before materialization, the supervisor also requires a manifest-listed `validation-report.json` bound to the exact source commit. The report must be OWNER_LOCAL/PASS and contain evidence-backed PASS results for all seven required KSE-06.1 baseline checks. The report file is re-hashed from a safe handle against its signed-manifest entry; missing, stale or incomplete evidence blocks activation. See [KSE-06.2 Deployment & Rollback](KSE_OPERATIONS_ACCEPTANCE.md).
 
-The SHA-256 slot checksum is corruption detection, not a trust anchor. New deployment authenticity derives from the owner-pinned trust-policy digest, Ed25519 release signature, protected supervisor state, immutable payload hashes and exact Windows DACL validation. Pre-signature versions remain verifiable through their protected per-version manifest digest. See [KSE-06.2 Deployment & Rollback](KSE_DEPLOYMENT_ROLLBACK.md) for owner verification steps and the unrun Windows acceptance matrix.
+The SHA-256 slot checksum is corruption detection, not a trust anchor. New deployment authenticity derives from the owner-pinned trust-policy digest, Ed25519 release signature, protected supervisor state, immutable payload hashes and exact Windows DACL validation. Pre-signature versions remain verifiable through their protected per-version manifest digest. See [KSE-06.2 Deployment & Rollback](KSE_OPERATIONS_ACCEPTANCE.md) for owner verification steps and the unrun Windows acceptance matrix.
 
 
 ## Signed release trust policy (KSE-08.1)
@@ -1140,7 +1140,7 @@ The immutable version retains the signature and the exact trust-policy snapshot 
 
 Installer provisioning now requires `-RecoveryTrustPolicySha256` and `-RecoveryTrustPolicyPath` (the former legacy parameter name remains an alias). Owner rotation uses `scripts/rotate_kse_trust_anchor.ps1` to validate and replace the policy bytes and pinned digest together, restart the service, verify its protected health profile and attempt restoration of the old pair on failure. The release authority must advance the channel's owner-pinned sequence/version floor for a new release before signing it; otherwise the previous floor remains the downgrade boundary.
 
-The ordinary ZIP release inventory remains an allowlist/integrity manifest and is not automatically a signed KSE recovery artifact. No release private key is stored in this repository, and the external offline signer/release-pipeline integration remains a separate owner-controlled operation. See [KSE Trusted Releases](KSE_TRUSTED_RELEASES.md) for the precise signed payload contract.
+The ordinary ZIP release inventory remains an allowlist/integrity manifest and is not automatically a signed KSE recovery artifact. No release private key is stored in this repository, and the external offline signer/release-pipeline integration remains a separate owner-controlled operation. See [KSE Trusted Releases](KSE_OPERATIONS_REPAIR_RELEASE.md) for the precise signed payload contract.
 
 
 ---

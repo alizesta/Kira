@@ -186,13 +186,13 @@ These hashes pin the main composition, workspace, frontend and tracker entry poi
 | `ui-spike/src-tauri/tauri.conf.json` | `18e026dceedc694e06a383d7b533a3faf3fb41f0` |
 | `rust/PROJECT_TRACKER.md` | `ad9f160cf9a5b519b6bf2a08b21db01cb3a3b929` |
 | `docs/PLATFORM_REBUILD_ARCHITECTURE.md` | `49201fd245c689469ca7c28103728bc9ac1896af` |
-| `docs/PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md` | `b8dbfada1330756d42a2608d92550536373d8616` |
+| `docs/PLATFORM_ARCHITECTURE_REFERENCE.md` | `b8dbfada1330756d42a2608d92550536373d8616` |
 
 Blob SHA values identify Git objects; they are not file-system checksums for an unobserved local checkout.
 
 ## 4. Import and ownership inventory references
 
-A raw repository-wide import grep would mix production code with tests, fixtures, migration scripts, code generators and optional adapters. The authoritative production dependency inventory is therefore the source-derived call graph in [Runtime Dependency and Lifecycle Map](PLATFORM_RUNTIME_DEPENDENCY_LIFECYCLE_MAP_2026-12-08.md), not the raw `.py` extension count.
+A raw repository-wide import grep would mix production code with tests, fixtures, migration scripts, code generators and optional adapters. The authoritative production dependency inventory is therefore the source-derived call graph in [Runtime Dependency and Lifecycle Map](RUST_PLATFORM_MIGRATION_EVIDENCE.md), not the raw `.py` extension count.
 
 That map records:
 - the current Python composition root and its 24 declared production feature modules, including lazy/optional loading and shutdown registration;
@@ -201,13 +201,13 @@ That map records:
 - the 13-crate Rust workspace and its direct ownership boundaries;
 - the separate, not-yet-integrated Tauri scaffold.
 
-The [Platform Feature/UI Inventory](PLATFORM_FEATURE_UI_INVENTORY_2026-12-08.md) maps user-visible feature surfaces to their current Qt/Python, React and Rust owners. The [Architecture Decision Record](PLATFORM_ARCHITECTURE_DECISION_RECORD_2026-12-08.md) freezes the intended single Rust Runtime + Tauri host + React UI and one-way Qt/Python retirement rules. The [Rust Workspace Audit](../rust/docs/RUST_WORKSPACE_AUDIT_KRP-010_2026-12-08.md) records all 13 Cargo members and the inspected direct path-dependency graph.
+The [Platform Feature/UI Inventory](PLATFORM_ARCHITECTURE_REFERENCE.md) maps user-visible feature surfaces to their current Qt/Python, React and Rust owners. The [Architecture Decision Record](PLATFORM_ARCHITECTURE_REFERENCE.md) freezes the intended single Rust Runtime + Tauri host + React UI and one-way Qt/Python retirement rules. The [Rust Workspace Audit](../rust/docs/MIGRATION_KRP_010_016.md) records all 13 Cargo members and the inspected direct path-dependency graph.
 
 This task does not claim a complete per-file Python import graph or prove runtime reachability for every tracked file. Those require executable tooling and owner-environment verification; production dependency ownership is documented in KRP-002 and crate path edges in KRP-010.
 
 ## 5. Executable baseline and owner-only verification
 
-The current executable test status is **BLOCKED / NOT RUN**. See [Regression Baseline](REGRESSION_BASELINE_2026-12-08.md) for the exact reproducible command matrix.
+The current executable test status is **BLOCKED / NOT RUN**. See [Regression Baseline](HARNESS_VERIFICATION_ARCHIVE.md) for the exact reproducible command matrix.
 
 - No local Windows checkout, worktree status, untracked-file list, Python virtualenv, Rust toolchain, Node installation, native device state or installed dependencies were exposed in this session.
 - No local test command was executed. Test pass/fail counts remain unknown; zero commands were run in this session.
@@ -222,7 +222,7 @@ Any implementation task that changes architecture-critical ownership must record
 
 ---
 
-# Source: `docs/REGRESSION_BASELINE_2026-12-08.md`
+# Source: `docs/HARNESS_VERIFICATION_ARCHIVE.md`
 
 # Regression Baseline — 2026-12-08
 
@@ -321,7 +321,7 @@ The earlier source inventory and command matrix were prepared before a Windows r
 
 # Regression Baseline — Linux supplement (non-authoritative)
 
-Supplements `REGRESSION_BASELINE_2026-12-08.md` (Windows run 4, authoritative). Run on an Ubuntu 24.04 agent runner, 2026-12-08, against `new-main` at about `9aeb204`. Rust 1.91.1, Python 3.12.3, PySide6 6.12.1 (offscreen), Node 22.23.5.
+Supplements `HARNESS_VERIFICATION_ARCHIVE.md` (Windows run 4, authoritative). Run on an Ubuntu 24.04 agent runner, 2026-12-08, against `new-main` at about `9aeb204`. Rust 1.91.1, Python 3.12.3, PySide6 6.12.1 (offscreen), Node 22.23.5.
 
 ## Why it matters
 
@@ -359,14 +359,14 @@ They are pre-existing, untouched, and must be triaged with the emotional-engine 
 ## 1. Active plan
 
 - [Unified Harness Implementation Tracker](../PROJECT_TRACKER.md) — the only active implementation tracker. New work uses HNS IDs only.
-- [Kira Harness Architecture — English](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md) — the one target architecture.
-- [Architecture Master](ARCHITECTURE_MASTER.md) and [Module Ownership](MODULE_OWNERSHIP.md) — current source-derived ownership baseline, subordinate to the Harness target where execution ownership is concerned.
+- [Kira Harness Architecture — English](ARCHITECTURE_REFERENCE.md) · [Persian](ARCHITECTURE_REFERENCE.md) — the one target architecture.
+- [Architecture Master](ARCHITECTURE_REFERENCE.md) and [Module Ownership](PLATFORM_ARCHITECTURE_REFERENCE.md) — current source-derived ownership baseline, subordinate to the Harness target where execution ownership is concerned.
 
 ## 2. Preserved historical task archives
 
 | Historical workstream | Original archive | Status recorded in the archive snapshot | What remains unproven |
 |---|---|---|---|
-| Self-Evolving Engine (KSE) | [KSE tracker archive, 2026-12-04](KSE_TRACKER_ARCHIVE_2026-12-04.md) | The archive retains the complete prior tracker, parent epics, all 27 decomposed subtasks, implementation notes, verification caveats and active claims. Its task status markers include 36 `[x]` entries and 2 `[~]` entries in that snapshot. KSE-14.3 was recorded as in progress under @Claude2; some parent epics were already decomposed into subtasks. | Many `[x]` entries mean source/contract/documentation work complete with owner verification pending. Tests often were authored but not executed; Windows sandbox, supervisor, updater, power-loss, GitHub token scope and runtime acceptance were not established by that archive. |
+| Self-Evolving Engine (KSE) | [KSE tracker archive, 2026-12-04](KSE_ENGINEERING_REFERENCE.md) | The archive retains the complete prior tracker, parent epics, all 27 decomposed subtasks, implementation notes, verification caveats and active claims. Its task status markers include 36 `[x]` entries and 2 `[~]` entries in that snapshot. KSE-14.3 was recorded as in progress under @Claude2; some parent epics were already decomposed into subtasks. | Many `[x]` entries mean source/contract/documentation work complete with owner verification pending. Tests often were authored but not executed; Windows sandbox, supervisor, updater, power-loss, GitHub token scope and runtime acceptance were not established by that archive. |
 | Desktop UI and Voice Settings UI | [UI tracker archive, 2026-12-03](UI_TRACKER_ARCHIVE_2026-12-03.md) | The original UI task scopes, progress and handoffs are retained. The snapshot contains 13 `[x]` and 4 `[~]` status entries. UI Tasks 4, 5, 8 and 9 retain explicit owner runtime/visual/persistence/performance/cutover gates. | UI Task 9 did not authorize default Web cutover or legacy deletion. Windows rendering, visual parity, RTL, settings persistence and performance acceptance remain separate from code-completion markers. |
 | Native Voice Runtime | [Voice runtime tracker archive, 2026-12-03](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) | The complete voice tracker is retained, including Tasks 0, 0B, 1, 1B, 1C, 2–8 and the optional/gated 6B transport. Source/code work was marked complete in the archive. | Owner builds, lockfile resolution, PyO3 import, Python/Rust parity, device/hardware behavior, Windows packaging and latency measurements remain pending or were explicitly waived without a PASS claim (Voice Task 8). |
 
@@ -374,12 +374,12 @@ The counts above describe status markers in those exact snapshots; they are not 
 
 ## 3. Supporting implementation inventories and evidence
 
-- [UI Inventory](UI_INVENTORY.md) — source-derived page, controller and UI ownership inventory.
-- [UI Visual Specification](UI_VISUAL_SPEC.md) — source-derived visual values; not a screenshot or target-machine render acceptance.
-- [Voice Stack Audit](../rust/VOICE_STACK_AUDIT.md) — source-derived audio ownership and migration map.
-- [Voice Engine Spike](../rust/VOICE_ENGINE_SPIKE.md) — native engine, hosting, Windows and license decisions; executable probes remain owner-gated where stated.
+- [UI Inventory](UI_REFERENCE.md) — source-derived page, controller and UI ownership inventory.
+- [UI Visual Specification](UI_REFERENCE.md) — source-derived visual values; not a screenshot or target-machine render acceptance.
+- [Voice Stack Audit](../rust/VOICE_ARCHITECTURE_REFERENCE.md) — source-derived audio ownership and migration map.
+- [Voice Engine Spike](../rust/VOICE_ARCHITECTURE_REFERENCE.md) — native engine, hosting, Windows and license decisions; executable probes remain owner-gated where stated.
 - [Rust Architecture](../rust/ARCHITECTURE.md), [Memory Architecture](../rust/MEMORY_ARCHITECTURE.md) and [Python Bridge](../rust/PYTHON_BRIDGE.md) — domain and cross-language ownership references.
-- [KSE capability architecture](KIRA_SELF_EVOLVING_ARCHITECTURE.md) — KSE domain capabilities, now executed as one Harness profile rather than a separate agent runtime.
+- [KSE capability architecture](KSE_ENGINEERING_REFERENCE.md) — KSE domain capabilities, now executed as one Harness profile rather than a separate agent runtime.
 
 ## 4. Rules for interpreting historical completion
 
