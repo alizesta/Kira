@@ -14,10 +14,8 @@ use kira_app::character_profile_bootstrap::{
     existing_profile_ids, legacy_profile_metadata_seeds, legacy_profile_seeds,
     requested_active_character,
 };
-use kira_app::character_profiles::{
-    CharacterProfileRuntimeService,
-    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
-};
+use crate::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
+use kira_app::character_profiles::CharacterProfileRuntimeService;
 use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
@@ -52,6 +50,18 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+fn profile_extra_projection(
+    profile: &kira_app::character_profiles::CharacterProfile,
+    keys: &[&str],
+    limit: usize,
+) -> String {
+    keys.iter()
+        .find_map(|key| profile.extra.get(*key))
+        .and_then(|value| serde_json::to_string(value).ok())
+        .map(|value| value.chars().take(limit).collect::<String>())
+        .unwrap_or_default()
+}
+
 struct HostCrashEvidenceStderrSink;
 
 impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
@@ -81,6 +91,8 @@ pub struct HostConfig {
     pub news_offline: bool,
     /// Test override for the microphone-test audio backend (fake devices); `None` uses CPAL.
     pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
+    /// Test/headless override for the OS credential vault; `None` uses the platform vault.
+    pub credential_vault: Option<crate::credential_vault::VaultHandle>,
 }
 
 impl HostConfig {
@@ -95,6 +107,7 @@ impl HostConfig {
             max_pending: 4,
             news_offline: false,
             mic_test_factory: None,
+            credential_vault: None,
         }
     }
 }
@@ -109,6 +122,8 @@ pub struct Host {
     console: Arc<crate::device::ConsoleLog>,
     diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
     kode: Arc<crate::kode::KodeService>,
+    voice_tasks: crate::model_install::VoiceTaskRegistry,
+    vision_live: crate::vision_live::VisionLiveController,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
 }
@@ -132,7 +147,10 @@ impl Host {
         // SEC-003: one Host-owned OS vault adapter is exposed to the migration service (SEC-017).
         // Non-Windows builds fail closed through the same adapter; there is no plaintext fallback.
         let credential_vault: Arc<dyn kira_app::credentials::CredentialVault> =
-            Arc::new(crate::credential_vault::WindowsCredentialVault);
+            match cfg.credential_vault.as_ref() {
+                Some(handle) => Arc::clone(&handle.0),
+                None => Arc::new(crate::credential_vault::WindowsCredentialVault),
+            };
         // Research persistence is Host-owned; failure disables only the optional Research store.
         let research = SqliteResearchRepository::open(cfg.data_dir.join("research.sqlite3"))
             .ok()
@@ -207,12 +225,18 @@ impl Host {
             cfg.data_dir.join("settings.json"),
             HostSettingsAuthorizer::default(),
         )
+        .with_credential_vault(Arc::clone(&credential_vault))
         .with_events(settings_events);
         let settings_handle = setsvc.handle();
         // Voice service lifecycle is part of the one Rust Runtime. It does not claim
         // audio devices during startup; a session opens only after an explicit request.
+        let voice_tts_factory = crate::voice_tts::factory(
+            cfg.data_dir.clone(),
+            settings_handle.clone(),
+        );
         let voice_service = VoiceRuntimeService::new()
             .with_settings(settings_handle.clone())
+            .with_tts_engine_factory_with_exit_observer(voice_tts_factory)
             .with_live_transport_factory(Arc::new(
                 crate::voice_live::HostGeminiLiveTransportFactory,
             ))
@@ -224,6 +248,10 @@ impl Host {
         let capture_service =
             CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
         let capture = capture_service.handle();
+        let vision_live = crate::vision_live::VisionLiveController::new(
+            capture.clone(),
+            voice.clone(),
+        );
         let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
         let brain_handle = brain_service.handle();
         // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
@@ -336,6 +364,11 @@ impl Host {
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
 
+        // SEC-003 / SEC-014: Settings must be recovered before the legacy-credential journal runs.
+        // Legacy ciphertext is preserved and marked for re-entry, never decrypted; failures
+        // remain non-fatal and never log secret material.
+        let _ = settings_handle.migrate_legacy_secrets(credential_vault.as_ref());
+
         // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
         let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);
         if SqliteChatStore::has_dual_database_conflict(&cfg.data_dir) {
@@ -375,23 +408,23 @@ impl Host {
             &legacy_provider_settings,
             &legacy_route_settings,
         ));
+        // Reconcile cross-store Provider metadata only after Settings recovery and migration.
+        // Corrupt registries fail closed; transient Vault/persistence errors remain retryable.
+        let _provider_reconciliation =
+            crate::providers::reconcile_provider_settings(&route_registry, &settings_handle);
+        // SEC-020: drop credentials/journal entries that no provider metadata owns any more.
+        let _ = settings_handle.reconcile_orphan_credentials();
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
-            use kira_app::credentials::SecretBufferError;
             use kira_app::settings::SecretState;
-            use kira_providers::credential::{CredentialAvailability, SecretLease};
+            use kira_providers::credential::CredentialAvailability;
             let key = format!("providers.{id}.api_key");
-            match secret_settings.read_secret_for_provider(&key, |bytes| {
-                SecretLease::new(bytes.to_vec())
-            }) {
+            match secret_settings.read_secret_lease_for_provider(&key) {
                 Err(_) => Err(CredentialAvailability::VaultUnavailable),
                 Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
                 Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
-                // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
+                Ok(Ok(lease)) => Ok(lease),
                 Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
-                Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
-                Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
-                Ok(Ok(Ok(lease))) => Ok(lease),
             }
         });
         let route_limits_registry = route_registry.clone();
@@ -432,6 +465,8 @@ impl Host {
             };
             // a manual choice wins over the default; neither is a permission (policy still filters)
             let manual = pick("manual_route_id");
+            let failover = sh.get("failover_enabled", None).ok().and_then(|v| v.as_bool());
+            apply_route_preferences(&mut settings, &manual, failover);
             let preferred = if manual.is_empty() {
                 pick("default_route_id")
             } else {
@@ -459,6 +494,34 @@ impl Host {
                 kira_news::fetch::Guard::strict()
             },
         )?;
+        // News authorship reads only the canonical profile owner. The projection is
+        // character-scoped and passed as untrusted style context, never as news evidence.
+        let news_profiles = profiles.clone();
+        news.set_profile_style_provider(Arc::new(move |character| {
+            let profile = news_profiles
+                .with(|store| Ok(store.get(character)))
+                .map_err(|_| "character profile store unavailable".to_owned())?
+                .ok_or_else(|| "character profile not found".to_owned())?;
+            let traits = profile
+                .traits
+                .iter()
+                .take(16)
+                .map(|(name, value)| format!("{name}: {:.2}", value.clamp(0.0, 1.0)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(format!(
+                "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}\nEditorial preferences: {}\nPreferred vocabulary: {}\nTone boundaries: {}\nSubject exclusions: {}",
+                profile.name.chars().take(100).collect::<String>(),
+                profile.description.chars().take(500).collect::<String>(),
+                profile.notes.chars().take(500).collect::<String>(),
+                profile.system_prompt.chars().take(700).collect::<String>(),
+                traits,
+                profile_extra_projection(&profile, &["editorial_preferences", "editorialPreferences", "news_editorial_preferences"], 400),
+                profile_extra_projection(&profile, &["preferred_vocabulary", "vocabulary"], 300),
+                profile_extra_projection(&profile, &["tone_boundaries", "toneBoundaries"], 300),
+                profile_extra_projection(&profile, &["subject_exclusions", "excluded_topics", "subjectExclusions"], 400),
+            ))
+        }))?;
         if !cfg.news_offline {
             // legacy default: refresh each character every 6 hours
             news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
@@ -495,6 +558,11 @@ impl Host {
             console.clone(),
             diagnostics.clone(),
             diagnostics_files.clone(),
+        )));
+        let desktop_kill = kira_desktop::controller::KillSwitch::default();
+        tool_factories.push(Arc::new(crate::desktop::DesktopTools::new(
+            crate::desktop::platform_backend(&desktop_kill),
+            desktop_kill.clone(),
         )));
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
@@ -541,6 +609,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         crate::project::register(&mut dispatcher, projects)?;
+        crate::desktop::register_ipc(&mut dispatcher, desktop_kill)?;
         let kode_sessions = sessions.clone();
         let kode_stop = kode.clone();
         crate::identity::register_with_stop_hook(
@@ -552,7 +621,8 @@ impl Host {
         )?;
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat.clone())?;
-        crate::device::register_with_mic_factory_and_crash_evidence(
+        let voice_tasks = crate::model_install::VoiceTaskRegistry::default();
+        crate::device::register_with_voice_tasks(
             &mut dispatcher,
             settings_handle.clone(),
             console.clone(),
@@ -563,6 +633,13 @@ impl Host {
             capture.clone(),
             cfg.mic_test_factory.as_ref().map(|f| f.0.clone()).unwrap_or_else(crate::mic_test::real_factory),
             Some(crash_evidence.clone()),
+            voice_tasks.clone(),
+        )?;
+        crate::vision_live::register_commands(
+            &mut dispatcher,
+            settings_handle.clone(),
+            vision_live.clone(),
+            cfg.data_dir.clone(),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
@@ -599,6 +676,8 @@ impl Host {
                 console,
                 diagnostics_files,
                 kode,
+                voice_tasks,
+                vision_live,
                 research,
                 credential_vault,
             },
@@ -662,8 +741,26 @@ impl Host {
 
     /// Events as ready-to-send v1 envelopes (redacted). Lagged subscribers are reported.
     pub fn drain_events(&self, now_iso: &str) -> Vec<String> {
+        self.render_deliveries(self.events.drain(), now_iso)
+    }
+
+    /// Blocks until an event is published (or `timeout` elapses), then drains as envelopes.
+    pub fn drain_events_wait(&self, now_iso: &str, timeout: std::time::Duration) -> Vec<String> {
+        self.render_deliveries(self.events.drain_wait(timeout), now_iso)
+    }
+
+    /// Wakes a blocked `drain_events_wait` (shutdown).
+    pub fn wake_events(&self) {
+        self.events.wake();
+    }
+
+    fn render_deliveries(
+        &self,
+        deliveries: Vec<Delivery<HostEvent>>,
+        now_iso: &str,
+    ) -> Vec<String> {
         let mut out = Vec::new();
-        for d in self.events.drain() {
+        for d in deliveries {
             match d {
                 Delivery::Event { seq, event } => {
                     let mut payload = event.payload;
@@ -738,7 +835,12 @@ impl Host {
     }
 
     pub fn close(&self) {
+        // Close command admission first so no new stream can start during shutdown.
         self.dispatcher.close();
+        // Stop consented screen sharing before Voice runtime teardown.
+        let _ = self.vision_live.stop();
+        // Cancel and drain voice workers (model download, file ASR).
+        self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
         let _ = crate::game_audio::reap_timed_out_workers();
     }
 }
@@ -769,4 +871,99 @@ pub fn iso_now() -> String {
 
 pub fn parse_value(s: &str) -> Option<Value> {
     serde_json::from_str(s).ok()
+}
+
+
+#[cfg(test)]
+mod news_profile_projection_tests {
+    use super::*;
+    use kira_app::character_profiles::CharacterProfile;
+
+    #[test]
+    fn projects_only_allowlisted_editorial_profile_fields_with_bounds() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([
+                ("subject_exclusions".to_owned(), serde_json::json!(["politics", "war"])),
+                ("unrelated_secret".to_owned(), serde_json::json!("must not be projected")),
+                ("preferred_vocabulary".to_owned(), serde_json::json!("friendly")),
+            ]),
+            ..CharacterProfile::default()
+        };
+
+        assert_eq!(
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            r#"["politics","war"]"#
+        );
+        assert_eq!(
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+            r#""friendly""#
+        );
+        assert!(profile_extra_projection(&profile, &["unlisted_field"], 400).is_empty());
+        let projected = format!(
+            "{} {}",
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+        );
+        assert!(!projected.contains("must not be projected"));
+    }
+
+    #[test]
+    fn bounds_serialized_editorial_profile_metadata() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([(
+                "editorial_preferences".to_owned(),
+                serde_json::json!("x".repeat(1_000)),
+            )]),
+            ..CharacterProfile::default()
+        };
+        assert_eq!(
+            profile_extra_projection(&profile, &["editorial_preferences"], 24).chars().count(),
+            24
+        );
+    }
+}
+
+/// BUG-053: the user's manual route and failover switch reach the planner every turn.
+/// A missing/invalid failover value keeps the safe default (failover on).
+fn apply_route_preferences(settings: &mut PolicySettings, manual_route_id: &str, failover_enabled: Option<bool>) {
+    settings.manual_route_id = manual_route_id.to_owned();
+    settings.failover_enabled = failover_enabled.unwrap_or(true);
+}
+
+#[cfg(test)]
+mod route_preference_tests {
+    use super::*;
+
+    fn local(id: &str) -> Route {
+        Route {
+            id: id.into(),
+            provider: "ollama".into(),
+            model: id.into(),
+            kind: Kind::Local,
+            is_google: false,
+            supports_vision: false,
+            vision_enabled: false,
+        }
+    }
+
+    fn plan(manual: &str, failover: Option<bool>) -> Vec<String> {
+        let routes = vec![local("a"), local("b"), local("c")];
+        let mut settings = PolicySettings::default();
+        settings.role_provider_allowlist.insert("surface".into(), vec!["ollama".into()]);
+        apply_route_preferences(&mut settings, manual, failover);
+        select(&routes, &settings, Query { role: "surface", preferred_route_id: manual, ..Default::default() })
+            .0
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    #[test]
+    fn failover_switch_and_manual_route_shape_the_plan() {
+        assert_eq!(plan("b", Some(true))[0], "b");
+        assert_eq!(plan("b", Some(true)).len(), 3);
+        assert_eq!(plan("b", Some(false)), vec!["b".to_owned()]);
+        assert_eq!(plan("b", None).len(), 3, "missing value keeps failover on");
+        assert_eq!(plan("ghost", Some(false)).len(), 3, "unknown manual route does not empty the plan");
+    }
 }

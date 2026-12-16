@@ -600,18 +600,14 @@ mod tests {
     #[test]
     fn profile_coordinator_prevents_deleting_a_character_with_a_live_session() {
         use crate::character_profiles::{
-            CharacterProfile, CharacterProfileRuntimeService, FileSystemProfileDataCleaner,
-            JsonFileCharacterProfileRepository,
+            tests::{MemoryCleaner, MemoryRepository},
+            CharacterProfile, CharacterProfileRuntimeService,
         };
         use std::collections::BTreeMap;
 
-        let directory = std::env::temp_dir().join(format!(
-            "kira-profile-session-coordinator-{}",
-            std::process::id()
-        ));
         let profile_service = CharacterProfileRuntimeService::new(
-            JsonFileCharacterProfileRepository::new(directory.join("characters").join("profiles.json")),
-            FileSystemProfileDataCleaner::new(&directory),
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
             CharacterProfile {
                 id: "kira".into(),
                 name: "Kira".into(),
@@ -656,24 +652,19 @@ mod tests {
         );
         assert!(session_handle.open(&ch("kira"), sid("s-kira-after")).is_ok());
         runtime.shutdown();
-        std::fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
     fn runtime_session_authority_is_recovered_from_registered_profiles() {
         use crate::character_profiles::{
-            CharacterProfile, CharacterProfileRuntimeService, FileSystemProfileDataCleaner,
-            JsonFileCharacterProfileRepository,
+            tests::{MemoryCleaner, MemoryRepository},
+            CharacterProfile, CharacterProfileRuntimeService,
         };
         use std::collections::BTreeMap;
 
-        let directory = std::env::temp_dir().join(format!(
-            "kira-session-runtime-{}",
-            std::process::id()
-        ));
         let profile_service = CharacterProfileRuntimeService::new(
-            JsonFileCharacterProfileRepository::new(directory.join("characters").join("profiles.json")),
-            FileSystemProfileDataCleaner::new(&directory),
+            MemoryRepository::default(),
+            MemoryCleaner::default(),
             CharacterProfile {
                 id: "kira".into(),
                 name: "Kira".into(),
@@ -713,7 +704,6 @@ mod tests {
             session_handle.open(&ch("kira"), sid("after-stop")),
             Err(IdentityError::RuntimeUnavailable)
         );
-        std::fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]

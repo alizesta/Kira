@@ -109,7 +109,7 @@ fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
 }
 
-fn parse_vision_rules(value: Value) -> Vec<String> {
+pub(crate) fn parse_vision_rules(value: Value) -> Vec<String> {
     fn add_entry(entry: Value, output: &mut Vec<String>) {
         match entry {
             Value::String(value) if !value.trim().is_empty() => output.push(value),
@@ -198,7 +198,7 @@ fn project_root() -> Result<PathBuf, IpcError> {
     Err(voice_configuration_error())
 }
 
-fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
+pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
     if let Some(value) = std::env::var_os("KIRA_PIPER") {
         let path = PathBuf::from(value);
         if path.is_file() {
@@ -217,7 +217,7 @@ fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
     Err(voice_configuration_error())
 }
 
-fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
+pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
     const FILE: &str = "fa_IR-mana-medium.onnx";
     if let Some(value) = std::env::var_os("KIRA_PIPER_MODEL") {
         let path = PathBuf::from(value);
@@ -431,6 +431,25 @@ fn build_gemini_live_setup_payload(
     }).to_string()
 }
 
+/// Copies borrowed secret bytes exactly once into a `String`. Invalid UTF-8
+/// and blank values are rejected, and a rejected copy is zeroized before it
+/// is dropped so no key material lingers in freed heap memory.
+/// A route change or device selection must cancel a session that is already active
+/// or still opening, otherwise the open worker finishes with the old configuration.
+fn voice_session_in_progress(active: bool, opening: bool) -> bool {
+    active || opening
+}
+
+fn copy_usable_secret(bytes: &[u8]) -> Option<String> {
+    use zeroize::Zeroize;
+    let mut copy = std::str::from_utf8(bytes).ok()?.to_owned();
+    if copy.trim().is_empty() {
+        copy.zeroize();
+        return None;
+    }
+    Some(copy)
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -446,15 +465,10 @@ where
     }
     let secret_key = format!("providers.{provider}.api_key");
     let api_key = settings
-        .with_secret_for_provider(&secret_key, |bytes| {
-            String::from_utf8(bytes.to_vec()).ok()
-        })
+        .read_secret_lease_for_provider(&secret_key)
         .ok()
         .and_then(|state| state.ok())
-        .flatten()?;
-    if api_key.trim().is_empty() {
-        return None;
-    }
+        .and_then(|lease| copy_usable_secret(lease.as_bytes()))?;
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
@@ -755,6 +769,31 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
+    register_with_voice_tasks(
+        d, h, console, voice, device_inventory, profiles, data_dir, capture, mic_factory,
+        crash_evidence, crate::model_install::VoiceTaskRegistry::default(),
+    )
+}
+
+/// Same as above with the Host-owned registry that shutdown cancels and drains (BUG-089).
+pub fn register_with_voice_tasks<A, R, C>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
+    data_dir: PathBuf,
+    capture: CaptureHandle,
+    mic_factory: crate::mic_test::MicSessionFactory,
+    crash_evidence: Option<CrashEvidenceHandle>,
+    voice_tasks: crate::model_install::VoiceTaskRegistry,
+) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
     let task_events = crate::model_install::VoiceTaskEvents::default();
     let mic_test = crate::mic_test::MicTestService::new(mic_factory, task_events.clone())
         .with_crash_evidence(crash_evidence.clone());
@@ -961,7 +1000,7 @@ where
             Ok(json!({"monitor_id": p(r, "monitor_id")}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set);
+    let hh = h.clone();
     d.register(
         "vision.set_budget",
         Box::new(move |r| {
@@ -969,12 +1008,15 @@ where
                 .and_then(Value::as_f64)
                 .unwrap_or(1.0)
                 .ceil() as i64;
-            s(&hh, "eye_live_min_interval_seconds", json!(secs))?;
-            s(
-                &hh,
-                "eye_live_max_frames_per_minute",
-                p(r, "frames_per_minute").cloned().unwrap_or(json!(1)),
-            )?;
+            let frames = p(r, "frames_per_minute").cloned().unwrap_or(json!(1));
+            hh.set_many(
+                &std::collections::BTreeMap::from([
+                    ("eye_live_min_interval_seconds".to_owned(), json!(secs)),
+                    ("eye_live_max_frames_per_minute".to_owned(), frames),
+                ]),
+                None,
+            )
+            .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))?;
             Ok(json!({"interval_seconds": secs, "frames_per_minute": p(r, "frames_per_minute")}))
         }),
     )?;
@@ -991,15 +1033,8 @@ where
                 return Err(invalid("invalid window rule"));
             }
             let entry = format!("{kind}:{value}");
-            let mut list: Vec<Value> = hh
-                .get("desktop_vision_allowlist", None)
-                .ok()
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default();
-            if !list.iter().any(|x| x.as_str() == Some(entry.as_str())) {
-                list.push(json!(entry));
-            }
-            set(&hh, "desktop_vision_allowlist", Value::Array(list))?;
+            hh.append_unique_string("desktop_vision_allowlist", &entry, None)
+                .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))?;
             Ok(json!({"allowed": entry}))
         }),
     )?;
@@ -1097,7 +1132,7 @@ where
                     let current = command_voice.status().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    if current.active_route.is_some() || current.opening {
+                    if voice_session_in_progress(current.active_route.is_some(), current.opening) {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -1139,7 +1174,7 @@ where
                     let current = command_voice.status().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    if current.active_route.is_some() {
+                    if voice_session_in_progress(current.active_route.is_some(), current.opening) {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -1335,6 +1370,11 @@ where
     let file_dir = data_dir.clone();
     let file_crash_evidence = crash_evidence.clone();
     let file_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let file_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let file_tasks = voice_tasks.clone();
+    let install_tasks = voice_tasks.clone();
+    let cancel_file = file_cancel.clone();
+    let cancel_file_busy = file_busy.clone();
     d.register(
         "voice.transcribe_file",
         Box::new(move |r| {
@@ -1366,20 +1406,22 @@ where
             let name = filename.clone();
             let worker_evidence = file_crash_evidence.clone();
             let process_observer = crash_evidence_process_observer(worker_evidence.clone());
-            let spawned = std::thread::Builder::new().name("kira-voice-file-asr".into()).spawn(move || {
+            file_cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+            let task_cancel = file_cancel.clone();
+            let spawned = file_tasks.spawn("kira-voice-file-asr", file_cancel.clone(), move || {
                 let _exit_guard = DeviceWorkerExitGuard {
                     evidence: worker_evidence,
                     worker_name: "voice_file_asr",
                 };
                 let _busy_reset = AtomicBusyReset(busy.clone());
-                match crate::model_install::transcribe_with_host_and_exit_observer(
-                    &host, &model, &tokens, &samples, 60, process_observer,
+                match crate::model_install::transcribe_cancellable(
+                    &host, &model, &tokens, &samples, 60, process_observer, &task_cancel,
                 ) {
                     Ok(text) => events.push("FileTranscriptionCompleted", json!({"filename": name, "transcript": text.chars().take(12000).collect::<String>()})),
                     Err(code) => events.push("FileTranscriptionFailed", json!({"filename": name, "error_code": code, "message": "WAV transcription failed."})),
                 }
             });
-            if spawned.is_err() {
+            if !spawned {
                 file_busy.store(false, std::sync::atomic::Ordering::SeqCst);
                 return Err(IpcError::new("internal_error", "could not start transcription", true));
             }
@@ -1396,16 +1438,27 @@ where
             let cache = std::env::var_os("HF_HUB_CACHE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| start_dir.join("huggingface").join("hub"));
-            if !crate::model_install::start_with_crash_evidence(
+            if !crate::model_install::start_registered(
                 &start_install,
                 model.clone(),
                 cache,
                 start_events.clone(),
                 install_crash_evidence.clone(),
+                &install_tasks,
             ) {
                 return Err(IpcError::new("voice_task_busy", "a model install is already running", true));
             }
             Ok(json!({"accepted": true, "engine_id": "shenava", "model_id": model}))
+        }),
+    )?;
+    d.register(
+        "voice.cancel_file_transcription",
+        Box::new(move |_| {
+            let running = cancel_file_busy.load(std::sync::atomic::Ordering::SeqCst);
+            if running {
+                cancel_file.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(json!({"cancelled": running}))
         }),
     )?;
     let cancel_install = install_state.clone();
@@ -1526,5 +1579,29 @@ mod game_mode_policy_tests {
         }
         assert_eq!(permissions["reason"], "no_game_mode_owner");
         assert!(!GAME_AUDIO_LOOPBACK_ALLOWED);
+    }
+}
+
+#[cfg(test)]
+mod secret_copy_tests {
+    use super::copy_usable_secret;
+
+    #[test]
+    fn device_or_route_change_stops_an_opening_session_too() {
+        assert!(super::voice_session_in_progress(false, true));
+        assert!(super::voice_session_in_progress(true, false));
+        assert!(!super::voice_session_in_progress(false, false));
+    }
+
+    #[test]
+    fn usable_secret_is_copied_verbatim() {
+        assert_eq!(copy_usable_secret(b"abc123").as_deref(), Some("abc123"));
+    }
+
+    #[test]
+    fn blank_or_invalid_utf8_secret_is_rejected() {
+        assert_eq!(copy_usable_secret(b""), None);
+        assert_eq!(copy_usable_secret(b"  \n"), None);
+        assert_eq!(copy_usable_secret(&[0xff, 0xfe, b'k']), None);
     }
 }

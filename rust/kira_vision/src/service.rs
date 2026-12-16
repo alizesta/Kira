@@ -74,6 +74,11 @@ impl VisionService {
         }
     }
 
+    /// Update the bounded frame budget for subsequent admissions.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.orchestrator.set_budget(budget);
+    }
+
     /// Enabling a mode needs per-session consent; turning it off is always allowed and
     /// cancels in-flight work for that session.
     pub fn set_mode(&mut self, session: &str, mode: Mode) -> Result<(), String> {
@@ -177,6 +182,12 @@ impl VisionService {
         self.orchestrator.take()
     }
 
+    /// Route chosen at admission time; consumers use it to dispatch the frame
+    /// to Live transport or the analysis worker without re-running policy.
+    pub fn route_for(&self, frame_id: &str) -> Option<&Route> {
+        self.orchestrator.route_for(frame_id)
+    }
+
     pub fn finish(&mut self, frame_id: &str) {
         self.orchestrator.finish(frame_id);
     }
@@ -193,5 +204,96 @@ impl VisionService {
             return Err(why);
         }
         Ok(text.chars().take(MAX_OCR_CHARS).collect())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_window() -> WindowInfo {
+        WindowInfo {
+            hwnd: 1,
+            pid: 2,
+            rect: Some((0, 0, 640, 480)),
+            exe: "game.exe".to_owned(),
+            title: "Game".to_owned(),
+            path: r"C:\Games\game.exe".to_owned(),
+        }
+    }
+
+    #[test]
+    fn live_admission_requires_separate_continuous_cloud_and_stream_consent() {
+        let session = "kira";
+        let mut service = VisionService::new(
+            WindowPolicy::new(&[]),
+            Duration::from_secs(5),
+            Budget {
+                per_minute: 12,
+                min_interval: Duration::ZERO,
+            },
+        );
+
+        assert_eq!(
+            service.set_mode(session, Mode::Eye),
+            Err("capture_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::ContinuousDesktop);
+        service.set_mode(session, Mode::Eye).expect("continuous consent permits Eye mode");
+
+        let frame = vec![0x42; 64];
+        let sample = [0x10, 0x20, 0x30, 0x40];
+        let window = test_window();
+
+        assert_eq!(
+            service.submit(session, Some(&window), frame.clone(), &sample, true, true, Duration::ZERO),
+            Admission::Dropped("cloud_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::CloudUpload);
+        assert_eq!(
+            service.submit(session, Some(&window), frame.clone(), &sample, true, true, Duration::ZERO),
+            Admission::Dropped("live_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::LiveStream);
+        assert!(matches!(
+            service.submit(session, Some(&window), frame, &sample, true, true, Duration::ZERO),
+            Admission::Accepted { route: Route::Live, .. }
+        ));
+    }
+
+    #[test]
+    fn revoking_live_vision_consent_cancels_queued_frames() {
+        let session = "kira";
+        let mut service = VisionService::new(
+            WindowPolicy::new(&[]),
+            Duration::from_secs(5),
+            Budget {
+                per_minute: 12,
+                min_interval: Duration::ZERO,
+            },
+        );
+        for purpose in [Purpose::ContinuousDesktop, Purpose::CloudUpload, Purpose::LiveStream] {
+            service.consent_mut().grant(session, purpose);
+        }
+        service.set_mode(session, Mode::Eye).expect("all required consent was granted");
+
+        let admission = service.submit(
+            session,
+            Some(&test_window()),
+            vec![0x42; 64],
+            &[0x10, 0x20, 0x30, 0x40],
+            true,
+            true,
+            Duration::ZERO,
+        );
+        assert!(matches!(admission, Admission::Accepted { route: Route::Live, .. }));
+
+        service.revoke(session);
+        assert_eq!(service.mode(session), Mode::Off);
+        assert!(service.take().is_none());
     }
 }

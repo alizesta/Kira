@@ -6,7 +6,7 @@
       "kernel": ["kira-core", "kira-harness-core", "kira-ipc", "kira-voice-asr-protocol", "kira-voice-text"],
       "domain": ["kira-chat", "kira-emotional-engine", "kira-memory-engine", "kira-capability", "kira-vision"],
       "application": ["kira-app"],
-      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor", "kira-dev-checks"],
+      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-sqlite", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor", "kira-dev-checks"],
       "composition": ["kira-host"]
     },
     "allowed_dependency_layers": {
@@ -22,10 +22,11 @@
       "application": ["tauri", "windows", "windows-sys", "rusqlite", "ureq", "reqwest", "cpal", "pyo3", "sherpa-onnx", "ort", "tokio"]
     },
     "edge_exceptions": [
+      {"from": "kira-memory-engine", "to": "kira-sqlite", "reason": "Memory persistence uses the shared SQLite primitives, now an infrastructure crate outside the kernel (BUG-029); to move behind a persistence port.", "task": "OPT-022"},
+      {"from": "kira-emotional-engine", "to": "kira-sqlite", "reason": "Emotion persistence uses the shared SQLite primitives, now an infrastructure crate outside the kernel (BUG-029); to move behind a persistence port.", "task": "OPT-022"},
       {"from": "kira-app", "to": "kira-voice-runtime", "reason": "Application voice service still links the concrete audio runtime; to be inverted behind a port.", "task": "OPT-023"}
     ],
     "external_exceptions": [
-      {"crate": "kira-core", "dependency": "rusqlite", "reason": "Kernel still hosts a concrete SQLite helper; to move into a persistence adapter.", "task": "OPT-007"},
       {"crate": "kira-harness-core", "dependency": "rusqlite", "reason": "Harness store uses SQLite directly; to move behind a persistence port.", "task": "OPT-007"},
       {"crate": "kira-emotional-engine", "dependency": "rusqlite", "reason": "Emotion persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"},
       {"crate": "kira-memory-engine", "dependency": "rusqlite", "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.", "task": "OPT-022"}

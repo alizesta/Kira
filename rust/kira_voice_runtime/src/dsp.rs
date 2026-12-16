@@ -141,6 +141,12 @@ impl PcmFramer {
         })
     }
 
+    /// Drops a partially filled frame (epoch change/reconnect) so old samples never lead the next packet.
+    pub fn clear(&mut self) {
+        self.frame.fill(0.0);
+        self.filled = 0;
+    }
+
     pub fn frame_samples(&self) -> usize { self.frame.len() }
     pub fn pending_samples(&self) -> usize { self.filled }
     pub fn emitted_frames(&self) -> u64 { self.emitted_frames }
@@ -541,5 +547,22 @@ mod tests {
         assert_eq!(output.metadata.first_sample_index, 16);
         assert_eq!(output.metadata.captured_at_ns, 55);
         assert_eq!(output.metadata.turn_epoch, 7);
+    }
+}
+
+#[cfg(test)]
+mod framer_clear_tests {
+    use super::PcmFramer;
+
+    #[test]
+    fn clear_discards_partial_samples_before_the_next_frame() {
+        let mut framer = PcmFramer::new(4, 0).unwrap();
+        framer.push(&[9.0, 9.0], |_, _| panic!("incomplete frame")).unwrap();
+        assert_eq!(framer.pending_samples(), 2);
+        framer.clear();
+        assert_eq!(framer.pending_samples(), 0);
+        let mut seen = Vec::new();
+        framer.push(&[1.0, 2.0, 3.0, 4.0], |frame, _| seen.extend_from_slice(frame)).unwrap();
+        assert_eq!(seen, vec![1.0, 2.0, 3.0, 4.0], "no stale sample may lead the new packet");
     }
 }

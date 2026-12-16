@@ -1,4 +1,4 @@
-//! Host-owned Settings adapters (SEC-016): atomic JSON file repository, Windows DPAPI secret
+//! Host-owned Settings adapters (SEC-016): atomic JSON file repository, retired legacy secret
 //! store and the Runtime composition of the single Settings owner. `kira_app` keeps only the
 //! domain service, the repository/secret-store ports and the read port.
 
@@ -7,7 +7,7 @@ use kira_app::settings::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -17,6 +17,56 @@ static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 const SETTINGS_BACKUP_RETENTION: usize = 10;
 const SETTINGS_BACKUP_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const SETTINGS_BACKUP_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> std::io::Result<Vec<u8>> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "backup is not a regular file",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x0000_0400 != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "backup is a reparse point",
+            ));
+        }
+    }
+    if metadata.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "backup exceeds the configured file limit",
+        ));
+    }
+
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "backup exceeds the configured file limit",
+        ));
+    }
+    Ok(bytes)
+}
 
 fn record_settings_latency(operation: &str, duration: Duration, status: &str, lock: &str) {
     kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
@@ -67,6 +117,16 @@ fn migration_marker_path(settings_path: &Path) -> PathBuf {
     settings_path.with_file_name(format!(".{name}.migration.in-progress"))
 }
 
+/// Treat every directory entry at the marker path as active, including dangling symlinks.
+/// A metadata error other than NotFound fails closed and suspends cleanup.
+fn migration_marker_blocks_pruning(settings_path: &Path) -> bool {
+    match fs::symlink_metadata(migration_marker_path(settings_path)) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
 /// Prunes only verified rolling backups. A migration marker suspends all cleanup; the
 /// immutable pre-migration backup stays available until the schema-version boundary is crossed.
 fn prune_settings_backups(settings_path: &Path) {
@@ -86,7 +146,7 @@ fn prune_settings_backups_with_limits(
     max_age: Duration,
     now: SystemTime,
 ) {
-    if migration_marker_path(settings_path).exists() {
+    if migration_marker_blocks_pruning(settings_path) {
         return;
     }
     let parent = settings_path.parent().unwrap_or_else(|| Path::new("."));
@@ -110,7 +170,7 @@ fn prune_settings_backups_with_limits(
             continue;
         }
         let Ok(metadata) = entry.metadata() else { continue };
-        let bytes = fs::read(&path).ok();
+        let bytes = read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES).ok();
         let verified = bytes.as_deref()
             .is_some_and(|bytes| backup_bytes_are_verified(&path, name, bytes));
         backups.push(Candidate {
@@ -165,7 +225,7 @@ impl JsonFileSettingsRepository {
     }
 
     fn read_bytes(&self) -> Result<Option<Vec<u8>>, SettingsError> {
-        match fs::read(&self.path) {
+        match read_settings_file_bounded(&self.path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(_) => Err(SettingsError::Persistence),
@@ -226,12 +286,13 @@ impl JsonFileSettingsRepository {
         let marker_bytes = serde_json::to_vec(&marker_value).map_err(|_| SettingsError::Serialization)?;
         let marker = migration_marker_path(&self.path);
         if marker.exists() {
-            let existing = fs::read(&marker).map_err(|_| SettingsError::Persistence)?;
+            let existing = read_regular_file_bounded(&marker, 16 * 1024)
+                .map_err(|_| SettingsError::Persistence)?;
             if existing != marker_bytes {
                 return Err(SettingsError::BackupVerification);
             }
         } else {
-            write_new_synced(&marker, &marker_bytes)?;
+            write_backup_synced(&marker, &self.path, &marker_bytes)?;
         }
         sync_settings_directory(self.path.parent().unwrap_or_else(|| Path::new(".")))?;
         Ok(())
@@ -239,7 +300,7 @@ impl JsonFileSettingsRepository {
 
     fn reconcile_migration_marker(&self, settings: &Value) -> Result<(), SettingsError> {
         let marker = migration_marker_path(&self.path);
-        let marker_bytes = match fs::read(&marker) {
+        let marker_bytes = match read_regular_file_bounded(&marker, 16 * 1024) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(_) => return Err(SettingsError::Persistence),
@@ -266,7 +327,8 @@ impl JsonFileSettingsRepository {
         if !metadata.file_type().is_file() {
             return Err(SettingsError::BackupVerification);
         }
-        let backup_bytes = fs::read(&backup_path).map_err(|_| SettingsError::BackupVerification)?;
+        let backup_bytes = read_regular_file_bounded(&backup_path, SETTINGS_FILE_MAX_BYTES)
+            .map_err(|_| SettingsError::BackupVerification)?;
         if revision_of(&backup_bytes) != backup_revision {
             return Err(SettingsError::BackupVerification);
         }
@@ -276,8 +338,20 @@ impl JsonFileSettingsRepository {
             return Err(SettingsError::BackupVerification);
         }
 
-        let current_version = version_of(settings).unwrap_or(0);
-        if current_version != from_version {
+        // Retire the marker only after a valid, explicit schema version proves that
+        // the live document moved forward. A downgrade, malformed version or missing version
+        // on a non-zero source schema must keep the rollback journal and fail closed.
+        let current_version = match settings.get("settings_version") {
+            Some(Value::Number(_)) | Some(Value::String(_)) => {
+                version_of(settings).ok_or(SettingsError::BackupVerification)?
+            }
+            None if from_version == 0 => 0,
+            None | Some(_) => return Err(SettingsError::BackupVerification),
+        };
+        if current_version < from_version {
+            return Err(SettingsError::BackupVerification);
+        }
+        if current_version > from_version {
             // The commit crossed the schema-version boundary. Retry this cleanup on startup
             // if marker deletion itself was interrupted.
             if fs::remove_file(&marker).is_ok() {
@@ -303,6 +377,14 @@ impl JsonFileSettingsRepository {
         if current_revision != expected_revision {
             return Err(SettingsError::ConcurrentUpdate);
         }
+        // Every live document read is capped at SETTINGS_FILE_MAX_BYTES. Reject an oversized
+        // next document before creating backups, migration markers or a temporary replacement.
+        // Do this after the revision check so stale writers do not serialize large documents.
+        let serialized =
+            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
+        if serialized.len() as u64 > SETTINGS_FILE_MAX_BYTES {
+            return Err(SettingsError::Persistence);
+        }
 
         let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|_| SettingsError::Persistence)?;
@@ -321,9 +403,10 @@ impl JsonFileSettingsRepository {
                 ))
             };
             if !backup.exists() {
-                write_new_synced(&backup, bytes)?;
+                write_backup_synced(&backup, &self.path, bytes)?;
             }
-            let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+            let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+            .map_err(|_| SettingsError::Persistence)?;
             if verified != bytes {
                 return Err(SettingsError::BackupVerification);
             }
@@ -333,8 +416,6 @@ impl JsonFileSettingsRepository {
             }
         }
 
-        let serialized =
-            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
         let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp = self.path.with_file_name(format!(
             ".{}.{}.{}.tmp",
@@ -395,8 +476,9 @@ impl SettingsRepository for JsonFileSettingsRepository {
             return Ok(());
         };
         let backup = self.corrupt_backup_path();
-        write_new_synced(&backup, &bytes)?;
-        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        write_backup_synced(&backup, &self.path, &bytes)?;
+        let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+            .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
@@ -410,9 +492,10 @@ impl SettingsRepository for JsonFileSettingsRepository {
         };
         let backup = self.pre_migration_backup_path(u64::from(from_version), revision_of(&bytes));
         if !backup.exists() {
-            write_new_synced(&backup, &bytes)?;
+            write_backup_synced(&backup, &self.path, &bytes)?;
         }
-        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+            .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
@@ -444,7 +527,11 @@ impl SettingsRepository for JsonFileSettingsRepository {
         // Newest first; the name breaks timestamp ties deterministically.
         candidates.sort_by(|a, b| b.cmp(a));
         for (_, path) in candidates {
-            let Ok(bytes) = fs::read(&path) else { continue };
+            let Ok(bytes) =
+                read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES)
+            else {
+                continue;
+            };
             // Both JSON shape and the immutable revision suffix must agree before recovery.
             if !backup_bytes_are_verified(&path, &name, &bytes) {
                 continue;
@@ -507,69 +594,82 @@ fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
     Ok(())
 }
 
-fn revision_of(bytes: &[u8]) -> u64 {
-    // A compact concurrency token, not a security digest. File integrity is checked separately.
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
+/// Publishes immutable backups and migration markers without exposing a partially written
+/// final pathname. The staged file is flushed first; hard_link atomically creates the final
+/// name only if it does not already exist. The staging name matches startup temp cleanup.
+fn write_backup_synced(
+    path: &Path,
+    settings_path: &Path,
+    bytes: &[u8],
+) -> Result<(), SettingsError> {
+    let settings_name = settings_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("settings.json");
+    let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp = settings_path.with_file_name(format!(
+        ".{settings_name}.{}.{}.tmp",
+        std::process::id(),
+        sequence
+    ));
+    let parent = settings_path.parent().unwrap_or_else(|| Path::new("."));
+
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|_| SettingsError::Persistence)?;
+        file.write_all(bytes).map_err(|_| SettingsError::Persistence)?;
+        file.sync_all().map_err(|_| SettingsError::Persistence)?;
+        drop(file);
+
+        // Hard-link creation is atomic and fails rather than replacing an existing backup or
+        // marker. The source and destination live in the same directory/filesystem.
+        fs::hard_link(&temp, path).map_err(|_| SettingsError::Persistence)?;
+        fs::remove_file(&temp).map_err(|_| SettingsError::Persistence)?;
+        sync_settings_directory(parent)
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
     }
-    hash
+    result
 }
 
-/// Windows DPAPI adapter compatible with the existing dpapi:<base64> settings representation.
-/// Other platforms fail closed; an insecure plaintext fallback is never used.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DpapiSecretStore;
+/// Opaque content ETag for compare-and-swap only: the first 64 bits of the SHA-256 of the document.
+/// It is not ordered; commit order is the persisted `settings_generation`.
+fn revision_of(bytes: &[u8]) -> u64 {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut prefix = [0u8; 8];
+    prefix.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(prefix)
+}
 
-impl SecretStore for DpapiSecretStore {
-    fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
-        if plaintext.len() > MAX_SECRET_LEN {
-            return Err(SettingsError::SecretTooLong);
-        }
-        #[cfg(windows)]
-        {
-            let encrypted = dpapi_protect(plaintext)?;
-            let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted);
-            Ok(format!("dpapi:{encoded}"))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = plaintext;
-            Err(SettingsError::SecretVaultUnavailable)
-        }
+/// SEC-014: the Windows DPAPI compatibility reader is retired (owner confirmed 2026-12-16).
+/// Legacy `dpapi:` ciphertext in Settings is never decrypted again; it stays preserved in the
+/// document and reads report it as unreadable so the user re-enters the credential. New
+/// credentials are written only to the Credential Manager vault, so this store can neither
+/// protect nor read anything and never falls back to plaintext.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RetiredLegacySecretStore;
+
+impl SecretStore for RetiredLegacySecretStore {
+    fn protect(&self, _plaintext: &[u8]) -> Result<String, SettingsError> {
+        Err(SettingsError::SecretVaultUnavailable)
     }
 
-    fn is_configured(&self, protected: &str) -> bool {
-        // Structural validity is insufficient: DPAPI ciphertext may be corrupt
-        // or bound to another Windows user. Probe actual readability and wipe
-        // the decrypted SecretMaterial immediately after the check.
-        self.with_secret(protected, |bytes| !bytes.is_empty())
-            .unwrap_or(false)
+    fn is_configured(&self, _protected: &str) -> bool {
+        false
     }
 
     fn with_secret<T>(
         &self,
-        protected: &str,
-        consume: impl FnOnce(&[u8]) -> T,
+        _protected: &str,
+        _consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError> {
-        let encoded = protected
-            .strip_prefix("dpapi:")
-            .filter(|value| !value.is_empty() && value.len() <= 8192)
-            .ok_or(SettingsError::SecretUnavailable)?;
-        let encrypted = base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .map_err(|_| SettingsError::SecretUnavailable)?;
-        #[cfg(windows)]
-        {
-            let material = SecretMaterial::new(dpapi_unprotect(&encrypted)?);
-            Ok(consume(material.expose_to_provider()))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (encrypted, consume);
-            Err(SettingsError::SecretVaultUnavailable)
-        }
+        Err(SettingsError::SecretUnavailable)
     }
 }
 
@@ -577,109 +677,6 @@ impl SecretStore for DpapiSecretStore {
 #[link(name = "Kernel32")]
 extern "system" {
     fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
-}
-
-#[cfg(windows)]
-#[repr(C)]
-struct DataBlob {
-    cb_data: u32,
-    pb_data: *mut u8,
-}
-
-#[cfg(windows)]
-#[link(name = "Crypt32")]
-extern "system" {
-    fn CryptProtectData(
-        data_in: *const DataBlob,
-        description: *const u16,
-        optional_entropy: *const DataBlob,
-        reserved: *mut std::ffi::c_void,
-        prompt: *mut std::ffi::c_void,
-        flags: u32,
-        data_out: *mut DataBlob,
-    ) -> i32;
-    fn CryptUnprotectData(
-        data_in: *const DataBlob,
-        description: *mut *mut u16,
-        optional_entropy: *const DataBlob,
-        reserved: *mut std::ffi::c_void,
-        prompt: *mut std::ffi::c_void,
-        flags: u32,
-        data_out: *mut DataBlob,
-    ) -> i32;
-}
-
-#[cfg(windows)]
-#[link(name = "Kernel32")]
-extern "system" {
-    fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
-}
-
-#[cfg(windows)]
-fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, SettingsError> {
-    let length = u32::try_from(plaintext.len()).map_err(|_| SettingsError::SecretTooLong)?;
-    let input = DataBlob {
-        cb_data: length,
-        pb_data: plaintext.as_ptr() as *mut u8,
-    };
-    let description: Vec<u16> = "Kira setting secret\0".encode_utf16().collect();
-    let mut output = DataBlob {
-        cb_data: 0,
-        pb_data: std::ptr::null_mut(),
-    };
-    let succeeded = unsafe {
-        CryptProtectData(
-            &input,
-            description.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            1,
-            &mut output,
-        )
-    };
-    if succeeded == 0 || output.pb_data.is_null() {
-        return Err(SettingsError::SecretProtection);
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
-    unsafe { LocalFree(output.pb_data.cast()) };
-    Ok(bytes)
-}
-
-#[cfg(windows)]
-fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
-    let length = u32::try_from(encrypted.len()).map_err(|_| SettingsError::SecretUnavailable)?;
-    let input = DataBlob {
-        cb_data: length,
-        pb_data: encrypted.as_ptr() as *mut u8,
-    };
-    let mut output = DataBlob {
-        cb_data: 0,
-        pb_data: std::ptr::null_mut(),
-    };
-    let succeeded = unsafe {
-        CryptUnprotectData(
-            &input,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            1,
-            &mut output,
-        )
-    };
-    if succeeded == 0 || output.pb_data.is_null() {
-        return Err(SettingsError::SecretUnavailable);
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
-    unsafe {
-        let plaintext = std::slice::from_raw_parts_mut(output.pb_data, output.cb_data as usize);
-        for byte in plaintext {
-            std::ptr::write_volatile(byte, 0);
-        }
-        LocalFree(output.pb_data.cast());
-    }
-    Ok(bytes)
 }
 
 /// Collects committed Settings events so the Host can publish them only after the matching
@@ -707,9 +704,10 @@ impl SettingsChangeSink for PendingSettingsEvents {
 
 /// Registers the single Settings owner with the application Runtime. The authorizer is
 /// injected by the capability layer; this adapter deliberately has no permissive default.
-pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = RetiredLegacySecretStore> {
     make_repository: Box<dyn Fn() -> R + Send>,
     secret_store: S,
+    credential_vault: Option<Arc<dyn kira_app::credentials::CredentialVault>>,
     authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
     pending_events: Arc<PendingSettingsEvents>,
@@ -718,10 +716,11 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
 
-pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = RetiredLegacySecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
     secret_store: S,
+    credential_vault: Option<Arc<dyn kira_app::credentials::CredentialVault>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
     pending_events: Arc<PendingSettingsEvents>,
     writer_order: Arc<Mutex<()>>,
@@ -733,6 +732,7 @@ impl<A, R, S: Clone> Clone for SettingsHandle<A, R, S> {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
             secret_store: self.secret_store.clone(),
+            credential_vault: self.credential_vault.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),
@@ -796,9 +796,11 @@ where
             let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
             record_settings_latency("writer_lock_wait", lock_wait_started.elapsed(), "success", "writer");
             let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+            let previous_generation = service.generation();
             let operation_started = Instant::now();
             let result = operation(service);
-            if result.is_ok() {
+            let committed_during_error = service.generation() != previous_generation;
+            if result.is_ok() || committed_during_error {
                 let next = Arc::new(service.read_snapshot());
                 let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
                 *published = Some(next);
@@ -809,12 +811,13 @@ where
                 if result.is_ok() { "success" } else { "error" },
                 "writer",
             );
-            // The internal service only writes to this buffer. External event consumers are
-            // invoked after the Settings mutex has been released and the new snapshot is visible.
+            // A multi-step vault delete may durably publish a retirement tombstone and then
+            // return a vault error. Publish that committed snapshot/event even on the error.
+            // External event consumers still run after the Settings mutex is released.
             (result, self.pending_events.take())
         };
 
-        if result.is_ok() {
+        if result.is_ok() || !changes.is_empty() {
             if let Some(events) = &self.events {
                 for change in changes {
                     events.publish(change);
@@ -842,6 +845,71 @@ where
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         self.with_snapshot("snapshot_search", |snapshot| snapshot.search(query, limit))
     }
+    fn read_protected_secret_lease(
+        &self,
+        protected: &str,
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        match self.secret_store.with_secret_material(protected, |material| material.into_lease()) {
+            Ok(Ok(lease)) => Ok(Ok(lease)),
+            Ok(Err(kira_app::credentials::SecretBufferError::Empty)) => {
+                Ok(Err(SecretState::NotConfigured))
+            }
+            Ok(Err(kira_app::credentials::SecretBufferError::TooLarge)) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn read_credential_lease_from_snapshot(
+        &self,
+        snapshot: &SettingsReadSnapshot,
+        key: &str,
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        if !snapshot.is_sensitive(key) {
+            return Err(SettingsError::SecretUnavailable);
+        }
+        if snapshot.credential_is_retiring(key)? {
+            return Ok(Err(SecretState::NotConfigured));
+        }
+
+        let protected = snapshot.protected_secret(key)?;
+        if let Some(vault) = self.credential_vault.as_ref() {
+            let target = kira_app::credentials::CredentialTarget::for_settings_field(key)
+                .map_err(|_| SettingsError::InvalidProvider)?;
+            match vault.read(&target) {
+                Ok(lease) => return Ok(Ok(lease)),
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => {
+                    // Compatibility fallback is read-only. New writes always go to Credential Manager.
+                    return match protected {
+                        Some(protected) => self.read_protected_secret_lease(&protected),
+                        None => Ok(Err(SecretState::NotConfigured)),
+                    };
+                }
+                Err(
+                    kira_app::credentials::CredentialVaultError::AccessDenied
+                    | kira_app::credentials::CredentialVaultError::Unavailable,
+                ) => return Err(SettingsError::SecretVaultUnavailable),
+                Err(
+                    kira_app::credentials::CredentialVaultError::Unreadable
+                    | kira_app::credentials::CredentialVaultError::TooLarge
+                    | kira_app::credentials::CredentialVaultError::EmptySecret,
+                ) => return Ok(Err(SecretState::Unreadable)),
+                Err(kira_app::credentials::CredentialVaultError::InvalidTarget) => {
+                    return Err(SettingsError::InvalidProvider);
+                }
+            }
+        }
+
+        match protected {
+            Some(protected) => self.read_protected_secret_lease(&protected),
+            None => Ok(Err(SecretState::NotConfigured)),
+        }
+    }
+
     fn get_from_snapshot(
         &self,
         snapshot: &SettingsReadSnapshot,
@@ -849,13 +917,11 @@ where
         character_id: Option<&str>,
     ) -> Result<Value, SettingsError> {
         if snapshot.is_sensitive(key) {
-            let Some(protected) = snapshot.protected_secret(key)? else {
-                return Ok(serde_json::json!({ "configured": false }));
+            let configured = match self.read_credential_lease_from_snapshot(snapshot, key) {
+                Ok(Ok(_lease)) => true,
+                Ok(Err(_)) | Err(SettingsError::SecretVaultUnavailable) => false,
+                Err(error) => return Err(error),
             };
-            let configured = self
-                .secret_store
-                .with_secret(&protected, |bytes| !bytes.is_empty())
-                .unwrap_or(false);
             return Ok(serde_json::json!({ "configured": configured }));
         }
         snapshot.get(key, character_id)
@@ -892,56 +958,108 @@ where
     ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
         self.with_mutation(|s| s.set_many(values, character_id))
     }
+    /// BUG-084: atomic read-modify-write inside one writer transaction. Appends `entry` to the
+    /// string-list setting `key` unless already present; concurrent callers cannot lose each other.
+    pub fn append_unique_string(
+        &self,
+        key: &str,
+        entry: &str,
+        character_id: Option<&str>,
+    ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
+        self.with_mutation(|s| {
+            let mut list: Vec<Value> =
+                s.get(key, character_id).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            if list.iter().any(|x| x.as_str() == Some(entry)) {
+                return Ok(Vec::new());
+            }
+            list.push(Value::String(entry.to_owned()));
+            s.set_many(&BTreeMap::from([(key.to_owned(), Value::Array(list))]), character_id)
+        })
+    }
     pub fn set_secret(
         &self,
         key: &str,
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
-        self.with_mutation(|s| s.set_secret(key, value, provider_id))
+        if let Some(vault) = self.credential_vault.clone() {
+            self.with_mutation(|service| {
+                service.set_secret_with_vault(key, value, provider_id, vault.as_ref())
+            })
+        } else {
+            self.with_mutation(|service| service.set_secret(key, value, provider_id))
+        }
+    }
+    /// SEC-004: verified legacy-secret -> vault migration through the single writer; counts only.
+    pub fn migrate_legacy_secrets(
+        &self,
+        vault: &dyn kira_app::credentials::CredentialVault,
+    ) -> Result<kira_app::secret_migration::MigrationReport, SettingsError> {
+        self.with_mutation(|s| s.migrate_legacy_secrets(vault))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
-        match self.read_secret_for_provider(key, |_| ())? {
-            Ok(()) => Ok(SecretState::Readable),
+        match self.read_secret_lease_for_provider(key)? {
+            Ok(_lease) => Ok(SecretState::Readable),
             Err(state) => Ok(state),
         }
     }
 
-    /// Resolves the protected vault reference from one immutable Settings snapshot, then
-    /// performs one vault read without holding the broad Settings mutex or snapshot read lock.
-    /// The callback must only create request-owned data; provider I/O happens after return.
-    pub fn read_secret_for_provider<T>(
+    /// Reads one credential into a move-only request lease. Vault leases are
+    /// move-only and zeroizing; legacy ciphertext is reported unreadable.
+    pub fn read_secret_lease_for_provider(
         &self,
         key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<Result<T, SecretState>, SettingsError> {
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
         let snapshot = self.read_snapshot()?;
-        let Some(protected) = snapshot.protected_secret(key)? else {
-            return Ok(Err(SecretState::NotConfigured));
-        };
-        match self.secret_store.with_secret(&protected, consume) {
-            Ok(value) => Ok(Ok(value)),
-            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
-                Ok(Err(SecretState::Unreadable))
-            }
-            Err(error) => Err(error),
-        }
+        self.read_credential_lease_from_snapshot(&snapshot, key)
     }
 
-    /// The callback receives a request-owned result after the vault read; do not perform
-    /// provider I/O until this method returns.
-    pub fn with_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<Result<T, SecretState>, SettingsError> {
-        self.read_secret_for_provider(key, consume)
-    }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
     }
+    pub fn retire_provider_credential(&self, provider_id: &str) -> Result<bool, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| service.retire_provider_credential(provider_id, vault.as_ref()))
+    }
+
+    pub fn finalize_provider_removal(&self, provider_id: &str) -> Result<bool, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| service.finalize_provider_removal(provider_id, vault.as_ref()))
+    }
+
+    /// SEC-020: startup removal of credentials whose provider metadata no longer exists; counts only.
+    pub fn reconcile_orphan_credentials(&self) -> Result<kira_app::settings::OrphanCredentialReport, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| Ok(service.reconcile_orphan_credentials(vault.as_ref())))
+    }
+
+    pub fn registered_provider_ids(&self) -> Result<Vec<String>, SettingsError> {
+        self.with_snapshot("snapshot_provider_ids", |snapshot| Ok(snapshot.registered_provider_ids()))
+    }
+
+    /// Convenience path for callers without an external route-registry transaction.
+    /// The Host Provider registry uses the explicit two-phase methods above.
     pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
-        self.with_mutation(|s| s.remove_provider(provider_id))
+        if self.credential_vault.is_some() {
+            let exists = self.retire_provider_credential(provider_id)?;
+            if !exists {
+                return Ok(false);
+            }
+            return self.finalize_provider_removal(provider_id);
+        }
+        self.with_mutation(|service| service.remove_provider(provider_id))
     }
     pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
         self.with_snapshot("snapshot_legacy_routing", |snapshot| Ok(snapshot.legacy_provider_routing_settings()))
@@ -982,12 +1100,12 @@ impl<A> SettingsRuntimeService<A>
 where
     A: SettingsAuthorizer,
 {
-    /// Production composition: JSON file repository plus the legacy DPAPI compatibility store.
+    /// Production composition: JSON file repository plus the retired (fail-closed) legacy secret store.
     pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
         let path: PathBuf = path.into();
         Self::with_adapters(
             move || JsonFileSettingsRepository::new(path.clone()),
-            DpapiSecretStore,
+            RetiredLegacySecretStore,
             authorizer,
         )
     }
@@ -1009,6 +1127,7 @@ where
         Self {
             make_repository: Box::new(make_repository),
             secret_store,
+            credential_vault: None,
             authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
             pending_events: Arc::new(PendingSettingsEvents::default()),
@@ -1026,10 +1145,21 @@ where
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
             secret_store: self.secret_store.clone(),
+            credential_vault: self.credential_vault.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),
         }
+    }
+
+    /// Injects the one Host-owned OS credential vault used by normal Settings and Provider
+    /// reads/writes. The legacy SecretStore remains read-only compatibility during migration.
+    pub fn with_credential_vault(
+        mut self,
+        vault: Arc<dyn kira_app::credentials::CredentialVault>,
+    ) -> Self {
+        self.credential_vault = Some(vault);
+        self
     }
 
     pub fn with_events(mut self, events: Arc<dyn SettingsChangeSink>) -> Self {
@@ -1100,6 +1230,79 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kira_app::credentials::CredentialVault as _;
+
+    #[test]
+    fn immutable_backup_publication_is_complete_and_never_overwrites() {
+        let directory = tempfile::tempdir().expect("backup directory");
+        let settings_path = directory.path().join("settings.json");
+        let backup_path = directory.path().join("settings.json.backup-0000000000000001");
+
+        write_backup_synced(&backup_path, &settings_path, b"complete rollback copy")
+            .expect("publish immutable rollback copy");
+        assert_eq!(
+            read_regular_file_bounded(&backup_path, 1024).expect("read rollback copy"),
+            b"complete rollback copy"
+        );
+        assert!(
+            !fs::read_dir(directory.path()).expect("list staging").flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+            "the staging file must be removed after publication"
+        );
+
+        assert!(
+            write_backup_synced(&backup_path, &settings_path, b"replacement")
+                .is_err(),
+            "a deterministic backup target must never be replaced"
+        );
+        assert_eq!(
+            read_regular_file_bounded(&backup_path, 1024).expect("original remains"),
+            b"complete rollback copy"
+        );
+    }
+
+    #[test]
+    fn backup_reader_rejects_oversized_and_non_regular_files() {
+        let directory = tempfile::tempdir().expect("backup directory");
+        let oversized = directory.path().join("oversized.backup");
+        fs::write(&oversized, b"0123456789").expect("write oversized backup");
+        assert_eq!(
+            read_regular_file_bounded(&oversized, 8).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+
+        let nested = directory.path().join("nested");
+        fs::create_dir(&nested).expect("create nested directory");
+        assert!(
+            read_regular_file_bounded(&nested, 8).is_err(),
+            "directories must not be accepted as backup documents"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_reader_rejects_symlinked_files() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("backup directory");
+        let target = directory.path().join("target");
+        let link = directory.path().join("backup-link");
+        fs::write(&target, b"verified backup").expect("write target");
+        symlink(&target, &link).expect("create backup symlink");
+        assert!(read_regular_file_bounded(&link, 1024).is_err());
+    }
+
+    #[test]
+    fn oversized_live_settings_file_fails_closed_without_rewrite() {
+        let dir = std::env::temp_dir().join(format!("kira-settings-big-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::File::create(&path).unwrap().set_len(SETTINGS_FILE_MAX_BYTES + 1).unwrap();
+        let repo = JsonFileSettingsRepository::new(&path);
+        assert!(matches!(repo.read_bytes(), Err(SettingsError::Persistence)));
+        assert_eq!(fs::metadata(&path).unwrap().len(), SETTINGS_FILE_MAX_BYTES + 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     struct AllowAll;
 
@@ -1155,6 +1358,316 @@ mod tests {
                 .collect();
             Ok(consume(&bytes))
         }
+    }
+
+    #[derive(Default)]
+    struct FakeCredentialVault {
+        values: Mutex<BTreeMap<String, Vec<u8>>>,
+        fail_remove: std::sync::atomic::AtomicBool,
+        fail_read: std::sync::atomic::AtomicBool,
+    }
+
+    impl kira_app::credentials::CredentialVault for FakeCredentialVault {
+        fn store(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+            secret: kira_app::credentials::SecretBytes,
+        ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+            self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .insert(target.as_str().to_owned(), secret.as_bytes().to_vec());
+            Ok(())
+        }
+
+        fn read(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+        ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+            if self.fail_read.load(Ordering::SeqCst) {
+                return Err(kira_app::credentials::CredentialVaultError::Unavailable);
+            }
+            let bytes = self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .get(target.as_str())
+                .cloned()
+                .ok_or(kira_app::credentials::CredentialVaultError::NotFound)?;
+            kira_app::credentials::SecretLease::new(bytes)
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unreadable)
+        }
+
+        fn remove(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+        ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+            if self.fail_remove.load(Ordering::SeqCst) {
+                return Err(kira_app::credentials::CredentialVaultError::Unavailable);
+            }
+            self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .remove(target.as_str());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn credential_vault_is_primary_and_falls_back_to_dpapi_only_when_missing() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"legacy-dpapi-value").expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let legacy_read = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("legacy compatibility read")
+            .expect("legacy credential");
+        assert_eq!(legacy_read.as_bytes(), b"legacy-dpapi-value");
+
+        credential_vault
+            .store(
+                &target,
+                kira_app::credentials::SecretBytes::new(b"vault-primary-value".to_vec())
+                    .expect("bounded secret"),
+            )
+            .expect("seed primary vault");
+        let primary_read = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("vault read")
+            .expect("vault credential");
+        assert_eq!(
+            primary_read.as_bytes(),
+            b"vault-primary-value",
+            "an existing vault value must win over stale DPAPI ciphertext"
+        );
+
+        let status = handle.get("tavily_api_key", None).expect("credential status");
+        assert_eq!(status, serde_json::json!({"configured": true}));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn unavailable_credential_vault_is_not_misreported_as_an_unreadable_key() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"legacy-must-not-mask-vault-outage")
+            .expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+        credential_vault.fail_read.store(true, Ordering::SeqCst);
+
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("tavily_api_key"),
+            Err(SettingsError::SecretVaultUnavailable)
+        ));
+        assert_eq!(
+            handle.secret_state("tavily_api_key"),
+            Err(SettingsError::SecretVaultUnavailable)
+        );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn failed_vault_delete_publishes_tombstone_and_cannot_resurrect_legacy_secret() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"old-dpapi-value").expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        credential_vault
+            .store(
+                &target,
+                kira_app::credentials::SecretBytes::new(b"current-vault-value".to_vec())
+                    .expect("bounded secret"),
+            )
+            .expect("seed vault");
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        credential_vault.fail_remove.store(true, Ordering::SeqCst);
+        assert_eq!(
+            handle.set_secret("tavily_api_key", b"", None).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert!(
+            matches!(
+                handle.read_secret_lease_for_provider("tavily_api_key"),
+                Ok(Err(SecretState::NotConfigured))
+            ),
+            "durable tombstone must suppress both vault and DPAPI fallback"
+        );
+        assert_eq!(
+            state.lock().expect("state")
+                .as_ref().expect("settings document")
+                .settings["tavily_api_key"],
+            "fake:6f6c642d64706170692d76616c7565",
+            "legacy rollback material remains until the vault delete succeeds"
+        );
+
+        credential_vault.fail_remove.store(false, Ordering::SeqCst);
+        handle.set_secret("tavily_api_key", b"", None).expect("retry vault deletion");
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("tavily_api_key"),
+            Ok(Err(SecretState::NotConfigured))
+        ));
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound
+        );
+        assert_eq!(
+            state.lock().expect("state")
+                .as_ref().expect("settings document")
+                .settings["tavily_api_key"],
+            ""
+        );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn provider_removal_retires_the_os_credential_before_deleting_metadata() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        handle.register_provider("custom-provider").expect("register provider");
+        let written = handle
+            .set_secret("provider_api_key", b"provider-owned-secret", Some("custom-provider"))
+            .expect("store provider credential");
+        assert!(written.configured);
+        let target = kira_app::credentials::CredentialTarget::for_settings_field(
+            "providers.custom-provider.api_key",
+        ).expect("custom Provider target");
+        assert_eq!(
+            credential_vault.read(&target).expect("vault credential").as_bytes(),
+            b"provider-owned-secret"
+        );
+
+        assert!(handle.remove_provider("custom-provider").expect("remove provider"));
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound,
+            "provider deletion must not leave an orphan OS credential"
+        );
+        let persisted = state.lock().expect("state").clone().expect("settings state");
+        assert!(
+            persisted.settings.get("providers")
+                .and_then(Value::as_object)
+                .is_some_and(|providers| !providers.contains_key("custom-provider")),
+            "provider metadata is removed only after credential retirement succeeds"
+        );
+        assert!(
+            !handle.remove_provider("custom-provider").expect("idempotent removal"),
+            "repeated deletion should keep its existing false/no-op result"
+        );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn tavily_key_uses_the_same_vault_path_as_provider_keys() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::NotConfigured);
+        assert!(handle.set_secret("tavily_api_key", b"canary-tavily", None).expect("store").configured);
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(target.as_str(), "kira:tavily");
+        assert_eq!(credential_vault.read(&target).expect("vault copy").as_bytes(), b"canary-tavily");
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::Readable);
+        let lease = handle.read_secret_lease_for_provider("tavily_api_key").unwrap().expect("lease");
+        assert_eq!(lease.as_bytes(), b"canary-tavily");
+        drop(lease);
+        let persisted = state.lock().expect("state").clone().expect("settings state");
+        assert!(!persisted.settings.to_string().contains("canary-tavily"));
+
+        assert!(!handle.set_secret("tavily_api_key", b"", None).expect("clear").configured);
+        assert!(!handle.set_secret("tavily_api_key", b"", None).expect("idempotent clear").configured);
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound
+        );
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::NotConfigured);
+        runtime.shutdown();
     }
 
     struct BlockingAuthorizer {
@@ -1418,12 +1931,96 @@ mod tests {
         runtime.shutdown();
     }
 
+    struct BlockingSettingsEventSink {
+        published: std::sync::mpsc::Sender<SettingsChanged>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl SettingsChangeSink for BlockingSettingsEventSink {
+        fn publish(&self, change: SettingsChanged) {
+            let _ = self.published.send(change);
+            let _ = self
+                .release
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .recv();
+        }
+    }
+
+    #[test]
+    fn snapshot_reads_are_not_blocked_by_a_slow_event_consumer() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let (published_tx, published_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let sink = Arc::new(BlockingSettingsEventSink {
+            published: published_tx,
+            release: Mutex::new(release_rx),
+        });
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let writer_handle = handle.clone();
+        let writer = std::thread::spawn(move || {
+            writer_handle.set("ui_font_scale", serde_json::json!(110), None)
+        });
+        let event = published_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("committed event reaches the external sink");
+
+        // The sink is deliberately held open. The committed snapshot must already be visible,
+        // and readers must not wait for external event-consumer work to finish.
+        let reader_handle = handle.clone();
+        let (read_tx, read_rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let _ = read_tx.send(reader_handle.get("ui_font_scale", None));
+        });
+        let read_while_sink_blocked = read_rx.recv_timeout(Duration::from_secs(2));
+
+        let _ = release_tx.send(());
+        writer.join().expect("writer thread").expect("settings commit");
+        reader.join().expect("reader thread");
+
+        assert!(
+            read_while_sink_blocked.is_ok(),
+            "snapshot reads must complete while an external event consumer is blocked"
+        );
+        assert_eq!(
+            read_while_sink_blocked.expect("reader completed before event release")
+                .expect("snapshot read"),
+            serde_json::json!(110),
+            "event delivery must start only after the committed snapshot is published"
+        );
+        let visible_generation = handle
+            .read_snapshot()
+            .expect("published snapshot")
+            .generation();
+        assert_eq!(
+            event.generation, visible_generation,
+            "the event generation must identify the snapshot visible during publication"
+        );
+        runtime.shutdown();
+    }
+
     #[derive(Default)]
     struct RevisionSink(Mutex<Vec<u64>>);
 
     impl SettingsChangeSink for RevisionSink {
         fn publish(&self, change: SettingsChanged) {
-            self.0.lock().expect("revision events").push(change.revision);
+            self.0.lock().expect("revision events").push(change.generation);
         }
     }
 
@@ -1491,6 +2088,113 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_global_and_character_reads_writes_preserve_kira_ren_mika_isolation() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let sink = Arc::new(RevisionSink::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let barrier = Arc::new(std::sync::Barrier::new(7));
+        let writes = [
+            ("character_notes", "Kira private note", Some("kira")),
+            ("character_notes", "Ren private note", Some("ren")),
+            ("character_notes", "Mika private note", Some("mika")),
+            ("ui_lang", "fa", None),
+        ];
+        let readers = [
+            ("kira", "Kira private note"),
+            ("ren", "Ren private note"),
+            ("mika", "Mika private note"),
+        ];
+        let mut workers = Vec::new();
+
+        for (key, value, character_id) in writes {
+            let writer = handle.clone();
+            let start = Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                start.wait();
+                writer
+                    .set(key, serde_json::json!(value), character_id)
+                    .expect("concurrent scoped write");
+            }));
+        }
+        for (character_id, expected) in readers {
+            let reader = handle.clone();
+            let start = Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                start.wait();
+                for _ in 0..64 {
+                    let value = reader
+                        .get("character_notes", Some(character_id))
+                        .expect("character snapshot read");
+                    let actual = value.as_str().expect("character note string");
+                    assert!(
+                        actual.is_empty() || actual == expected,
+                        "{character_id} observed another character's value: {actual}"
+                    );
+                }
+            }));
+        }
+
+        for worker in workers {
+            worker.join().expect("concurrent settings worker");
+        }
+        for (character_id, expected) in readers {
+            assert_eq!(
+                handle.get("character_notes", Some(character_id)).expect("final character read"),
+                serde_json::json!(expected)
+            );
+        }
+        assert_eq!(handle.get("ui_lang", None).expect("global read"), serde_json::json!("fa"));
+        assert_eq!(
+            handle.get("ui_lang", Some("ren")).expect("global read in Ren scope"),
+            serde_json::json!("fa")
+        );
+        let events = sink.0.lock().expect("revision events").clone();
+        assert_eq!(events.len(), writes.len());
+        assert!(
+            events.windows(2).all(|pair| pair[0] < pair[1]),
+            "global and per-character commit events must be ordered: {events:?}"
+        );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn provider_secret_status_uses_the_bounded_request_lease_contract() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let protected = format!("fake:{}", "61".repeat(kira_app::credentials::MAX_CREDENTIAL_BYTES + 1));
+        assert!(matches!(
+            handle.read_protected_secret_lease(&protected),
+            Ok(Err(SecretState::Unreadable))
+        ), "oversized legacy material must not be reported as a usable configured credential");
+        runtime.shutdown();
+    }
+
+    #[test]
     fn host_injects_fake_repository_and_vault_with_one_runtime_owner() {
         let state: Shared = Arc::new(Mutex::new(None));
         let commits = Arc::new(AtomicU64::new(0));
@@ -1507,10 +2211,11 @@ mod tests {
 
         handle.set_secret("tavily_api_key", b"canary-key", None).expect("secret");
         assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
-        let read = handle
-            .with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-            .expect("lease");
-        assert_eq!(read, Ok(b"canary-key".to_vec()));
+        let request_lease = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("request lease")
+            .expect("configured secret");
+        assert_eq!(request_lease.as_bytes(), b"canary-key");
         assert!(commits.load(Ordering::SeqCst) >= 1);
         // the persisted document never contains the plaintext
         let persisted = state.lock().expect("state").clone().expect("document").settings.to_string();
@@ -1757,6 +2462,41 @@ mod tests {
     }
 
     #[test]
+    fn commit_rejects_oversized_document_before_creating_recovery_artifacts() {
+        let directory = durable_dir("oversized-commit");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let initial = serde_json::json!({"settings_version": CURRENT_SETTINGS_SCHEMA_VERSION, "value": 1});
+        let revision = repository.commit(0, &initial).expect("initial commit");
+        let original = fs::read(&path).expect("original settings document");
+        let oversized = serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "payload": "x".repeat(SETTINGS_FILE_MAX_BYTES as usize + 1),
+        });
+
+        assert_eq!(
+            repository.commit(revision, &oversized),
+            Err(SettingsError::Persistence),
+            "a document that cannot be read back must never be committed"
+        );
+        assert_eq!(fs::read(&path).expect("live settings remain intact"), original);
+        assert!(
+            names(&directory, ".backup-").is_empty(),
+            "oversized commit must not create a rolling backup"
+        );
+        assert!(
+            names(&directory, ".migration.in-progress").is_empty(),
+            "oversized commit must not create a migration marker"
+        );
+        assert!(
+            !fs::read_dir(&directory).expect("list directory").flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+            "oversized commit must not create a temporary file"
+        );
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
     fn backup_retention_enforces_count_bytes_and_age_but_keeps_latest_verified_copy() {
         let directory = durable_dir("backup-limits");
         let settings = directory.join("settings.json");
@@ -1823,6 +2563,102 @@ mod tests {
         assert_eq!(paths.iter().filter(|path| path.exists()).count(), 3);
         assert!(paths[11].exists(), "newest verified backup must remain");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn migration_marker_is_not_retired_by_downgraded_or_invalid_schema_versions() {
+        let directory = durable_dir("migration-marker-version");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let old = serde_json::json!({"settings_version": 11, "value": "before"});
+        let old_revision = repository.commit(0, &old).expect("write source version");
+        let migrated = serde_json::json!({"settings_version": 12, "value": "after"});
+
+        assert_eq!(
+            repository.commit_with_hook(old_revision, &migrated, |_| Err(SettingsError::Persistence)),
+            Err(SettingsError::Persistence)
+        );
+        let marker = migration_marker_path(&path);
+        let rollback = path.with_file_name(format!(
+            "settings.json.pre-migration-v11-{old_revision:016x}"
+        ));
+        assert!(marker.exists());
+        assert!(rollback.exists());
+
+        fs::write(&path, br#"{"settings_version": 10, "value": "downgraded"}"#)
+            .expect("write downgraded document");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "a downgrade is not proof of successful migration");
+
+        fs::write(&path, br#"{"settings_version": "invalid", "value": "malformed"}"#)
+            .expect("write invalid schema version");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "an invalid schema version must not retire rollback state");
+
+        fs::write(&path, br#"{"value": "missing-version"}"#)
+            .expect("write document with missing schema version");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "a missing non-zero source version must not retire rollback state");
+
+        fs::write(&path, serde_json::to_vec(&migrated).expect("serialize migrated document"))
+            .expect("write forward-migrated document");
+        let loaded = JsonFileSettingsRepository::new(&path)
+            .load()
+            .expect("valid forward schema reconciles marker")
+            .expect("live settings document");
+        assert_eq!(loaded.settings, migrated);
+        assert!(!marker.exists(), "only a valid forward version retires the marker");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_migration_marker_symlink_still_suspends_backup_pruning() {
+        use std::os::unix::fs::symlink;
+
+        let directory = durable_dir("dangling-migration-marker");
+        let settings = directory.join("settings.json");
+        let older = serde_json::to_vec(&serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "sequence": 1
+        })).expect("older backup");
+        let newer = serde_json::to_vec(&serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "sequence": 2
+        })).expect("newer backup");
+        let older_path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&older)));
+        let newer_path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&newer)));
+        fs::write(&older_path, older).expect("write older backup");
+        fs::write(&newer_path, newer).expect("write newer backup");
+        set_mtime(&older_path, 120);
+        set_mtime(&newer_path, 1);
+
+        let marker = migration_marker_path(&settings);
+        symlink(directory.join("missing-marker-target"), &marker)
+            .expect("create dangling migration marker symlink");
+        assert!(!marker.exists(), "fixture must be a dangling symlink");
+        assert!(fs::symlink_metadata(&marker).is_ok());
+
+        prune_settings_backups_with_limits(
+            &settings,
+            1,
+            1,
+            Duration::ZERO,
+            SystemTime::now(),
+        );
+
+        assert!(older_path.exists(), "dangling marker must protect old rollback candidates");
+        assert!(newer_path.exists(), "dangling marker must suspend pruning entirely");
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
@@ -1942,7 +2778,7 @@ mod tests {
             &path,
             serde_json::to_vec(&serde_json::json!({
                 "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
-                "tavily_api_key": "dpapi:%%%not-valid%%%"
+                "tavily_api_key": "plaintext-not-protectable"
             })).expect("invalid secret fixture"),
         ).expect("write invalid secret fixture");
 
@@ -2013,7 +2849,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_dpapi_ciphertext_is_preserved_and_never_reencrypted_as_plaintext() {
+    fn legacy_dpapi_ciphertext_is_preserved_unreadable_and_never_reencrypted() {
         let directory = std::env::temp_dir().join(format!(
             "kira-settings-bad-secret-{}-{}",
             std::process::id(),
@@ -2023,17 +2859,16 @@ mod tests {
         fs::create_dir_all(&directory).expect("directory");
         let original = br#"{"settings_version":11,"tavily_api_key":"dpapi:%%%bad"}"#;
         fs::write(&path, original).expect("fixture");
-        assert_eq!(
-            SettingsService::open(
-                JsonFileSettingsRepository::new(&path),
-                DpapiSecretStore,
-                AllowAll,
-                SettingsSchema::current().expect("schema"),
-                None,
-            ).err(),
-            Some(SettingsError::SecretUnavailable)
-        );
-        assert_eq!(fs::read(&path).expect("preserved settings"), original);
+        let service = SettingsService::open(
+            JsonFileSettingsRepository::new(&path),
+            RetiredLegacySecretStore,
+            AllowAll,
+            SettingsSchema::current().expect("schema"),
+            None,
+        ).expect("retired DPAPI ciphertext must not block Settings");
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+        let stored = fs::read_to_string(&path).expect("settings document");
+        assert!(stored.contains("dpapi:%%%bad"), "legacy ciphertext must stay preserved for re-entry");
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
@@ -2050,7 +2885,7 @@ mod tests {
         fs::write(&path, corrupt).expect("corrupt fixture");
         let service = SettingsService::open(
             JsonFileSettingsRepository::new(&path),
-            DpapiSecretStore,
+            RetiredLegacySecretStore,
             AllowAll,
             SettingsSchema::current().expect("schema"),
             None,
@@ -2099,6 +2934,40 @@ mod tests {
         assert_eq!(fs::read(premigration).expect("premigration backup"), serde_json::to_vec_pretty(&old).expect("serialize"));
         assert_eq!(names(&directory, ".pre-migration-").len(), 1,
             "a schema upgrade must write one canonical immutable rollback copy");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn generation_survives_restart_and_never_goes_backwards() {
+        let directory = std::env::temp_dir().join(format!(
+            "kira-settings-generation-{}-{}",
+            std::process::id(),
+            TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let path = directory.join("settings.json");
+        let open = || {
+            SettingsService::open(
+                JsonFileSettingsRepository::new(&path),
+                RetiredLegacySecretStore,
+                AllowAll,
+                SettingsSchema::current().expect("schema"),
+                None,
+            )
+            .expect("open settings")
+        };
+        let mut service = open();
+        let created = service.generation();
+        let current = service.get("appearance.glow", None).expect("value");
+        service.set("appearance.glow", serde_json::json!(current.as_i64().expect("integer") - 1), None).expect("change");
+        service.set("appearance.glow", current, None).expect("change back");
+        let committed = service.generation();
+        assert_eq!(committed, created + 2);
+        drop(service);
+
+        let reopened = open();
+        assert_eq!(reopened.generation(), committed, "the counter is persisted in the document");
+        let document = fs::read_to_string(&path).expect("document");
+        assert!(document.contains("settings_generation"));
         fs::remove_dir_all(directory).expect("cleanup");
     }
 }

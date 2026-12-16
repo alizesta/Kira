@@ -1,5 +1,6 @@
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::*;
+use kira_host::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::session::*;
 use kira_core::kernel::RequestId;
 use kira_host::identity::register;

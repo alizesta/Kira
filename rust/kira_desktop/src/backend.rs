@@ -1,0 +1,60 @@
+//! The OS boundary. Windows implements it with UI Automation; tests use `fake::FakeBackend`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Rect {
+    pub fn center(&self) -> (i32, i32) {
+        (
+            self.left + (self.right - self.left) / 2,
+            self.top + (self.bottom - self.top) / 2,
+        )
+    }
+    pub fn is_empty(&self) -> bool {
+        self.right <= self.left || self.bottom <= self.top
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowId {
+    pub handle: u64,
+    pub pid: u32,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Element {
+    pub id: String,
+    pub role: String,
+    pub name: String,
+    pub rect: Rect,
+    pub enabled: bool,
+    /// Password/secure control: never listed, never typed into or clicked.
+    pub secure: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum BackendError {
+    Unavailable,
+    Failed(String),
+}
+
+pub trait DesktopBackend: Send + Sync {
+    fn foreground(&self) -> Result<WindowId, BackendError>;
+    /// Bounded snapshot of the window's UI Automation tree (at most `max` elements).
+    fn snapshot(&self, window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError>;
+    /// Fresh lookup of one element by id; `None` if it no longer exists.
+    fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError>;
+    fn click(&self, x: i32, y: i32) -> Result<(), BackendError>;
+    fn type_text(&self, text: &str) -> Result<(), BackendError>;
+    /// Press and release one named key from `controller::ALLOWED_KEYS`.
+    fn key(&self, key: &str) -> Result<(), BackendError>;
+    /// Left-button drag from one point to another; the button is always released.
+    fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
+    /// Release any held key or mouse button. Must be safe to call at any time.
+    fn release_all(&self) -> Result<(), BackendError>;
+}

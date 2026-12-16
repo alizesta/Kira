@@ -4,9 +4,14 @@ use kira_app::credentials::{
     CredentialTarget, CredentialVault, CredentialVaultError, SecretBufferError, SecretBytes,
     SecretLease, MAX_CREDENTIAL_BYTES,
 };
+use zeroize::Zeroize;
 
 /// Windows generic credentials have a documented 2,560-byte credential-blob limit.
 pub const MAX_CREDENTIAL_BLOB_BYTES: usize = MAX_CREDENTIAL_BYTES;
+
+fn wipe_credential_blob(bytes: &mut [u8]) {
+    bytes.zeroize();
+}
 
 fn map_secret_buffer_error(error: SecretBufferError) -> CredentialVaultError {
     match error {
@@ -118,9 +123,13 @@ impl CredentialVault for WindowsCredentialVault {
             // releasing the block with CredFree, on both success and validation failure.
             unsafe {
                 let item = pointer.as_ref();
-                if !item.CredentialBlob.is_null() {
-                    let wipe_len = (item.CredentialBlobSize as usize).min(MAX_CREDENTIAL_BLOB_BYTES);
-                    std::ptr::write_bytes(item.CredentialBlob, 0, wipe_len);
+                if !item.CredentialBlob.is_null() && item.CredentialBlobSize > 0 {
+                    // Wipe the full OS-reported allocation, including oversized blobs rejected above.
+                    let blob = slice::from_raw_parts_mut(
+                        item.CredentialBlob,
+                        item.CredentialBlobSize as usize,
+                    );
+                    wipe_credential_blob(blob);
                 }
                 CredFree(pointer.as_ptr() as *const c_void);
             }
@@ -156,6 +165,56 @@ impl CredentialVault for WindowsCredentialVault {
             let _ = target;
             Err(CredentialVaultError::Unavailable)
         }
+    }
+}
+
+/// In-memory vault for tests and headless runs injected through `HostConfig`; never persisted.
+#[derive(Default)]
+pub struct MemoryCredentialVault(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl MemoryCredentialVault {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl kira_app::credentials::CredentialVault for MemoryCredentialVault {
+    fn store(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+        secret: kira_core::credentials::SecretBytes,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        let mut map = self.0.lock().map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?;
+        map.insert(target.as_str().to_owned(), secret.as_bytes().to_vec());
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+    ) -> Result<kira_core::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+        use kira_app::credentials::CredentialVaultError as E;
+        let map = self.0.lock().map_err(|_| E::Unavailable)?;
+        let bytes = map.get(target.as_str()).cloned().ok_or(E::NotFound)?;
+        kira_core::credentials::SecretLease::new(bytes).map_err(|_| E::Unreadable)
+    }
+
+    fn remove(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        let mut map = self.0.lock().map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?;
+        map.remove(target.as_str());
+        Ok(())
+    }
+}
+
+/// Clonable, Debug-able holder so `HostConfig` can carry an injected vault.
+#[derive(Clone)]
+pub struct VaultHandle(pub std::sync::Arc<dyn kira_app::credentials::CredentialVault>);
+impl std::fmt::Debug for VaultHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VaultHandle")
     }
 }
 
@@ -224,6 +283,13 @@ mod tests {
         vault.remove(target).expect("remove");
         vault.remove(target).expect("remove remains idempotent");
         assert_eq!(vault.read(target).unwrap_err(), CredentialVaultError::NotFound);
+    }
+
+    #[test]
+    fn credential_blob_wiper_clears_the_entire_os_reported_length() {
+        let mut blob = vec![0xA5; MAX_CREDENTIAL_BLOB_BYTES + 1024];
+        wipe_credential_blob(&mut blob);
+        assert!(blob.iter().all(|byte| *byte == 0));
     }
 
     #[test]

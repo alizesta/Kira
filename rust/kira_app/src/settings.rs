@@ -7,6 +7,7 @@
 
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
+use crate::credentials::{SecretBufferError, SecretBytes, SecretLease};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -48,6 +49,8 @@ const RETIRED_GROQ_MODELS: &[(&str, &str)] = &[
 ];
 
 const RUNTIME_ONLY_KEYS: &[&str] = &[
+    "settings_generation",
+    crate::secret_migration::JOURNAL_KEY,
     "api_registry",
     "ollama_models",
     "model_catalog_refreshed_at",
@@ -442,6 +445,16 @@ pub trait SecretStore: Send + Sync {
         protected: &str,
         consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError>;
+
+    /// Transfers decrypted material to a request-owned wrapper. Adapters with an owned
+    /// zeroizing buffer should override this to avoid copying plaintext into a second buffer.
+    fn with_secret_material<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(SecretMaterial) -> T,
+    ) -> Result<T, SettingsError> {
+        self.with_secret(protected, |bytes| consume(SecretMaterial::new(bytes.to_vec())))
+    }
 }
 
 /// Local (pre-network) state of a stored secret.
@@ -450,6 +463,28 @@ pub enum SecretState {
     NotConfigured,
     Readable,
     Unreadable,
+}
+
+fn map_backup_error(error: crate::secret_backup::BackupError) -> SettingsError {
+    use crate::secret_backup::BackupError as E;
+    match error {
+        E::Passphrase => SettingsError::BackupPassphrase,
+        E::Format | E::Authentication | E::Entry => SettingsError::BackupInvalid,
+        E::Random | E::Crypto => SettingsError::SecretProtection,
+    }
+}
+
+fn map_credential_vault_error(
+    error: crate::credentials::CredentialVaultError,
+) -> SettingsError {
+    use crate::credentials::CredentialVaultError as VaultError;
+    match error {
+        VaultError::NotFound | VaultError::Unreadable => SettingsError::SecretUnavailable,
+        VaultError::AccessDenied | VaultError::Unavailable => SettingsError::SecretVaultUnavailable,
+        VaultError::InvalidTarget => SettingsError::InvalidProvider,
+        VaultError::EmptySecret => SettingsError::SecretProtection,
+        VaultError::TooLarge => SettingsError::SecretTooLong,
+    }
 }
 
 /// Decrypted secret bytes. Zeroized on drop; Debug is redacted; deliberately not Clone.
@@ -464,6 +499,16 @@ impl SecretMaterial {
 
     pub fn expose_to_provider(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// Moves the existing zeroizing allocation into a request-scoped lease without copying it.
+    pub fn into_lease(mut self) -> Result<SecretLease, SecretBufferError> {
+        SecretLease::new(std::mem::take(&mut *self.bytes))
+    }
+
+    /// Moves the existing zeroizing allocation into the migration's bounded vault-write buffer.
+    pub fn into_secret_bytes(mut self) -> Result<SecretBytes, SecretBufferError> {
+        SecretBytes::new(std::mem::take(&mut *self.bytes))
     }
 
     /// Clears the buffer immediately (also happens on drop).
@@ -503,7 +548,8 @@ pub struct SettingsChanged {
     pub key: String,
     pub character_id: Option<String>,
     pub apply_mode: ApplyMode,
-    pub revision: u64,
+    /// Monotonic commit generation (not the compare-and-swap ETag).
+    pub generation: u64,
 }
 
 /// Narrow application-owned read port for consumers that must not receive the mutable
@@ -524,12 +570,27 @@ pub struct SettingsReadSnapshot {
     schema: SettingsSchema,
     settings: Value,
     revision: u64,
+    generation: u64,
 }
 
 impl SettingsReadSnapshot {
     pub fn revision(&self) -> u64 { self.revision }
+    pub fn generation(&self) -> u64 { self.generation }
     pub fn schema_version(&self) -> u32 { self.schema.version }
     pub fn catalog(&self) -> Vec<Value> { self.schema.catalog() }
+
+    /// Registered custom Provider IDs only; credential contents never leave this snapshot.
+    pub fn registered_provider_ids(&self) -> Vec<String> {
+        read_path(&self.settings, "providers")
+            .and_then(Value::as_object)
+            .map(|providers| {
+                providers.keys()
+                    .filter(|id| valid_provider_id(id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         self.schema.search(query, limit)
     }
@@ -547,7 +608,7 @@ impl SettingsReadSnapshot {
         schema_sensitive || registered_custom_provider_secret
     }
 
-    /// Returns only the protected vault reference; plaintext is never part of a Settings snapshot.
+    /// Returns only the protected legacy reference; plaintext is never part of a Settings snapshot.
     pub fn protected_secret(&self, key: &str) -> Result<Option<String>, SettingsError> {
         if !self.is_sensitive(key) {
             return Err(SettingsError::SecretUnavailable);
@@ -556,6 +617,14 @@ impl SettingsReadSnapshot {
             .and_then(Value::as_str)
             .filter(|stored| !stored.is_empty())
             .map(str::to_owned))
+    }
+
+    /// A durable retirement tombstone suppresses both Vault and legacy fallback reads until
+    /// the idempotent OS-vault deletion has been reconciled.
+    pub fn credential_is_retiring(&self, key: &str) -> Result<bool, SettingsError> {
+        crate::secret_migration::credential_entry_state(&self.settings, key)
+            .map(|state| state == Some(crate::secret_migration::EntryState::Retiring))
+            .map_err(|_| SettingsError::CorruptDocument)
     }
 
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
@@ -641,6 +710,7 @@ pub struct SettingsService<R, S, A> {
     schema: SettingsSchema,
     settings: Value,
     revision: u64,
+    generation: u64,
     warnings: Vec<String>,
     events: Option<Arc<dyn SettingsChangeSink>>,
 }
@@ -722,7 +792,10 @@ where
             changed = true;
         }
         set_schema_version(&mut settings, schema.version);
+        let mut generation = read_generation(&settings);
         if changed {
+            generation += 1;
+            set_generation(&mut settings, generation);
             revision = repository.commit(revision, &settings)?;
         }
 
@@ -733,6 +806,7 @@ where
             schema,
             settings,
             revision,
+            generation,
             warnings,
             events,
         })
@@ -746,6 +820,11 @@ where
         self.revision
     }
 
+    /// Strictly increasing commit counter; use this (never the ETag) to order changes.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Builds the next immutable reader view. This is called by the Host writer after a
     /// successful operation; any vault probes happen here, never under the snapshot RwLock.
     pub fn read_snapshot(&self) -> SettingsReadSnapshot {
@@ -753,6 +832,7 @@ where
             schema: self.schema.clone(),
             settings: self.settings.clone(),
             revision: self.revision,
+            generation: self.generation,
         }
     }
 
@@ -768,11 +848,34 @@ where
         self.schema.search(query, limit)
     }
 
+    fn read_protected_secret_lease(
+        &self,
+        protected: &str,
+    ) -> Result<Result<SecretLease, SecretState>, SettingsError> {
+        match self.secret_store.with_secret_material(protected, |material| material.into_lease()) {
+            Ok(Ok(lease)) => Ok(Ok(lease)),
+            Ok(Err(SecretBufferError::Empty)) => Ok(Err(SecretState::NotConfigured)),
+            Ok(Err(SecretBufferError::TooLarge)) => Ok(Err(SecretState::Unreadable)),
+            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
         let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
         if spec.sensitive {
             let stored = read_path(&self.settings, key).and_then(Value::as_str).unwrap_or("");
-            return Ok(serde_json::json!({"configured": self.secret_store.is_configured(stored)}));
+            if stored.is_empty() {
+                return Ok(serde_json::json!({"configured": false}));
+            }
+            let configured = match self.read_protected_secret_lease(stored) {
+                Ok(Ok(_lease)) => true,
+                Ok(Err(_)) | Err(SettingsError::SecretVaultUnavailable) => false,
+                Err(error) => return Err(error),
+            };
+            return Ok(serde_json::json!({"configured": configured}));
         }
         if spec.scope == SettingScope::Character {
             let character = validate_character_id(character_id)?;
@@ -826,7 +929,7 @@ where
         }
         if next == self.settings {
             // Identical update: no commit, no file change, no event.
-            return Ok(SettingsWriteResult { key: key.into(), value, scope, apply_mode, revision: self.revision });
+            return Ok(SettingsWriteResult { key: key.into(), value, scope, apply_mode, revision: self.revision, generation: self.generation });
         }
         self.persist(next)?;
         self.publish_change(key, character, apply_mode);
@@ -836,6 +939,7 @@ where
             scope,
             apply_mode,
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
@@ -905,6 +1009,7 @@ where
                 scope,
                 apply_mode,
                 revision: self.revision,
+                generation: self.generation,
             }
         }).collect())
     }
@@ -935,28 +1040,298 @@ where
             key: target,
             configured,
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
-    /// Re-wraps every configured secret using the active SecretStore protection context.
-    /// All values are staged and validated before a single atomic settings commit.
-    pub fn reprotect_secrets(&mut self) -> Result<usize, SettingsError> {
-        let mut next = self.settings.clone();
-        let mut paths = Vec::new();
-        reprotect_secrets(&mut next, "", &self.schema, &self.secret_store, &mut paths)?;
-        for path in &paths {
-            self.authorizer.authorize(path, SettingsOperation::WriteSecret)?;
-        }
-        if !paths.is_empty() {
+    /// Writes credentials to the typed OS vault. The Settings document retains only a
+    /// migration tombstone/empty legacy field; it never receives new ciphertext.
+    pub fn set_secret_with_vault(
+        &mut self,
+        key: &str,
+        value: &[u8],
+        provider_id: Option<&str>,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<SecretWriteResult, SettingsError> {
+        let value = normalize_secret(value)?;
+        let (field, apply_mode) = self.resolve_secret_target(key, provider_id)?;
+        let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+            .map_err(|_| SettingsError::InvalidProvider)?;
+        self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
+
+        if !value.is_empty() {
+            let secret = crate::credentials::SecretBytes::new(value.to_vec())
+                .map_err(|error| match error {
+                    SecretBufferError::Empty => SettingsError::SecretProtection,
+                    SecretBufferError::TooLarge => SettingsError::SecretTooLong,
+                })?;
+            vault.store(&target, secret).map_err(map_credential_vault_error)?;
+            let verified = vault.read(&target).map_err(map_credential_vault_error)?;
+            if !crate::secret_migration::constant_time_eq(verified.as_bytes(), value) {
+                return Err(SettingsError::SecretProtection);
+            }
+
+            let mut next = crate::secret_migration::with_credential_entry_state(
+                &self.settings,
+                &field,
+                &target,
+                crate::secret_migration::EntryState::Migrated,
+            ).map_err(|_| SettingsError::CorruptDocument)?;
+            write_path(&mut next, &field, Value::String(String::new()))?;
+            // Increment the document generation for every successful secret rotation, even
+            // when the legacy field was already empty and only the OS-vault value changed.
             self.persist(next)?;
-            for path in &paths {
-                let apply_mode = self.schema.resolve(path)
-                    .map(|spec| spec.apply_mode)
-                    .unwrap_or(ApplyMode::Restart);
-                self.publish_change(path, None, apply_mode);
+            self.publish_change(&field, None, apply_mode);
+            return Ok(SecretWriteResult {
+                key: field,
+                configured: true,
+                revision: self.revision,
+                generation: self.generation,
+            });
+        }
+
+        let state = crate::secret_migration::credential_entry_state(&self.settings, &field)
+            .map_err(|_| SettingsError::CorruptDocument)?;
+        let has_legacy = read_path(&self.settings, &field)
+            .and_then(Value::as_str)
+            .is_some_and(|stored| !stored.is_empty());
+        let has_vault_value = match vault.read(&target) {
+            Ok(_lease) => true,
+            Err(crate::credentials::CredentialVaultError::NotFound) => false,
+            Err(error) => return Err(map_credential_vault_error(error)),
+        };
+
+        if !has_legacy && !has_vault_value && state != Some(crate::secret_migration::EntryState::Retiring) {
+            return Ok(SecretWriteResult {
+                key: field,
+                configured: false,
+                revision: self.revision,
+                generation: self.generation,
+            });
+        }
+
+        // Persist the tombstone before removing the OS credential. A crash or vault failure
+        // after this point cannot fall back to the old DPAPI value; startup retries the delete.
+        if state != Some(crate::secret_migration::EntryState::Retiring) {
+            let mut retiring = crate::secret_migration::with_credential_entry_state(
+                &self.settings,
+                &field,
+                &target,
+                crate::secret_migration::EntryState::Retiring,
+            ).map_err(|_| SettingsError::CorruptDocument)?;
+            if read_path(&retiring, &field).is_none() {
+                write_path(&mut retiring, &field, Value::String(String::new()))?;
+            }
+            self.persist(retiring)?;
+            self.publish_change(&field, None, apply_mode);
+        }
+
+        vault.remove(&target).map_err(map_credential_vault_error)?;
+        let mut completed = crate::secret_migration::with_credential_entry_state(
+            &self.settings,
+            &field,
+            &target,
+            crate::secret_migration::EntryState::Migrated,
+        ).map_err(|_| SettingsError::CorruptDocument)?;
+        write_path(&mut completed, &field, Value::String(String::new()))?;
+        if completed != self.settings {
+            self.persist(completed)?;
+            self.publish_change(&field, None, apply_mode);
+        }
+        Ok(SecretWriteResult {
+            key: field,
+            configured: false,
+            revision: self.revision,
+            generation: self.generation,
+        })
+    }
+
+    /// SEC-008: explicit, opt-in export of every vault-held credential into a passphrase-sealed
+    /// container (Argon2id + AES-256-GCM). The passphrase is used once and never stored.
+    pub fn export_secret_backup(
+        &self,
+        passphrase: &[u8],
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<Vec<u8>, SettingsError> {
+        self.export_secret_backup_with_cost(passphrase, vault, crate::secret_backup::DEFAULT_COST)
+    }
+
+    fn export_secret_backup_with_cost(
+        &self,
+        passphrase: &[u8],
+        vault: &dyn crate::credentials::CredentialVault,
+        cost: crate::secret_backup::KdfCost,
+    ) -> Result<Vec<u8>, SettingsError> {
+        let mut fields = vec!["tavily_api_key".to_owned()];
+        if let Some(providers) = read_path(&self.settings, "providers").and_then(Value::as_object) {
+            fields.extend(
+                providers.keys().filter(|id| valid_provider_id(id)).map(|id| format!("providers.{id}.api_key")),
+            );
+        }
+        let mut entries = Vec::new();
+        for field in fields {
+            let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+                .map_err(|_| SettingsError::InvalidProvider)?;
+            match vault.read(&target) {
+                Ok(lease) => entries.push(crate::secret_backup::BackupEntry {
+                    field,
+                    secret: zeroize::Zeroizing::new(lease.as_bytes().to_vec()),
+                }),
+                Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                Err(error) => return Err(map_credential_vault_error(error)),
             }
         }
-        Ok(paths.len())
+        if entries.is_empty() {
+            return Err(SettingsError::BackupNothingToExport);
+        }
+        crate::secret_backup::seal(&entries, passphrase, cost).map_err(map_backup_error)
+    }
+
+    /// SEC-008: authenticated import. Decrypts and validates every entry and identity first,
+    /// stores + read-back-verifies each in the vault, and only then commits the Settings
+    /// journal in one write. Any failure restores the previous vault state; returns a count.
+    pub fn import_secret_backup(
+        &mut self,
+        container: &[u8],
+        passphrase: &[u8],
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<usize, SettingsError> {
+        let entries = crate::secret_backup::open(container, passphrase).map_err(map_backup_error)?;
+
+        // Phase 1: validate everything without side effects.
+        let mut staged = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let secret = normalize_secret(&entry.secret).map_err(|_| SettingsError::BackupInvalid)?;
+            if secret.is_empty() || secret != entry.secret.as_slice() {
+                return Err(SettingsError::BackupInvalid);
+            }
+            let (field, apply_mode) = match entry.field.as_str() {
+                "tavily_api_key" => self.resolve_secret_target("tavily_api_key", None),
+                other => match other
+                    .strip_prefix("providers.")
+                    .and_then(|rest| rest.strip_suffix(".api_key"))
+                {
+                    Some(id) => self.resolve_secret_target("provider_api_key", Some(id)),
+                    None => return Err(SettingsError::BackupInvalid),
+                },
+            }
+            .map_err(|_| SettingsError::BackupInvalid)?;
+            if field != entry.field {
+                return Err(SettingsError::BackupInvalid);
+            }
+            self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
+            let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+                .map_err(|_| SettingsError::BackupInvalid)?;
+            staged.push((field, apply_mode, target, secret));
+        }
+
+        // Phase 2: capture rollback state (unreadable existing entries abort before any write).
+        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::with_capacity(staged.len());
+        for (_, _, target, _) in &staged {
+            previous.push(match vault.read(target) {
+                Ok(lease) => Some(zeroize::Zeroizing::new(lease.as_bytes().to_vec())),
+                Err(crate::credentials::CredentialVaultError::NotFound) => None,
+                Err(error) => return Err(map_credential_vault_error(error)),
+            });
+        }
+
+        let restore = |upto: usize| {
+            for index in (0..upto).rev() {
+                let target = &staged[index].2;
+                match &previous[index] {
+                    Some(old) => {
+                        if let Ok(bytes) = crate::credentials::SecretBytes::new(old.to_vec()) {
+                            let _ = vault.store(target, bytes);
+                        }
+                    }
+                    None => {
+                        let _ = vault.remove(target);
+                    }
+                }
+            }
+        };
+
+        // Phase 3: write + verify read-back for every entry.
+        for (index, (_, _, target, secret)) in staged.iter().enumerate() {
+            let outcome = (|| -> Result<(), SettingsError> {
+                let bytes = crate::credentials::SecretBytes::new(secret.to_vec()).map_err(|error| match error {
+                    SecretBufferError::Empty => SettingsError::SecretProtection,
+                    SecretBufferError::TooLarge => SettingsError::SecretTooLong,
+                })?;
+                vault.store(target, bytes).map_err(map_credential_vault_error)?;
+                let verified = vault.read(target).map_err(map_credential_vault_error)?;
+                if !crate::secret_migration::constant_time_eq(verified.as_bytes(), secret) {
+                    return Err(SettingsError::SecretProtection);
+                }
+                Ok(())
+            })();
+            if let Err(error) = outcome {
+                restore(index + 1);
+                return Err(error);
+            }
+        }
+
+        // Phase 4: single Settings commit; vault is rolled back if it fails.
+        let committed = (|| -> Result<(), SettingsError> {
+            let mut next = self.settings.clone();
+            for (field, _, target, _) in &staged {
+                next = crate::secret_migration::with_credential_entry_state(
+                    &next,
+                    field,
+                    target,
+                    crate::secret_migration::EntryState::Migrated,
+                ).map_err(|_| SettingsError::CorruptDocument)?;
+                write_path(&mut next, field, Value::String(String::new()))?;
+            }
+            self.persist(next)
+        })();
+        if let Err(error) = committed {
+            restore(staged.len());
+            return Err(error);
+        }
+        for (field, apply_mode, _, _) in &staged {
+            self.publish_change(field, None, *apply_mode);
+        }
+        Ok(staged.len())
+    }
+
+    /// SEC-004 / SEC-014: runs the legacy-credential journal through the one settings writer.
+    /// Legacy ciphertext is never decrypted; entries without a vault value are preserved and
+    /// marked for re-entry. Returns counts only.
+    pub fn migrate_legacy_secrets(
+        &mut self,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<crate::secret_migration::MigrationReport, SettingsError> {
+        struct Doc<'a, R: SettingsRepository> {
+            repository: &'a mut R,
+            settings: &'a mut Value,
+            revision: &'a mut u64,
+            generation: &'a mut u64,
+        }
+        impl<R: SettingsRepository> crate::secret_migration::MigrationDocument for Doc<'_, R> {
+            fn document(&self) -> &Value {
+                self.settings
+            }
+            fn commit(&mut self, mut next: Value) -> Result<(), SettingsError> {
+                let generation = self.generation
+                    .checked_add(1)
+                    .ok_or(SettingsError::Persistence)?;
+                set_generation(&mut next, generation);
+                let revision = self.repository.commit(*self.revision, &next)?;
+                *self.settings = next;
+                *self.revision = revision;
+                *self.generation = generation;
+                Ok(())
+            }
+        }
+        let mut doc = Doc {
+            repository: &mut self.repository,
+            settings: &mut self.settings,
+            revision: &mut self.revision,
+            generation: &mut self.generation,
+        };
+        crate::secret_migration::run_migration(&mut doc, vault)
+            .map_err(|_| SettingsError::Persistence)
     }
 
     /// Registers a runtime (user-added) provider so its secret can be stored. Idempotent.
@@ -971,6 +1346,120 @@ where
         let mut next = self.settings.clone();
         write_path(&mut next, &path, serde_json::json!({}))?;
         self.persist(next)
+    }
+
+    /// Persist the credential retirement tombstone and remove the OS-vault entry, but
+    /// retain provider metadata until the route registry has durably removed its routes.
+    pub fn retire_provider_credential(
+        &mut self,
+        provider_id: &str,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<bool, SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let provider_path = format!("providers.{provider_id}");
+        if !read_path(&self.settings, &provider_path).is_some_and(Value::is_object) {
+            return Ok(false);
+        }
+        self.set_secret_with_vault("provider_api_key", b"", Some(provider_id), vault)?;
+        Ok(true)
+    }
+
+    /// Finalize a provider removal only after the external route registry committed its removal
+    /// and the corresponding Credential Manager target is confirmed absent.
+    pub fn finalize_provider_removal(
+        &mut self,
+        provider_id: &str,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<bool, SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let provider_path = format!("providers.{provider_id}");
+        if !read_path(&self.settings, &provider_path).is_some_and(Value::is_object) {
+            return Ok(false);
+        }
+        let field = format!("{provider_path}.api_key");
+        if read_path(&self.settings, &field)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+        {
+            return Err(SettingsError::SecretProtection);
+        }
+        let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+            .map_err(|_| SettingsError::InvalidProvider)?;
+        match vault.read(&target) {
+            Err(crate::credentials::CredentialVaultError::NotFound) => {}
+            Ok(_lease) => return Err(SettingsError::SecretProtection),
+            Err(error) => return Err(map_credential_vault_error(error)),
+        }
+        if crate::secret_migration::credential_entry_state(&self.settings, &field)
+            .map_err(|_| SettingsError::CorruptDocument)?
+            == Some(crate::secret_migration::EntryState::Retiring)
+        {
+            return Err(SettingsError::SecretProtection);
+        }
+
+        let mut next = self.settings.clone();
+        let removed = remove_path(&mut next, &provider_path)?;
+        if removed {
+            // The journal entry belongs to the credential, so it leaves in the same commit.
+            drop_credential_journal_entry(&mut next, provider_id);
+            self.persist(next)?;
+        }
+        Ok(removed)
+    }
+
+    /// SEC-020: provider ids that still have a credential journal entry but no provider metadata
+    /// (and are not statically known). Detection only; no secret is read and no second provider
+    /// registry is consulted: the Settings provider subtree stays the single metadata owner.
+    pub fn orphaned_provider_credentials(&self) -> Vec<String> {
+        let Some(entries) = self
+            .settings
+            .get(crate::secret_migration::JOURNAL_KEY)
+            .and_then(|journal| journal.get("entries"))
+            .and_then(Value::as_object)
+        else {
+            return Vec::new();
+        };
+        entries
+            .keys()
+            .filter_map(|key| key.strip_prefix("provider:"))
+            .filter(|id| valid_provider_id(id))
+            .filter(|id| self.schema.resolve(&format!("providers.{id}.api_key")).is_none())
+            .filter(|id| !read_path(&self.settings, &format!("providers.{id}")).is_some_and(Value::is_object))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// SEC-020 startup reconciliation: remove each orphaned credential (idempotent vault delete),
+    /// then drop its journal entry. A failure keeps the entry so the next start retries.
+    pub fn reconcile_orphan_credentials(
+        &mut self,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> OrphanCredentialReport {
+        let mut report = OrphanCredentialReport::default();
+        for id in self.orphaned_provider_credentials() {
+            let Ok(target) = crate::credentials::CredentialTarget::provider(&id) else {
+                report.failed += 1;
+                continue;
+            };
+            match vault.remove(&target) {
+                Ok(()) | Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
+            }
+            let mut next = self.settings.clone();
+            drop_credential_journal_entry(&mut next, &id);
+            match self.persist(next) {
+                Ok(()) => report.removed += 1,
+                Err(_) => report.failed += 1,
+            }
+        }
+        report
     }
 
     /// Retires a custom provider and its encrypted credentials from persistent settings.
@@ -1025,30 +1514,6 @@ where
         (providers, routes)
     }
 
-    /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
-    pub fn with_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<T, SettingsError> {
-        let schema_marks_sensitive = self.schema.resolve(key).is_some_and(|spec| spec.sensitive);
-        let registered_custom_provider_secret = key
-            .strip_prefix("providers.")
-            .and_then(|path| path.strip_suffix(".api_key"))
-            .is_some_and(|provider_id| {
-                valid_provider_id(provider_id)
-                    && read_path(&self.settings, &format!("providers.{provider_id}"))
-                        .is_some_and(Value::is_object)
-            });
-        if !schema_marks_sensitive && !registered_custom_provider_secret {
-            return Err(SettingsError::SecretUnavailable);
-        }
-        let stored = read_path(&self.settings, key)
-            .and_then(Value::as_str)
-            .ok_or(SettingsError::SecretUnavailable)?;
-        self.secret_store.with_secret(stored, consume)
-    }
-
     /// Presence/readability of one stored secret, without exposing it (SEC-001).
     /// Empty or absent = `NotConfigured`; stored but not decryptable here = `Unreadable`.
     pub fn secret_state(&self, key: &str) -> SecretState {
@@ -1058,9 +1523,10 @@ where
         if stored.is_empty() {
             return SecretState::NotConfigured;
         }
-        match self.secret_store.with_secret(stored, |bytes| !bytes.is_empty()) {
-            Ok(true) => SecretState::Readable,
-            _ => SecretState::Unreadable,
+        match self.read_protected_secret_lease(stored) {
+            Ok(Ok(_lease)) => SecretState::Readable,
+            Ok(Err(state)) => state,
+            Err(_) => SecretState::Unreadable,
         }
     }
 
@@ -1111,6 +1577,7 @@ where
             group: group.map(str::to_owned),
             reset: changed.into_iter().map(|(key, _, _)| key).collect(),
             revision: self.revision,
+            generation: self.generation,
         })
     }
 
@@ -1140,6 +1607,10 @@ where
             .cloned()
             .filter(|value| value.is_object())
             .ok_or(SettingsError::InvalidImport)?;
+        if let Some(object) = imported.as_object_mut() {
+            object.remove(SETTINGS_GENERATION_KEY);
+            object.remove(crate::secret_migration::JOURNAL_KEY);
+        }
         let source_version = read_schema_version(&imported)?;
         if source_version != envelope_version {
             return Err(SettingsError::InvalidImport);
@@ -1153,11 +1624,17 @@ where
         merge_defaults(&mut imported, &self.schema.defaults);
         strip_imported_secrets(&mut imported, "", &self.schema);
         restore_existing_secrets(&self.settings, &mut imported, "", &self.schema)?;
+        // Credential migration state is runtime-owned security metadata, not importable
+        // settings. Preserve the active journal (especially delete tombstones) verbatim.
+        if let Some(journal) = self.settings.get(crate::secret_migration::JOURNAL_KEY).cloned() {
+            write_path(&mut imported, crate::secret_migration::JOURNAL_KEY, journal)?;
+        }
         // Re-merge after restoring secrets because a malformed imported parent object may
         // have been replaced with a safe object while preserving existing credentials.
         merge_defaults(&mut imported, &self.schema.defaults);
         let _ = validate_known_settings(&mut imported, &self.schema, &mut warnings);
         set_schema_version(&mut imported, self.schema.version);
+        set_generation(&mut imported, self.generation);
 
         let mut changed_keys = Vec::new();
         collect_changed_paths(&self.settings, &imported, "", &mut changed_keys);
@@ -1177,6 +1654,7 @@ where
         Ok(SettingsImportResult {
             imported_keys: changed_keys,
             revision: self.revision,
+            generation: self.generation,
             warnings,
         })
     }
@@ -1214,10 +1692,13 @@ where
         }
     }
 
-    fn persist(&mut self, next: Value) -> Result<(), SettingsError> {
+    fn persist(&mut self, mut next: Value) -> Result<(), SettingsError> {
+        let generation = self.generation.checked_add(1).ok_or(SettingsError::Persistence)?;
+        set_generation(&mut next, generation);
         let revision = self.repository.commit(self.revision, &next)?;
         self.settings = next;
         self.revision = revision;
+        self.generation = generation;
         Ok(())
     }
 
@@ -1227,7 +1708,7 @@ where
                 key: key.into(),
                 character_id,
                 apply_mode,
-                revision: self.revision,
+                generation: self.generation,
             });
         }
     }
@@ -1240,6 +1721,7 @@ pub struct SettingsWriteResult {
     pub scope: SettingScope,
     pub apply_mode: ApplyMode,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -1247,6 +1729,7 @@ pub struct SecretWriteResult {
     pub key: String,
     pub configured: bool,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -1255,12 +1738,14 @@ pub struct SettingsResetResult {
     pub group: Option<String>,
     pub reset: Vec<String>,
     pub revision: u64,
+    pub generation: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct SettingsImportResult {
     pub imported_keys: Vec<String>,
     pub revision: u64,
+    pub generation: u64,
     pub warnings: Vec<String>,
 }
 
@@ -1283,6 +1768,9 @@ pub enum SettingsError {
     SecretVaultUnavailable,
     SecretUnavailable,
     SecretProtection,
+    BackupPassphrase,
+    BackupInvalid,
+    BackupNothingToExport,
     UnsupportedSecretSetting,
     ProviderRequired,
     InvalidProvider,
@@ -1317,6 +1805,9 @@ impl std::fmt::Display for SettingsError {
             Self::SecretVaultUnavailable => "secure secret storage is unavailable",
             Self::SecretUnavailable => "secret is unavailable",
             Self::SecretProtection => "secret protection failed",
+            Self::BackupPassphrase => "backup passphrase is invalid",
+            Self::BackupInvalid => "secret backup is invalid or could not be decrypted",
+            Self::BackupNothingToExport => "no stored credentials to back up",
             Self::UnsupportedSecretSetting => "secret setting is not supported",
             Self::ProviderRequired => "provider identity is required",
             Self::InvalidProvider => "provider identity is invalid",
@@ -1341,7 +1832,8 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "settings.unknown_key",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "settings.invalid",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup
+            | Self::BackupPassphrase | Self::BackupInvalid | Self::BackupNothingToExport => "settings.invalid",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "settings.denied",
             Self::FutureSchema(_) => "settings.future_schema",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "settings.secret_unavailable",
@@ -1359,7 +1851,8 @@ impl IntoEnvelope for SettingsError {
             Self::UnknownKey(_) => "The requested setting is not available.",
             Self::InvalidValue { .. } | Self::InvalidCharacter | Self::InvalidSearchLimit
             | Self::InvalidSearchQuery | Self::TooManyKeys | Self::InvalidProvider | Self::ProviderRequired
-            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup => "The settings request is invalid.",
+            | Self::UnsupportedSecretSetting | Self::SecretTooLong | Self::ResetTargetRequired | Self::UnknownGroup
+            | Self::BackupPassphrase | Self::BackupInvalid | Self::BackupNothingToExport => "The settings request is invalid.",
             Self::Unauthorized | Self::SecretRequiresDedicatedOperation => "The settings change is not authorized.",
             Self::FutureSchema(_) => "Settings were created by a newer application version.",
             Self::SecretVaultUnavailable | Self::SecretUnavailable | Self::SecretProtection => "Secure credential storage is unavailable.",
@@ -1370,6 +1863,23 @@ impl IntoEnvelope for SettingsError {
             Self::LockPoisoned => "Settings are temporarily unavailable.",
             _ => "Settings could not be saved safely.",
         }
+    }
+}
+
+/// Counts only: how many orphaned provider credentials were removed or left for a retry.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OrphanCredentialReport {
+    pub removed: usize,
+    pub failed: usize,
+}
+
+fn drop_credential_journal_entry(settings: &mut Value, provider_id: &str) {
+    if let Some(entries) = settings
+        .get_mut(crate::secret_migration::JOURNAL_KEY)
+        .and_then(|journal| journal.get_mut("entries"))
+        .and_then(Value::as_object_mut)
+    {
+        entries.remove(&format!("provider:{provider_id}"));
     }
 }
 
@@ -1436,6 +1946,20 @@ fn read_schema_version(settings: &Value) -> Result<u32, SettingsError> {
         _ => None,
     };
     version.ok_or(SettingsError::CorruptDocument)
+}
+
+/// Reserved top-level metadata: a monotonic commit counter persisted in the same atomic replace as
+/// the document. It is not a setting: it is never in the catalog, public reads, exports or imports.
+const SETTINGS_GENERATION_KEY: &str = "settings_generation";
+
+fn read_generation(settings: &Value) -> u64 {
+    settings.get(SETTINGS_GENERATION_KEY).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn set_generation(settings: &mut Value, generation: u64) {
+    if let Some(object) = settings.as_object_mut() {
+        object.insert(SETTINGS_GENERATION_KEY.into(), Value::from(generation));
+    }
 }
 
 fn set_schema_version(settings: &mut Value, version: u32) {
@@ -1604,9 +2128,10 @@ fn protect_legacy_secrets<S: SecretStore>(
                 let sensitive = is_sensitive_setting_name(prefix)
                     || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
                 if sensitive {
-                    if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
-                        // Never reinterpret a malformed legacy ciphertext as plaintext.
-                        return Err(SettingsError::SecretUnavailable);
+                    if current.starts_with("dpapi:") {
+                        // SEC-014: retired legacy ciphertext is preserved verbatim for re-entry
+                        // handling; it is never decrypted and never re-protected as plaintext.
+                        return Ok(());
                     }
                     if !current.is_empty() && !secret_store.is_configured(current) {
                         let protected = secret_store.protect(current.as_bytes())?;
@@ -1626,60 +2151,6 @@ fn protect_legacy_secrets<S: SecretStore>(
     let mut changed = false;
     visit(settings, "", schema, secret_store, &mut changed)?;
     Ok(changed)
-}
-
-/// Re-protect every configured secret with the currently active OS vault context.
-/// The walk is staged in memory and committed once, so a failed decrypt/protect never
-/// leaves a partially rotated settings document.
-fn reprotect_secrets<S: SecretStore>(
-    settings: &mut Value,
-    prefix: &str,
-    schema: &SettingsSchema,
-    secret_store: &S,
-    changed_paths: &mut Vec<String>,
-) -> Result<(), SettingsError> {
-    match settings {
-        Value::Object(object) => {
-            let keys: Vec<String> = object.keys().cloned().collect();
-            for key in keys {
-                let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
-                if let Some(value) = object.get_mut(&key) {
-                    reprotect_secrets(value, &path, schema, secret_store, changed_paths)?;
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                reprotect_secrets(item, prefix, schema, secret_store, changed_paths)?;
-            }
-        }
-        Value::String(stored) => {
-            let sensitive = is_sensitive_setting_name(prefix)
-                || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
-            if !sensitive || stored.is_empty() {
-                return Ok(());
-            }
-            if !secret_store.is_configured(stored) {
-                return Err(SettingsError::SecretUnavailable);
-            }
-            let replacement = secret_store.with_secret(stored, |plaintext| {
-                secret_store.protect(plaintext)
-            })??;
-            if !secret_store.is_configured(&replacement) {
-                return Err(SettingsError::SecretProtection);
-            }
-            if *stored != replacement {
-                *stored = replacement;
-                changed_paths.push(prefix.to_owned());
-            } else {
-                // Count configured secrets even when the vault adapter emits deterministic
-                // ciphertext (useful for providers whose protection format is versioned).
-                changed_paths.push(prefix.to_owned());
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 fn validate_known_settings(
@@ -2148,6 +2619,7 @@ fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use crate::credentials::CredentialVault as _;
     use std::sync::atomic::Ordering;
 
     #[derive(Default)]
@@ -2221,6 +2693,23 @@ mod tests {
         fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
             Ok(())
         }
+    }
+
+    fn stored_secret_matches<R, A>(
+        service: &SettingsService<R, TestSecrets, A>,
+        key: &str,
+        expected: &[u8],
+    ) -> bool
+    where
+        R: SettingsRepository,
+        A: SettingsAuthorizer,
+    {
+        let Some(stored) = read_path(&service.settings, key).and_then(Value::as_str) else {
+            return false;
+        };
+        TestSecrets
+            .with_secret(stored, |bytes| bytes == expected)
+            .expect("test-only secret comparison")
     }
 
     struct DenyAll;
@@ -2307,25 +2796,6 @@ mod tests {
     }
 
     #[test]
-    fn reprotect_secrets_is_atomic_and_reports_only_secret_paths() {
-        let mut service = open_service(MemoryRepository::default(), None);
-        service.set_secret("tavily_api_key", b"canary-rotate-credential", None)
-            .expect("store canary credential");
-        let before_revision = service.revision();
-        let before_export = service.export();
-        assert!(!before_export.to_string().contains("canary-rotate-credential"));
-
-        let count = service.reprotect_secrets().expect("re-protect current vault entries");
-        assert_eq!(count, 1);
-        assert!(service.revision() > before_revision);
-        assert!(!service.export().to_string().contains("canary-rotate-credential"));
-        assert_eq!(
-            service.with_secret_for_provider("tavily_api_key", |secret| secret.to_vec()).unwrap(),
-            b"canary-rotate-credential"
-        );
-    }
-
-    #[test]
     fn secret_state_distinguishes_not_configured_readable_and_unreadable() {
         let mut service = open_service(MemoryRepository::default(), None);
         assert_eq!(service.secret_state("tavily_api_key"), SecretState::NotConfigured);
@@ -2334,20 +2804,284 @@ mod tests {
         // a ciphertext written under another Windows user is present but not decryptable here
         service.settings["tavily_api_key"] = Value::String("dpapi:AAAA".into());
         assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+
+        // A legacy ciphertext may decrypt but exceed the bounded request-lease contract.
+        let oversized = vec![b'x'; crate::credentials::MAX_CREDENTIAL_BYTES + 1];
+        let protected_oversized = TestSecrets.protect(&oversized).expect("protect oversized legacy value");
+        service.settings["tavily_api_key"] = Value::String(protected_oversized);
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("bounded secret status"),
+            serde_json::json!({"configured": false})
+        );
+
         service.set_secret("tavily_api_key", b"", None).expect("clear");
         assert_eq!(service.secret_state("tavily_api_key"), SecretState::NotConfigured);
         assert_eq!(service.secret_state("no.such.key"), SecretState::NotConfigured);
     }
 
+    #[derive(Default)]
+    struct MapVault(
+        std::sync::Mutex<BTreeMap<String, Vec<u8>>>,
+        std::sync::atomic::AtomicBool,
+    );
+    impl crate::credentials::CredentialVault for MapVault {
+        fn store(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+            secret: crate::credentials::SecretBytes,
+        ) -> Result<(), crate::credentials::CredentialVaultError> {
+            self.0.lock().expect("vault").insert(target.as_str().into(), secret.as_bytes().to_vec());
+            Ok(())
+        }
+        fn read(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+        ) -> Result<crate::credentials::SecretLease, crate::credentials::CredentialVaultError> {
+            let bytes = self.0.lock().expect("vault").get(target.as_str()).cloned()
+                .ok_or(crate::credentials::CredentialVaultError::NotFound)?;
+            crate::credentials::SecretLease::new(bytes)
+                .map_err(|_| crate::credentials::CredentialVaultError::Unreadable)
+        }
+        fn remove(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+        ) -> Result<(), crate::credentials::CredentialVaultError> {
+            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::credentials::CredentialVaultError::Unavailable);
+            }
+            self.0.lock().expect("vault").remove(target.as_str());
+            Ok(())
+        }
+    }
+
+    const FAST_BACKUP_COST: crate::secret_backup::KdfCost =
+        crate::secret_backup::KdfCost { memory_kib: 19_456, passes: 2, lanes: 1 };
+    const BACKUP_PASSPHRASE: &[u8] = b"a long backup passphrase";
+
+    struct FailingStoreVault {
+        inner: MapVault,
+        failing_target: &'static str,
+    }
+    impl crate::credentials::CredentialVault for FailingStoreVault {
+        fn store(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+            secret: crate::credentials::SecretBytes,
+        ) -> Result<(), crate::credentials::CredentialVaultError> {
+            if target.as_str() == self.failing_target {
+                return Err(crate::credentials::CredentialVaultError::Unavailable);
+            }
+            self.inner.store(target, secret)
+        }
+        fn read(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+        ) -> Result<crate::credentials::SecretLease, crate::credentials::CredentialVaultError> {
+            self.inner.read(target)
+        }
+        fn remove(
+            &self,
+            target: &crate::credentials::CredentialTarget,
+        ) -> Result<(), crate::credentials::CredentialVaultError> {
+            self.inner.remove(target)
+        }
+    }
+
+    fn vault_bytes(vault: &MapVault, target: &str) -> Option<Vec<u8>> {
+        vault.0.lock().expect("vault").get(target).cloned()
+    }
+
+    fn backup_source() -> (SettingsService<MemoryRepository, TestSecrets, AllowAll>, MapVault, Vec<u8>) {
+        let mut source = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        source.register_provider("custom-live").unwrap();
+        source.set_secret_with_vault("provider_api_key", b"canary-provider-key", Some("custom-live"), &vault).unwrap();
+        source.set_secret_with_vault("tavily_api_key", "canary-tavily-\u{00e9}".as_bytes(), None, &vault).unwrap();
+        let backup = source
+            .export_secret_backup_with_cost(BACKUP_PASSPHRASE, &vault, FAST_BACKUP_COST)
+            .expect("export");
+        (source, vault, backup)
+    }
+
     #[test]
-    fn reprotect_secrets_fails_closed_on_unreadable_ciphertext_without_partial_commit() {
+    fn secret_backup_round_trips_into_a_fresh_vault_and_leaks_nothing() {
+        let (_source, _vault, backup) = backup_source();
+        let text = String::from_utf8(backup.clone()).unwrap();
+        assert!(!text.contains("canary") && !text.contains("custom-live"));
+
+        let mut target = open_service(MemoryRepository::default(), None);
+        target.register_provider("custom-live").unwrap();
+        let vault = MapVault::default();
+        let before = target.revision();
+        assert_eq!(target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &vault), Ok(2));
+        assert!(target.revision() > before);
+        assert_eq!(vault_bytes(&vault, "kira:provider:custom-live").unwrap(), b"canary-provider-key");
+        assert_eq!(vault_bytes(&vault, "kira:tavily").unwrap(), "canary-tavily-\u{00e9}".as_bytes());
+        let document = serde_json::to_string(&target.settings).unwrap();
+        assert!(!document.contains("canary"), "no plaintext in the Settings document");
+        assert!(!document.contains("backup passphrase"), "passphrase is never persisted");
+    }
+
+    #[test]
+    fn secret_backup_rejects_wrong_passphrase_and_tampering_without_touching_state() {
+        let (_source, _vault, backup) = backup_source();
+        let mut target = open_service(MemoryRepository::default(), None);
+        target.register_provider("custom-live").unwrap();
+        let vault = MapVault::default();
+        let revision = target.revision();
+        assert_eq!(
+            target.import_secret_backup(&backup, b"wrong passphrase here", &vault),
+            Err(SettingsError::BackupInvalid)
+        );
+        assert_eq!(target.import_secret_backup(&backup, b"short", &vault), Err(SettingsError::BackupPassphrase));
+        let mut tampered = backup.clone();
+        let position = tampered.len() / 2;
+        tampered[position] = if tampered[position] == b'A' { b'B' } else { b'A' };
+        assert!(target.import_secret_backup(&tampered, BACKUP_PASSPHRASE, &vault).is_err());
+        assert!(vault.0.lock().unwrap().is_empty());
+        assert_eq!(target.revision(), revision);
+    }
+
+    #[test]
+    fn secret_backup_with_an_unknown_identity_commits_nothing() {
+        let (_source, _vault, backup) = backup_source();
+        let mut target = open_service(MemoryRepository::default(), None); // custom-live not registered
+        let vault = MapVault::default();
+        let revision = target.revision();
+        assert_eq!(
+            target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &vault),
+            Err(SettingsError::BackupInvalid)
+        );
+        assert!(vault.0.lock().unwrap().is_empty(), "valid entries are not partially applied");
+        assert_eq!(target.revision(), revision);
+    }
+
+    #[test]
+    fn secret_backup_vault_failure_rolls_back_every_entry() {
+        let (_source, _vault, backup) = backup_source();
+        let mut target = open_service(MemoryRepository::default(), None);
+        target.register_provider("custom-live").unwrap();
+        let vault = FailingStoreVault {
+            inner: MapVault::default(),
+            failing_target: "kira:provider:custom-live",
+        };
+        vault.inner.0.lock().unwrap().insert("kira:tavily".into(), b"pre-existing".to_vec());
+        let revision = target.revision();
+        let error = target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &vault).unwrap_err();
+        assert_eq!(error, SettingsError::SecretVaultUnavailable);
+        let state = vault.inner.0.lock().unwrap();
+        assert_eq!(state.len(), 1, "new provider entry removed again");
+        assert_eq!(state.get("kira:tavily").map(Vec::as_slice), Some(&b"pre-existing"[..]));
+        assert_eq!(target.revision(), revision);
+    }
+
+    #[test]
+    fn secret_backup_export_requires_something_to_export() {
+        let service = open_service(MemoryRepository::default(), None);
+        assert_eq!(
+            service.export_secret_backup_with_cost(BACKUP_PASSPHRASE, &MapVault::default(), FAST_BACKUP_COST),
+            Err(SettingsError::BackupNothingToExport)
+        );
+    }
+
+    #[test]
+    fn secret_backup_errors_never_echo_secret_material() {
+        for error in [SettingsError::BackupInvalid, SettingsError::BackupPassphrase, SettingsError::BackupNothingToExport] {
+            let rendered = format!("{error} {error:?}");
+            assert!(!rendered.contains("canary"));
+            assert_eq!(IntoEnvelope::code(&error), "settings.invalid");
+        }
+    }
+
+    #[test]
+    fn vault_secret_writes_do_not_persist_new_ciphertext() {
         let mut service = open_service(MemoryRepository::default(), None);
-        service.settings["api_key"] = Value::String("test:not-valid-base64%%%".into());
+        let vault = MapVault::default();
+        let result = service
+            .set_secret_with_vault("tavily_api_key", b"vault-owned-canary", None, &vault)
+            .expect("write credential to OS vault");
+
+        assert!(result.configured);
+        assert_eq!(service.settings["tavily_api_key"], "");
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("journal state"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(vault.read(&target).expect("vault read").as_bytes(), b"vault-owned-canary");
+        assert!(
+            !service.settings.to_string().contains("vault-owned-canary"),
+            "new credential material must never enter settings.json"
+        );
+    }
+
+    #[test]
+    fn vault_secret_clear_uses_a_durable_retirement_tombstone() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service
+            .set_secret_with_vault("tavily_api_key", b"delete-me", None, &vault)
+            .expect("store initial credential");
+
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.set_secret_with_vault("tavily_api_key", b"", None, &vault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("retirement journal"),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        assert_eq!(service.settings["tavily_api_key"], "");
+
+        // Startup migration retries the idempotent delete and completes the tombstone.
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        let report = service
+            .migrate_legacy_secrets(&vault)
+            .expect("resume retirement");
+        assert_eq!(report.migrated, 1);
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("completed journal"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(
+            vault.read(&target).unwrap_err(),
+            crate::credentials::CredentialVaultError::NotFound
+        );
+    }
+
+    #[test]
+    fn migrate_legacy_secrets_never_decrypts_and_preserves_legacy_for_reentry() {
+        let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository { fail_commits: Some(fail.clone()), ..MemoryRepository::default() };
+        let mut service = open_service(repository, None);
+        service.settings["tavily_api_key"] = Value::String("dpapi:AAAA".into());
+        let vault = MapVault::default();
+
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
         let before = service.settings.clone();
-        let revision = service.revision();
-        assert_eq!(service.reprotect_secrets().err(), Some(SettingsError::SecretUnavailable));
-        assert_eq!(service.settings, before);
-        assert_eq!(service.revision(), revision);
+        assert_eq!(service.migrate_legacy_secrets(&vault).err(), Some(SettingsError::Persistence));
+        assert_eq!(service.settings, before, "failed commit leaves the document and legacy field intact");
+
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        let report = service.migrate_legacy_secrets(&vault).expect("run");
+        assert_eq!(report.needs_reentry, 1);
+        assert_eq!(service.settings["tavily_api_key"], "dpapi:AAAA", "legacy data is never deleted");
+        assert_eq!(
+            service.settings[crate::secret_migration::JOURNAL_KEY]["entries"]["tavily"]["state"],
+            "needs_reentry"
+        );
+        assert!(vault.0.lock().expect("vault").is_empty());
+        let repository = std::mem::take(&mut service.repository);
+        let reopened = open_service(repository, None);
+        assert_eq!(reopened.settings["tavily_api_key"], "dpapi:AAAA", "ciphertext survives reopen");
     }
 
     #[test]
@@ -2390,7 +3124,7 @@ mod tests {
         assert!(results.iter().all(|result| result.revision == committed_revision));
         let published = log.0.lock().expect("event log");
         assert_eq!(published.len(), 2);
-        assert!(published.iter().all(|event| event.revision == committed_revision));
+        assert!(published.iter().all(|event| event.generation == service.generation()));
     }
 
     #[test]
@@ -2708,10 +3442,8 @@ mod tests {
         let mut service = SettingsService::open(
             repository, TestSecrets, AllowAll, schema(), None,
         ).expect("legacy settings should migrate");
-        assert_eq!(
-            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-                .expect("vaulted legacy secret"),
-            b"legacy-secret"
+        assert!(
+            stored_secret_matches(&service, "tavily_api_key", b"legacy-secret")
         );
         service.set_secret("tavily_api_key", b"", None).expect("clear secret");
         assert_eq!(
@@ -2755,12 +3487,12 @@ mod tests {
         let mut service = open_service(MemoryRepository::default(), None);
         service.register_provider("runtime-custom").unwrap();
         service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom")).unwrap();
-        assert!(service.with_secret_for_provider("providers.runtime-custom.api_key", |secret| secret == b"runtime-token").unwrap());
+        assert!(stored_secret_matches(&service, "providers.runtime-custom.api_key", b"runtime-token"));
         assert!(service.remove_provider("runtime-custom").unwrap());
         assert!(!service.remove_provider("runtime-custom").unwrap());
         assert_eq!(
-            service.with_secret_for_provider("providers.runtime-custom.api_key", |_| ()),
-            Err(SettingsError::SecretUnavailable)
+            service.secret_state("providers.runtime-custom.api_key"),
+            SecretState::NotConfigured
         );
         assert_eq!(service.remove_provider("../runtime-custom"), Err(SettingsError::InvalidProvider));
     }
@@ -2774,9 +3506,7 @@ mod tests {
         service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom"))
             .expect("registered runtime provider secret");
 
-        let secret_matches = service
-            .with_secret_for_provider(key, |secret| secret == b"runtime-token")
-            .expect("provider may consume its registered secret");
+        let secret_matches = stored_secret_matches(&service, key, b"runtime-token");
         assert!(secret_matches);
     }
 
@@ -2909,7 +3639,7 @@ mod tests {
                     key: "enabled".into(),
                     character_id: None,
                     apply_mode: ApplyMode::Live,
-                    revision: service.revision(),
+                    generation: service.generation(),
                 },
             }]
         );
@@ -2924,7 +3654,7 @@ mod tests {
         let events = log.0.lock().expect("event lock");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].key, "enabled");
-        assert_eq!(events[0].revision, service.revision());
+        assert_eq!(events[0].generation, service.generation());
     }
 
     #[test]
@@ -3253,6 +3983,48 @@ mod tests {
     }
 
     #[test]
+    fn generation_counts_commits_ignores_noops_and_is_reserved_metadata() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let start = service.generation();
+        let current = service.get("enabled", None).expect("value");
+        service.set("enabled", current.clone(), None).expect("identical");
+        assert_eq!(service.generation(), start, "a no-op is not a commit");
+        service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).expect("change");
+        assert_eq!(service.generation(), start + 1);
+        assert!(service.get("settings_generation", None).is_err(), "reserved metadata is not a setting");
+        assert!(!service.export().to_string().contains("settings_generation"));
+    }
+
+    #[test]
+    fn import_cannot_reset_or_lower_the_generation() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let current = service.get("enabled", None).expect("value");
+        service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).expect("first");
+        service.set("enabled", current.clone(), None).expect("second");
+        let before = service.generation();
+        let mut document = service.export();
+        document["settings"]["enabled"] = Value::Bool(!current.as_bool().expect("bool"));
+        document["settings"]["settings_generation"] = Value::from(0);
+        service.import(&document).expect("import");
+        assert_eq!(service.generation(), before + 1, "an import is one commit and never lowers the counter");
+    }
+
+    #[test]
+    fn failed_commit_keeps_the_generation_and_publishes_nothing() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let repository = MemoryRepository { fail_commits: Some(Arc::clone(&fail_commits)), ..MemoryRepository::default() };
+        let log = Arc::new(ChangeLog::default());
+        let events: Arc<dyn SettingsChangeSink> = log.clone();
+        let mut service = open_service(repository, Some(events));
+        let generation = service.generation();
+        let current = service.get("enabled", None).expect("value");
+        fail_commits.store(true, Ordering::SeqCst);
+        assert!(service.set("enabled", Value::Bool(!current.as_bool().expect("bool")), None).is_err());
+        assert_eq!(service.generation(), generation);
+        assert!(log.0.lock().expect("event log").is_empty());
+    }
+
+    #[test]
     fn import_restores_existing_secrets_and_discards_credentials_from_file() {
         let mut service = open_service(MemoryRepository::default(), None);
         service.set_secret("tavily_api_key", b"keep-this-secret", None).expect("secret");
@@ -3265,17 +4037,53 @@ mod tests {
         let result = service.import(&document).expect("safe import");
         assert!(result.imported_keys.contains(&"enabled".to_owned()));
         assert_eq!(service.get("enabled", None).expect("setting"), Value::Bool(false));
-        assert_eq!(
-            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-                .expect("original secret"),
-            b"keep-this-secret"
+        assert!(
+            stored_secret_matches(&service, "tavily_api_key", b"keep-this-secret")
         );
-        assert_eq!(
-            service.with_secret_for_provider("providers.custom-demo.api_key", |bytes| bytes.to_vec())
-                .expect("original provider secret"),
-            b"keep-provider-secret"
+        assert!(
+            stored_secret_matches(&service, "providers.custom-demo.api_key", b"keep-provider-secret")
         );
         assert!(!service.export().to_string().contains("attacker-secret"));
+    }
+
+    #[test]
+    fn export_hides_and_import_cannot_replace_the_credential_migration_journal() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service
+            .set_secret_with_vault("tavily_api_key", b"vault-owned-secret", None, &vault)
+            .expect("store Vault credential");
+        let current_journal = service.settings[crate::secret_migration::JOURNAL_KEY].clone();
+
+        let mut document = service.export();
+        assert!(
+            document["settings"].get(crate::secret_migration::JOURNAL_KEY).is_none(),
+            "migration journal is internal runtime metadata"
+        );
+        document["settings"]["enabled"] = Value::Bool(false);
+        document["settings"][crate::secret_migration::JOURNAL_KEY] = serde_json::json!({
+            "version": 1,
+            "entries": {
+                "tavily": {
+                    "target": "kira:tavily",
+                    "state": "retiring"
+                }
+            }
+        });
+
+        service.import(&document).expect("safe import");
+        assert_eq!(
+            service.settings[crate::secret_migration::JOURNAL_KEY],
+            current_journal,
+            "untrusted import must not forge, remove or downgrade a credential tombstone"
+        );
+        assert_eq!(
+            vault.read(
+                &crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+                    .expect("Tavily target")
+            ).expect("Vault remains configured").as_bytes(),
+            b"vault-owned-secret"
+        );
     }
 
     #[test]
@@ -3428,6 +4236,174 @@ mod tests {
         assert_eq!(document["providers"]["custom-demo"]["model"], "m");
         assert_eq!(document["safe"], true);
     }
+
+    // ---- SEC-020: credential lifecycle failure matrix, retry, orphans ----
+
+    fn provider_journal_state(
+        service: &SettingsService<MemoryRepository, TestSecrets, AllowAll>,
+        provider_id: &str,
+    ) -> Option<crate::secret_migration::EntryState> {
+        crate::secret_migration::credential_entry_state(
+            &service.settings,
+            &format!("providers.{provider_id}.api_key"),
+        )
+        .expect("journal")
+    }
+
+    fn provider_target(id: &str) -> crate::credentials::CredentialTarget {
+        crate::credentials::CredentialTarget::provider(id).expect("provider target")
+    }
+
+    #[test]
+    fn provider_removal_failure_matrix_keeps_metadata_and_converges_on_retry() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut service = open_service(
+            MemoryRepository { fail_commits: Some(fail_commits.clone()), ..MemoryRepository::default() },
+            None,
+        );
+        let vault = MapVault::default();
+        service.register_provider("custom-demo").unwrap();
+        service
+            .set_secret_with_vault("provider_api_key", b"canary-provider", Some("custom-demo"), &vault)
+            .unwrap();
+        let metadata = |service: &SettingsService<MemoryRepository, TestSecrets, AllowAll>| {
+            read_path(&service.settings, "providers.custom-demo").is_some_and(Value::is_object)
+        };
+
+        // 1. Tombstone commit fails: nothing changed, credential still in the vault.
+        fail_commits.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.retire_provider_credential("custom-demo", &vault).err(),
+            Some(SettingsError::Persistence)
+        );
+        fail_commits.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(metadata(&service));
+        assert!(vault.read(&provider_target("custom-demo")).is_ok());
+
+        // 2. Vault delete fails after the durable tombstone: metadata retained, finalize refuses.
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.retire_provider_credential("custom-demo", &vault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert!(metadata(&service));
+        assert_eq!(
+            provider_journal_state(&service, "custom-demo"),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        assert!(service.finalize_provider_removal("custom-demo", &vault).is_err());
+        assert!(metadata(&service));
+
+        // 3. Retry after the vault recovers: idempotent retire, then finalize commit failure.
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(vault.read(&provider_target("custom-demo")).is_err());
+        fail_commits.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.finalize_provider_removal("custom-demo", &vault).err(),
+            Some(SettingsError::Persistence)
+        );
+        fail_commits.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(metadata(&service));
+
+        // 4. Final retry converges; the journal entry leaves with the metadata; repeats are no-ops.
+        assert!(service.finalize_provider_removal("custom-demo", &vault).unwrap());
+        assert!(!metadata(&service));
+        assert_eq!(provider_journal_state(&service, "custom-demo"), None);
+        assert!(!service.finalize_provider_removal("custom-demo", &vault).unwrap());
+        assert!(!service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(service.orphaned_provider_credentials().is_empty());
+        assert!(!service.settings.to_string().contains("canary-provider"));
+    }
+
+    #[test]
+    fn failed_vault_write_leaves_the_previous_credential_and_settings_untouched() {
+        struct DeadVault;
+        impl crate::credentials::CredentialVault for DeadVault {
+            fn store(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+                _: crate::credentials::SecretBytes,
+            ) -> Result<(), crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+            fn read(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+            ) -> Result<crate::credentials::SecretLease, crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+            fn remove(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+            ) -> Result<(), crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+        }
+        let mut service = open_service(MemoryRepository::default(), None);
+        let before = service.settings.clone();
+        let generation = service.generation;
+        assert_eq!(
+            service.set_secret_with_vault("tavily_api_key", b"canary-new", None, &DeadVault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(service.settings, before);
+        assert_eq!(service.generation, generation);
+    }
+
+    #[test]
+    fn tavily_clear_is_idempotent_and_retryable_through_the_same_call() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service.set_secret_with_vault("tavily_api_key", b"canary-tavily", None, &vault).unwrap();
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(service.set_secret_with_vault("tavily_api_key", b"", None, &vault).is_err());
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key").unwrap(),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(!service.set_secret_with_vault("tavily_api_key", b"", None, &vault).unwrap().configured);
+        assert!(!service.set_secret_with_vault("tavily_api_key", b"", None, &vault).unwrap().configured);
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key").unwrap();
+        assert_eq!(vault.read(&target).unwrap_err(), crate::credentials::CredentialVaultError::NotFound);
+        assert!(!service.settings.to_string().contains("canary-tavily"));
+    }
+
+    #[test]
+    fn orphaned_provider_credentials_are_detected_and_removed_with_retry() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service.register_provider("custom-live").unwrap();
+        service.set_secret_with_vault("provider_api_key", b"keep-me", Some("custom-live"), &vault).unwrap();
+        service.set_secret_with_vault("tavily_api_key", b"keep-tavily", None, &vault).unwrap();
+        // A provider whose metadata vanished (restored/edited document) but whose vault entry stayed.
+        service.register_provider("ghost").unwrap();
+        service.set_secret_with_vault("provider_api_key", b"leftover", Some("ghost"), &vault).unwrap();
+        let mut next = service.settings.clone();
+        remove_path(&mut next, "providers.ghost").unwrap();
+        service.persist(next).unwrap();
+
+        assert_eq!(service.orphaned_provider_credentials(), vec!["ghost".to_owned()]);
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.reconcile_orphan_credentials(&vault),
+            OrphanCredentialReport { removed: 0, failed: 1 }
+        );
+        assert_eq!(service.orphaned_provider_credentials(), vec!["ghost".to_owned()]);
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.reconcile_orphan_credentials(&vault),
+            OrphanCredentialReport { removed: 1, failed: 0 }
+        );
+        assert!(vault.read(&provider_target("ghost")).is_err());
+        assert!(vault.read(&provider_target("custom-live")).is_ok());
+        let tavily = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key").unwrap();
+        assert!(vault.read(&tavily).is_ok());
+        assert!(service.orphaned_provider_credentials().is_empty());
+        assert_eq!(service.reconcile_orphan_credentials(&vault), OrphanCredentialReport::default());
+    }
 }
 
 
@@ -3468,6 +4444,32 @@ mod secret_normalization_tests {
     }
 
     #[test]
+    fn secret_material_transfers_the_same_allocation_into_migration_bytes() {
+        let material = SecretMaterial::new(b"migration-secret".to_vec());
+        let allocation = material.bytes.as_ptr();
+        let secret = material.into_secret_bytes().expect("bounded migration bytes");
+        assert_eq!(secret.as_bytes(), b"migration-secret");
+        assert_eq!(
+            secret.as_bytes().as_ptr(),
+            allocation,
+            "migration staging must not allocate or copy plaintext"
+        );
+    }
+
+    #[test]
+    fn secret_material_transfers_the_same_allocation_into_a_request_lease() {
+        let material = SecretMaterial::new(b"request-scoped-secret".to_vec());
+        let allocation = material.bytes.as_ptr();
+        let lease = material.into_lease().expect("bounded request lease");
+        assert_eq!(lease.as_bytes(), b"request-scoped-secret");
+        assert_eq!(
+            lease.as_bytes().as_ptr(),
+            allocation,
+            "moving into a request lease must not allocate or copy plaintext"
+        );
+    }
+
+    #[test]
     fn secret_material_debug_is_redacted_and_clear_zeroizes() {
         let mut material = SecretMaterial::new(b"canary-secret".to_vec());
         assert!(!format!("{material:?}").contains("canary"));
@@ -3492,5 +4494,45 @@ mod secret_normalization_tests {
         assert!(normalize_secret(two_byte.as_bytes()).is_ok());
         let over = "é".repeat(1281); // 1281 chars, 2562 bytes
         assert_eq!(normalize_secret(over.as_bytes()).err(), Some(SettingsError::SecretTooLong));
+    }
+}
+
+/// Largest accepted live `settings.json`; larger files fail closed instead of being read (BUG-093).
+pub const SETTINGS_FILE_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Bounded read shared by every `settings.json` reader. `InvalidData` means "too large".
+pub fn read_settings_file_bounded(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > SETTINGS_FILE_MAX_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "settings file too large"));
+    }
+    let mut bytes = Vec::new();
+    file.take(SETTINGS_FILE_MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > SETTINGS_FILE_MAX_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "settings file too large"));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_read_rejects_oversized_files_and_keeps_them() {
+        let dir = std::env::temp_dir().join(format!("kira-bounded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("settings.json");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(SETTINGS_FILE_MAX_BYTES + 1).unwrap();
+        let err = read_settings_file_bounded(&big).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(std::fs::metadata(&big).unwrap().len(), SETTINGS_FILE_MAX_BYTES + 1);
+        let ok = dir.join("ok.json");
+        std::fs::write(&ok, b"{}").unwrap();
+        assert_eq!(read_settings_file_bounded(&ok).unwrap(), b"{}");
+        assert_eq!(read_settings_file_bounded(&dir.join("none.json")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

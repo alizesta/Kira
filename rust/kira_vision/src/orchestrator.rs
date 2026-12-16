@@ -149,11 +149,23 @@ impl Orchestrator {
                 .insert(c.frame_id.clone(), (c.session_id.clone(), now));
         }
         if self.decisions.len() >= 4096 {
-            let keep: HashSet<&String> = self.reserved.keys().collect();
-            self.decisions.retain(|k, _| keep.contains(k));
+            // Only frames still queued or in flight need their reservation/decision;
+            // `sent` keeps the rate-limit window on its own.
+            let live: HashSet<&String> = self
+                .in_flight
+                .iter()
+                .chain(self.pending.iter().map(|p| &p.context.frame_id))
+                .collect();
+            self.reserved.retain(|k, _| live.contains(k));
+            self.decisions.retain(|k, _| live.contains(k));
         }
         self.decisions.insert(c.frame_id.clone(), route.clone());
         route
+    }
+
+    /// Return the immutable route selected for a frame while its reservation is retained.
+    pub fn route_for(&self, frame_id: &str) -> Option<&Route> {
+        self.decisions.get(frame_id)
     }
 
     fn release(&mut self, frame_id: &str) {
@@ -177,8 +189,10 @@ impl Orchestrator {
         if job.payload.is_empty() || job.payload.len() > MAX_PAYLOAD_BYTES {
             return false;
         }
-        if self.decisions.get(&c.frame_id) != Some(&Route::Analysis)
-            || !self.reserved.contains_key(&c.frame_id)
+        if !matches!(
+            self.decisions.get(&c.frame_id),
+            Some(Route::Analysis | Route::Live)
+        ) || !self.reserved.contains_key(&c.frame_id)
             || self.in_flight.contains(&c.frame_id)
             || self
                 .pending
@@ -219,6 +233,10 @@ impl Orchestrator {
 
     pub fn finish(&mut self, frame_id: &str) {
         self.in_flight.remove(frame_id);
+        // The timestamp stays in `sent` for the rate-limit window; the rollback
+        // reservation and cached decision are no longer needed.
+        self.reserved.remove(frame_id);
+        self.decisions.remove(frame_id);
     }
 
     /// Release a reservation when capture or downstream processing fails.
@@ -244,6 +262,11 @@ impl Orchestrator {
             self.cancelled += 1;
         }
         gen
+    }
+
+    /// `(reserved, decisions)` entries held; bounded regardless of how many frames completed.
+    pub fn bookkeeping_len(&self) -> (usize, usize) {
+        (self.reserved.len(), self.decisions.len())
     }
 
     pub fn pending_len(&self) -> usize {

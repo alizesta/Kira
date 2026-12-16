@@ -1,0 +1,133 @@
+# Engineering Verification and Audit History
+
+This is the consolidated record of dependency audits, architecture reviews, execution traces, regression campaigns and optimization evidence. It replaces several overlapping historical archives. It is not a live defect list or a substitute for the active tracker.
+
+## 1. Verification rules
+
+Evidence must be classified accurately:
+
+| Evidence | What it establishes | What it does not establish |
+|---|---|---|
+| Source inspection | A module, handler, policy or test exists in the inspected commit | Compilation, execution or runtime correctness |
+| Static assertion/checker | The inspected source/config satisfies the checked rule | Unchecked behavior or platform acceptance |
+| Authored test | A regression scenario is represented in code | That the test passed |
+| Executed test | The exact command passed in the recorded environment | Other platforms, hardware or workflows |
+| Owner acceptance | The owner accepted a stated risk or environment-only check | That an unrun test passed |
+
+Every result should include commit, environment, command, exit status and relevant output. Old snapshots must not be presented as current measurements.
+
+## 2. Architecture and dependency audits
+
+The archived audits cover:
+- Rust workspace and UI dependency direction, package ownership and cross-layer imports.
+- Host composition, bootstrap size, service registration and lifecycle responsibilities.
+- State ownership across character identity, Settings, Chat, Memory, Emotion, Voice, Research, providers and device resources.
+- Public API visibility and integration-test compatibility.
+- UI/Core command and event contracts, payload bounds and generated TypeScript parity.
+
+The intended invariant is one composition root, one Runtime authority, one command/event contract and one durable owner per state domain. Domain/Application code must not depend on React, Tauri, Win32 APIs or concrete persistence/provider SDKs. Concrete platform adapters belong in Host.
+
+Machine-readable dated evidence remains available as:
+- [Dependency graph](DEPENDENCY_GRAPH_2026-12-13.json)
+- [Ownership/state inventory](OWNERSHIP_STATE_INVENTORY_2026-12-13.json)
+- [Critical flow traces](CRITICAL_FLOW_TRACES_2026-12-13.json)
+- [Host composition audit](HOST_COMPOSITION_AUDIT_2026-12-13.json)
+- [Architecture risk register](OPTIMIZATION_ARCHITECTURE_RISK_REGISTER_2026-12-13.json)
+
+These are snapshots from their recorded dates. Recompute them before using them as current truth.
+
+## 3. Critical execution paths
+
+The historical source traces cover eight cross-layer paths:
+
+1. Startup, event transport, health readiness and shutdown.
+2. Chat submission, provider execution, persistence, streaming and cancellation.
+3. Attachments and one-shot screen capture.
+4. Voice device ownership, ASR/Chat/TTS and stop behavior.
+5. Memory and Brain access with character scope.
+6. Provider selection, protected credentials and failover.
+7. MCP discovery and brokered tool execution.
+8. Kode approval, workspace/process execution and result delivery.
+
+The intended path is typed UI client → versioned bridge → Tauri command → Host dispatcher → Application use case/port → owning adapter/store → typed response. Every trace should include normal, failure, cancellation and recovery transitions.
+
+## 4. Regression and harness evidence
+
+Historical records include:
+- Harness capability and tool-registry audit.
+- Request/prompt assembly and task-state inventories.
+- Host composition and lifecycle review.
+- Python/Rust/UI regression baselines from dated environments.
+- QA campaign for early task groups and architecture implementation handoffs.
+- Headless Host integration coverage and focused Rust/UI suites.
+
+Use the original test logs or CI run when a precise result is needed. A test inventory, old baseline or source-level assertion is not a fresh test run. Windows-only Tauri, Credential Manager, installer, audio/device, migration/restore and long-session checks require the supported Windows environment.
+
+## 5. Optimization review
+
+The archived optimization review examined:
+- Layering and dependency direction.
+- Runtime ownership, worker supervision, cancellation and event delivery.
+- State ownership, persistence and data integrity.
+- IPC limits, window authorization, MCP and process/network boundaries.
+- Build, update, rollback and release trust.
+- Performance instrumentation and candidate SLOs.
+
+No numeric performance target should be invented from the proposal. Capture the target-machine baseline first, then set budgets and compare the same workload. The old baseline explicitly distinguished a static inventory from executed tests and had no valid target-machine performance numbers.
+
+## 6. Known historical themes
+
+The records repeatedly identified the following classes of work:
+- Host/bootstrap responsibilities that needed extraction into owning modules.
+- Typed contracts and parity between Rust schema and generated UI clients.
+- Bounded cancellation/deadline handling and deterministic terminal request states.
+- Event overflow/resynchronization and worker shutdown behavior.
+- Character/session isolation and single-writer state ownership.
+- Safe filesystem/process/network access and credential redaction.
+- Transactional settings/database migration, bounded backups and rollback.
+- Owner-only Windows acceptance and independent final architecture review.
+
+These are historical themes, not a statement that every item remains open. Check the root tracker and current source.
+
+## 7. Optimization baseline and SLO discipline
+
+The 2026-12-13 baseline is a source inventory and test-command plan, not a measured runtime baseline. It records declared toolchains and test file counts but does not prove that those tests ran. The SLO proposal intentionally leaves numeric thresholds unset until measurements exist.
+
+A valid performance record needs the exact commit, Windows build, toolchain, hardware/driver, power profile, workload, warm/cold state, raw measurements and p50/p95/p99. Do not compare fixture timings with hardware benchmarks or different environments.
+
+## 8. Historical blocker reconciliation
+
+The archived blocker reconciliation found that several older blockers had implementation slices and needed reclassification; it also identified superseded work and remaining acceptance gaps. Its table must not be copied as current status. Re-run the checks against current HEAD and update only the active root tracker.
+
+## 9. AIWU and News evidence
+
+The accepted AIWU implementation evidence is summarized in [Completed Implementation Summary](PROJECT_TRACKER_COMPLETED_2026-12-16.md). The archived Windows workflow reports 101 News tests passed and successful Host/UI/installer gates. Owner-machine WebView rendering, Read Aloud, live database migration/restore and representative hardware benchmarking were separate remaining checks at that time.
+
+## 10. Historical verification boundary
+
+This archive combines source audits and executed evidence from different dates and environments. It does not certify the current branch. Before closing a task:
+1. Read the current source at the current commit.
+2. Execute the focused tests and relevant regression suite.
+3. Run platform-specific checks where required.
+4. Preserve exact logs and distinguish waived checks from passed checks.
+5. Obtain independent review for any gate that requires independence.
+
+## 11. خلاصهٔ فارسی
+
+این سند ممیزی‌های معماری، گراف وابستگی، مالکیت State، مسیرهای اجرای حیاتی، تست‌های Harness و بررسی بهینه‌سازی را یک‌جا نگه می‌دارد. گزارش‌های قدیمی وضعیت زنده نیستند. بررسی سورس، تست نوشته‌شده، تست اجراشده و پذیرش روی ویندوز چهار نوع مدرک متفاوت‌اند و نباید با هم اشتباه شوند. برای وضعیت امروز، ترکر ریشه و شواهد اجرای جدید ملاک است.
+
+## 12. Historical focused audits
+
+### Emotional-engine backward-time correction (2026-12-12)
+
+The recorded KRP-082 correction addressed two restore defects:
+- Snapshot capture had clamped expiry fields such as expires_at to capture time, causing valid reflection hints to expire and the restored self-model to reset. Expiry fields were excluded from the future-timestamp clamp.
+- Aggregate restore decoded against the raw caller clock and could move learning timestamps backward. Restore now decodes against max(now, progression_reference).
+
+The archived record reports 10 stale test functions updated to the repaired contract; invalid, non-finite and negative timestamps still return InvalidTimestamp. Recorded test results: kse-supervisor 66 passed; emotional-engine integration tests changed from 11 failures to all passing. These are historical results from the recorded toolchain/commit, not a fresh run on current HEAD.
+
+### UI/Core contract audit (2026-12-13)
+
+The dated audit recorded fixes for provider route response shape, keyboard shortcut input guards, attachment size parity, credential retirement on provider removal and fail-closed corrupt registry handling. It also recorded then-open mismatches in Chat edit/regenerate metadata, attachment response shape, route timeout/cooldown wiring, history-read fallback, pagination and JSX type coverage.
+
+The audit ran cargo check -p kira-host --tests for the provider response change, but its integration suite was not fully green at that historical HEAD because chat.cancel_request was registered twice. The listed gaps and failure must be rechecked against current source; do not treat them as current defects or current passes.

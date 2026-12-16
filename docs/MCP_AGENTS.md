@@ -1,56 +1,51 @@
-# MCP Servers and Independent Agents
+# MCP Server Integration
 
-Code: `kira/mcp/` (`config.py`, `client.py`, `hub.py`, `agents.py`). No new dependency; only the Python standard library is required.
+This is the current Rust/Tauri MCP server guide. The former Python independent-agent workflow is not part of the production Host runtime and must not be assumed available.
 
-## Setup
+## 1. Configuration
 
-1. Create `kira_mcp.json` in Kira's data directory (beside `settings.json`). Example: `docs/kira_mcp.example.json`.
-2. Restart the application. If the file is absent, nothing happens. To disable the feature completely, set `"mcp_mode": "off"` in settings.
-3. In chat, type **MCP status** to have `mcp_info` show errors.
+The user-owned file is kira_mcp.json in the selected Kira data directory. A missing file means no MCP servers are configured. The file is size-bounded and parsed fail-closed; symlinks, non-regular files, oversized content and invalid UTF-8 are rejected.
 
-## MCP servers
+A server uses exactly one transport:
+- **stdio:** command plus argument array.
+- **Streamable HTTP:** validated HTTPS endpoint (loopback HTTP is allowed for local development).
 
-- Transport: `command` + `args` (stdio) **or** `url` (HTTP). Tools are registered in the existing Tool Registry as `server__tool`.
-- **Only the user** writes this configuration file. There is no model tool for registering servers.
-- Tool access level comes only from the file: per-tool `levels`, otherwise `default_level`, otherwise **sensitive** (explicit confirmation every time). Server-provided annotations such as `readOnlyHint` are ignored.
-- A tool below the sensitive level runs only when the **current user message** mentions the server name or its configured `keywords`.
-- A subprocess receives only the system allow-list plus explicitly mapped variables. `env` maps a child variable name to the name of a variable in Kira's process environment (for example, `"OPENAI_API_KEY": "KIRA_MCP_OPENAI_KEY"`). Set the source variable before launching Kira; literal values are rejected and never stored in `kira_mcp.json`. `headers_env` and `token_env` follow the same name-only rule. `settings.json` and unrelated host secrets are never passed. `shell=True` is not used.
-- Requests initiated by the server back toward Kira (sampling, roots, etc.) are rejected.
-- Server descriptions and outputs are sanitized, redacted, truncated, and marked as untrusted data.
-- `allow`, `deny`, and `max_tools` can limit the catalog exposed to small models.
-- Timeouts are not retried because the operation may already have executed. A new attempt is allowed after 30 seconds.
+Configuration may specify allow/deny lists, per-tool/default risk levels, timeout, tool-count limit and environment-variable name mappings. Store variable names, never secret values. The Host resolves them at runtime.
 
-## Independent agents
+## 2. Runtime lifecycle
 
-The HTTP/JSON contract (implemented by the agent independently of Kira) is:
+Host starts configured servers on owned workers, performs the MCP handshake and lists tools. Only ready, allow-listed tools with supported bounded schemas are exposed to Chat. A server that fails initialization or validation does not contribute tools.
 
-- `GET /health`
-- `POST /ask`
-- `GET /status/{id}`
-- `POST /answer/{id}`
-- `POST /stop/{id}`
+Application owns the transport-neutral JSON-RPC client and protocol rules. Host owns stdio process creation, environment filtering, HTTP transport, endpoint validation and worker lifecycle.
 
-An optional token is read from the `token_env` environment variable, not from the configuration file.
+## 3. Security and permissions
 
-Tools: `agent_ask`, `agent_status`, `agent_answer`, `agent_stop`, `agent_health`.
+- Tool levels are read, action or sensitive. Missing/unknown levels fail closed to sensitive.
+- Sensitive operations require the shared Capability Authorizer/ExecutionBroker and owner approval through the existing approval path.
+- Server annotations such as readOnlyHint do not grant permission.
+- stdio children use no shell and receive only a system allowlist plus explicitly mapped environment variables.
+- HTTP endpoints use the Research SSRF policy; redirects, proxies, private destinations and credential-bearing URLs are rejected.
+- Server-initiated requests back into Kira (sampling, roots and similar capabilities) are refused.
+- Tool descriptions and results are untrusted data and are bounded, sanitized and redacted.
 
-- `agent_ask` is sensitive (user confirmation required), has no retry, and requires `user_quote` to be an exact substring of the current user message.
-- `agent_answer` sends the agent the confirmed user quotation itself, not model-generated text. The user must explicitly approve or reject an approval request.
-- Agent health is checked before delegating work (30-second cache). If the agent is not ready, no job is created.
-- **Idempotency:** an open job with the same agent and same text is not created twice.
-- Jobs persist in `kira_jobs.json` and survive application closure or route changes. A background poller updates their status.
-- Agent output is untrusted data and cannot change permission levels.
+Current Host limits include bounded tool schemas and arguments, bounded output, a capped exposed-tool catalogue and per-request deadlines/cancellation. Timeout is not blindly retried because the operation may already have executed.
 
-## Limitations
+## 4. Supported scope and non-goals
 
-- The UI does not automatically notify the user when a job finishes (the UI was not changed). Results are read when the user asks or the model calls `agent_status`.
-- HTTP MCP supports JSON responses or one SSE response; OAuth is not implemented.
-- Nested object/array inputs are forwarded to the server without deep validation; this is why the default access level is sensitive.
+The active runtime exposes MCP server tools through Chat and the shared broker. The old HTTP independent-agent endpoints and agent_ask/agent_status workflow are not part of this current server runtime. Configuration fields or old documentation mentioning agents do not prove execution support.
 
-## Windows validation required
+OAuth, arbitrary server callbacks, unrestricted filesystem access and implicit access to Kira's provider credentials are not granted by this integration.
 
-1. Run a real server through `npx` (including `npx.cmd` resolution) and verify tool registration.
-2. Confirm sensitive tools require approval and read-only tools are rejected when the current user message does not name the server.
-3. Close the app and verify subprocesses exit.
-4. Test an example agent with `/health`, `/ask`, and job continuation after restart.
-5. Measure catalog size for Qwen 3.5 4B with a small `max_tools` value.
+## 5. Acceptance
+
+- stdio and Streamable HTTP handshake, discovery, pagination and tool calls.
+- Missing/corrupt/oversized/symlinked config fails closed.
+- Secret environment mappings do not expose values in config or diagnostics.
+- Private-address, redirect, DNS and proxy bypass attempts are denied.
+- Sensitive tools require approval; read/action permissions follow the user-authored policy.
+- Cancellation, deadlines, worker panic/exit and Host shutdown release resources.
+- Cross-character/session scope and untrusted output handling are covered.
+
+## 6. فارسی
+
+فایل تنظیمات کاربر kira_mcp.json است. Host سرورهای stdio یا Streamable HTTP را اجرا می‌کند، Handshake انجام می‌دهد و فقط ابزارهای آماده، مجاز و دارای Schema محدود را به Chat می‌دهد. Application مالک Client و JSON-RPC است؛ Host مالک Process، Environment، HTTP و Lifecycle است. سطح دسترسی ناشناخته به‌صورت sensitive در نظر گرفته می‌شود و عملیات حساس از Capability Broker و تأیید مالک عبور می‌کند. متغیرهای محیطی فقط با نام نگاشت می‌شوند، نه با مقدار Secret. HTTP از سیاست SSRF مشترک استفاده می‌کند و Redirect/Proxy/Private Address ناامن را رد می‌کند. گردش‌کار قدیمی Independent Agent و APIهای agent_ask/agent_status در Runtime فعلی پشتیبانی‌شده محسوب نمی‌شوند.

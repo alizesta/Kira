@@ -200,3 +200,42 @@ fn active_character_is_a_registry_projection_not_a_second_setting() {
     let again = call(&r, "settings.get", json!({"keys": ["active_character_id"]}), None);
     assert_eq!(again["payload"]["values"]["active_character_id"], json!("ren"));
 }
+
+struct AllowAll;
+impl kira_app::settings::SettingsAuthorizer for AllowAll {
+    fn authorize(
+        &self,
+        _key: &str,
+        _op: kira_app::settings::SettingsOperation,
+    ) -> Result<(), kira_app::settings::SettingsError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn concurrent_allowlist_appends_never_lose_a_rule() {
+    // BUG-084: read-modify-write must be one writer transaction.
+    let dir = tempfile::tempdir().unwrap();
+    let svc = SettingsRuntimeService::new(dir.path().join("settings.json"), AllowAll);
+    let h = svc.handle();
+    let mut rt = kira_app::RuntimeBuilder::new().register(svc).build().unwrap();
+    rt.start().unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let threads: Vec<_> = (0..8)
+        .map(|i| {
+            let (h, b) = (h.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                b.wait();
+                for entry in [format!("exe:app{i}.exe"), "exe:app0.exe".to_owned()] {
+                    h.append_unique_string("desktop_vision_allowlist", &entry, None).unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let list = h.get("desktop_vision_allowlist", None).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 8, "{list}");
+    rt.shutdown();
+}

@@ -1,0 +1,485 @@
+//! Consent-gated continuous Eye capture routed through the existing Vision and Voice owners.
+//!
+//! The worker is dormant by default. It starts only after an explicit IPC confirmation,
+//! checks the active Gemini Live route on every iteration, and revokes all per-session
+//! consent before it exits. Captured frames and window metadata remain in memory.
+use crate::capture::{CaptureError, CaptureHandle};
+use crate::settings_runtime::SettingsHandle;
+use kira_app::settings::SettingsAuthorizer;
+use kira_app::voice::{VoiceHandle, VoicePhase};
+use kira_ipc::dispatch::Dispatcher;
+use kira_ipc::envelope::IpcError;
+use kira_vision::consent::Purpose;
+use kira_vision::orchestrator::{Budget, Route, MAX_PAYLOAD_BYTES};
+use kira_vision::privacy::{RuleKind, WindowPolicy};
+use kira_vision::service::{Admission, Mode, VisionService};
+use kira_voice_runtime::routing::VoiceRoute;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const CAPTURE_RATE_LIMIT: usize = 120;
+const CAPTURE_STOP_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Clone)]
+pub struct VisionLiveController {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    capture: CaptureHandle,
+    voice: VoiceHandle,
+    running: AtomicBool,
+    last_error: Mutex<Option<String>>,
+    lifecycle: Mutex<Lifecycle>,
+}
+
+#[derive(Default)]
+struct Lifecycle {
+    stop: Option<Arc<AtomicBool>>,
+    worker: Option<JoinHandle<()>>,
+    done: Option<Receiver<()>>,
+}
+
+#[derive(Clone)]
+struct VisionLiveConfig {
+    session_id: String,
+    capture_profile: String,
+    monitor_id: String,
+    allowlist: Vec<String>,
+    blocklist: Vec<String>,
+    cadence: String,
+    frames_per_minute: usize,
+    min_interval: Duration,
+    eye_enabled: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VisionLiveStatus {
+    pub running: bool,
+    pub last_error: Option<String>,
+}
+
+impl VisionLiveController {
+    pub fn new(capture: CaptureHandle, voice: VoiceHandle) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                capture,
+                voice,
+                running: AtomicBool::new(false),
+                last_error: Mutex::new(None),
+                lifecycle: Mutex::new(Lifecycle::default()),
+            }),
+        }
+    }
+
+    pub fn status(&self) -> VisionLiveStatus {
+        let last_error = self.inner.last_error.lock()
+            .map(|value| value.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        VisionLiveStatus {
+            running: self.inner.running.load(Ordering::Acquire),
+            last_error,
+        }
+    }
+
+    fn start(&self, config: VisionLiveConfig) -> Result<(), String> {
+        if !self.inner.capture.available() {
+            return Err("screen_capture_unavailable".into());
+        }
+        let voice = self.inner.voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+        if voice.phase != VoicePhase::Ready || voice.active_route != Some(VoiceRoute::GeminiLive) {
+            return Err("gemini_live_voice_session_required".into());
+        }
+        if config.session_id.is_empty() || config.session_id.len() > 80 {
+            return Err("invalid_vision_session".into());
+        }
+        // Serialize start and stop under the lifecycle lock. This prevents a concurrent
+        // stop from racing between worker creation and publication of its stop handle.
+        let mut lifecycle = self.inner.lifecycle.lock()
+            .map_err(|_| "vision_live_state_unavailable".to_owned())?;
+        if self.inner.running.load(Ordering::Acquire) {
+            return Err("vision_live_already_running".into());
+        }
+
+        // A previous worker sets running=false only after leaving capture and transport.
+        if let Some(worker) = lifecycle.worker.take() {
+            if let Some(done) = lifecycle.done.take() {
+                let _ = done.recv_timeout(Duration::from_millis(100));
+            }
+            let _ = worker.join();
+        } else {
+            lifecycle.done.take();
+        }
+        lifecycle.stop.take();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let worker_inner = Arc::clone(&self.inner);
+        let (done_tx, done_rx) = sync_channel(1);
+        self.inner.running.store(true, Ordering::Release);
+        if let Ok(mut error) = self.inner.last_error.lock() {
+            *error = None;
+        }
+        let worker = match thread::Builder::new()
+            .name("kira-vision-live".to_owned())
+            .spawn(move || {
+                let result = run_live_worker(&worker_inner.capture, &worker_inner.voice, &config, &worker_stop);
+                if let Err(error) = result {
+                    if let Ok(mut last_error) = worker_inner.last_error.lock() {
+                        *last_error = Some(error);
+                    }
+                }
+                let _ = worker_inner.voice.clear_live_video_frame();
+                worker_inner.running.store(false, Ordering::Release);
+                let _ = done_tx.send(());
+            })
+        {
+            Ok(worker) => worker,
+            Err(_) => {
+                self.inner.running.store(false, Ordering::Release);
+                return Err("vision_live_worker_start_failed".into());
+            }
+        };
+        lifecycle.stop = Some(stop);
+        lifecycle.worker = Some(worker);
+        lifecycle.done = Some(done_rx);
+        Ok(())
+    }
+
+    pub fn stop(&self) -> bool {
+        let (stop, worker, done) = {
+            let mut lifecycle = match self.inner.lifecycle.lock() {
+                Ok(lifecycle) => lifecycle,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            (
+                lifecycle.stop.take(),
+                lifecycle.worker.take(),
+                lifecycle.done.take(),
+            )
+        };
+        if let Some(stop) = stop {
+            stop.store(true, Ordering::Release);
+        }
+        let _ = self.inner.voice.clear_live_video_frame();
+        if let Some(worker) = worker {
+            let finished = done.is_some_and(|receiver| {
+                receiver.recv_timeout(CAPTURE_STOP_GRACE).is_ok()
+            });
+            if finished {
+                let _ = worker.join();
+            } else {
+                // Capture may be inside a native GDI call. Detach after a bounded grace;
+                // the worker checks the stop flag immediately after that call returns.
+                drop(worker);
+            }
+        }
+        !self.inner.running.load(Ordering::Acquire)
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.inner.running.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for VisionLiveController {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.inner) == 1 {
+            let _ = self.stop();
+        }
+    }
+}
+
+fn run_live_worker(
+    capture: &CaptureHandle,
+    voice: &VoiceHandle,
+    config: &VisionLiveConfig,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let extra_block = parse_window_rules(&config.blocklist);
+    let mut windows = WindowPolicy::new(&extra_block);
+    for (kind, value) in parse_window_rules(&config.allowlist) {
+        let _ = windows.allow(kind, &value);
+    }
+    let mut vision = VisionService::new(
+        windows,
+        Duration::from_secs(5),
+        Budget {
+            per_minute: config.frames_per_minute,
+            min_interval: config.min_interval,
+        },
+    );
+    vision.set_cadence(&config.cadence);
+    // These grants exist only in this worker's memory and only after the IPC
+    // confirmation gate passed. No purpose implicitly grants another one.
+    vision.consent_mut().grant(&config.session_id, Purpose::ContinuousDesktop);
+    vision.consent_mut().grant(&config.session_id, Purpose::LiveStream);
+    vision.consent_mut().grant(&config.session_id, Purpose::CloudUpload);
+    vision.set_mode(&config.session_id, Mode::Eye)?;
+
+    let started = Instant::now();
+    let cadence = kira_vision::gate::policy_for(&config.cadence)
+        .interval
+        .max(config.min_interval);
+    while !stop.load(Ordering::Acquire) {
+        let voice_status = voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+        if voice_status.phase != VoicePhase::Ready
+            || voice_status.active_route != Some(VoiceRoute::GeminiLive)
+            || !(config.eye_enabled)()
+        {
+            break;
+        }
+
+        let frame = match capture.capture_frame(
+            &config.session_id,
+            &config.capture_profile,
+            &config.monitor_id,
+            config.allowlist.clone(),
+            config.blocklist.clone(),
+            CAPTURE_RATE_LIMIT,
+            Duration::ZERO,
+        ) {
+            Ok(frame) => frame,
+            Err(CaptureError::Unavailable) if stop.load(Ordering::Acquire) => break,
+            Err(CaptureError::Unavailable) => return Err("screen_capture_unavailable".into()),
+            Err(CaptureError::PrivacyDenied) => {
+                wait_or_stop(stop, cadence);
+                continue;
+            }
+            Err(CaptureError::Busy | CaptureError::Timeout | CaptureError::FrameBudget
+                | CaptureError::CaptureFailed | CaptureError::InvalidFrame) => {
+                wait_or_stop(stop, cadence);
+                continue;
+            }
+        };
+        if stop.load(Ordering::Acquire) || !(config.eye_enabled)() {
+            break;
+        }
+        let window = frame.window.as_ref()
+            .ok_or_else(|| "foreground_window_identity_unavailable".to_owned())?;
+        let sample_stride = (frame.image.len() / 512).max(1);
+        let sample = frame.image.iter().step_by(sample_stride).take(512).copied().collect::<Vec<_>>();
+        let now = started.elapsed();
+        match vision.submit(
+            &config.session_id,
+            Some(window),
+            frame.image,
+            &sample,
+            true,
+            true,
+            now,
+        ) {
+            Admission::Accepted { frame_id, route: Route::Live } => {
+                let job = vision.take().ok_or_else(|| "vision_frame_queue_empty".to_owned())?;
+                if !vision.route_for(&frame_id).is_some_and(|route| *route == Route::Live) {
+                    vision.finish(&job.context.frame_id);
+                    continue;
+                }
+                let latest_voice = voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+                if stop.load(Ordering::Acquire)
+                    || !(config.eye_enabled)()
+                    || latest_voice.phase != VoicePhase::Ready
+                    || latest_voice.active_route != Some(VoiceRoute::GeminiLive)
+                {
+                    vision.finish(&job.context.frame_id);
+                    break;
+                }
+                if !voice.send_live_video_frame(&job.payload)
+                    .map_err(|_| "gemini_live_video_send_failed".to_owned())?
+                {
+                    vision.finish(&job.context.frame_id);
+                    return Err("gemini_live_video_rejected_frame".into());
+                }
+                vision.finish(&job.context.frame_id);
+            }
+            Admission::Accepted { frame_id, route } => {
+                let _ = route;
+                vision.finish(&frame_id);
+            }
+            Admission::Dropped(reason) => {
+                if reason == "vision_mode_off"
+                    || reason == "capture_consent_missing"
+                    || reason == "cloud_consent_missing"
+                    || reason == "live_consent_missing"
+                {
+                    return Err(reason);
+                }
+            }
+        }
+        wait_or_stop(stop, cadence);
+    }
+    vision.revoke(&config.session_id);
+    Ok(())
+}
+
+fn wait_or_stop(stop: &AtomicBool, duration: Duration) {
+    let deadline = Instant::now() + duration;
+    while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now())));
+    }
+}
+
+fn parse_window_rules(entries: &[String]) -> Vec<(RuleKind, String)> {
+    entries.iter().filter_map(|entry| {
+        let (kind, value) = entry.split_once(':')?;
+        let kind = match kind {
+            "exe" => RuleKind::Exe,
+            "title" => RuleKind::Title,
+            "path" => RuleKind::Path,
+            _ => return None,
+        };
+        let value = value.trim();
+        if value.is_empty() { None } else { Some((kind, value.to_owned())) }
+    }).collect()
+}
+
+fn read_cadence(data_dir: &Path) -> String {
+    std::fs::read_to_string(data_dir.join("vision_mode.txt"))
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| matches!(value.as_str(), "economic" | "smart" | "fast"))
+        .unwrap_or_else(|| "smart".to_owned())
+}
+
+fn setting_string(values: &BTreeMap<String, Value>, key: &str, fallback: &str) -> String {
+    values.get(key).and_then(Value::as_str)
+        .map(str::trim).filter(|value| !value.is_empty())
+        .unwrap_or(fallback).to_owned()
+}
+
+fn register<A: SettingsAuthorizer + 'static>(
+    dispatcher: &mut Dispatcher,
+    settings: SettingsHandle<A>,
+    controller: VisionLiveController,
+    data_dir: PathBuf,
+) -> Result<(), String> {
+    let status_controller = controller.clone();
+    dispatcher.register("vision.live_status", Box::new(move |_| {
+        let status = status_controller.status();
+        Ok(json!({
+            "running": status.running,
+            "last_error": status.last_error,
+        }))
+    }))?;
+
+    let start_settings = settings.clone();
+    let start_controller = controller.clone();
+    let start_dir = data_dir.clone();
+    dispatcher.register("vision.start_live", Box::new(move |request| {
+        if request.payload.get("user_confirmed").and_then(Value::as_bool) != Some(true) {
+            return Err(IpcError::new("vision.consent_required", "Explicit screen-sharing confirmation is required.", false));
+        }
+        let keys = [
+            "desktop_vision_enabled",
+            "desktop_vision_monitor_id",
+            "desktop_vision_allowlist",
+            "desktop_vision_blocklist",
+            "eye_live_min_interval_seconds",
+            "eye_live_max_frames_per_minute",
+            "eye_mode_profile",
+        ].into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let values = start_settings.get_many(&keys, None)
+            .map_err(|_| IpcError::new("vision.settings", "Vision settings are unavailable.", false))?;
+        if values.get("desktop_vision_enabled").and_then(Value::as_bool) != Some(true) {
+            return Err(IpcError::new("vision.eye_disabled", "Enable Eye Mode before starting live screen sharing.", false));
+        }
+        let interval_seconds = values.get("eye_live_min_interval_seconds")
+            .and_then(Value::as_f64).filter(|value| value.is_finite())
+            .unwrap_or(1.0).clamp(0.5, 60.0);
+        let frames_per_minute = values.get("eye_live_max_frames_per_minute")
+            .and_then(Value::as_u64).unwrap_or(12).clamp(1, 60) as usize;
+        let allowlist = crate::device::parse_vision_rules(
+            values.get("desktop_vision_allowlist").cloned().unwrap_or(Value::Null)
+        );
+        let blocklist = crate::device::parse_vision_rules(
+            values.get("desktop_vision_blocklist").cloned().unwrap_or(Value::Null)
+        );
+        let session_id = request.character_id.clone().unwrap_or_else(|| "kira".to_owned());
+        let cadence = read_cadence(&start_dir);
+        let eye_settings = start_settings.clone();
+        let eye_enabled: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            eye_settings.get("desktop_vision_enabled", None)
+                .ok().and_then(|value| value.as_bool()).unwrap_or(false)
+        });
+        let response_session_id = session_id.clone();
+        let config = VisionLiveConfig {
+            session_id,
+            capture_profile: setting_string(&values, "eye_mode_profile", "economic"),
+            monitor_id: setting_string(&values, "desktop_vision_monitor_id", ""),
+            allowlist,
+            blocklist,
+            cadence,
+            frames_per_minute,
+            min_interval: Duration::from_secs_f64(interval_seconds),
+            eye_enabled,
+        };
+        start_controller.start(config).map_err(|code| {
+            let message = match code.as_str() {
+                "screen_capture_unavailable" => "Screen capture is unavailable on this device.",
+                "gemini_live_voice_session_required" => "Start a Gemini Live voice session before sharing the screen.",
+                "vision_live_already_running" => "Live screen sharing is already active.",
+                "foreground_window_identity_unavailable" => "The foreground window could not be verified.",
+                _ => "Live screen sharing could not be started.",
+            };
+            IpcError::new("vision.live_start_failed", &format!("{message} ({code})"), false)
+        })?;
+        Ok(json!({"running": true, "session_id": response_session_id}))
+    }))?;
+
+    let stop_controller = controller;
+    dispatcher.register("vision.stop_live", Box::new(move |_| {
+        let stopped = stop_controller.stop();
+        Ok(json!({"stopped": stopped, "running": stop_controller.is_running()}))
+    }))?;
+    Ok(())
+}
+
+pub fn register_commands<A: SettingsAuthorizer + 'static>(
+    dispatcher: &mut Dispatcher,
+    settings: SettingsHandle<A>,
+    controller: VisionLiveController,
+    data_dir: PathBuf,
+) -> Result<(), String> {
+    register(dispatcher, settings, controller, data_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_window_rules_preserve_kind_and_reject_unknown_entries() {
+        let rules = parse_window_rules(&[
+            "exe:password.exe".to_owned(),
+            "title:*private*".to_owned(),
+            "path:*\\secure\\*".to_owned(),
+            "unknown:ignored".to_owned(),
+            "exe:   ".to_owned(),
+        ]);
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0], (RuleKind::Exe, "password.exe".to_owned()));
+        assert_eq!(rules[1], (RuleKind::Title, "*private*".to_owned()));
+    }
+
+    #[test]
+    fn settings_lookup_reads_the_host_snapshot_map_and_uses_safe_defaults() {
+        let values = BTreeMap::from([
+            ("monitor".to_owned(), Value::String("  DISPLAY1  ".to_owned())),
+        ]);
+        assert_eq!(setting_string(&values, "monitor", "auto"), "DISPLAY1");
+        assert_eq!(setting_string(&values, "missing", "auto"), "auto");
+    }
+
+    #[test]
+    fn cadence_reader_is_closed_to_unknown_profiles() {
+        // The helper always returns a value accepted by policy_for; the file-level
+        // behavior is exercised by its default branch where a user has no saved mode.
+        assert_eq!(read_cadence(Path::new("/path/that/does/not/exist")), "smart");
+    }
+}

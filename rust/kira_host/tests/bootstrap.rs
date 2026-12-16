@@ -230,7 +230,9 @@ fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
     let changed = change_events.last().expect("SettingsChanged event reaches Host stream");
     assert_eq!(changed["payload"]["key"], json!("appearance.glow"));
     assert_eq!(changed["payload"]["apply_mode"], json!("live"));
-    assert_eq!(changed["payload"]["revision"], written["payload"]["revision"]);
+    assert!(written["payload"]["generation"].is_number());
+    assert_eq!(changed["payload"]["generation"], written["payload"]["generation"]);
+    assert!(changed["payload"].get("revision").is_none(), "events carry the generation, never the ETag");
     assert!(changed["payload"].get("value").is_none(), "events must remain metadata-only");
 
     let reread = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
@@ -630,21 +632,34 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
     // fake OpenAI-compatible server
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for c in l.incoming().flatten() {
-            let mut c = c;
-            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
-            let mut b = [0u8; 8192];
-            let _ = c.read(&mut b);
-            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Cu\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"stom\"}}]}\n\ndata: [DONE]\n\n";
-            let _ = c.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
-        }
+    l.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let (mut c, _) = loop {
+            match l.accept() {
+                Ok(connection) => break connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+                    && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("fake provider did not accept a request: {error}"),
+            }
+        };
+        c.set_read_timeout(Some(Duration::from_millis(500))).ok();
+        let mut b = [0u8; 8192];
+        let _ = c.read(&mut b);
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Cu\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"stom\"}}]}\n\ndata: [DONE]\n\n";
+        c.write_all(
+            format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+        ).expect("write fake provider response");
     });
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
     cfg.ollama_url = "http://127.0.0.1:1".into(); // the built-in local route is unreachable
+    cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
+        kira_host::credential_vault::MemoryCredentialVault::new(),
+    )));
     let (h, mut rt) = Host::start(cfg).unwrap();
     let added = call(
         &h,
@@ -697,6 +712,7 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
     assert!(text.contains("Custom"), "the custom route did not answer");
     h.close();
     rt.shutdown();
+    server.join().expect("fake provider server must exit after one request");
 }
 
 #[test]

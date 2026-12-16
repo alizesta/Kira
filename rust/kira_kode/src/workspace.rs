@@ -44,6 +44,88 @@ struct ParentDirectoryGuard {
 }
 
 #[cfg(windows)]
+fn open_directory_for_identity(path: &Path) -> Result<fs::File, WsError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let mut options = OpenOptions::new();
+    // Follow a selected root symlink for compatibility, but pin the resolved directory
+    // before canonicalizing its path. The identity check below detects a swapped ancestor.
+    options
+        .read(true)
+        .share_mode(0x0000_0001 | 0x0000_0002)
+        .custom_flags(0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+    let handle = options.open(path)?;
+    if !handle.metadata()?.is_dir() {
+        return Err(WsError::Escape);
+    }
+    Ok(handle)
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct WindowsFileTime {
+    low: u32,
+    high: u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ByHandleFileInformation {
+    file_attributes: u32,
+    creation_time: WindowsFileTime,
+    last_access_time: WindowsFileTime,
+    last_write_time: WindowsFileTime,
+    volume_serial_number: u32,
+    file_size_high: u32,
+    file_size_low: u32,
+    number_of_links: u32,
+    file_index_high: u32,
+    file_index_low: u32,
+}
+
+#[cfg(windows)]
+#[link(name = "Kernel32")]
+extern "system" {
+    fn GetFileInformationByHandle(
+        handle: *mut std::ffi::c_void,
+        information: *mut ByHandleFileInformation,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+fn windows_file_identity(handle: &fs::File) -> Result<(u32, u64), WsError> {
+    use std::os::windows::io::AsRawHandle;
+
+    let mut information = ByHandleFileInformation::default();
+    let succeeded = unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut information) };
+    if succeeded == 0 {
+        return Err(WsError::Io(
+            "could not verify workspace directory identity".to_owned(),
+        ));
+    }
+    let file_index =
+        (u64::from(information.file_index_high) << 32) | u64::from(information.file_index_low);
+    if information.volume_serial_number == 0 || file_index == 0 {
+        return Err(WsError::Escape);
+    }
+    Ok((information.volume_serial_number, file_index))
+}
+
+#[cfg(windows)]
+fn verify_same_workspace_directory(
+    selected: &fs::File,
+    canonical: &fs::File,
+) -> Result<(), WsError> {
+    if windows_file_identity(selected)? == windows_file_identity(canonical)? {
+        Ok(())
+    } else {
+        Err(WsError::Escape)
+    }
+}
+
+#[cfg(windows)]
 fn open_pinned_directory(path: &Path) -> Result<fs::File, WsError> {
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -247,9 +329,13 @@ fn to_str(p: &Path) -> String {
 
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self, WsError> {
+        #[cfg(windows)]
+        let selected_root_handle = open_directory_for_identity(root)?;
         let root = fs::canonicalize(root)?;
         #[cfg(windows)]
         let root_handle = open_pinned_directory(&root)?;
+        #[cfg(windows)]
+        verify_same_workspace_directory(&selected_root_handle, &root_handle)?;
         Ok(Self {
             root_str: to_str(&root),
             root,
@@ -636,6 +722,29 @@ mod workspace_boundary_tests {
         );
         drop(guard);
         std::fs::rename(&parent, &moved).expect("rename after releasing guard");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn canonical_workspace_root_must_match_the_initially_opened_directory() {
+        use super::{
+            open_directory_for_identity, open_pinned_directory, verify_same_workspace_directory,
+        };
+
+        let selected = tempfile::tempdir().expect("selected workspace");
+        let replacement = tempfile::tempdir().expect("replacement workspace");
+        let selected_handle =
+            open_directory_for_identity(selected.path()).expect("pin selected directory");
+        let replacement_path =
+            std::fs::canonicalize(replacement.path()).expect("canonicalize replacement");
+        let replacement_handle =
+            open_pinned_directory(&replacement_path).expect("pin replacement directory");
+
+        assert_eq!(
+            verify_same_workspace_directory(&selected_handle, &replacement_handle),
+            Err(WsError::Escape),
+            "a path that resolves to a different directory after selection must fail closed"
+        );
     }
 
     #[cfg(windows)]

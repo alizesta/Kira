@@ -237,6 +237,19 @@ impl PlaybackSender {
         buffer: AudioBuffer,
         request_started_at: Option<Instant>,
     ) -> Result<(), AudioBuffer> {
+        let epoch = self.turn_epoch.load(Ordering::Acquire);
+        self.submit_for_epoch(buffer, request_started_at, epoch)
+    }
+
+    /// Submit PCM tagged with the epoch of the frame that produced it (BUG-057). The tag is never
+    /// re-read from the shared atomic, so audio of a turn that was barged-in mid-submit stays stale
+    /// and is dropped by the output callback instead of being relabelled as the new turn.
+    pub fn submit_for_epoch(
+        &mut self,
+        buffer: AudioBuffer,
+        request_started_at: Option<Instant>,
+        epoch: u64,
+    ) -> Result<(), AudioBuffer> {
         if buffer.format() != SampleFormat::F32 || buffer.valid_samples() % usize::from(self.channels) != 0 {
             return Err(buffer);
         }
@@ -250,7 +263,7 @@ impl PlaybackSender {
         }
         let entry = QueuedPlaybackBuffer {
             buffer,
-            epoch: self.turn_epoch.load(Ordering::Acquire),
+            epoch,
             enqueued_at: Instant::now(),
             request_started_at,
         };
@@ -418,7 +431,7 @@ impl AudioPlaybackRuntime {
             return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
         }
         let AudioFrame { spec, metadata, buffer } = frame;
-        match self.playback.submit_for_request(buffer, request_started_at) {
+        match self.playback.submit_for_epoch(buffer, request_started_at, metadata.turn_epoch) {
             Ok(()) => Ok(()),
             Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
         }
@@ -515,7 +528,7 @@ impl AudioDeviceRuntime {
             return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
         }
         let AudioFrame { spec, metadata, buffer } = frame;
-        match self.playback.submit_for_request(buffer, request_started_at) {
+        match self.playback.submit_for_epoch(buffer, request_started_at, metadata.turn_epoch) {
             Ok(()) => Ok(()),
             Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
         }
@@ -975,10 +988,15 @@ fn render_u16(
 
 fn next_sample(
     queue: &mut SpscConsumer<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, _epoch: u64,
+    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, epoch: u64,
     _outstanding: &AtomicUsize, underrun_recorded: &mut bool, metrics: &SharedMetrics,
 ) -> f32 {
     loop {
+        // BUG-057: audio of another turn epoch is never played, even if it was enqueued after the flush.
+        if current.as_ref().is_some_and(|entry| entry.epoch != epoch) {
+            return_buffer(current, returned, metrics);
+            *offset = 0;
+        }
         if let Some(entry) = current.as_ref() {
             let buffer = &entry.buffer;
             if *offset < buffer.valid_samples() {
@@ -990,6 +1008,10 @@ fn next_sample(
             *offset = 0;
         }
         match queue.try_pop() {
+            Some(entry) if entry.epoch != epoch => {
+                *current = Some(entry);
+                *offset = 0;
+            }
             Some(entry) => {
                 let dequeued_at = Instant::now();
                 metrics.playback_queue_age_ns.record_ns(
@@ -1212,5 +1234,29 @@ mod tests {
             }
         });
         assert_eq!(allocations, 0);
+    }
+
+    #[test]
+    fn stale_epoch_buffers_are_never_played_even_when_enqueued_after_the_flush() {
+        let (mut input, mut queued) = SpscQueue::new(4).expect("queue");
+        let (mut returned, mut returned_consumer) = SpscQueue::new(4).expect("return queue");
+        let make = |value: f32, epoch: u64| {
+            let mut buffer = AudioBuffer::new(SampleFormat::F32, 4);
+            buffer.f32_capacity_mut().expect("F32 buffer")[..2].copy_from_slice(&[value, value]);
+            buffer.set_valid_samples(2).expect("valid sample count");
+            QueuedPlaybackBuffer { buffer, epoch, enqueued_at: Instant::now(), request_started_at: None }
+        };
+        // Old-turn buffer lands after the epoch moved to 2, followed by a legitimate epoch-2 buffer.
+        assert!(input.try_push(make(0.9, 1)).is_ok());
+        assert!(input.try_push(make(0.5, 2)).is_ok());
+        let (mut current, mut offset) = (None, 0);
+        let metrics = SharedMetrics::default();
+        let outstanding = AtomicUsize::new(2);
+        let mut underrun = false;
+        let played: Vec<f32> = (0..3)
+            .map(|_| next_sample(&mut queued, &mut returned, &mut current, &mut offset, 2, &outstanding, &mut underrun, &metrics))
+            .collect();
+        assert_eq!(played, vec![0.5, 0.5, 0.0], "old-turn audio must be skipped, FIFO kept for the new turn");
+        assert!(returned_consumer.try_pop().is_some(), "the stale buffer is reclaimed, not leaked");
     }
 }

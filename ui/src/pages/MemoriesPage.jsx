@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../bridge/call.js";
+import { createRequestGuard } from "./request-guard.js";
 import { createMemoryClient } from "../memory/memory-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassDialog, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
@@ -24,6 +25,8 @@ export default function MemoriesPage({ lang }) {
   const fa = lang === "fa";
   const [characters, setCharacters] = useState([]);
   const [characterId, setCharacterId] = useState("kira");
+  const [characterReady, setCharacterReady] = useState(false);
+  const loadGuard = useRef(createRequestGuard());
   const [items, setItems] = useState([]);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -40,18 +43,21 @@ export default function MemoriesPage({ lang }) {
   const [status, setStatus] = useState("");
 
   const loadItems = useCallback(async () => {
-    if (!characterId) return;
+    if (!characterId || !characterReady) return;
+    const token = loadGuard.current.begin(characterId);
     setLoading(true);
     setError("");
     try {
       const result = await memoryClient.list(characterId);
+      if (!loadGuard.current.isCurrent(token)) return;
       setItems(listOf(result, "items"));
     } catch (cause) {
+      if (!loadGuard.current.isCurrent(token)) return;
       setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری حافظه ناموفق بود." : "Memories could not be loaded."));
     } finally {
-      setLoading(false);
+      if (loadGuard.current.isCurrent(token)) setLoading(false);
     }
-  }, [characterId, fa]);
+  }, [characterId, characterReady, fa]);
 
   useEffect(() => {
     let active = true;
@@ -70,8 +76,10 @@ export default function MemoriesPage({ lang }) {
         const values = record(record(settingsResult).values || settingsResult);
         const preferred = String(values.active_character_id || "kira");
         setCharacterId(found.some(item => item.id === preferred) ? preferred : found[0]?.id || "kira");
+        setCharacterReady(true);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : (fa ? "فهرست شخصیت‌ها بارگذاری نشد." : "Character list could not be loaded."));
+        if (active) setCharacterReady(true);
       }
     };
     void loadCharacters();

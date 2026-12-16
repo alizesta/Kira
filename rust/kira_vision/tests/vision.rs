@@ -2,6 +2,7 @@ use kira_vision::consent::*;
 use kira_vision::gate::*;
 use kira_vision::orchestrator::*;
 use kira_vision::privacy::*;
+use kira_vision::service::*;
 use std::time::Duration;
 
 fn win(exe: &str, title: &str) -> WindowInfo {
@@ -114,6 +115,47 @@ fn gate_uses_visual_sample_threshold() {
     assert!(g.accept(s(0), b"1", false, &[10; 100]));
     assert!(!g.accept(s(2), b"2", false, &[11; 100])); // tiny visual change
     assert!(g.accept(s(4), b"3", false, &[200; 100]));
+}
+
+#[test]
+fn unchanged_frames_are_reemitted_after_the_heartbeat() {
+    let mut gate = FrameGate::new(policy_for("smart"));
+    assert!(gate.accept(s(0), b"same", false, &[10; 100]));
+    assert!(!gate.accept(s(1), b"same", false, &[10; 100]));
+    assert!(!gate.accept(s(2), b"same", false, &[10; 100]));
+    assert!(gate.accept(s(3), b"same", false, &[10; 100]));
+    assert_eq!((gate.analyzed, gate.skipped_unchanged), (2, 2));
+}
+
+#[test]
+fn live_vision_frames_are_admitted_to_the_bounded_queue() {
+    let mut service = VisionService::new(
+        WindowPolicy::new(&[]),
+        Duration::from_secs(5),
+        Budget::default(),
+    );
+    service.consent_mut().grant("live-session", Purpose::ContinuousDesktop);
+    service.consent_mut().grant("live-session", Purpose::LiveStream);
+    service.set_mode("live-session", Mode::Eye).unwrap();
+
+    let admission = service.submit(
+        "live-session",
+        Some(&win("notepad.exe", "document")),
+        vec![1, 2, 3],
+        &[10; 100],
+        true,
+        false,
+        s(0),
+    );
+    let frame_id = match admission {
+        Admission::Accepted { frame_id, route: Route::Live } => frame_id,
+        other => panic!("expected an admitted Live frame, got {other:?}"),
+    };
+
+    let frame = service.take().expect("Live frame must reach the consumer queue");
+    assert_eq!(frame.context.frame_id, frame_id);
+    assert_eq!(service.route_for(&frame_id), Some(&Route::Live));
+    service.finish(&frame_id);
 }
 
 fn orch() -> Orchestrator {
@@ -258,7 +300,8 @@ fn only_analysis_routed_nonempty_bounded_frames_are_queued() {
     let c = o.context("s1", s(0));
     let r = o.decide(&c, true, true, s(0)); // live route
     assert_eq!(r, Route::Live);
-    assert!(!o.enqueue(FrameJob {
+    // Live frames are admitted to the bounded queue since de1bdc9.
+    assert!(o.enqueue(FrameJob {
         context: c,
         payload: vec![1]
     }));
@@ -370,4 +413,25 @@ mod service_tests {
         assert!(s.release_ocr("kira", Some(&win("keepass.exe", "v")), "pw").is_err());
         assert!(s.release_ocr("ren", Some(&w), "t").is_err());
     }
+}
+
+#[test]
+fn finished_frames_do_not_accumulate_reservations_or_decisions() {
+    let mut o = Orchestrator::new(
+        2,
+        Duration::from_secs(10_000_000),
+        Budget {
+            per_minute: 1_000_000,
+            min_interval: Duration::ZERO,
+        },
+    );
+    for i in 0..6000u64 {
+        let now = Duration::from_secs(i);
+        let (j, r) = job(&mut o, "kira", now);
+        assert_eq!(r, Route::Analysis);
+        assert!(o.enqueue(j));
+        let taken = o.take().unwrap();
+        o.finish(&taken.context.frame_id);
+    }
+    assert_eq!(o.bookkeeping_len(), (0, 0));
 }

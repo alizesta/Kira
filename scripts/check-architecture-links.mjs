@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const entryFiles = [
   "ARCHITECTURE.md",
-  "docs/ARCHITECTURE.md",
-  "docs/ARCHITECTURE_FA.md",
+  "docs/ARCHITECTURE_REFERENCE.md",
   "docs/README.md",
   "docs/README_FA.md"
 ];

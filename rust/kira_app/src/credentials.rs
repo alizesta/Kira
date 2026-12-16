@@ -44,6 +44,19 @@ impl CredentialTarget {
         }
     }
 
+    /// Resolve a supported Settings credential field to its canonical OS-vault target.
+    /// Arbitrary Settings keys are never accepted as Credential Manager target names.
+    pub fn for_settings_field(field: &str) -> Result<Self, CredentialVaultError> {
+        if field == "tavily_api_key" {
+            return Ok(Self::builtin(BuiltinCredentialKind::Tavily));
+        }
+        let provider_id = field
+            .strip_prefix("providers.")
+            .and_then(|value| value.strip_suffix(".api_key"))
+            .ok_or(CredentialVaultError::InvalidTarget)?;
+        Self::provider(provider_id)
+    }
+
     /// The target contains only a validated provider identifier, never credential material.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -103,6 +116,28 @@ pub trait CredentialVault: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_fields_resolve_only_to_canonical_targets() {
+        assert_eq!(
+            CredentialTarget::for_settings_field("tavily_api_key")
+                .expect("Tavily target").as_str(),
+            "kira:tavily"
+        );
+        assert_eq!(
+            CredentialTarget::for_settings_field("providers.My-Provider.api_key")
+                .expect("provider target").as_str(),
+            "kira:provider:my-provider"
+        );
+        assert_eq!(
+            CredentialTarget::for_settings_field("providers.other.secret"),
+            Err(CredentialVaultError::InvalidTarget)
+        );
+        assert_eq!(
+            CredentialTarget::for_settings_field("settings.api_key"),
+            Err(CredentialVaultError::InvalidTarget)
+        );
+    }
 
     #[test]
     fn credential_targets_are_validated_and_namespaced() {

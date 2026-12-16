@@ -149,7 +149,31 @@ if not "%FINAL_REV%"=="%REMOTE_REV%" if not "%OLD_REV%"=="%REMOTE_REV%" (
   exit /b 1
 )
 git status --short
-echo [6/6] Building Kira...
+
+rem Do not invoke the full build pipeline for documentation-only updates or an already-current install.
+rem Cargo and Vite still perform their own fine-grained checks whenever a build is required.
+set "BUILD_REQUIRED="
+if not exist "rust\target\release\kira-desktop.exe" set "BUILD_REQUIRED=1"
+if not exist "rust\target\release\kira_voice_asr_host.exe" set "BUILD_REQUIRED=1"
+if not exist "ui\dist\index.html" set "BUILD_REQUIRED=1"
+if not "%OLD_REV%"=="%REMOTE_REV%" (
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do set "BUILD_REQUIRED=1"
+)
+rem Local Vite env files are ignored by Git; conservatively rebuild when present.
+if exist "ui\.env" set "BUILD_REQUIRED=1"
+for %%f in (ui\.env.*) do if exist "%%~f" set "BUILD_REQUIRED=1"
+rem Restored local edits are conservatively treated as build inputs.
+set "LOCAL_CHANGES="
+for /f "delims=" %%f in ('git status --porcelain --untracked-files^=normal') do set "LOCAL_CHANGES=1"
+if defined LOCAL_CHANGES set "BUILD_REQUIRED=1"
+
+if not defined BUILD_REQUIRED (
+  echo [OK] No build inputs changed and the existing desktop, ASR and frontend outputs are present.
+  echo [OK] Reusing the existing compiled application. No compiler was started.
+  goto :success
+)
+
+echo [6/6] Building Kira (Cargo and Vite reuse unchanged artifacts)...
 call build_kira.bat
 if errorlevel 1 (
   echo [ERROR] Build failed. The source update remains applied.
@@ -157,7 +181,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [SUCCESS] Kira is updated and the build completed successfully.
+:success
+echo [SUCCESS] Kira is updated. Existing build artifacts were reused where inputs were unchanged.
 echo Start Kira with start_kira.vbs.
 pause
 exit /b 0

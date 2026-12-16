@@ -18,7 +18,9 @@
 pub mod collect;
 pub mod feed;
 pub mod fetch;
+pub mod identity;
 pub mod posts;
+pub mod ranking;
 pub mod service;
 pub mod sources;
 pub mod store;

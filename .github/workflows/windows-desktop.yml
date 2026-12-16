@@ -75,8 +75,15 @@ jobs:
       - name: Check Tauri Host dispatch formatting
         run: rustfmt --check --edition 2021 ui/src-tauri/src/main.rs
 
-      - name: Run focused Rust security and storage tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-core -p kira-providers -p kira-app -p kira-host -p kira-kode -- --test-threads=1 --nocapture
+      - name: Run focused AIWU News and Host IPC tests
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-news -- --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it -- --exact --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news ipc_refresh_and_list_keep_concurrent_character_feeds_isolated -- --exact --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
+
+      - name: Run focused Rust security, storage and Host tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-core -p kira-providers -p kira-app -p kira-chat -p kira-host -- --test-threads=1 --nocapture
 
       - name: Test bounded Tauri Host dispatch pool
         run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop host_dispatch_pool_tests

@@ -2,17 +2,16 @@
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
 use crate::providers::RouteRegistry;
-use kira_app::credentials::SecretBufferError;
+use crate::settings_runtime::SettingsHandle;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
-use crate::settings_runtime::{SettingsHandle};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_providers::connection_test::{probe, ConnectionProbe, ConnectionReport};
 use kira_providers::credential::{CredentialAvailability, ProviderValidation, SecretLease};
-use zeroize::Zeroizing;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT: Duration = Duration::from_secs(8);
@@ -57,15 +56,13 @@ fn read_secret<A>(
 where
     A: SettingsAuthorizer + 'static,
 {
-    match settings.read_secret_for_provider(key_name, |bytes| SecretLease::new(bytes.to_vec())) {
+    match settings.read_secret_lease_for_provider(key_name) {
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
-        // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
+        // `Readable` is never returned for a missing read; fail closed if the contract is violated.
         Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
-        Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
-        Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
-        Ok(Ok(Ok(lease))) => Ok(lease),
+        Ok(Ok(lease)) => Ok(lease),
     }
 }
 
@@ -118,15 +115,23 @@ where
             let report = match secret {
                 Ok(lease) => {
                     let key = lease.as_str().map_err(|_| {
-                        IpcError::new("credential_invalid_encoding", "stored credential is not valid UTF-8", false)
+                        IpcError::new(
+                            "credential_invalid_encoding",
+                            "stored credential is not valid UTF-8",
+                            false,
+                        )
                     })?;
-                    let bearer = target.bearer.then(|| Zeroizing::new(format!("Bearer {key}")));
+                    let bearer = target
+                        .bearer
+                        .then(|| Zeroizing::new(format!("Bearer {key}")));
                     let header_value = bearer.as_ref().map(|value| value.as_str()).unwrap_or(key);
                     let mut report = probe(&ConnectionProbe {
                         provider: &id,
                         url: &target.url,
                         auth_header: Some((target.header, header_value)),
                         timeout: TIMEOUT,
+                        allow_loopback: local,
+                        allow_public_https: !local,
                     });
                     report.availability = Some(CredentialAvailability::Available);
                     drop((lease, bearer));
@@ -138,6 +143,8 @@ where
                         url: &target.url,
                         auth_header: None,
                         timeout: TIMEOUT,
+                        allow_loopback: local,
+                        allow_public_https: !local,
                     });
                     report.availability = Some(CredentialAvailability::NotConfigured);
                     report
@@ -161,20 +168,33 @@ mod tests {
 
     #[test]
     fn models_url_covers_v1_openai_and_plain_bases() {
-        assert_eq!(models_url("https://api.openai.com/v1"), "https://api.openai.com/v1/models");
-        assert_eq!(models_url("https://api.openai.com/v1/"), "https://api.openai.com/v1/models");
+        assert_eq!(
+            models_url("https://api.openai.com/v1"),
+            "https://api.openai.com/v1/models"
+        );
+        assert_eq!(
+            models_url("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1/models"
+        );
         assert_eq!(
             models_url("https://generativelanguage.googleapis.com/v1beta/openai"),
             "https://generativelanguage.googleapis.com/v1beta/openai/models"
         );
-        assert_eq!(models_url("http://127.0.0.1:1234"), "http://127.0.0.1:1234/v1/models");
+        assert_eq!(
+            models_url("http://127.0.0.1:1234"),
+            "http://127.0.0.1:1234/v1/models"
+        );
     }
 
     #[test]
     fn built_in_google_uses_the_key_header_and_user_providers_use_bearer() {
         let google = target_for("google", None).unwrap();
         assert_eq!((google.header, google.bearer), ("x-goog-api-key", false));
-        let custom = target_for("custom-x", Some(("https://api.example.com/v1".into(), false))).unwrap();
+        let custom = target_for(
+            "custom-x",
+            Some(("https://api.example.com/v1".into(), false)),
+        )
+        .unwrap();
         assert_eq!((custom.header, custom.bearer), ("Authorization", true));
         assert_eq!(custom.url, "https://api.example.com/v1/models");
     }

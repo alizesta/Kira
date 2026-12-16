@@ -11,7 +11,8 @@ name = "kira_memory_engine"
 crate-type = ["rlib"]
 
 [dependencies]
-kira-core = { path = "../kira-core", features = ["sqlite"] }
+kira-core = { path = "../kira-core" }
+kira-sqlite = { path = "../kira_sqlite" }
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

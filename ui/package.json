@@ -9,7 +9,8 @@
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "build": "vite build",
+    "build": "node scripts/build-if-changed.mjs",
+    "build:force": "node scripts/build-if-changed.mjs --force",
     "typecheck": "npm run typecheck:ts && npm run typecheck:js",
     "typecheck:js": "node scripts/typecheck-js.mjs",
     "catalogue:dev": "npm run dev --workspace @kira/component-catalogue",
@@ -29,7 +30,8 @@
     "glisse": "1.0.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "@kira/neon-icons": "0.1.0"
+    "@kira/neon-icons": "0.1.0",
+    "@kira/tokens": "0.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

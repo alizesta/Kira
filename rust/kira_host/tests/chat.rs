@@ -3,6 +3,7 @@ use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::brain_state_store::BrainStateRepository;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::*;
+use kira_host::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::session::*;
 use kira_chat::context::{ContextRequest, Message, PromptPort};
@@ -659,4 +660,24 @@ fn many_queued_turns_each_end_in_exactly_one_terminal_in_order() {
     assert!(terms.iter().all(|e| e.0 == "request_completed"), "{ev:?}");
     let ids: std::collections::HashSet<_> = terms.iter().map(|e| e.1["request_id"].to_string()).collect();
     assert_eq!(ids.len(), 6, "duplicate terminal for one request");
+}
+
+#[test]
+fn rapid_back_to_back_submits_never_strand_a_queued_turn() {
+    // BUG-051: a fast first turn can finish between queue registration and job insertion of the
+    // second. Every submitted request must still reach exactly one terminal event.
+    for round in 0..25 {
+        let r = rig(8);
+        let sid = open(&r);
+        for i in 0..3 {
+            let ack = submit(&r, &sid, &format!("r{round}-t{i}"));
+            assert_eq!(ack["ok"], json!(true), "{ack}");
+        }
+        let ev = events_until(&r, 3);
+        let terms = ev
+            .iter()
+            .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+            .count();
+        assert_eq!(terms, 3, "round {round}: {ev:?}");
+    }
 }

@@ -96,9 +96,17 @@ impl TtsEngine for RoutedWavTtsEngine {
             TtsEngineKind::Kitten => (self.kitten.as_deref_mut(), TtsEngineKind::Kitten),
             TtsEngineKind::CloudWav => (self.cloud.as_deref_mut(), TtsEngineKind::CloudWav),
         };
-        let backend = backend.ok_or(AudioError::InvalidConfiguration(
-            "the selected character TTS engine is not configured",
-        ))?;
+        let backend = backend.ok_or(match kind {
+            TtsEngineKind::Kitten => AudioError::InvalidConfiguration(
+                "Kitten TTS has no native Rust inference backend in this build",
+            ),
+            TtsEngineKind::CloudWav => AudioError::InvalidConfiguration(
+                "Gemini Cloud TTS backend is not configured",
+            ),
+            TtsEngineKind::Piper => AudioError::InvalidConfiguration(
+                "Piper TTS backend is not configured",
+            ),
+        })?;
         render_backend(
             backend,
             kind,

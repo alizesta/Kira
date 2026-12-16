@@ -1,9 +1,10 @@
-# UI Tracker — Historical Pointer
+# UI Workstream Pointer
 
-**Status:** The former UI task queue is archived for traceability. The owner explicitly reopened the workstream on 2026-12-08 with a new end state: one complete React/TypeScript UI, Tauri/WebView2 as the only desktop host, a Rust-owned application core, and complete removal of Qt and legacy UI implementations.
+There is no separate active UI task queue.
 
-**Historical task breakdown:** [UI tracker archive](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md).  
-**Current active tracker:** [Kira Optimization Tracker](../PROJECT_TRACKER.md).  
-**Target architecture:** [Rust Core + one Web UI + Tauri](../docs/PLATFORM_REBUILD_ARCHITECTURE.md).
+- **Task status:** [root PROJECT_TRACKER.md](../PROJECT_TRACKER.md).
+- **UI implementation and performance reference:** [UI_REFERENCE.md](../docs/UI_REFERENCE.md).
+- **Production architecture:** [ARCHITECTURE_REFERENCE.md](../docs/ARCHITECTURE_REFERENCE.md).
+- **Platform decisions and ownership:** [Architecture Reference](../docs/ARCHITECTURE_REFERENCE.md).
 
-Do not resume tasks from the historical archive as a separate workstream. Reconcile any still-relevant scope into the active platform rebuild tracker. The previous “closed for sequencing” notice is superseded by the owner's explicit reopening dated 2026-12-08.
+Do not create a parallel UI tracker. Add any new UI work to the active root tracker and keep implementation guidance in the maintained references above.

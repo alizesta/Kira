@@ -67,3 +67,46 @@ test("infers the transport scope from a character-scoped payload", async () => {
     assert.equal(await call("emotion.current", { character_id: "ren" }), true);
   });
 });
+
+test("fallback request IDs stay unique when clock and random entropy repeat", async () => {
+  const previousCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  const previousNow = Date.now;
+  const previousRandom = Math.random;
+  const requestIds = [];
+
+  try {
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: undefined
+    });
+    Date.now = () => 123456789;
+    Math.random = () => 0.5;
+
+    await withTauri({ core: { invoke: async (_command, args) => {
+      const request = JSON.parse(args.rawJson);
+      requestIds.push(request.request_id);
+      return JSON.stringify({
+        protocol_version: 1,
+        request_id: request.request_id,
+        ok: true,
+        payload: { result: true }
+      });
+    } } }, async () => {
+      await Promise.all([
+        call("session.list", {}),
+        call("session.list", {}),
+        call("session.list", {})
+      ]);
+    });
+  } finally {
+    Date.now = previousNow;
+    Math.random = previousRandom;
+    if (previousCrypto) Object.defineProperty(globalThis, "crypto", previousCrypto);
+    else delete globalThis.crypto;
+  }
+
+  assert.equal(requestIds.length, 3);
+  assert.equal(new Set(requestIds).size, 3);
+  assert.ok(requestIds.every(id => /^ui-[^-]+-[^-]+-[a-z0-9]+$/.test(id)));
+  assert.ok(requestIds.every(id => id.endsWith("-i")), "Math.random fallback should be used when Web Crypto is absent");
+});

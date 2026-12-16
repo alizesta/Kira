@@ -62,3 +62,34 @@ test("News client sends bounded continuation offsets", async () => {
   await client.list("ren", 25, 50);
   assert.deepEqual(calls, [["news.list", { character_id: "ren", limit: 25, offset: 50 }, "ren"]]);
 });
+
+
+test("AIWU list metadata and read-aloud stay scoped to each character", async () => {
+  const calls = [];
+  const pages = new Map([
+    ["kira", { posts: [{ title: "Kira editorial post", confidence: "reported", sources: [{ url: "https://kira.example/story" }] }] }],
+    ["ren", { posts: [{ title: "Ren editorial post", confidence: "confirmed", sources: [{ url: "https://ren.example/story" }] }] }],
+    ["mika", { posts: [{ title: "Mika editorial post", confidence: "unverified", sources: [{ url: "https://mika.example/story" }] }] }]
+  ]);
+  const client = createNewsClient((command, payload, owner) => {
+    calls.push({ command, payload, owner });
+    if (command === "news.list") return Promise.resolve(pages.get(owner));
+    return Promise.resolve({ accepted: true });
+  });
+
+  for (const character of ["kira", "ren", "mika"]) {
+    const page = await client.list(character);
+    assert.equal(page.posts.length, 1);
+    assert.ok(String(page.posts[0].sources[0].url || "").startsWith("https://"));
+    await client.speak(character, page.posts[0].title);
+  }
+
+  assert.deepEqual(calls.map(call => [call.command, call.owner]), [
+    ["news.list", "kira"], ["voice.speak", "kira"],
+    ["news.list", "ren"], ["voice.speak", "ren"],
+    ["news.list", "mika"], ["voice.speak", "mika"]
+  ]);
+  assert.equal(calls[0].payload.character_id, "kira");
+  assert.equal(calls[2].payload.character_id, "ren");
+  assert.equal(calls[4].payload.character_id, "mika");
+});

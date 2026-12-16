@@ -8,6 +8,15 @@ use url::{Host, Url};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
+static SYNTHETIC_CALL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Process-unique id for providers that do not send tool-call ids (Gemini,
+/// Ollama). Ids must not repeat across rounds of one turn (BUG-052).
+pub fn synthetic_call_id() -> String {
+    let n = SYNTHETIC_CALL_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("call_{n}")
+}
+
 pub fn map_status(code: u16) -> ProviderError {
     match code {
         401 | 403 => ProviderError::new(crate::credential::KIND_REJECTED, "provider rejected the credentials", false),
@@ -27,9 +36,46 @@ pub fn map_status(code: u16) -> ProviderError {
 /// (upper-case identifiers); free-text messages and bodies are dropped because they can echo keys.
 pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
     let mut e = map_status(code);
+    const SAFE_API_KEY_REASONS: &[&str] = &[
+        "API_KEY_INVALID",
+        "API_KEY_SERVICE_BLOCKED",
+        "API_KEY_HTTP_REFERRER_BLOCKED",
+        "API_KEY_IP_ADDRESS_BLOCKED",
+        "API_KEY_ANDROID_APP_BLOCKED",
+        "API_KEY_IOS_APP_BLOCKED",
+        "API_KEY_EXPIRED",
+        "API_KEY_DISABLED",
+        "API_KEY_NOT_FOUND",
+    ];
     let token = |v: &serde_json::Value| {
         v.as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'))
+            .filter(|value| {
+                !value.is_empty()
+                    && value.len() <= 64
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+                    && (if value.starts_with("API_KEY") {
+                        SAFE_API_KEY_REASONS.contains(value)
+                    } else {
+                        ![
+                            "APIKEY",
+                            "API_KEY",
+                            "TOKEN",
+                            "SECRET",
+                            "PASSWORD",
+                            "CREDENTIAL",
+                            "AUTHORIZATION",
+                            "PRIVATE_KEY",
+                            "CANARY",
+                        ]
+                        .iter()
+                        .any(|marker| value.contains(marker))
+                            && !["AIZA", "GHP_", "GHO_", "XOXB_", "XOXP_", "SK_"]
+                                .iter()
+                                .any(|prefix| value.starts_with(prefix))
+                    })
+            })
             .map(str::to_owned)
     };
     let parsed: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
@@ -109,6 +155,25 @@ fn public_provider_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// Upper bound for the DNS lookup of a provider host (the OS resolver call itself cannot be cancelled).
+const DNS_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Runs a blocking name lookup on a helper thread and gives up after `deadline`; a lookup that
+/// never returns is abandoned on its own thread instead of blocking the caller (BUG-085).
+fn resolve_bounded(
+    lookup: impl FnOnce() -> io::Result<Vec<SocketAddr>> + Send + 'static,
+    deadline: Duration,
+) -> io::Result<Vec<SocketAddr>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("kira-provider-dns".into())
+        .spawn(move || {
+            let _ = tx.send(lookup());
+        })?;
+    rx.recv_timeout(deadline)
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"))?
+}
+
 /// Construct a provider HTTP agent only for pinned loopback endpoints or public HTTPS.
 /// Redirects and environment proxies are disabled so API credentials cannot be forwarded
 /// to an unvalidated destination. Local adapters may opt out of public HTTPS entirely.
@@ -148,7 +213,14 @@ pub fn guarded_agent(
         || literal.is_some_and(|ip| ip.is_loopback());
     let addresses: Vec<SocketAddr> = match literal {
         Some(ip) => vec![SocketAddr::new(ip, port)],
-        None => (host.as_str(), port).to_socket_addrs().map_err(|_| invalid())?.collect(),
+        None => {
+            let name = host.clone();
+            resolve_bounded(
+                move || (name.as_str(), port).to_socket_addrs().map(Iterator::collect),
+                connect_timeout.min(DNS_DEADLINE),
+            )
+            .map_err(|_| invalid())?
+        }
     };
     if addresses.is_empty() {
         return Err(invalid());
@@ -192,6 +264,22 @@ pub fn guarded_agent(
 
 #[cfg(test)]
 mod guarded_agent_tests {
+    #[test]
+    fn a_blocked_dns_lookup_is_abandoned_at_the_deadline() {
+        let started = std::time::Instant::now();
+        let result = super::resolve_bounded(
+            || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                Ok(Vec::new())
+            },
+            std::time::Duration::from_millis(100),
+        );
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let ok = super::resolve_bounded(|| Ok(vec!["127.0.0.1:1".parse().unwrap()]), std::time::Duration::from_secs(1));
+        assert_eq!(ok.unwrap().len(), 1);
+    }
+
     use super::*;
 
     #[test]
@@ -208,16 +296,35 @@ mod guarded_agent_tests {
 }
 
 
-/// Read line by line; stop quietly as soon as the turn is cancelled.
+/// Read line by line; stop quietly as soon as the turn is cancelled. Reading happens on a
+/// helper thread so a cancel is honoured even while a socket read is blocked (the helper then
+/// ends on its next line, EOF or the socket read timeout; nothing waits for it).
 pub fn for_each_line(
-    reader: impl BufRead,
+    reader: impl BufRead + Send + 'static,
     cancel: &AtomicBool,
     mut f: impl FnMut(&str) -> Result<bool, ProviderError>,
 ) -> Result<(), ProviderError> {
-    for line in reader.lines() {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<String>>(16);
+    std::thread::Builder::new()
+        .name("kira-provider-stream-read".into())
+        .spawn(move || {
+            for line in reader.lines() {
+                let failed = line.is_err();
+                if tx.send(line).is_err() || failed {
+                    break;
+                }
+            }
+        })
+        .map_err(|_| ProviderError::new("stream_broken", "provider stream could not start", true))?;
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
+        let line = match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+        };
         let line = line.map_err(|_| {
             ProviderError::new("stream_broken", "provider stream was interrupted", true)
         })?;
@@ -225,10 +332,50 @@ pub fn for_each_line(
             continue;
         }
         if f(&line)? {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod for_each_line_tests {
+    use super::*;
+    use std::io::{BufReader, Read};
+    use std::sync::Arc;
+
+    struct ChunkThenSilence(bool);
+    impl Read for ChunkThenSilence {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.0 {
+                self.0 = true;
+                let line = b"data: one\n";
+                buf[..line.len()].copy_from_slice(line);
+                return Ok(line.len());
+            }
+            std::thread::sleep(Duration::from_secs(5));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn cancel_ends_the_stream_while_the_socket_read_is_blocked() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let mut seen = 0;
+        let started = std::time::Instant::now();
+        let result = for_each_line(BufReader::new(ChunkThenSilence(false)), &cancel, |_| {
+            seen += 1;
+            let flag = flag.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                flag.store(true, Ordering::SeqCst);
+            });
+            Ok(false)
+        });
+        assert!(result.is_ok());
+        assert_eq!(seen, 1);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 }
 
 pub fn role_for(role: &str, assistant: &'static str) -> &'static str {
@@ -313,7 +460,7 @@ impl ToolAcc {
         self.slots
             .into_iter()
             .filter(|s| !s.2.is_empty())
-            .map(|(i, id, name, args)| {
+            .map(|(_i, id, name, args)| {
                 let arguments = if args.trim().is_empty() {
                     serde_json::json!({})
                 } else {
@@ -326,7 +473,7 @@ impl ToolAcc {
                     })?
                 };
                 let id = if id.is_empty() {
-                    format!("call_{i}")
+                    synthetic_call_id()
                 } else {
                     id
                 };
@@ -353,6 +500,39 @@ mod status_detail_tests {
         assert!(!e.message.contains("SECRET"));
         let e = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#);
         assert_eq!(e.kind.as_str(), "credential_rejected");
+        let hostile = map_status_with_detail(
+            400,
+            br#"{"error":{"status":"CANARY_SECRET_TOKEN","details":[{"reason":"OPENAI_API_KEY_MATERIAL"}]}}"#,
+        );
+        assert!(!hostile.message.contains("CANARY"));
+        assert!(!hostile.message.contains("OPENAI_API_KEY"));
+        assert!(!hostile.message.contains("SECRET"));
+        assert!(hostile.message.contains("HTTP 400"));
         assert_eq!(map_status_with_detail(500, b"junk").kind.as_str(), "server_error");
+    }
+}
+
+#[cfg(test)]
+mod synthetic_id_tests {
+    use super::*;
+
+    fn round() -> Vec<ToolCall> {
+        let mut acc = ToolAcc::default();
+        acc.push(0, None, Some("read_file"), "{}");
+        acc.finish().unwrap()
+    }
+
+    #[test]
+    fn fallback_ids_do_not_repeat_across_rounds() {
+        let (a, b) = (round(), round());
+        assert_ne!(a[0].id, b[0].id);
+        assert_ne!(synthetic_call_id(), synthetic_call_id());
+    }
+
+    #[test]
+    fn provider_ids_are_preserved() {
+        let mut acc = ToolAcc::default();
+        acc.push(0, Some("abc"), Some("t"), "{}");
+        assert_eq!(acc.finish().unwrap()[0].id, "abc");
     }
 }

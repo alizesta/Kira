@@ -6,12 +6,34 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-const DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 10;
+const DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS: u64 = 10;
+const DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS: u64 = 2;
+const DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS: u64 = 60;
 const DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS: u64 = 30;
 const DOWNLOAD_READ_TIMEOUT_MIN_SECS: u64 = 5;
 const DOWNLOAD_READ_TIMEOUT_MAX_SECS: u64 = 180;
+/// Absolute caps independent of the idle timeout so a slow-drip server cannot hold an install forever.
+const DOWNLOAD_FILE_DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
+const INSTALL_TOTAL_DEADLINE: Duration = Duration::from_secs(3 * 60 * 60);
+/// Socket read slice: cancel and deadlines are re-checked at least this often during a blocked read.
+const READ_POLL_SLICE: Duration = Duration::from_millis(500);
+
+/// The connect timeout bounds DNS/TCP/TLS connection establishment per request.
+fn download_connect_timeout_secs(value: Option<&str>) -> u64 {
+    value
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .unwrap_or(DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS)
+        .clamp(DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS, DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS)
+}
+
+fn download_connect_timeout() -> Duration {
+    Duration::from_secs(download_connect_timeout_secs(
+        std::env::var("KIRA_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS").ok().as_deref(),
+    ))
+}
 
 /// The read timeout is an idle-read deadline, not a total download deadline.
 /// It is configurable for slow/remote model mirrors and bounded against infinite waits.
@@ -69,21 +91,89 @@ impl InstallState {
     }
 }
 
+/// Host-owned registry of voice background workers (model install, file transcription). Shutdown
+/// cancels every task and joins them within a grace period, so none outlives the Host (BUG-089).
+#[derive(Clone, Default)]
+pub struct VoiceTaskRegistry {
+    inner: Arc<RegistryInner>,
+}
+
+#[derive(Default)]
+struct RegistryInner {
+    closed: AtomicBool,
+    tasks: Mutex<Vec<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+}
+
+impl VoiceTaskRegistry {
+    /// Starts `work` on a named thread owned by the registry. `cancel` is raised on shutdown.
+    /// Refused (false) once shutdown has begun or the thread cannot be created.
+    pub fn spawn(&self, name: &str, cancel: Arc<AtomicBool>, work: impl FnOnce() + Send + 'static) -> bool {
+        let mut tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return false;
+        }
+        tasks.retain(|(_, handle)| !handle.is_finished());
+        match std::thread::Builder::new().name(name.to_owned()).spawn(work) {
+            Ok(handle) => {
+                tasks.push((cancel, handle));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub fn live_tasks(&self) -> usize {
+        let tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+        tasks.iter().filter(|(_, handle)| !handle.is_finished()).count()
+    }
+
+    /// Cancels every task, then joins them until `grace` elapses. Returns true when all finished.
+    pub fn shutdown(&self, grace: Duration) -> bool {
+        let drained = {
+            let mut tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            self.inner.closed.store(true, Ordering::SeqCst);
+            for (cancel, _) in tasks.iter() {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            std::mem::take(&mut *tasks)
+        };
+        let deadline = Instant::now() + grace;
+        let mut all = true;
+        for (_, handle) in drained {
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                all = false;
+            }
+        }
+        all
+    }
+}
+
 pub fn snapshot_dir(cache: &Path, repo: &str) -> PathBuf {
     cache.join(format!("models--{}", repo.replace('/', "--"))).join("snapshots").join(REVISION)
 }
 
-fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
+fn download(url: &str, dest: &Path, cancel: &AtomicBool, deadline: Instant) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
-        .timeout_connect(Duration::from_secs(DOWNLOAD_CONNECT_TIMEOUT_SECS))
-        .timeout_read(download_read_timeout())
+        .timeout_connect(download_connect_timeout())
+        .timeout_read(READ_POLL_SLICE)
         .build();
     let mut current = url.to_owned();
     let mut response = None;
     for _ in 0..6 {
         if !allowed_url(&current) {
             return Err("blocked_host".into());
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("timeout".into());
         }
         match agent.get(&current).call() {
             Ok(r) if (300..400).contains(&r.status()) => {
@@ -111,27 +201,20 @@ fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let response = response.ok_or("too_many_redirects")?;
     let part = dest.with_extension("part");
     let mut file = fs::File::create(&part).map_err(|_| "io_error".to_owned())?;
-    let mut reader = response.into_reader();
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
+    let total = match copy_with_limits(
+        &mut response.into_reader(),
+        &mut file,
+        cancel,
+        deadline,
+        download_read_timeout(),
+    ) {
+        Ok(total) => total,
+        Err(error) => {
             drop(file);
             let _ = fs::remove_file(&part);
-            return Err("cancelled".into());
+            return Err(error);
         }
-        let n = reader.read(&mut buf).map_err(|_| "download_failed".to_owned())?;
-        if n == 0 {
-            break;
-        }
-        total += n as u64;
-        if total > MAX_FILE_BYTES {
-            drop(file);
-            let _ = fs::remove_file(&part);
-            return Err("too_large".into());
-        }
-        file.write_all(&buf[..n]).map_err(|_| "io_error".to_owned())?;
-    }
+    };
     file.flush().map_err(|_| "io_error".to_owned())?;
     drop(file);
     if total == 0 {
@@ -141,17 +224,65 @@ fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     fs::rename(&part, dest).map_err(|_| "io_error".to_owned())
 }
 
+/// Copy with cancel and absolute-deadline checks between short read slices. A socket read
+/// timeout only means "no data this slice": it counts toward the idle limit, not as failure.
+fn copy_with_limits(
+    reader: &mut dyn Read,
+    file: &mut dyn Write,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    idle_limit: Duration,
+) -> Result<u64, String> {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    let mut last_progress = Instant::now();
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("timeout".into());
+        }
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                if last_progress.elapsed() >= idle_limit {
+                    return Err("download_failed".into());
+                }
+                continue;
+            }
+            Err(_) => return Err("download_failed".into()),
+        };
+        if n == 0 {
+            return Ok(total);
+        }
+        last_progress = Instant::now();
+        total += n as u64;
+        if total > MAX_FILE_BYTES {
+            return Err("too_large".into());
+        }
+        file.write_all(&buf[..n]).map_err(|_| "io_error".to_owned())?;
+    }
+}
+
 /// Blocking install of one repo; returns a short outcome code.
 pub fn install(repo: &str, cache: &Path, base_url: &str, cancel: &AtomicBool) -> Result<(), String> {
     let files = files_for(repo).ok_or("unknown_model")?;
     let dir = snapshot_dir(cache, repo);
     fs::create_dir_all(&dir).map_err(|_| "io_error".to_owned())?;
+    let install_deadline = Instant::now() + INSTALL_TOTAL_DEADLINE;
     for name in files {
         let dest = dir.join(name);
         if dest.is_file() {
             continue;
         }
-        download(&format!("{base_url}/{repo}/resolve/main/{name}"), &dest, cancel)?;
+        let deadline = (Instant::now() + DOWNLOAD_FILE_DEADLINE).min(install_deadline);
+        download(&format!("{base_url}/{repo}/resolve/main/{name}"), &dest, cancel, deadline)?;
     }
     Ok(())
 }
@@ -167,6 +298,17 @@ pub fn start_with_crash_evidence(
     events: VoiceTaskEvents,
     crash_evidence: Option<kira_app::crash_evidence::CrashEvidenceHandle>,
 ) -> bool {
+    start_registered(state, repo, cache, events, crash_evidence, &VoiceTaskRegistry::default())
+}
+
+pub fn start_registered(
+    state: &InstallState,
+    repo: String,
+    cache: PathBuf,
+    events: VoiceTaskEvents,
+    crash_evidence: Option<kira_app::crash_evidence::CrashEvidenceHandle>,
+    tasks: &VoiceTaskRegistry,
+) -> bool {
     if state.running.swap(true, Ordering::SeqCst) {
         return false;
     }
@@ -176,9 +318,7 @@ pub fn start_with_crash_evidence(
     }
     let st = state.clone();
     events.push("ModelInstallStarted", serde_json::json!({"engine_id":"shenava","model_id":repo}));
-    std::thread::Builder::new()
-        .name("kira-model-install".into())
-        .spawn(move || {
+    let started = tasks.spawn("kira-model-install", state.cancel.clone(), move || {
             let _exit_guard = ModelInstallExitGuard(crash_evidence);
             let result = install(&repo, &cache, "https://huggingface.co", &st.cancel);
             let code = match result {
@@ -195,12 +335,11 @@ pub fn start_with_crash_evidence(
                 *last = code;
             }
             st.running.store(false, Ordering::SeqCst);
-        })
-        .map(|_| true)
-        .unwrap_or_else(|_| {
-            state.running.store(false, Ordering::SeqCst);
-            false
-        })
+    });
+    if !started {
+        state.running.store(false, Ordering::SeqCst);
+    }
+    started
 }
 
 struct ModelInstallExitGuard(Option<kira_app::crash_evidence::CrashEvidenceHandle>);
@@ -215,6 +354,15 @@ impl Drop for ModelInstallExitGuard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn model_download_connect_timeout_is_configurable_and_bounded() {
+        assert_eq!(super::download_connect_timeout_secs(None), super::DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("15")), 15);
+        assert_eq!(super::download_connect_timeout_secs(Some("1")), super::DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("9999")), super::DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS);
+        assert_eq!(super::download_connect_timeout_secs(Some("invalid")), super::DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS);
+    }
+
     #[test]
     fn model_download_read_timeout_is_configurable_and_bounded() {
         assert_eq!(super::download_read_timeout_secs(None), super::DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS);
@@ -242,6 +390,72 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(install("x/y", d.path(), "https://huggingface.co", &AtomicBool::new(false)), Err("unknown_model".into()));
         assert!(snapshot_dir(d.path(), INT8_REPO).ends_with("models--SajjadMajdi--shenava-koochik-fa-int8/snapshots/main-kira"));
+    }
+
+    struct Drip {
+        sent: usize,
+    }
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(20));
+            self.sent += 1;
+            buf[0] = b'x';
+            Ok(1)
+        }
+    }
+
+    struct Stalled;
+    impl Read for Stalled {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(20));
+            Err(std::io::ErrorKind::TimedOut.into())
+        }
+    }
+
+    #[test]
+    fn slow_drip_stops_at_the_total_deadline() {
+        let started = Instant::now();
+        let r = copy_with_limits(
+            &mut Drip { sent: 0 },
+            &mut Vec::new(),
+            &AtomicBool::new(false),
+            Instant::now() + Duration::from_millis(200),
+            Duration::from_secs(30),
+        );
+        assert_eq!(r, Err("timeout".into()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn cancel_is_seen_while_reads_are_timing_out() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let r = copy_with_limits(
+            &mut Stalled,
+            &mut Vec::new(),
+            &cancel,
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
+        assert_eq!(r, Err("cancelled".into()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn idle_limit_still_fails_a_stalled_download() {
+        let r = copy_with_limits(
+            &mut Stalled,
+            &mut Vec::new(),
+            &AtomicBool::new(false),
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_millis(100),
+        );
+        assert_eq!(r, Err("download_failed".into()));
     }
 
     #[test]
@@ -420,6 +634,41 @@ pub fn transcribe_with_host_and_exit_observer(
     timeout_secs: u64,
     observer: kira_kode::process::ProcessExitObserver,
 ) -> Result<String, String> {
+    transcribe_cancellable(host, model, tokens, samples, timeout_secs, observer, &AtomicBool::new(false))
+}
+
+/// Waits for one host line in short slices so `cancel` is honoured while the ASR host is silent.
+fn recv_line(
+    rx: &std::sync::mpsc::Receiver<String>,
+    wait: Duration,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".to_owned());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("host_timeout".to_owned());
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(100))) {
+            Ok(line) => return Ok(line),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return Err("host_timeout".to_owned()),
+        }
+    }
+}
+
+pub fn transcribe_cancellable(
+    host: &Path,
+    model: &Path,
+    tokens: &Path,
+    samples: &[f32],
+    timeout_secs: u64,
+    observer: kira_kode::process::ProcessExitObserver,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let mut child = Command::new(host)
@@ -455,7 +704,7 @@ pub fn transcribe_with_host_and_exit_observer(
     };
     let wait = Duration::from_secs(timeout_secs);
     let result = (|| -> Result<String, String> {
-        let ready = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+        let ready = recv_line(&rx, wait, cancel)?;
         let v: serde_json::Value = serde_json::from_str(&ready).map_err(|_| "protocol_error".to_owned())?;
         if v["ok"] != true {
             return Err("host_not_ready".into());
@@ -465,7 +714,7 @@ pub fn transcribe_with_host_and_exit_observer(
             let req = serde_json::json!({"op":"transcribe","job_id":i as u64 + 1,"turn_epoch":1,"sample_rate":16000,"samples":chunk});
             writeln!(stdin, "{req}").map_err(|_| "host_io".to_owned())?;
             stdin.flush().map_err(|_| "host_io".to_owned())?;
-            let line = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+            let line = recv_line(&rx, wait, cancel)?;
             let r: serde_json::Value = serde_json::from_str(&line).map_err(|_| "protocol_error".to_owned())?;
             if r["ok"] != true {
                 return Err("transcription_failed".into());
@@ -532,5 +781,71 @@ mod wav_tests {
         assert_eq!(d.len(), 64);
         assert_eq!(d[0]["details"]["i"], 6);
         assert!(e.drain(10).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_cancels_and_joins_workers_and_refuses_new_ones() {
+        let registry = VoiceTaskRegistry::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let seen = cancel.clone();
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        assert!(registry.spawn("t", cancel, move || {
+            while !seen.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            done.store(true, Ordering::SeqCst);
+        }));
+        assert_eq!(registry.live_tasks(), 1);
+        assert!(registry.shutdown(Duration::from_secs(2)));
+        assert!(finished.load(Ordering::SeqCst), "worker was joined, not detached");
+        assert_eq!(registry.live_tasks(), 0);
+        assert!(!registry.spawn("late", Arc::new(AtomicBool::new(false)), || {}));
+    }
+
+    #[test]
+    fn shutdown_reports_a_worker_that_ignores_cancel_without_hanging() {
+        let registry = VoiceTaskRegistry::default();
+        let release = Arc::new(AtomicBool::new(false));
+        let hold = release.clone();
+        assert!(registry.spawn("stuck", Arc::new(AtomicBool::new(false)), move || {
+            while !hold.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }));
+        let started = Instant::now();
+        assert!(!registry.shutdown(Duration::from_millis(100)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        release.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_silent_host_wait_ends_on_cancel() {
+        let (_tx, rx) = std::sync::mpsc::channel::<String>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        assert_eq!(recv_line(&rx, Duration::from_secs(60), &cancel), Err("cancelled".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn registered_install_is_cancelled_by_shutdown() {
+        let dir = std::env::temp_dir().join(format!("kira-inst-{}", std::process::id()));
+        let state = InstallState::default();
+        let registry = VoiceTaskRegistry::default();
+        // An unknown repo fails fast; the point is that the worker is registry-owned and joined.
+        assert!(start_registered(&state, "no/such".into(), dir, VoiceTaskEvents::default(), None, &registry));
+        assert!(registry.shutdown(Duration::from_secs(5)));
+        assert!(!state.running.load(Ordering::SeqCst));
     }
 }

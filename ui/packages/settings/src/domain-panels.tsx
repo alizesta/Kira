@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
 import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
+import { mcpRuntimeDescription } from "./mcp-state.js";
+import { activateCharacter } from "./activate-character.js";
+import { createLatestLoad } from "./latest-load.js";
 import { secretTooLong } from "./secret-limits.js";
+import { clearProviderSecretDraft } from "./provider-secret-drafts.js";
 
 type Dict = Record<string, unknown>;
 
@@ -180,11 +184,13 @@ function CharacterProfilesPanel({
     setBusy(true);
     setStatus("");
     try {
-      const result = await client.call("character.set_active", { character_id: selectedId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
-      await client.call("emotion.activate_character", { character_id: selectedId });
+      const { secondaryError } = await activateCharacter(
+        (command, payload) => client.call(command, payload), selectedId,
+        fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
       onCharacterChange?.(selectedId);
-      setStatus(fa ? "شخصیت فعال تغییر کرد." : "Active character changed.");
+      setStatus(secondaryError
+        ? `${fa ? "شخصیت فعال تغییر کرد، اما آماده‌سازی احساسات ناموفق بود: " : "Active character changed, but emotion setup failed: "}${errorMessage(secondaryError, fa)}`
+        : (fa ? "شخصیت فعال تغییر کرد." : "Active character changed."));
     } catch (error) {
       setStatus(errorMessage(error, fa));
     } finally {
@@ -324,6 +330,7 @@ function ConnectionsPanel({
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
   const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
   const [providerCreate, setProviderCreate] = useState({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
+  const providerSecretsContainer = useRef<HTMLDivElement | null>(null);
   const [providerRemovalPending, setProviderRemovalPending] = useState("");
   const [routeCreate, setRouteCreate] = useState({ providerId: "", model: "" });
   const [routeRemovalPending, setRouteRemovalPending] = useState("");
@@ -386,11 +393,9 @@ function ConnectionsPanel({
       providerId: normalizedProviders.some(provider => provider.provider_id === current.providerId)
         ? current.providerId : normalizedProviders[0]?.provider_id || ""
     }));
-    setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
+    setProviderDrafts(Object.fromEntries(normalizedProviders.map(provider => [
       provider.provider_id,
-      current[provider.provider_id] ?? {
-        label: provider.label, baseUrl: provider.base_url, apiKey: ""
-      }
+      { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
     ])));
     setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
   }, [client]);
@@ -400,6 +405,12 @@ function ConnectionsPanel({
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
     return () => { active = false; };
   }, [load, fa]);
+
+  useLayoutEffect(() => () => {
+    providerSecretsContainer.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+      .forEach((input: HTMLInputElement) => { input.value = ""; });
+  }, []);
 
   const update = async (routeId: string, changes: Record<string, unknown>) => {
     setBusy(true);
@@ -484,9 +495,16 @@ function ConnectionsPanel({
       changes.label = draft.label.trim();
     }
     if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
-    const newApiKey = draft.apiKey.trim();
+    let newApiKey = draft.apiKey.trim();
+    setProviderDrafts(current => ({
+      ...current,
+      [provider.provider_id]: clearProviderSecretDraft(
+        current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
+      )
+    }));
     if (Object.keys(changes).length === 0 && !newApiKey) return;
     if (secretTooLong(newApiKey)) {
+      newApiKey = "";
       setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
       return;
     }
@@ -532,8 +550,8 @@ function ConnectionsPanel({
       const message = errorMessage(error, fa);
       if (metadataSaved && !credentialSaved) {
         setStatus(fa
-          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ کلید در فرم باقی مانده است: ${message}`
-          : `Provider details were saved, but the API key was not saved. The key remains in the form: ${message}`);
+          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ ورودی کلید پاک شد، دوباره واردش کن: ${message}`
+          : `Provider details were saved, but the API key was not saved. The key field was cleared; re-enter it to retry: ${message}`);
       } else if (savedAnything) {
         setStatus(fa
           ? `تغییرات ذخیره شدند، اما بازخوانی فهرست Provider ناموفق بود: ${message}`
@@ -542,6 +560,7 @@ function ConnectionsPanel({
         setStatus(message);
       }
     } finally {
+      newApiKey = "";
       setBusy(false);
     }
   };
@@ -549,11 +568,16 @@ function ConnectionsPanel({
   const createProvider = async () => {
     const label = providerCreate.label.trim();
     const baseUrl = providerCreate.baseUrl.trim();
+    const local = providerCreate.local;
+    let newApiKey = providerCreate.apiKey.trim();
+    setProviderCreate(current => clearProviderSecretDraft(current));
     if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
+      newApiKey = "";
       setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
       return;
     }
-    if (!providerCreate.local && secretTooLong(providerCreate.apiKey)) {
+    if (!local && secretTooLong(newApiKey)) {
+      newApiKey = "";
       setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
       return;
     }
@@ -561,14 +585,14 @@ function ConnectionsPanel({
     setStatus("");
     try {
       const result = await client.call("providers.add_provider", {
-        label, base_url: baseUrl, local: providerCreate.local,
+        label, base_url: baseUrl, local,
         first_model: providerCreate.firstModel.trim()
       });
       const providerId = typeof result === "string" ? result : text(asRecord(result).provider_id);
       if (!providerId) throw new Error(fa ? "هسته شناسه Provider جدید را برنگرداند." : "Core did not return the new provider ID.");
-      if (!providerCreate.local && providerCreate.apiKey.trim()) {
+      if (!local && newApiKey) {
         const secretResult = await client.call("settings.set_secret", {
-          secret_key: "provider_api_key", provider_id: providerId, value: providerCreate.apiKey.trim()
+          secret_key: "provider_api_key", provider_id: providerId, value: newApiKey
         });
         if (secretResult === false || asRecord(secretResult).success === false) {
           throw new Error(fa
@@ -581,8 +605,10 @@ function ConnectionsPanel({
       setStatus(fa ? "Provider جدید ساخته شد." : "Provider created.");
     } catch (error) {
       await load().catch(() => undefined);
+      setProviderCreate(current => clearProviderSecretDraft(current));
       setStatus(errorMessage(error, fa));
     } finally {
+      newApiKey = "";
       setBusy(false);
     }
   };
@@ -652,7 +678,7 @@ function ConnectionsPanel({
       </div>
       <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
     </div>
-    <div className="kira-domain-provider-list">
+    <div className="kira-domain-provider-list" ref={providerSecretsContainer}>
       <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
       <div className="kira-domain-create">
         <h5>{fa ? "افزودن Provider" : "Add provider"}</h5>
@@ -830,7 +856,9 @@ function SkillsPanel({
   const [status, setStatus] = useState("");
   const currentCharacter = characterId || "kira";
 
+  const loadGate = useRef(createLatestLoad()).current;
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     const payload = await client.call("skills.list");
     const snapshot = asRecord(payload);
     const source = Array.isArray(payload) ? payload : Array.isArray(snapshot.skills) ? snapshot.skills : [];
@@ -840,14 +868,15 @@ function SkillsPanel({
       const result = await client.call("skills.is_enabled", { skill_id: id, character_id: currentCharacter });
       return [id, result === true || asRecord(result).enabled === true] as const;
     }));
+    if (!isCurrent()) return;
     setSkills(normalized);
     setEnabled(Object.fromEntries(flags));
-  }, [client, currentCharacter]);
+  }, [client, currentCharacter, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const toggle = async (skillId: string, value: boolean) => {
@@ -913,8 +942,10 @@ function NewsPanel({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const currentCharacter = characterId || "kira";
+  const loadGate = useRef(createLatestLoad()).current;
 
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     if (!["kira", "ren", "mika"].includes(currentCharacter)) {
       setPosts([]);
       setStatus(fa
@@ -923,16 +954,17 @@ function NewsPanel({
       return;
     }
     const payload = await client.call("news.list", { character_id: currentCharacter, limit: 30 });
+    if (!isCurrent()) return;
     const source = Array.isArray(payload) ? payload
       : Array.isArray(asRecord(payload).posts) ? asRecord(payload).posts as unknown[]
       : Array.isArray(asRecord(payload).items) ? asRecord(payload).items as unknown[] : [];
     setPosts(source.map(asRecord));
-  }, [client, currentCharacter]);
+  }, [client, currentCharacter, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const refresh = async () => {
@@ -988,8 +1020,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
   const [consent, setConsent] = useState(false);
+  const [liveConsent, setLiveConsent] = useState(false);
   const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
   const audioPollInFlight = useRef(false);
+  const livePollInFlight = useRef(false);
 
   // Poll only while loopback runs. A slow IPC response must never overlap
   // the next tick, and a response after deactivation must not mutate view state.
@@ -1030,6 +1064,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
     const next = normalizeVisionState(snapshot);
+    const liveStatus = asRecord(await client.call("vision.live_status"));
     const gameMode = asRecord(await client.call("game_mode.permissions", {
       profile: String(next.profile || "competitive_safe")
     }));
@@ -1041,6 +1076,8 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     const resolved: Dict = {
       ...next,
       permissions,
+      live_streaming: liveStatus.running === true,
+      live_error: typeof liveStatus.last_error === "string" ? liveStatus.last_error : "",
       game_mode_available: gameMode.allowed === true
     };
     setState(resolved);
@@ -1049,6 +1086,33 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   }, [client]);
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
+
+  useEffect(() => {
+    if (state?.live_streaming !== true) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      if (livePollInFlight.current) return;
+      livePollInFlight.current = true;
+      void Promise.resolve()
+        .then(() => client.call("vision.live_status"))
+        .then(value => {
+          if (!active) return;
+          const live = asRecord(value);
+          setState(current => ({
+            ...(current || {}),
+            live_streaming: live.running === true,
+            live_error: typeof live.last_error === "string" ? live.last_error : ""
+          }));
+          if (live.running !== true) setLiveConsent(false);
+        })
+        .catch(error => { if (active) setStatus(errorMessage(error, fa)); })
+        .finally(() => { livePollInFlight.current = false; });
+    }, 750);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [client, state?.live_streaming, fa]);
 
   const apply = async (command: Parameters<SettingsDomainClient["call"]>[0], payload: Dict, success: string) => {
     setBusy(true);
@@ -1067,8 +1131,19 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         if (command === "vision.set_mode" && typeof result.mode === "string") {
           update.vision_mode = result.mode;
         }
+        if (command === "vision.start_live") update.live_streaming = result.running === true;
+        if (command === "vision.stop_live") update.live_streaming = result.running === true;
+        if (command === "vision.set_eye_enabled" && result.enabled === false && current?.live_streaming === true) {
+          update.live_streaming = false;
+        }
         return { ...(current || {}), ...update };
       });
+      if (command === "vision.set_eye_enabled" && result.enabled === false) {
+        const stopped = asRecord(await client.call("vision.stop_live"));
+        setState(current => ({ ...(current || {}), live_streaming: stopped.running === true }));
+        setLiveConsent(false);
+      }
+      if (command === "vision.stop_live") setLiveConsent(false);
       setStatus(success);
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -1110,6 +1185,18 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     void apply("vision.allow_window", { kind: allowKind, value: allowValue.trim() },
       fa ? "قانون مجازسازی ذخیره شد." : "Privacy allow rule saved.");
     setAllowValue("");
+  };
+  const startLiveVision = () => {
+    if (!liveConsent) {
+      setStatus(fa ? "برای ارسال تصویر به Gemini Live ابتدا رضایت صریح بده." : "Explicit consent is required before sending screen frames to Gemini Live.");
+      return;
+    }
+    void apply("vision.start_live", { user_confirmed: true },
+      fa ? "اشتراک امن تصویر با Gemini Live شروع شد." : "Consented screen sharing to Gemini Live started.");
+  };
+  const stopLiveVision = () => {
+    void apply("vision.stop_live", {},
+      fa ? "اشتراک تصویر متوقف شد." : "Screen sharing stopped.");
   };
 
   if (!state) return <GlassPanel className="kira-domain-panel">
@@ -1153,6 +1240,23 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       label={fa ? "فعال‌سازی Eye Mode" : "Enable Eye Mode"}
       onChange={enabled => void apply("vision.set_eye_enabled", { enabled },
         enabled ? (fa ? "Eye Mode فعال شد." : "Eye Mode enabled.") : (fa ? "Eye Mode خاموش شد." : "Eye Mode disabled."))} />
+    <div className="kira-domain-form">
+      <h4>{fa ? "اشتراک زندهٔ صفحه با Gemini Live" : "Live screen sharing to Gemini Live"}</h4>
+      <p className="kira-domain-hint">{fa
+        ? "فقط پنجرهٔ فعال و تأییدشده با نرخ محدود ارسال می‌شود. رمزها و پنجره‌های مسدودشده وارد جریان نمی‌شوند. با توقف Voice یا خاموش‌شدن Eye Mode ارسال خودکار قطع می‌شود."
+        : "Only the verified foreground window is sent at a bounded rate. Blocked/private windows are excluded. Sharing stops automatically when Gemini Live or Eye Mode stops."}</p>
+      <GlassSwitch checked={liveConsent} disabled={busy || state.eye_mode_enabled !== true || state.capture_available !== true}
+        label={fa ? "تأیید می‌کنم فریم‌های صفحه به Gemini Live ارسال شوند." : "I explicitly consent to sending screen frames to Gemini Live."}
+        onChange={setLiveConsent} />
+      <div className="kira-domain-actions">
+        <GlassButton disabled={busy || !liveConsent || state.live_streaming === true || state.eye_mode_enabled !== true || state.capture_available !== true}
+          onClick={startLiveVision}>{fa ? "شروع اشتراک صفحه" : "Start screen sharing"}</GlassButton>
+        <GlassButton disabled={busy || state.live_streaming !== true}
+          onClick={stopLiveVision}>{fa ? "توقف اشتراک" : "Stop sharing"}</GlassButton>
+      </div>
+      {typeof state.live_error === "string" && state.live_error.length > 0 &&
+        <p className="kira-domain-hint" role="status">{state.live_error}</p>}
+    </div>
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
         <span>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</span>
@@ -1437,8 +1541,11 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
   const [status, setStatus] = useState("");
   const scope = characterId || "kira";
 
+  const loadGate = useRef(createLatestLoad()).current;
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     const result = asRecord(await client.call("brain.status", { character_id: scope }));
+    if (!isCurrent()) return;
     setSnapshot({
       turn: typeof result.turn === "number" ? result.turn : 0,
       hint_pending: result.hint_pending === true,
@@ -1446,12 +1553,12 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
         ? result.background_running.filter((item): item is string => typeof item === "string")
         : []
     });
-  }, [client, scope]);
+  }, [client, scope, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const reset = async () => {
@@ -1560,8 +1667,8 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
       <div>
         <h3>{fa ? "اتصال‌های MCP" : "MCP connections"}</h3>
         <p>{fa
-          ? "فقط فراداده امن پیکربندی نمایش داده می‌شود؛ اجرای سرورها و ابزارها هنوز در هسته فعال نیست."
-          : "Only safe configuration metadata is shown; server and tool execution is not enabled in Core yet."}</p>
+          ? "فراداده امن پیکربندی و وضعیت واقعی زمان‌اجرای MCP نمایش داده می‌شود."
+          : "Safe configuration metadata and the live MCP runtime state are shown."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>
         {fa ? "به‌روزرسانی" : "Refresh"}
@@ -1569,17 +1676,14 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
     </div>
     {!snapshot ? <p role="status">{fa ? "در حال خواندن وضعیت MCP..." : "Loading MCP status..."}</p> : <>
       <div className="kira-domain-two-col">
-        <div><strong>{fa ? "وضعیت اجرا" : "Runtime"}</strong><p>{snapshot.available
-          ? (fa ? "در دسترس" : "Available")
-          : (snapshot.runtime_state === "not_connected"
-            ? (fa ? "متصل نیست" : "Not connected")
-            : snapshot.runtime_state)}</p></div>
+        <div><strong>{fa ? "وضعیت اجرا" : "Runtime"}</strong><p>{mcpRuntimeDescription(snapshot.runtime_state, fa).label}</p></div>
         <div><strong>{fa ? "اعتبار پیکربندی" : "Configuration"}</strong><p>{snapshot.configuration_valid
           ? (fa ? "معتبر" : "Valid")
           : (fa ? "نامعتبر" : "Invalid")}</p></div>
         <div><strong>{fa ? "سرورها" : "Servers"}</strong><p>{snapshot.configured_server_count}</p></div>
         <div><strong>{fa ? "عامل‌ها" : "Agents"}</strong><p>{snapshot.configured_agent_count}</p></div>
       </div>
+      <p className="kira-domain-status" role="note">{mcpRuntimeDescription(snapshot.runtime_state, fa).help}</p>
       {snapshot.servers.length > 0 && <div>
         <strong>{fa ? "سرورهای پیکربندی‌شده" : "Configured servers"}</strong>
         <ul>{snapshot.servers.map(server => <li key={server.name}>

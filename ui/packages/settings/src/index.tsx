@@ -3,6 +3,7 @@ import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwi
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
 import { DomainSettingsPanel } from "./domain-panels";
+import { shouldApplySettingsSnapshot } from "./settings-generation.js";
 import { ProviderConnectionTestPanel } from "./provider-connection-test-panel";
 import type { SettingsDomainClient } from "./domain-client";
 import "./settings.css";
@@ -32,12 +33,21 @@ export interface SettingsWriteResult {
   value?: unknown;
   apply_mode?: "live" | "next_use" | "restart";
   configured?: boolean;
+  revision?: number;
+  generation?: number;
+}
+
+export interface SettingsReadSnapshot {
+  values: Record<string, unknown>;
+  revision: number;
+  generation: number;
 }
 
 export interface SettingsClient {
   catalog(): Promise<SettingSpec[]>;
   search(query: string, limit?: number): Promise<SettingSpec[]>;
   get(keys: string[], characterId?: string): Promise<Record<string, unknown>>;
+  getSnapshot?(keys: string[], characterId?: string): Promise<SettingsReadSnapshot>;
   set(key: string, value: unknown, characterId?: string): Promise<SettingsWriteResult>;
   setSecret(secretKey: "tavily_api_key" | "provider_api_key", providerId: string | undefined, value: string): Promise<SettingsWriteResult>;
   reset(input: { key?: string; group?: string; characterId?: string }): Promise<{ reset: string[] }>;
@@ -119,14 +129,31 @@ async function readSettingsInBatches(
   client: SettingsClient,
   specs: SettingSpec[],
   characterId?: string
-): Promise<Record<string, unknown>> {
+): Promise<SettingsReadSnapshot> {
   const keys = specs.filter(spec => !spec.sensitive).map(spec => spec.key);
-  const result: Record<string, unknown> = {};
-  for (let offset = 0; offset < keys.length; offset += SETTINGS_READ_BATCH_SIZE) {
-    const batch = await client.get(keys.slice(offset, offset + SETTINGS_READ_BATCH_SIZE), characterId);
-    Object.assign(result, batch);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const values: Record<string, unknown> = {};
+    let generation: number | undefined;
+    let revision: number | undefined;
+    let changedDuringRead = false;
+    for (let offset = 0; offset < keys.length; offset += SETTINGS_READ_BATCH_SIZE) {
+      const batchKeys = keys.slice(offset, offset + SETTINGS_READ_BATCH_SIZE);
+      const snapshot = client.getSnapshot
+        ? await client.getSnapshot(batchKeys, characterId)
+        : { values: await client.get(batchKeys, characterId), generation: 0, revision: 0 };
+      if (generation !== undefined && snapshot.generation !== generation) {
+        changedDuringRead = true;
+        break;
+      }
+      generation = snapshot.generation;
+      revision = snapshot.revision;
+      Object.assign(values, snapshot.values);
+    }
+    if (!changedDuringRead) {
+      return { values, generation: generation ?? 0, revision: revision ?? 0 };
+    }
   }
-  return result;
+  throw new Error("Settings changed while reading; retry the request.");
 }
 
 function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_api_key"; providerId?: string } | null {
@@ -557,6 +584,8 @@ export function SettingsWorkspace({
   const [status, setStatus] = useState("");
   const [loadError, setLoadError] = useState("");
   const importInputRef = useRef<HTMLInputElement>(null);
+  const latestGeneration = useRef(0);
+  const latestLoadRequest = useRef(0);
   const availableGroups = useMemo(
     () => visibleGroups ? GROUPS.filter(item => visibleGroups.includes(item.id)) : GROUPS,
     [visibleGroups]
@@ -572,8 +601,21 @@ export function SettingsWorkspace({
   }, [client]);
 
   const loadValues = useCallback(async (specs: SettingSpec[]) => {
+    const requestId = ++latestLoadRequest.current;
+    if (!specs.some(spec => !spec.sensitive)) {
+      setValues({});
+      return true;
+    }
     const snapshot = await readSettingsInBatches(client, specs, selectedCharacterId);
-    setValues(snapshot);
+    if (!shouldApplySettingsSnapshot(
+      requestId,
+      latestLoadRequest.current,
+      snapshot.generation,
+      latestGeneration.current
+    )) return false;
+    latestGeneration.current = snapshot.generation;
+    setValues(snapshot.values);
+    return true;
   }, [client, selectedCharacterId]);
 
   useEffect(() => {
@@ -583,6 +625,10 @@ export function SettingsWorkspace({
       if (typeof key !== "string") return;
       const eventCharacterId = change?.character_id;
       if (typeof eventCharacterId === "string" && eventCharacterId !== selectedCharacterId) return;
+      const eventGeneration = change?.payload?.generation ?? change?.generation;
+      if (Number.isSafeInteger(eventGeneration) && eventGeneration >= latestGeneration.current) {
+        latestGeneration.current = eventGeneration;
+      }
       const spec = catalog.find(item => item.key === key && item.group === group);
       if (!spec || spec.sensitive) return;
       void loadValues([spec]).catch(error => {
@@ -614,11 +660,8 @@ export function SettingsWorkspace({
     let active = true;
     const readable = catalog.filter(spec => spec.group === group);
     setBusy(true);
-    void readSettingsInBatches(client, readable, selectedCharacterId).then(snapshot => {
-      if (active) {
-        setValues(snapshot);
-        setBusy(false);
-      }
+    void loadValues(readable).then(applied => {
+      if (active && applied) setBusy(false);
     }).catch(error => {
       if (active) {
         setLoadError(error instanceof Error ? error.message : String(error));
@@ -626,7 +669,7 @@ export function SettingsWorkspace({
       }
     });
     return () => { active = false; };
-  }, [catalog, group, client, selectedCharacterId]);
+  }, [catalog, group, loadValues]);
 
 
   useEffect(() => {
@@ -647,6 +690,11 @@ export function SettingsWorkspace({
             provider_id: providerMatch[1], changes: { [providerMatch[2]]: value }
           })
         : await client.set(key, value, selectedCharacterId);
+      const generation = (result as SettingsWriteResult | null)?.generation;
+      if (Number.isSafeInteger(generation) && generation! >= latestGeneration.current) {
+        latestGeneration.current = generation!;
+      }
+      latestLoadRequest.current += 1;
       setValues(current => ({ ...current, [key]: value }));
       if (key === "ui_lang" && (value === "fa" || value === "en")) setLocale(value);
       const spec = catalog.find(item => item.key === key);
@@ -665,7 +713,11 @@ export function SettingsWorkspace({
     setBusy(true);
     setStatus("");
     try {
-      await client.setSecret(target.secretKey, target.providerId, value);
+      const result = await client.setSecret(target.secretKey, target.providerId, value);
+      if (Number.isSafeInteger(result.generation) && result.generation! >= latestGeneration.current) {
+        latestGeneration.current = result.generation!;
+      }
+      latestLoadRequest.current += 1;
       setStatus(fa ? "کلید به‌صورت امن ذخیره شد." : "Credential saved securely.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));

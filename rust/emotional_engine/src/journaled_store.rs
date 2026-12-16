@@ -3,11 +3,12 @@
 //! The store is append-oriented: commits enter the bounded journal in the same
 //! transaction as the current checkpoint. Read APIs open SQLite read-only and
 //! never create directories, checkpoints, backups, or WAL files.
-use kira_core::sqlite::{
+use kira_sqlite::{
     configure_wal, create_rotating_backup, open_read_only, open_read_write_create,
     verify_character_scope, verify_integrity, verify_schema_contract, SchemaContract,
 };
-use kira_core::{CharacterId, CoreError};
+use kira_core::CharacterId;
+use kira_sqlite::SqliteError as CoreError;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use std::fs;
@@ -245,7 +246,7 @@ pub fn load_checkpoint(
             return Ok(None);
         }
         let prefix = backup_prefix(id);
-        kira_core::sqlite::restore_latest_backup(
+        kira_sqlite::restore_latest_backup(
             directory, &path, &prefix, ".sqlite3",
             |backup| validate(backup, id),
         ).map_err(|error| format!("emotion database is missing; verified backup restore failed: {error}"))?;
@@ -254,11 +255,11 @@ pub fn load_checkpoint(
     let connection = match open_read_only(&path) {
         Ok(connection) => connection,
         Err(open_error) => {
-            kira_core::sqlite::preserve_corrupt_file(&path).map_err(|error| {
+            kira_sqlite::preserve_corrupt_file(&path).map_err(|error| {
                 format!("emotion database open failed ({open_error}); preservation failed: {error}")
             })?;
             let prefix = backup_prefix(id);
-            kira_core::sqlite::restore_latest_backup(
+            kira_sqlite::restore_latest_backup(
                 directory, &path, &prefix, ".sqlite3",
                 |backup| validate(backup, id),
             ).map_err(|error| format!("unreadable emotion database was preserved; verified backup restore failed: {error}"))?;
@@ -269,11 +270,11 @@ pub fn load_checkpoint(
         drop(connection);
         // Preserve the damaged primary and WAL/SHM bytes before attempting a
         // verified backup restore. A failed recovery never deletes the damaged copy.
-        kira_core::sqlite::preserve_corrupt_file(&path).map_err(|error| {
+        kira_sqlite::preserve_corrupt_file(&path).map_err(|error| {
             format!("database is corrupt ({validation_error}); preservation failed: {error}")
         })?;
         let prefix = backup_prefix(id);
-        kira_core::sqlite::restore_latest_backup(
+        kira_sqlite::restore_latest_backup(
             directory, &path, &prefix, ".sqlite3",
             |backup| validate(backup, id),
         ).map_err(|error| format!(

@@ -7,11 +7,13 @@
 //! that every adapter type is a stable external API. New production consumers should prefer
 //! `bootstrap::Host` and its typed command/event surface instead of depending on an adapter module.
 pub mod capture;
+pub mod character_profile_store;
 pub mod bootstrap;
 pub mod crash_evidence_file;
 pub mod brain_reflection;
 pub mod chat;
 pub mod chat_tools;
+pub mod desktop;
 pub mod device;
 pub mod dispatch_watch;
 pub mod diagnostics;
@@ -42,3 +44,5 @@ pub mod skills;
 pub mod sqlite_store;
 pub mod voice;
 pub mod voice_live;
+pub mod voice_tts;
+pub mod vision_live;

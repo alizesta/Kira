@@ -2,7 +2,7 @@
 //! local paths never leave the Core.
 use serde_json::Value;
 
-const SECRET_SUFFIXES: [&str; 11] = [
+const SECRET_SUFFIXES: [&str; 15] = [
     "apikey",
     "authorization",
     "accesstoken",
@@ -14,6 +14,10 @@ const SECRET_SUFFIXES: [&str; 11] = [
     "credentials",
     "privatekey",
     "token",
+    "cookie",
+    "signature",
+    "jwt",
+    "bearer",
 ];
 pub const REDACTED: &str = "[REDACTED]";
 pub const LOCAL_PATH: &str = "[LOCAL_PATH]";
@@ -27,11 +31,17 @@ fn norm_key(k: &str) -> String {
 
 pub fn is_secret_key(k: &str) -> bool {
     let n = norm_key(k);
-    // `*_present` / `*_set` style flags describe presence, not the value.
-    if n.ends_with("present") || n.ends_with("masked") || n.ends_with("configured") {
-        return false;
+    if SECRET_SUFFIXES.iter().any(|suffix| n.ends_with(suffix)) {
+        return true;
     }
-    SECRET_SUFFIXES.iter().any(|s| n.ends_with(s))
+
+    // Presence/status suffixes are safe only when the serialized value is a boolean.
+    // Treat malformed non-boolean values as secret-bearing if their base key is sensitive.
+    ["present", "masked", "configured", "set"].iter().any(|flag| {
+        n.strip_suffix(flag).is_some_and(|base| {
+            SECRET_SUFFIXES.iter().any(|suffix| base.ends_with(suffix))
+        })
+    })
 }
 
 pub fn looks_like_local_path(s: &str) -> bool {
@@ -78,7 +88,14 @@ mod tests {
         let mut value = json!({
             "api_key": "canary-api-key",
             "Authorization": "Bearer canary-token",
-            "nested": [{"refresh_token": "canary-refresh", "password": "canary-password"}],
+            "nested": [{
+                "refresh_token": "canary-refresh",
+                "password": "canary-password",
+                "session_cookie": "canary-cookie",
+                "request_signature": "canary-signature",
+                "access_jwt": "canary-jwt",
+                "bearer": "canary-bearer"
+            }],
             "token_present": true,
             "credential_configured": true,
             "ordinary": "visible"
@@ -88,8 +105,35 @@ mod tests {
         assert_eq!(value["Authorization"], REDACTED);
         assert_eq!(value["nested"][0]["refresh_token"], REDACTED);
         assert_eq!(value["nested"][0]["password"], REDACTED);
+        assert_eq!(value["nested"][0]["session_cookie"], REDACTED);
+        assert_eq!(value["nested"][0]["request_signature"], REDACTED);
+        assert_eq!(value["nested"][0]["access_jwt"], REDACTED);
+        assert_eq!(value["nested"][0]["bearer"], REDACTED);
         assert_eq!(value["token_present"], true);
         assert_eq!(value["credential_configured"], true);
+        assert_eq!(value["ordinary"], "visible");
+    }
+
+    #[test]
+    fn malformed_presence_flags_cannot_bypass_secret_redaction() {
+        let mut value = json!({
+            "api_key_present": "canary-api-key-value",
+            "credential_configured": {"raw": "canary-credential-value"},
+            "token_masked": ["canary-token-value"],
+            "api_key_set": 12345,
+            "token_present": true,
+            "credential_configured_flag": true,
+            "ordinary": "visible"
+        });
+
+        redact(&mut value);
+
+        assert_eq!(value["api_key_present"], REDACTED);
+        assert_eq!(value["credential_configured"], REDACTED);
+        assert_eq!(value["token_masked"], REDACTED);
+        assert_eq!(value["api_key_set"], REDACTED);
+        assert_eq!(value["token_present"], true);
+        assert_eq!(value["credential_configured_flag"], true);
         assert_eq!(value["ordinary"], "visible");
     }
 
@@ -111,8 +155,12 @@ mod tests {
         assert!(is_secret_key("api-key"));
         assert!(is_secret_key("OPENAI_API_KEY"));
         assert!(is_secret_key("refreshToken"));
-        assert!(!is_secret_key("api_key_present"));
-        assert!(!is_secret_key("token_masked"));
+        assert!(is_secret_key("api_key_present"));
+        assert!(is_secret_key("token_masked"));
+        assert!(is_secret_key("credential_configured"));
+        assert!(is_secret_key("api_key_set"));
+        assert!(is_secret_key("OPENAI​_API​_KEY"));
+        assert!(!is_secret_key("theme_configured"));
         assert!(looks_like_local_path("C:\\Users\\someone\\file.txt"));
         assert!(!looks_like_local_path("https://example.com/path"));
     }

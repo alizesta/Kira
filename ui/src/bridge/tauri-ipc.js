@@ -1,4 +1,5 @@
 const EVENT_NAME = "kira-ipc-event";
+let fallbackRequestSequence = 0;
 
 function tauriApi() {
   return typeof window === "undefined" ? undefined : /** @type {any} */ (window).__TAURI__;
@@ -10,8 +11,32 @@ export function isTauriAvailable() {
 }
 
 function newRequestId() {
-  const random = globalThis.crypto?.randomUUID?.();
-  return random ? "ui-" + random : "ui-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  try {
+    const random = globalThis.crypto?.randomUUID?.();
+    if (typeof random === "string" && random.length > 0) return "ui-" + random;
+  } catch {
+    // Some embedded WebViews expose crypto but do not implement randomUUID.
+  }
+
+  // Keep fallback IDs unique within this module instance even when Date.now() and
+  // Math.random() are stubbed or have low entropy in an embedded runtime.
+  fallbackRequestSequence = fallbackRequestSequence >= Number.MAX_SAFE_INTEGER
+    ? 1
+    : fallbackRequestSequence + 1;
+  let entropy = "";
+  try {
+    const cryptoApi = globalThis.crypto;
+    if (typeof cryptoApi?.getRandomValues === "function") {
+      const bytes = new Uint8Array(8);
+      cryptoApi.getRandomValues(bytes);
+      entropy = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+  } catch {
+    // The monotonic sequence below remains collision-free within this runtime.
+  }
+  if (!entropy) entropy = Math.random().toString(36).slice(2);
+  return "ui-" + Date.now().toString(36) + "-" +
+    fallbackRequestSequence.toString(36) + "-" + entropy;
 }
 
 export class BridgeCallError extends Error {

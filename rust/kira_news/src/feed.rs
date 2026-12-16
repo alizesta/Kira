@@ -134,15 +134,14 @@ fn note_image(entry: &mut Entry, tag: &str, e: &quick_xml::events::BytesStart<'_
 
 /// `google_news`: titles end with " - Publisher" and the description only repeats the headline.
 /// `health_filter`: keep only entries whose text matches `health_terms`.
-pub fn parse_feed(
+pub fn parse_feed_detailed(
     xml: &[u8],
     limit: usize,
     google_news: bool,
     health_filter: Option<&dyn Fn(&str) -> bool>,
-) -> Vec<FeedItem> {
-    if xml.is_empty() || xml.len() > MAX_FEED_BYTES {
-        return vec![];
-    }
+) -> Result<Vec<FeedItem>, &'static str> {
+    if xml.is_empty() { return Err("empty_document"); }
+    if xml.len() > MAX_FEED_BYTES { return Err("document_too_large"); }
     let upper: Vec<u8> = xml
         .iter()
         .filter(|b| **b != 0)
@@ -150,22 +149,29 @@ pub fn parse_feed(
         .collect();
     let has = |needle: &[u8]| upper.windows(needle.len()).any(|w| w == needle);
     if has(b"<!DOCTYPE") || has(b"<!ENTITY") {
-        return vec![];
+        return Err("unsafe_xml_declaration");
     }
     let mut reader = Reader::from_reader(xml);
     let mut stack: Vec<String> = Vec::new();
     let mut current: Option<Entry> = None;
     let mut entries: Vec<Entry> = Vec::new();
+    let mut root: Option<String> = None;
     let mut buf = Vec::new();
     loop {
         let event = match reader.read_event_into(&mut buf) {
             Ok(e) => e,
-            Err(_) => return vec![],
+            Err(_) => return Err("malformed_xml"),
         };
         match event {
-            Event::Eof => break,
+            Event::Eof => {
+                if !stack.is_empty() || current.is_some() {
+                    return Err("malformed_xml");
+                }
+                break;
+            },
             Event::Start(e) => {
                 let tag = local(e.name().as_ref());
+                if stack.is_empty() && root.is_none() { root = Some(tag.clone()); }
                 if tag == "item" || tag == "entry" {
                     current = Some(Entry::default());
                 } else if let Some(c) = current.as_mut() {
@@ -185,6 +191,7 @@ pub fn parse_feed(
             }
             Event::Empty(e) => {
                 let tag = local(e.name().as_ref());
+                if stack.is_empty() && root.is_none() { root = Some(tag.clone()); }
                 if let Some(c) = current.as_mut() {
                     note_image(c, &tag, &e);
                     if tag == "link" {
@@ -226,11 +233,19 @@ pub fn parse_feed(
         }
         buf.clear();
     }
-    entries
+    if !matches!(root.as_deref(), Some("rss" | "feed")) {
+        return Err("unsupported_feed_format");
+    }
+    Ok(entries
         .into_iter()
         .take(limit.clamp(1, MAX_ENTRIES))
         .filter_map(|c| finish(c, google_news, health_filter))
-        .collect()
+        .collect())
+}
+
+/// Compatibility parser for callers that intentionally treat malformed feeds as empty.
+pub fn parse_feed(xml: &[u8], limit: usize, google_news: bool, health_filter: Option<&dyn Fn(&str) -> bool>) -> Vec<FeedItem> {
+    parse_feed_detailed(xml, limit, google_news, health_filter).unwrap_or_default()
 }
 
 fn push_text(c: &mut Entry, tag: &str, text: &str) {
@@ -316,4 +331,20 @@ fn finish(
         published_at: c.published.trim().to_owned(),
         publisher,
     })
+}
+
+
+#[cfg(test)]
+mod detailed_parse_tests {
+    use super::parse_feed_detailed;
+
+    #[test]
+    fn distinguishes_valid_empty_feed_from_malformed_and_unsafe_xml() {
+        let empty = br#"<rss><channel></channel></rss>"#;
+        assert!(parse_feed_detailed(empty, 6, false, None).unwrap().is_empty());
+        assert_eq!(parse_feed_detailed(b"<rss><channel>", 6, false, None), Err("malformed_xml"));
+        assert_eq!(parse_feed_detailed(b"<!DOCTYPE rss><rss/>", 6, false, None), Err("unsafe_xml_declaration"));
+        assert_eq!(parse_feed_detailed(b"", 6, false, None), Err("empty_document"));
+        assert_eq!(parse_feed_detailed(b"<html/>", 6, false, None), Err("unsupported_feed_format"));
+    }
 }

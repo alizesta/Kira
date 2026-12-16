@@ -1,55 +1,53 @@
-# Route Manager Guide
+# Provider and Route Manager Guide
 
-Open it from the ☰ menu → **Route**.
+This guide describes the current Rust/Tauri route boundary. Provider availability is determined by the registered driver and current policy, not by a name appearing in the settings UI.
 
-## Concepts
+## 1. Ownership
 
-- **API / Provider:** a connection with a key (Groq, Mistral, Google AI Studio, Cloudflare, OpenRouter, or a custom provider) or local Ollama. Add APIs with **Add API** at the top of this page; see `API_MANAGER.md`.
-- **Route:** one model on one Provider. Each Route has its own settings and priority.
-- **Priority is list order within an automatic tier.** Task-aware surface/deep routing may reorder Routes across tiers; their configured order is preserved within each tier. Manual use and per-role preferred routes still take precedence. If a Route fails, failover moves to the next eligible Route.
+- Host owns the persisted user provider/route registry in providers_user.json.
+- Built-in routes are read-only.
+- Provider credentials belong to the Settings/Secrets vault; route metadata must not contain key material.
+- The Application route policy selects eligible routes. The Gateway owns execution, retry and cooldown behavior.
+- User-added provider/route records are metadata only until a compatible driver is registered; they must not automatically widen network access.
 
-- **Grouped cloud model:** Route displays the same cloud Model ID from multiple Providers as one row. The `3x` suffix means three provider-specific Routes are enabled and eligible. These Routes remain separate internally, preserving each API key's quota, timeout, health and failover behavior. Local Ollama models are not merged with cloud models.
+## 2. Route selection
 
-## Common tasks
+A Route identifies a model/provider combination. Selection considers:
+- Network policy: local_only is the safe default; cloud_permitted must be explicit.
+- Role allowlists and role-specific preferences.
+- Manual route selection and failover setting.
+- Modality support, including explicit Vision capability and permission.
+- Provider availability and cooldown state.
 
-| Goal | Action |
-|---|---|
-| Change order | Drag and drop a Route, or use ▲ / ▼ |
-| Temporarily disable a model | Select the Route and untick **Enabled**; its settings remain |
-| Choose the default model | Select the Route and choose **Default**; it moves to rank 1 |
-| Use a specific model now | Select **Manual use** on the Route, or click the indicator beside the message field. Return to **Automatic** to restore auto selection |
-| Check model health | **Test Connection** (may consume some API quota) |
-| Compare model speed | **Benchmark this Route** or **Benchmark all enabled**; compare `first_token_ms` with the same prompt/token limit |
-| Discover installed Ollama models | **Discover Ollama Models**; new routes are disabled until enabled manually |
-| Disable failover | Untick **Failover**; only the manually selected Route is attempted |
+A disabled, unconfigured, unsupported or policy-denied route is skipped. Failover is bounded and preserves request identity. Provider errors are typed; do not retry permanent key/model errors as if they were transient network failures.
 
-## Route settings
+## 3. Provider registry
 
-- **Timeout:** maximum wait. Cloud: 5–60 seconds (default 18); local: 10–600 seconds (default 180).
-- **Cooldown after error:** how many seconds the Route is skipped after a temporary network/timeout/5xx error (default 45; 0 means retry immediately). A 429 error uses at least 30–600 seconds according to Retry-After. Key/model errors cause a 60-second cooldown. Saving settings or making a manual selection clears cooldowns.
-- **Context / Num Predict** (Ollama only): 0 means use the Provider default. Note: if two Routes use the **same model** with different Context values, Ollama reloads the model when switching between them.
+The Host registry persists user-defined provider and route metadata atomically. Built-in routes cannot be overwritten. Custom endpoints are validated: remote endpoints require HTTPS; plain HTTP is limited to loopback; credentials, query strings, fragments and control characters are rejected.
 
-## Health status
+A corrupt registry must be preserved and reported. Do not silently replace it with an empty registry and later overwrite the original data.
 
-- `— Not tested`
-- `● Healthy` — latest request/test succeeded.
-- `◐ Temporary issue` — timeout/network/5xx.
-- `✕ Unavailable` — invalid key/model or Ollama is stopped.
+## 4. Credentials and connection tests
 
-Health status is stored in memory only and is cleared after restart.
+- Keys are stored separately in the OS vault, keyed by validated provider identity.
+- UI submits a provider ID for connection testing; it does not submit an arbitrary URL or receive a key back.
+- Host uses the same guarded network policy as normal provider execution.
+- Results are status-only: credential availability, provider validation and HTTP status. No key, URL, header or response body is returned.
+- 2xx means accepted; 429 means rate-limited, not invalid credentials; 401/403 means provider rejection; transport/other failures mean unreachable.
 
-## Automatic task-based model tiers
+See [Settings and Secrets Architecture](SETTINGS_SECRETS_ARCHITECTURE.md).
 
-When the role is **surface**, automatic routing prefers `qwen2.5:3b` first, then `gemini-flash-lite-latest`, followed by the remaining eligible local and cloud routes. When the role is **deep**, Gemini `gemini-4-hydrogen` and `gemini-3.8-flash` are preferred before other eligible Gemini routes.
+## 5. User workflow
 
-Complex ToolAgent model rounds use the deep role. Vision frames and image attachments that explicitly ask to read small text/details request the heavy vision tier; frame requests with at least 120 characters of extracted OCR text do too. The heavy tier remains active through request execution and failover, preserving Hydrogen → 3.8 → other-Gemini order. Ordinary frames keep the existing vision route ordering.
+1. Add/select a provider supported by a registered driver.
+2. Enter or replace its credential through the protected Settings field.
+3. Run the connection test and read the separate vault/provider status.
+4. Enable a supported route and set its role preference or manual selection as required.
+5. Keep cloud routes disabled unless cloud use is explicitly permitted.
+6. Review the actual route/model used after failover; a preferred route is not proof it was selected.
 
-This is automatic priority, not a forced provider change: disabled/unconfigured routes are skipped, the global manual route remains authoritative, while role-specific text preferences yield to the heavy Vision tier, and `local_only` always blocks cloud routes. Surface/deep screen Vision has a separate modality gate: Google routes and custom providers explicitly marked `vision_enabled` are eligible when `cloud_permitted`, even if the text-generation surface allowlist is local-only. Every failover candidate must independently support Vision. Reflection/memory role allowlists are not bypassed. A configured fast/heavy model is required for that tier to be selected; otherwise normal eligible routes remain available.
+Do not rely on hard-coded model names or provider lists in this guide; driver support and catalogs change with the code.
 
-## Model indicator
+## 6. فارسی
 
-Before sending, it shows the model that will be tried **first**. During generation it shows the actual model. After completion it shows the final model used (the replacement model when failover occurred). Click the indicator for details or manual selection.
-
-## Saving
-
-The Route tab saves automatically. An empty API-key field means **keep the previous key**.
+Route یک مدل روی یک Provider است، اما وجود رکورد در تنظیمات به معنی پشتیبانی اجرایی نیست. Host مالک Registry و اطلاعات Provider است؛ کلید API جداگانه در Vault نگه‌داری می‌شود. فقط Route دارای Driver ثبت‌شده و مجاز وارد انتخاب خودکار می‌شود. سیاست پیش‌فرض شبکه local_only است و Cloud فقط با مجوز صریح فعال می‌شود. تست اتصال فقط شناسهٔ Provider را می‌گیرد و وضعیت Vault/Provider و HTTP را برمی‌گرداند؛ کلید، URL یا متن پاسخ افشا نمی‌شود. اطلاعات خراب Registry باید حفظ و گزارش شود، نه اینکه بی‌صدا با فایل خالی جایگزین شود.

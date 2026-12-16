@@ -7,6 +7,8 @@
 use crate::error::GuardError;
 use crate::url_policy::{check_host_syntax, ip_blocked, HostKind};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 use url::Url;
 
 /// The address that Iranian ISPs return for filtered sites (`10.10.34.0/24`).
@@ -17,6 +19,29 @@ pub struct ResolveError;
 
 pub trait HostResolver: Send + Sync {
     fn resolve(&self, host: &str, port: u16) -> Result<Vec<IpAddr>, ResolveError>;
+
+    /// Resolve but give up after `wait` or as soon as `cancel` is set. The default delegates
+    /// to `resolve` (for resolvers that are already non-blocking, such as test doubles).
+    fn resolve_bounded(
+        &self,
+        host: &str,
+        port: u16,
+        _wait: Duration,
+        _cancel: &AtomicBool,
+    ) -> Result<Vec<IpAddr>, ResolveError> {
+        self.resolve(host, port)
+    }
+}
+
+/// Lookups still blocked inside the OS resolver; capped so slow DNS cannot pile up threads.
+static DNS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+const MAX_DNS_IN_FLIGHT: usize = 8;
+
+struct DnsSlot;
+impl Drop for DnsSlot {
+    fn drop(&mut self) {
+        DNS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Operating-system resolver. Blocking and not cancellable; callers run it off the UI thread.
@@ -29,6 +54,51 @@ impl HostResolver for SystemResolver {
             .to_socket_addrs()
             .map(|it| it.map(|sa| sa.ip()).collect())
             .map_err(|_| ResolveError)
+    }
+
+    fn resolve_bounded(
+        &self,
+        host: &str,
+        port: u16,
+        wait: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<IpAddr>, ResolveError> {
+        let name = host.to_owned();
+        run_bounded(move || SystemResolver.resolve(&name, port), wait, cancel)
+    }
+}
+
+
+/// Run a blocking lookup on a helper thread (capped in number) and stop waiting for it on
+/// timeout or cancel; the thread ends by itself when the OS call returns.
+fn run_bounded(
+    lookup: impl FnOnce() -> Result<Vec<IpAddr>, ResolveError> + Send + 'static,
+    wait: Duration,
+    cancel: &AtomicBool,
+) -> Result<Vec<IpAddr>, ResolveError> {
+    if DNS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst) >= MAX_DNS_IN_FLIGHT {
+        DNS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        return Err(ResolveError);
+    }
+    let slot = DnsSlot;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("kira-dns-resolve".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = tx.send(lookup());
+        })
+        .map_err(|_| ResolveError)?;
+    let started = std::time::Instant::now();
+    loop {
+        if cancel.load(Ordering::SeqCst) || started.elapsed() >= wait {
+            return Err(ResolveError);
+        }
+        match rx.recv_timeout(Duration::from_millis(25).min(wait)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(ResolveError),
+        }
     }
 }
 
@@ -56,6 +126,23 @@ pub fn check_destination(
     resolver: &dyn HostResolver,
     proxy_enabled: bool,
 ) -> Result<Destination, GuardError> {
+    check_destination_bounded(
+        url,
+        resolver,
+        proxy_enabled,
+        Duration::from_secs(30),
+        &AtomicBool::new(false),
+    )
+}
+
+/// Same as `check_destination`, but DNS observes the caller's remaining time and cancel flag.
+pub fn check_destination_bounded(
+    url: &Url,
+    resolver: &dyn HostResolver,
+    proxy_enabled: bool,
+    wait: Duration,
+    cancel: &AtomicBool,
+) -> Result<Destination, GuardError> {
     let port = url.port_or_known_default().ok_or(GuardError::InvalidUrl)?;
     let host = match check_host_syntax(url)? {
         HostKind::Ip(ip) => {
@@ -69,7 +156,7 @@ pub fn check_destination(
     };
 
     let answers = resolver
-        .resolve(&host, port)
+        .resolve_bounded(&host, port, wait, cancel)
         .map_err(|_| GuardError::NameNotFound(host.clone()))?;
     if answers.is_empty() {
         return Err(GuardError::NameNotFound(host));
@@ -240,5 +327,44 @@ mod tests {
         assert!(in_censor_net(Ipv4Addr::new(10, 10, 34, 255)));
         assert!(!in_censor_net(Ipv4Addr::new(10, 10, 33, 255)));
         assert!(!in_censor_net(Ipv4Addr::new(10, 10, 35, 0)));
+    }
+}
+
+#[cfg(test)]
+mod bounded_tests {
+    use super::*;
+
+    #[test]
+    fn blocked_lookup_returns_on_deadline_and_on_cancel() {
+        let started = std::time::Instant::now();
+        let r = run_bounded(
+            || {
+                std::thread::sleep(Duration::from_millis(1500));
+                Ok(vec![])
+            },
+            Duration::from_millis(100),
+            &AtomicBool::new(false),
+        );
+        assert!(r.is_err());
+        assert!(started.elapsed() < Duration::from_millis(800));
+
+        let started = std::time::Instant::now();
+        let r = run_bounded(
+            || {
+                std::thread::sleep(Duration::from_millis(1500));
+                Ok(vec![])
+            },
+            Duration::from_secs(30),
+            &AtomicBool::new(true),
+        );
+        assert!(r.is_err());
+        assert!(started.elapsed() < Duration::from_millis(800));
+    }
+
+    #[test]
+    fn fast_lookup_returns_its_answer() {
+        let ip: IpAddr = "93.184.216.34".parse().unwrap();
+        let r = run_bounded(move || Ok(vec![ip]), Duration::from_secs(5), &AtomicBool::new(false));
+        assert_eq!(r, Ok(vec![ip]));
     }
 }

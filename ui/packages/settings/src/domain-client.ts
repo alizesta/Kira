@@ -1,4 +1,5 @@
 export type DomainCommand =
+  | "vision.live_status" | "vision.start_live" | "vision.stop_live"
   | "character.list" | "character.get" | "character.create" | "character.update"
   | "character.delete" | "character.set_active"
   | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route"

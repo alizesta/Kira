@@ -17,8 +17,15 @@ See:
 - [Memory architecture](MEMORY_ARCHITECTURE.md) for the fresh schema-v3 memory store and intentional non-import of legacy memory files.
 - [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) for versioned DTO and event rules.
 - [Parity matrix](PARITY_MATRIX.md) for authored parity coverage and owner acceptance gates.
-- [Unified Harness architecture](../docs/KIRA_HARNESS_ARCHITECTURE.md) for the single run/runtime ownership design.
+- [Unified Harness architecture](../docs/ARCHITECTURE_REFERENCE.md) for the single run/runtime ownership design.
 - [Active project tracker](../PROJECT_TRACKER.md) for the Kira Optimization program (40 evidence-gated architecture, reliability, security and performance tasks).
+
+## Migration history
+
+- [KRP-010–029 migration summary](docs/MIGRATION_HISTORY_KRP_010_029.md)
+- [Voice and runtime architecture](../docs/RUNTIME_REFERENCE.md)
+- [Current task specification](docs/TASKS_SPEC.md)
+- [Stage acceptance records](docs/STAGE4_ACCEPTANCE.md) · [Stage 5](docs/STAGE5_ACCEPTANCE.md)
 
 ## Toolchain
 

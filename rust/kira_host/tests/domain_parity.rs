@@ -407,7 +407,7 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
             })
             .expect("character-scoped SettingsChanged event");
         assert_eq!(event["payload"]["apply_mode"], json!("live"));
-        assert!(event["payload"]["revision"].is_number());
+        assert!(event["payload"]["generation"].is_number()); // SEC-018: events carry the monotonic generation
         assert!(event["payload"].get("value").is_none());
         assert_ne!(event["payload"].get("value"), Some(&json!(expected)));
     }

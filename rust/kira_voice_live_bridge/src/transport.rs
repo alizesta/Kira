@@ -47,7 +47,7 @@ impl Drop for SecretString {
 
 const INPUT_PACKET_BYTES: usize = 640 * 2;
 const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
-const MAX_VIDEO_BYTES: usize = 128 * 1024;
+const MAX_VIDEO_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SERVER_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const EVENT_CAPACITY: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -60,9 +60,29 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn video_mime_type(image: &[u8]) -> Option<&'static str> {
+    if image.len() < 8 || image.len() > MAX_VIDEO_BYTES {
+        return None;
+    }
+    if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
+        Some("image/jpeg")
+    } else if image.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+        && image.ends_with(&[b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82])
+    {
+        Some("image/png")
+    } else {
+        None
+    }
+}
+
+struct VideoFrame {
+    mime_type: &'static str,
+    bytes: Vec<u8>,
+}
+
 struct TransportControl {
     stopped: AtomicBool,
-    video: Mutex<Option<Vec<u8>>>,
+    video: Mutex<Option<VideoFrame>>,
     events: Mutex<VecDeque<String>>,
     audio_shared: Arc<super::Shared>,
     stable_session: AtomicBool,
@@ -94,18 +114,18 @@ impl TransportControl {
         lock(&self.events).drain(..).collect()
     }
 
-    fn queue_video(&self, jpeg: &[u8]) -> bool {
-        if jpeg.len() < 4 || jpeg.len() > MAX_VIDEO_BYTES
-            || !jpeg.starts_with(&[0xff, 0xd8]) || !jpeg.ends_with(&[0xff, 0xd9])
-            || self.stopped.load(Ordering::Acquire)
-        {
+    fn queue_video(&self, image: &[u8]) -> bool {
+        let Some(mime_type) = video_mime_type(image) else {
+            return false;
+        };
+        if self.stopped.load(Ordering::Acquire) {
             return false;
         }
-        *lock(&self.video) = Some(jpeg.to_vec());
+        *lock(&self.video) = Some(VideoFrame { mime_type, bytes: image.to_vec() });
         true
     }
 
-    fn take_video(&self) -> Option<Vec<u8>> {
+    fn take_video(&self) -> Option<VideoFrame> {
         lock(&self.video).take()
     }
 
@@ -194,8 +214,8 @@ impl GeminiLiveTransport {
         Ok(Self { control, worker: Some(worker) })
     }
 
-    pub fn send_video_frame(&self, jpeg: &[u8]) -> bool {
-        self.control.queue_video(jpeg)
+    pub fn send_video_frame(&self, image: &[u8]) -> bool {
+        self.control.queue_video(image)
     }
 
     pub fn clear_video_frame(&self) {
@@ -521,12 +541,12 @@ async fn run_one_session(
                         return SessionExit::Reconnect("WebSocket audio send failed or timed out".to_owned());
                     }
                 }
-                if let Some(jpeg) = control.take_video() {
+                if let Some(frame) = control.take_video() {
                     let message = json!({
                         "realtimeInput": {
                             "video": {
-                                "mimeType": "image/jpeg",
-                                "data": BASE64.encode(jpeg)
+                                "mimeType": frame.mime_type,
+                                "data": BASE64.encode(frame.bytes)
                             }
                         }
                     });
@@ -913,5 +933,37 @@ mod tests {
         assert!(is_fatal_api_error(&json!({"code": 400, "status": "INVALID_ARGUMENT"})));
         assert!(!is_fatal_api_error(&json!({"code": 429, "status": "RESOURCE_EXHAUSTED"})));
         assert!(!is_fatal_api_error(&json!({"code": 503, "status": "UNAVAILABLE"})));
+    }
+}
+
+
+#[cfg(test)]
+mod video_frame_validation_tests {
+    use super::{video_mime_type, MAX_VIDEO_BYTES};
+
+    #[test]
+    fn validates_jpeg_and_native_png_frames_and_returns_the_exact_mime_type() {
+        let mut jpeg = vec![0xff, 0xd8, 1, 2, 0xff, 0xd9];
+        assert_eq!(video_mime_type(&jpeg), Some("image/jpeg"));
+
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        png.extend_from_slice(&[b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82]);
+        assert_eq!(video_mime_type(&png), Some("image/png"));
+
+        jpeg.pop();
+        assert_eq!(video_mime_type(&jpeg), None);
+        png.pop();
+        assert_eq!(video_mime_type(&png), None);
+    }
+
+    #[test]
+    fn rejects_empty_unknown_and_oversized_video_payloads() {
+        assert_eq!(video_mime_type(&[]), None);
+        assert_eq!(video_mime_type(b"not-an-image"), None);
+        let mut oversized = vec![0u8; MAX_VIDEO_BYTES + 1];
+        oversized[..2].copy_from_slice(&[0xff, 0xd8]);
+        let len = oversized.len();
+        oversized[len - 2..].copy_from_slice(&[0xff, 0xd9]);
+        assert_eq!(video_mime_type(&oversized), None);
     }
 }

@@ -1,0 +1,347 @@
+/* Single character palette bridge for the legacy neon/reference UI.
+   @kira/tokens owns the canonical colors; this file only maps old surfaces to them. */
+.kira-app {
+  color-scheme: dark;
+  --violet: var(--kira-accent);
+  --cyan: var(--kira-secondary);
+  --kira-character-accent: var(--kira-accent);
+  --kira-character-accent-strong: var(--kira-accent-strong);
+  --kira-character-accent-soft: var(--kira-accent-soft);
+  --kira-character-secondary: var(--kira-secondary);
+  --kira-character-glow: var(--kira-glow);
+  --kira-accent-border: color-mix(in srgb, var(--kira-accent) 42%, transparent);
+  --kira-accent-border-strong: color-mix(in srgb, var(--kira-accent) 68%, transparent);
+  --kira-accent-surface: color-mix(in srgb, var(--kira-accent) 14%, #17112b);
+  --kira-accent-surface-strong: color-mix(in srgb, var(--kira-accent) 28%, #17112b);
+  --kira-accent-shadow: color-mix(in srgb, var(--kira-accent) 24%, transparent);
+}
+
+/* Keep the dark glass foundation, but tint its ambient light with the active character. */
+.kira-app .backdrop {
+  background:
+    radial-gradient(46% 40% at 86% 12%, color-mix(in srgb, var(--kira-accent) 18%, transparent), transparent 70%),
+    radial-gradient(40% 36% at 6% 94%, color-mix(in srgb, var(--kira-secondary) 12%, transparent), transparent 70%),
+    var(--kira-canvas, #070418);
+}
+.kira-app .glass-surface {
+  border-color: var(--kira-accent-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.07),
+    inset 0 0 22px color-mix(in srgb, var(--kira-accent) 5%, transparent),
+    0 14px 36px rgba(2,0,12,.5);
+}
+.kira-app .nav.kira-side.glass-surface {
+  border-color: var(--kira-accent-border);
+}
+
+/* Brand, navigation, iconography and active states. */
+.kira-app .nav.kira-side > button .kira-icon,
+.kira-app .kira-side-brand strong .kira-icon,
+.kira-app .kira-chat-toolbar button,
+.kira-app .kira-composer-tool,
+.kira-app .kira-icon-button,
+.kira-app .kira-message-actions button,
+.kira-app .kira-chat-header h1 .kira-icon,
+.kira-app .kira-quote .kira-icon,
+.kira-app .kira-typing i,
+.kira-app .kira-wave-core,
+.kira-app .kira-wave-glow {
+  color: var(--kira-character-accent-soft);
+  stroke: currentColor;
+}
+.kira-app .nav.kira-side > button:hover .kira-icon,
+.kira-app .nav.kira-side > button.selected .kira-icon {
+  color: #fff;
+}
+.kira-app .nav.kira-side > button.selected {
+  border-color: var(--kira-accent-border-strong);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--kira-accent) 36%, transparent),
+    color-mix(in srgb, var(--kira-accent-strong) 48%, transparent)
+  );
+  box-shadow: 0 0 18px var(--kira-character-glow);
+}
+.kira-app .kira-side-brand strong {
+  color: var(--kira-character-accent-soft);
+  text-shadow: 0 0 18px var(--kira-character-glow);
+}
+.kira-app .kira-conversation-row.is-active,
+.kira-app #kira-side-conversations .kira-conversation-row.is-active {
+  border-color: var(--kira-accent-border-strong);
+  background: color-mix(in srgb, var(--kira-accent) 16%, #1a1038);
+}
+.kira-app .kira-character-tabs button.is-active {
+  color: var(--kira-text);
+  border-color: var(--kira-character-accent);
+  background: color-mix(in srgb, var(--kira-accent) 20%, transparent);
+  box-shadow: 0 0 12px var(--kira-character-glow);
+}
+.kira-app .kira-side-people [data-character="kira"] em .kira-icon { color: oklch(84% .12 292); }
+.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: oklch(64% .09 8); }
+.kira-app .kira-side-people [data-character="mika"] em .kira-icon { color: oklch(86% .1 350); }
+
+/* Chat, messages, composer and action controls. */
+.kira-app .kira-chat-card.glass-surface,
+.kira-app .kira-info-card.glass-surface {
+  border-color: var(--kira-accent-border);
+}
+.kira-app .kira-message__bubble {
+  border-color: color-mix(in srgb, var(--kira-accent) 24%, #2b1b57);
+}
+.kira-app .kira-message--user .kira-message__bubble {
+  border-color: var(--kira-accent-border-strong);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--kira-accent) 46%, #171034),
+    color-mix(in srgb, var(--kira-accent-strong) 38%, #100924)
+  );
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 6px 22px var(--kira-character-glow);
+}
+.kira-app .kira-message.is-streaming .kira-message__bubble {
+  border-color: color-mix(in srgb, var(--kira-secondary) 55%, transparent);
+}
+.kira-app .kira-composer {
+  border-color: var(--kira-accent-border-strong);
+  box-shadow: 0 0 22px var(--kira-character-glow);
+}
+.kira-app .kira-composer:focus-within {
+  border-color: var(--kira-character-accent-soft);
+  box-shadow: 0 0 30px var(--kira-character-glow);
+}
+.kira-app .kira-composer-tool {
+  border-color: var(--kira-accent-border);
+  background: color-mix(in srgb, var(--kira-accent) 14%, #1d1145);
+}
+.kira-app .kira-send-button,
+.kira-app .kira-hero-actions button:nth-child(2) {
+  color: #fff;
+  border-color: var(--kira-accent-border-strong);
+  background: linear-gradient(145deg, var(--kira-accent), var(--kira-accent-strong));
+  box-shadow: 0 0 16px var(--kira-character-glow);
+}
+.kira-app .kira-send-button.is-stop {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 55%, transparent);
+  background: linear-gradient(145deg, oklch(58% .2 350), oklch(42% .17 350));
+}
+.kira-app .kira-hero-actions button {
+  border-color: var(--kira-accent-border);
+}
+.kira-app .kira-hero-actions button:hover:not(:disabled) {
+  border-color: var(--kira-character-accent-soft);
+  box-shadow: 0 0 14px var(--kira-character-glow);
+}
+.kira-app .kira-chat-workspace button:focus-visible,
+.kira-app .kira-chat-workspace textarea:focus-visible,
+.kira-app .kira-chat-workspace input:focus-visible,
+.kira-app :focus-visible {
+  outline-color: var(--kira-character-accent-soft);
+}
+
+/* Other accent-bearing visualizations and cards. */
+.kira-app .kira-wave { stroke: var(--kira-character-accent-soft); }
+.kira-app .kira-wave-core {
+  filter: drop-shadow(0 0 3px var(--kira-character-accent-soft)) drop-shadow(0 0 8px var(--kira-character-accent));
+}
+.kira-app .kira-ring {
+  background: radial-gradient(#120a2c 58%, transparent 60%),
+    conic-gradient(var(--kira-accent) var(--p), color-mix(in srgb, var(--kira-accent) 16%, #2e1a5e) 0);
+}
+.kira-app .kira-bars i { background: var(--kira-accent); }
+.kira-app .kira-play { background: var(--kira-accent-strong); }
+.kira-app .kira-today,
+.kira-app .kira-ready {
+  border-color: var(--kira-accent-border);
+  background: color-mix(in srgb, var(--kira-accent) 12%, #150c2e);
+}
+.kira-app .kira-aiwu-card {
+  --accent: var(--kira-accent);
+}
+.kira-app .kira-aiwu-card.kira-accent-ren { --accent: var(--kira-character-accent); }
+.kira-app .kira-aiwu-card.kira-accent-mika { --accent: oklch(78% .16 350); }
+.kira-app .kira-emoji button,
+.kira-app .kira-neon-emoji {
+  filter: drop-shadow(0 0 3px var(--kira-character-accent-soft))
+    drop-shadow(0 0 8px var(--kira-character-glow));
+}
+
+/* Detached Companion is a separate document root; its own character attribute drives the same palette. */
+.kira-companion-window[data-kira-character] {
+  --kira-character-accent: var(--kira-accent);
+  --kira-character-accent-strong: var(--kira-accent-strong);
+  --kira-character-accent-soft: var(--kira-accent-soft);
+  --kira-character-glow: var(--kira-glow);
+}
+.kira-companion-window[data-kira-character] .kira-companion-card {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 58%, transparent);
+  background:
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--kira-character-accent) 26%, transparent), transparent 46%),
+    linear-gradient(155deg, rgba(29,21,49,.96), rgba(10,11,25,.95));
+  box-shadow: 0 12px 44px rgba(0,0,0,.42), 0 0 28px var(--kira-character-glow);
+}
+.kira-companion-window[data-kira-character] .kira-companion-header,
+.kira-companion-window[data-kira-character] .kira-companion-footer {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 28%, transparent);
+}
+.kira-companion-window[data-kira-character] .kira-companion-brand,
+.kira-companion-window[data-kira-character] .kira-companion-brand > svg {
+  color: var(--kira-character-accent-soft);
+  filter: drop-shadow(0 0 8px var(--kira-character-glow));
+}
+.kira-companion-window[data-kira-character] .kira-companion-window-actions button:hover {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 68%, transparent);
+  background: color-mix(in srgb, var(--kira-character-accent) 16%, transparent);
+}
+.kira-companion-window[data-kira-character] .kira-companion-content .avatar-slot {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 62%, transparent);
+  box-shadow: 0 0 25px var(--kira-character-glow);
+}
+.kira-companion-window[data-kira-character] .kira-companion-open {
+  border-color: color-mix(in srgb, var(--kira-character-accent) 58%, transparent);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--kira-character-accent) 34%, transparent),
+    color-mix(in srgb, var(--kira-secondary) 20%, transparent)
+  );
+}
+.kira-companion-window[data-kira-character] .kira-companion-open:hover {
+  border-color: var(--kira-character-accent);
+  box-shadow: 0 0 18px var(--kira-character-glow);
+}
+
+/* Native shell chrome and secondary actions are part of the same visual system. */
+.kira-app .kira-titlebar {
+  border-bottom-color: color-mix(in srgb, var(--kira-accent) 34%, transparent);
+  box-shadow: 0 4px 22px rgba(0,0,0,.22), 0 1px 14px var(--kira-character-glow);
+}
+.kira-app .kira-titlebar-brand { color: var(--kira-character-accent-soft); }
+.kira-app .kira-titlebar-brand span {
+  color: var(--kira-character-accent);
+  text-shadow: 0 0 14px var(--kira-character-glow);
+}
+.kira-app .kira-titlebar-actions button:hover:not(.is-close) {
+  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+}
+.kira-app .kira-titlebar-actions button:focus-visible {
+  outline-color: var(--kira-character-accent-soft);
+}
+.kira-app .kira-header-native-action {
+  border-color: var(--kira-accent-border);
+  color: var(--kira-character-accent-soft);
+  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+}
+.kira-app .kira-header-native-action:hover:not(:disabled) {
+  border-color: var(--kira-character-accent);
+  box-shadow: 0 0 12px var(--kira-character-glow);
+}
+.kira-app .kira-chat-companion-button {
+  border-color: var(--kira-accent-border);
+  color: var(--kira-character-accent-soft);
+  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+}
+.kira-app .kira-chat-companion-button:hover:not(:disabled) {
+  border-color: var(--kira-character-accent);
+  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+}
+.kira-app .kira-hero-card,
+.kira-app .kira-side-people,
+.kira-app .kira-side-card,
+.kira-app .kira-chat-stats article,
+.kira-app .kira-journal-item {
+  border-color: var(--kira-accent-border);
+}
+.kira-app .kira-game-audio-card,
+.kira-app .kira-activity-card,
+.kira-app .kira-profile-card,
+.kira-app .kira-info-card {
+  border-color: color-mix(in srgb, var(--kira-accent) 30%, transparent);
+}
+
+/* Ren's market/news sentiment is semantic, not the character's brand accent:
+   positive stories use deep chalkboard green; negative stories use wine burgundy. */
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] {
+  --kira-news-sentiment: oklch(43% .09 155);
+  border-color: color-mix(in srgb, var(--kira-news-sentiment) 72%, transparent);
+  border-inline-start: 3px solid var(--kira-news-sentiment);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 15%, transparent), transparent 62%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 22%, transparent),
+    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 10%, transparent);
+}
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] {
+  --kira-news-sentiment: oklch(40% .13 8);
+  border-color: color-mix(in srgb, var(--kira-news-sentiment) 76%, transparent);
+  border-inline-start: 3px solid var(--kira-news-sentiment);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 16%, transparent), transparent 62%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 24%, transparent),
+    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 11%, transparent);
+}
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] .kira-aiwu-article__meta > span,
+.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] .kira-aiwu-article__meta > span {
+  padding: .2rem .55rem;
+  border: 1px solid color-mix(in srgb, var(--kira-news-sentiment) 62%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--kira-news-sentiment) 72%, white);
+  background: color-mix(in srgb, var(--kira-news-sentiment) 20%, transparent);
+}
+
+
+/* AIWU structured editorial metadata; neutral by default and RTL-safe. */
+.kira-aiwu-article__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+}
+.kira-aiwu-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--kira-border, rgba(255,255,255,.14));
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.kira-aiwu-badge--importance-urgent,
+.kira-aiwu-badge--importance-high {
+  border-color: var(--kira-accent, currentColor);
+}
+.kira-aiwu-badge--confidence {
+  opacity: .88;
+}
+.kira-aiwu-badge--update-corrected,
+.kira-aiwu-badge--update-retracted {
+  border-color: var(--kira-accent, currentColor);
+  font-weight: 650;
+}
+.kira-aiwu-article__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin: 0.75rem 0;
+  padding-inline-start: 1.15rem;
+}
+.kira-aiwu-article__sources li {
+  padding-inline-start: 0.1rem;
+}
+.kira-aiwu-article__sources a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.kira-aiwu-article__sources time {
+  display: block;
+  opacity: .7;
+  font-size: .75rem;
+}
+
+.kira-aiwu-badge--update-conflicting {
+  border-style: dashed;
+  border-color: var(--kira-accent, currentColor);
+}
+
+.kira-aiwu-badge--sentiment-positive {
+  border-color: var(--kira-success, var(--kira-accent, currentColor));
+}
+.kira-aiwu-badge--sentiment-negative {
+  border-color: var(--kira-danger, var(--kira-accent, currentColor));
+}

@@ -74,7 +74,7 @@ pub fn default_mika() -> CharacterProfile {
 }
 
 pub fn requested_active_character(data_dir: &Path) -> Option<String> {
-    let raw = std::fs::read(data_dir.join("settings.json")).ok()?;
+    let raw = crate::settings::read_settings_file_bounded(&data_dir.join("settings.json")).ok()?;
     let settings: Value = serde_json::from_slice(&raw).ok()?;
     settings.get("active_character_id")
         .and_then(Value::as_str)
@@ -84,7 +84,7 @@ pub fn requested_active_character(data_dir: &Path) -> Option<String> {
 }
 
 pub fn deleted_character_ids(data_dir: &Path) -> HashSet<String> {
-    let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
+    let Ok(raw) = crate::settings::read_settings_file_bounded(&data_dir.join("settings.json")) else {
         return HashSet::new();
     };
     let Ok(settings) = serde_json::from_slice::<Value>(&raw) else {
@@ -205,7 +205,7 @@ fn legacy_profile_seeds_internal(
     existing_ids: Option<&HashSet<String>>,
     seed_profiles: &mut Vec<CharacterProfile>,
 ) {
-    let Ok(raw) = std::fs::read(data_dir.join("settings.json")) else {
+    let Ok(raw) = crate::settings::read_settings_file_bounded(&data_dir.join("settings.json")) else {
         return;
     };
     let Ok(settings) = serde_json::from_slice::<Value>(&raw) else {

@@ -16,6 +16,11 @@ import {
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
 import { mergeSupplementalMessages } from "./message-threading.js";
+import { createLocalIdGenerator } from "./local-id.js";
+import { parseStoredTimestamp } from "./timestamps.js";
+import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
+import { refreshCharacterNews } from "./news-refresh.js";
+import { createMessageLoadGuard } from "./message-load-guard.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -150,7 +155,7 @@ function normalizeMessage(item, index) {
 
 function formatTime(value, locale) {
   if (!value) return "";
-  const date = new Date(value);
+  const date = parseStoredTimestamp(value);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", {
     hour: "2-digit", minute: "2-digit"
@@ -505,10 +510,24 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const activityWasActiveRef = useRef(false);
   const activeSessionRef = useRef("");
   const activeConversationRef = useRef("");
+  const messageLoadGuardRef = useRef(createMessageLoadGuard());
   const requestIdRef = useRef("");
+  const nextLocalIdRef = useRef(null);
+  if (nextLocalIdRef.current === null) nextLocalIdRef.current = createLocalIdGenerator();
+  const nextLocalId = (prefix) => nextLocalIdRef.current(prefix);
 
   const call = useCallback((command, payload = {}, characterId) =>
     callCore(command, payload, characterId), []);
+
+  const [desktopKill, setDesktopKill] = useState(false);
+  const toggleDesktopKill = async () => {
+    try {
+      const res = await call("desktop.kill", { engaged: !desktopKill }, "kira");
+      setDesktopKill(res?.engaged === true);
+    } catch {
+      setStatusMessage(fa ? "تغییر وضعیت توقف اضطراری انجام نشد." : "Could not change the desktop kill switch.");
+    }
+  };
 
   const callShell = useCallback(async (method, ...args) => {
     const nativeMethod = window.kiraShell?.[method];
@@ -543,6 +562,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [callShell, fa]);
 
   const loadMessages = useCallback(async (characterId, conversationId) => {
+    const token = messageLoadGuardRef.current.beginLoad(characterId || "", conversationId || "");
     if (!characterId || !conversationId) {
       setMessages([]);
       setHasMoreMessages(false);
@@ -552,6 +572,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     const result = await call("chat.get_messages", {
       character_id: characterId, conversation_id: conversationId, limit: CHAT_MESSAGE_PAGE_SIZE
     }, characterId);
+    if (!messageLoadGuardRef.current.isCurrent(token)) return;
     const loaded = listOf(result).map(normalizeMessage);
     setMessages(loaded);
     setHasMoreMessages(loaded.length === CHAT_MESSAGE_PAGE_SIZE);
@@ -566,6 +587,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       return;
     }
     setLoadingOlderMessages(true);
+    const token = messageLoadGuardRef.current.beginOlder();
     try {
       const result = await call("chat.get_messages", {
         character_id: activeCharacterRef.current,
@@ -573,13 +595,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         limit: CHAT_MESSAGE_PAGE_SIZE,
         before_id: beforeId
       }, activeCharacterRef.current);
+      if (!messageLoadGuardRef.current.isCurrent(token)) return;
       const older = listOf(result).map(normalizeMessage);
       setMessages(current => [...older, ...current]);
       setHasMoreMessages(older.length === CHAT_MESSAGE_PAGE_SIZE);
     } catch (cause) {
+      if (!messageLoadGuardRef.current.isCurrent(token)) return;
       setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری پیام‌های قدیمی‌تر ناموفق بود." : "Could not load older messages."));
     } finally {
-      setLoadingOlderMessages(false);
+      if (messageLoadGuardRef.current.isCurrent(token)) setLoadingOlderMessages(false);
     }
   }, [call, hasMoreMessages, loadingOlderMessages, messages]);
 
@@ -1064,7 +1088,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const b64 = kind === "image" ? await readFileAsBase64(file) : "";
         const text = kind === "file" ? await readFileAsText(file) : "";
         const attachment = {
-          id: "attachment-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+          id: nextLocalId("attachment"),
           name: file.name,
           kind,
           b64,
@@ -1131,7 +1155,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
       }
       setAttachments(current => [...current, {
-        id: "capture-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+        id: nextLocalId("capture"),
         name: String(captured.name || "screen-capture.png"),
         kind: "image",
         b64,
@@ -1429,13 +1453,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     if (!activeCharacterRef.current || newsBusy) return;
     setNewsBusy(true);
     setError("");
+    const characterId = activeCharacterRef.current;
     try {
-      const refreshed = await call("news.refresh", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
-      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "هسته درخواست به‌روزرسانی AIWU را نپذیرفت." : "Core rejected the AIWU refresh request.");
-      const result = await call("news.list", { character_id: activeCharacterRef.current, limit: 100 }, activeCharacterRef.current);
-      setNews(listOf(result));
+      const outcome = await refreshCharacterNews({ call, characterId, getActiveCharacter: () => activeCharacterRef.current });
+      if (!outcome.applied) return;
+      if (outcome.rejected) throw new Error(fa ? "هسته درخواست به‌روزرسانی AIWU را نپذیرفت." : "Core rejected the AIWU refresh request.");
+      setNews(listOf(outcome.news));
       setStatusMessage(text.journalRefreshed);
     } catch (cause) {
+      if (activeCharacterRef.current !== characterId) return;
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setNewsBusy(false);
@@ -1513,7 +1539,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: id,
         title
       }, activeCharacterRef.current);
-      if (updated !== true) throw new Error(fa ? "هسته تغییر نام را تأیید نکرد." : "Core did not confirm the title update.");
+      if (!isConversationUpdateAck(updated, id)) throw new Error(fa ? "هسته تغییر نام را تأیید نکرد." : "Core did not confirm the title update.");
       setConversations(current => current.map(item =>
         conversationIdOf(item) === id ? { ...item, title } : item
       ));
@@ -1534,7 +1560,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: id,
         pinned: !pinned
       }, activeCharacterRef.current);
-      if (updated !== true) throw new Error(fa ? "هسته وضعیت سنجاق را تأیید نکرد." : "Core did not confirm the pin update.");
+      if (!isConversationUpdateAck(updated, id)) throw new Error(fa ? "هسته وضعیت سنجاق را تأیید نکرد." : "Core did not confirm the pin update.");
       setConversations(current => current.map(row => conversationIdOf(row) === id
         ? { ...row, metadata: { ...(row.metadata || {}), _ui_pinned: !pinned } }
         : row
@@ -1553,22 +1579,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         character_id: activeCharacterRef.current,
         conversation_id: id
       }, activeCharacterRef.current);
-      if (exported === false || !Array.isArray(exported?.messages)) {
+      const parsed = transcriptFromExport(exported);
+      if (!parsed) {
         throw new Error(fa ? "خروجی گفتگو از هسته دریافت نشد." : "Core did not return a conversation transcript.");
       }
-      const conversation = selectedConversation(id);
-      const title = String(exported.title || conversation?.title || (fa ? "گفتگو" : "Conversation")).trim();
-      const lines = ["# " + title];
-      for (const message of exported.messages) {
-        const role = String(message?.role || "").toLowerCase();
-        if (role !== "user" && role !== "assistant") continue;
-        const body = String(message?.content || "").trim();
-        if (!body) continue;
-        const speaker = role === "user" ? (fa ? "شما" : "You") : (fa ? "دستیار" : "Assistant");
-        lines.push(speaker + ":\n" + body);
-      }
-      await copyToClipboard(lines.join("\n\n"));
-      setStatusMessage(text.conversationCopied);
+      await copyToClipboard(parsed.transcript);
+      setStatusMessage(parsed.truncated
+        ? (fa ? "متن گفتگو کپی شد؛ بخشی از آن به‌دلیل حجم کوتاه شده است." : "Conversation transcript copied; it was truncated because of its size.")
+        : text.conversationCopied);
       closeConversationMenu();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : text.shareFailed);
@@ -1813,6 +1831,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
                 }
               }} />
             <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}><Icon name="smile" /></button>
+            <button className={`kira-composer-tool${desktopKill ? " is-stop" : ""}`} type="button" onClick={toggleDesktopKill} aria-pressed={desktopKill} title={desktopKill ? (fa ? "کنترل دسکتاپ متوقف است (Ctrl+Alt+Pause)" : "Desktop control stopped (Ctrl+Alt+Pause)") : (fa ? "توقف اضطراری کنترل دسکتاپ (Ctrl+Alt+Pause)" : "Emergency stop for desktop control (Ctrl+Alt+Pause)")} aria-label={fa ? "توقف اضطراری کنترل دسکتاپ" : "Desktop control kill switch"}><Icon name="stop" /></button>
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>

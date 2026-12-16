@@ -85,7 +85,7 @@ pub struct LocalVoiceRuntime{
  device:Option<AudioDeviceRuntime>,asr:Option<SherpaAsrEngine>,scheduler:Option<TtsScheduler>,vad:VadSegmenter,
  input_resampler:LinearResampler,mono_input_spec:AudioSpec,vad_spec:AudioSpec,capture_tail:VecDeque<f32>,
  tail_epoch:Option<u64>,tail_next_sample_index:u64,next_vad_sequence:u64,current_turn_epoch:u64,
- active_asr_epoch:Option<u64>,barge_in_enabled:bool,mic_gain:f32,input_level:f32,muted:bool,
+ active_asr_epoch:Option<u64>,pending_asr_finish:Option<u64>,barge_in_enabled:bool,mic_gain:f32,input_level:f32,muted:bool,
  next_request_id:u64,pending_frames:VecDeque<PendingFrame>,submitted_frames:VecDeque<SubmittedFrame>,
  requests:HashMap<u64,RequestState>,
 }
@@ -248,6 +248,7 @@ impl LocalVoiceRuntime{
    next_vad_sequence: 1,
    current_turn_epoch: config.initial_turn_epoch,
    active_asr_epoch: None,
+   pending_asr_finish: None,
    barge_in_enabled: config.barge_in_enabled,
    mic_gain: if config.mic_gain.is_finite() { config.mic_gain.clamp(0.5, 3.0) } else { 1.0 },
    input_level: 0.0,
@@ -534,7 +535,11 @@ impl LocalVoiceRuntime{
         let asr = self.asr.as_mut()
             .ok_or(AudioError::InvalidState("Local ASR runtime is closed"))?;
         asr.submit(frame)?;
-        asr.finish_turn(epoch)?;
+        // BUG-058: a full ASR queue defers the finish (samples stay buffered in the engine) and
+        // poll_capture retries it; the utterance is neither dropped nor merged into the next one.
+        if !finish_or_defer(&mut self.pending_asr_finish, epoch, || asr.finish_turn(epoch))? {
+            return Ok(());
+        }
         self.active_asr_epoch = None;
         let mut event = LocalVoiceEvent::new("asr_submitted", epoch);
         event.message = Some(format!("{} samples", samples.len()));
@@ -543,6 +548,22 @@ impl LocalVoiceRuntime{
     }
 
     fn poll_capture(&mut self, events: &mut Vec<LocalVoiceEvent>) -> AudioResult<()> {
+        if let Some(epoch) = self.pending_asr_finish {
+            let active = self.active_asr_epoch;
+            let asr = self.asr.as_mut();
+            let accepted = retry_pending_finish(&mut self.pending_asr_finish, active, || match asr {
+                Some(asr) => asr.finish_turn(epoch),
+                None => Err(AudioError::InvalidState("Local ASR runtime is closed")),
+            })?;
+            if accepted {
+                self.active_asr_epoch = None;
+                events.push(LocalVoiceEvent::new("asr_submitted", epoch));
+            }
+            if self.pending_asr_finish.is_some() {
+                // Backpressure: leave capture frames queued until the ASR accepts the utterance.
+                return Ok(());
+            }
+        }
         let mut processed = 0usize;
         while processed < MAX_CAPTURE_FRAMES_PER_POLL {
             let frame = match self.device.as_mut() {
@@ -813,6 +834,79 @@ impl LocalVoiceRuntime{
     }
 }
 impl Drop for LocalVoiceRuntime{fn drop(&mut self){self.shutdown();}}
+/// Ok(true): ASR accepted the finish. Ok(false): queue full, finish deferred for `epoch`.
+fn finish_or_defer(
+    pending: &mut Option<u64>,
+    epoch: u64,
+    finish: impl FnOnce() -> AudioResult<()>,
+) -> AudioResult<bool> {
+    match finish() {
+        Ok(()) => {
+            *pending = None;
+            Ok(true)
+        }
+        Err(AudioError::QueueFull) => {
+            *pending = Some(epoch);
+            Ok(false)
+        }
+        Err(error) => {
+            *pending = None;
+            Err(error)
+        }
+    }
+}
+
+/// Retries a deferred finish. A pending finish whose epoch is no longer the active ASR epoch
+/// (cancel, barge-in, reset) is discarded so nothing leaks into a newer epoch.
+fn retry_pending_finish(
+    pending: &mut Option<u64>,
+    active: Option<u64>,
+    finish: impl FnOnce() -> AudioResult<()>,
+) -> AudioResult<bool> {
+    let Some(epoch) = *pending else { return Ok(false); };
+    if active != Some(epoch) {
+        *pending = None;
+        return Ok(false);
+    }
+    finish_or_defer(pending, epoch, finish)
+}
+
+#[cfg(test)]
+mod pending_finish_tests {
+    use super::*;
+
+    #[test]
+    fn queue_full_defers_then_retry_delivers_exactly_once() {
+        let mut pending = None;
+        assert!(!finish_or_defer(&mut pending, 7, || Err(AudioError::QueueFull)).unwrap());
+        assert_eq!(pending, Some(7));
+        let mut calls = 0;
+        assert!(!retry_pending_finish(&mut pending, Some(7), || { calls += 1; Err(AudioError::QueueFull) }).unwrap());
+        assert_eq!(pending, Some(7));
+        assert!(retry_pending_finish(&mut pending, Some(7), || { calls += 1; Ok(()) }).unwrap());
+        assert_eq!((pending, calls), (None, 2));
+        assert!(!retry_pending_finish(&mut pending, Some(7), || panic!("no pending finish")).unwrap());
+    }
+
+    #[test]
+    fn epoch_change_discards_the_pending_finish() {
+        let mut pending = Some(7);
+        assert!(!retry_pending_finish(&mut pending, Some(8), || panic!("must not finish a stale epoch")).unwrap());
+        assert_eq!(pending, None);
+        let mut pending = Some(7);
+        assert!(!retry_pending_finish(&mut pending, None, || panic!("cancelled")).unwrap());
+        assert_eq!(pending, None);
+    }
+
+    #[test]
+    fn real_errors_are_propagated_and_clear_the_pending_state() {
+        let mut pending = Some(3);
+        let err = finish_or_defer(&mut pending, 3, || Err(AudioError::EngineFailure("x".into())));
+        assert!(err.is_err());
+        assert_eq!(pending, None);
+    }
+}
+
 #[cfg(test)]
 mod tests{
  use super::*;

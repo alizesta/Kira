@@ -2,10 +2,12 @@
  * Merge transient UI messages into the transcript without detaching turn-scoped
  * tool output from the user/assistant exchange that produced it.
  */
+import { parseStoredTimestamp } from "./timestamps.js";
+
 function timestampOf(item) {
   const value = item?.createdAt ?? item?.created_at ?? item?.timestamp;
   if (!value) return null;
-  const timestamp = new Date(value).getTime();
+  const timestamp = parseStoredTimestamp(value).getTime();
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 

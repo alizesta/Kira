@@ -1,4 +1,5 @@
 import type { SettingsClient, SettingSpec, SettingsWriteResult } from "./index";
+import { normalizeSettingsSnapshot } from "./settings-snapshot.js";
 
 export type SettingsBridgeCommand =
   | "settings.catalog"
@@ -66,22 +67,16 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
     payload: Record<string, unknown> = {},
     characterId?: string
   ): Promise<T> => unwrap<T>(await invoke(command, payload, characterId));
+  const getSnapshot = async (keys: string[], characterId?: string) => {
+    const response = await call<unknown>("settings.get", { keys }, characterId);
+    return normalizeSettingsSnapshot(response);
+  };
 
   return {
     catalog: async () => listResult<SettingSpec>(await call<unknown>("settings.catalog"), "catalog"),
     search: async (query, limit = 50) => listResult<SettingSpec>(await call<unknown>("settings.search", { query, limit }), "results"),
-    get: async (keys, characterId) => {
-      const snapshot = await call<unknown>("settings.get", { keys }, characterId);
-      if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
-        const values = (snapshot as Record<string, unknown>).values;
-        if (values && typeof values === "object" && !Array.isArray(values)) {
-          return values as Record<string, unknown>;
-        }
-      }
-      return snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
-        ? snapshot as Record<string, unknown>
-        : {};
-    },
+    get: async (keys, characterId) => (await getSnapshot(keys, characterId)).values,
+    getSnapshot,
     set: (key, value, characterId) => call<SettingsWriteResult>(
       "settings.set", { key, value }, characterId
     ),

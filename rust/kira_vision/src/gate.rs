@@ -5,6 +5,8 @@ use std::time::Duration;
 pub struct VisionPolicy {
     pub name: &'static str,
     pub interval: Duration,
+    /// Maximum time an unchanged view may remain unrefreshed for the consumer.
+    pub heartbeat: Duration,
     pub change_threshold: f64,
     pub max_width: u32,
     pub max_height: u32,
@@ -12,18 +14,19 @@ pub struct VisionPolicy {
 }
 
 pub fn policy_for(name: &str) -> VisionPolicy {
-    let p = |name, secs: f64, th, w, h, q| VisionPolicy {
+    let p = |name, secs: f64, heartbeat_secs: f64, th, w, h, q| VisionPolicy {
         name,
         interval: Duration::from_secs_f64(secs),
+        heartbeat: Duration::from_secs_f64(heartbeat_secs),
         change_threshold: th,
         max_width: w,
         max_height: h,
         jpeg_quality: q,
     };
     match name.trim().to_lowercase().as_str() {
-        "smart" => p("smart", 1.0, 0.035, 768, 432, 78),
-        "fast" => p("fast", 0.5, 0.025, 960, 540, 80),
-        _ => p("economic", 5.0, 0.045, 768, 432, 75),
+        "smart" => p("smart", 1.0, 3.0, 0.035, 768, 432, 78),
+        "fast" => p("fast", 0.5, 1.0, 0.025, 960, 540, 80),
+        _ => p("economic", 5.0, 10.0, 0.045, 768, 432, 75),
     }
 }
 
@@ -37,6 +40,7 @@ fn signature(bytes: &[u8]) -> u64 {
 pub struct FrameGate {
     policy: VisionPolicy,
     last_at: Option<Duration>,
+    last_kept_at: Option<Duration>,
     last_sig: Option<u64>,
     last_sample: Vec<u8>,
     pub captured: u64,
@@ -49,6 +53,7 @@ impl FrameGate {
         Self {
             policy,
             last_at: None,
+            last_kept_at: None,
             last_sig: None,
             last_sample: Vec::new(),
             captured: 0,
@@ -60,6 +65,7 @@ impl FrameGate {
     pub fn set_policy(&mut self, policy: VisionPolicy) {
         self.policy = policy;
         self.last_at = None;
+        self.last_kept_at = None;
         self.last_sig = None;
         self.last_sample.clear();
     }
@@ -77,6 +83,7 @@ impl FrameGate {
         {
             return false;
         }
+        self.last_at = Some(now);
         let unchanged = if !force && !sample.is_empty() && sample.len() == self.last_sample.len() {
             let delta: u64 = sample
                 .iter()
@@ -87,12 +94,13 @@ impl FrameGate {
         } else {
             !force && self.last_sig == Some(sig)
         };
-        if unchanged {
+        let heartbeat_due = self.last_kept_at
+            .is_none_or(|last| now.saturating_sub(last) >= self.policy.heartbeat);
+        if unchanged && !force && !heartbeat_due {
             self.skipped_unchanged += 1;
-            self.last_at = Some(now);
             return false;
         }
-        self.last_at = Some(now);
+        self.last_kept_at = Some(now);
         self.last_sig = Some(sig);
         if !sample.is_empty() {
             self.last_sample = sample.to_vec();

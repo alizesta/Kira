@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRequestGuard } from "./request-guard.js";
 import { call } from "../bridge/call.js";
 import { createNewsClient } from "../news/news-client.js";
 import { Icon } from "../components/Icon.jsx";
 import { GlassButton, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
 import { useI18n } from "@kira/i18n";
+import { getNewsHealth, getNewsMetadata, getNewsSentiment } from "../news/news-presentation.js";
 
 const newsClient = createNewsClient(call);
 
@@ -30,8 +32,10 @@ function refreshErrorsOf(value) {
 
 function safeExternalUrl(value) {
   try {
-    const url = new URL(String(value || ""));
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+    const raw = String(value || "");
+    if (raw.length > 2048) return "";
+    const url = new URL(raw);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : "";
   } catch {
     return "";
   }
@@ -49,6 +53,7 @@ export default function AIWUPage() {
   const fa = locale === "fa";
   const [characters, setCharacters] = useState([]);
   const [characterId, setCharacterId] = useState("kira");
+  const feedGuard = useRef(createRequestGuard());
   const [posts, setPosts] = useState([]);
   const [newsOffset, setNewsOffset] = useState(0);
   const [hasMorePosts, setHasMorePosts] = useState(false);
@@ -63,6 +68,7 @@ export default function AIWUPage() {
   const [readingId, setReadingId] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [feedHealth, setFeedHealth] = useState(null);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -105,16 +111,20 @@ export default function AIWUPage() {
   useEffect(() => {
     if (!characterId) return;
     let active = true;
+    const token = feedGuard.current.begin(characterId);
     setLoading(true);
+    setLoadingMorePosts(false);
     setError("");
     setPosts([]);
+    setFeedHealth(null);
     setNewsOffset(0);
     setHasMorePosts(false);
     newsClient.list(characterId, 50, 0)
       .then(result => {
-        if (!active) return;
+        if (!active || !feedGuard.current.isCurrent(token)) return;
         const page = asRecord(result);
         const items = listOf(page, "posts");
+        setFeedHealth(getNewsHealth(page));
         setPosts(items);
         setNewsOffset(Number(page.next_offset) || items.length);
         setHasMorePosts(page.has_more === true);
@@ -134,9 +144,12 @@ export default function AIWUPage() {
     if (!characterId || loading) return;
     setLoading(true);
     setError("");
+    const token = feedGuard.current.begin(characterId);
     try {
       const result = asRecord(await newsClient.list(characterId, 50, 0));
+      if (!feedGuard.current.isCurrent(token)) return;
       const items = listOf(result, "posts");
+      setFeedHealth(getNewsHealth(result));
       setPosts(items);
       setNewsOffset(Number(result.next_offset) || items.length);
       setHasMorePosts(result.has_more === true);
@@ -157,13 +170,16 @@ export default function AIWUPage() {
     if (!characterId || loadingMorePosts || !hasMorePosts) return;
     setLoadingMorePosts(true);
     setError("");
+    const token = feedGuard.current.current();
     try {
       const result = asRecord(await newsClient.list(characterId, 50, newsOffset));
+      if (!feedGuard.current.isCurrent(token)) return;
       const items = listOf(result, "posts");
       setPosts(current => [...current, ...items]);
       setNewsOffset(Number(result.next_offset) || (newsOffset + items.length));
       setHasMorePosts(result.has_more === true);
     } catch (cause) {
+      if (!feedGuard.current.isCurrent(token)) return;
       setError(cause instanceof Error ? cause.message : (fa ? "خبرهای قدیمی‌تر بارگذاری نشدند." : "Older news could not be loaded."));
     } finally {
       setLoadingMorePosts(false);
@@ -231,6 +247,20 @@ export default function AIWUPage() {
   };
 
   const characterOptions = characters.map(character => ({ value: character.id, label: character.name }));
+  const healthLabels = {
+    healthy: fa ? "منابع سالم" : "Sources healthy",
+    degraded: fa ? "فید دچار اختلال است" : "Feed degraded",
+    stale: fa ? "داده‌های خبر قدیمی هستند" : "News data is stale",
+    empty: fa ? "منابع سالم اما خالی هستند" : "Sources are healthy but empty",
+    unknown: fa ? "وضعیت منابع نامشخص است" : "Source health unknown"
+  };
+  const sourceStatusLabels = {
+    success: fa ? "موفق" : "Success",
+    empty: fa ? "خالی" : "Empty",
+    parse_error: fa ? "خطای تجزیه" : "Parse error",
+    fetch_error: fa ? "خطای دریافت" : "Fetch error",
+    cancelled: fa ? "لغوشده" : "Cancelled"
+  };
   return <section className="kira-aiwu-page" dir={fa ? "rtl" : "ltr"} aria-labelledby="kira-aiwu-title">
     <header className="kira-aiwu-header">
       <div>
@@ -239,11 +269,11 @@ export default function AIWUPage() {
         <p>{fa ? "فید ذخیره‌شده و مستقل هر شخصیت؛ بدون محتوای ساختگی یا مکان‌یابی خودکار." : "A separate saved feed for each character, with no fabricated content or automatic geolocation."}</p>
       </div>
       <div className="kira-aiwu-toolbar">
-        <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || !characterOptions.length} onChange={setCharacterId} />
-        <GlassButton tone="accent" disabled={loading || refreshing || !characterId} onClick={() => void refreshFeed()}>
+        <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={characterOptions} disabled={loading || loadingMorePosts || !characterOptions.length} onChange={setCharacterId} />
+        <GlassButton tone="accent" disabled={loading || loadingMorePosts || refreshing || !characterId} onClick={() => void refreshFeed()}>
           <Icon name="refresh" size={16} /> {refreshing ? (fa ? "در حال شروع…" : "Starting…") : (fa ? "به‌روزرسانی خبرها" : "Refresh news")}
         </GlassButton>
-        <GlassButton tone="neutral" disabled={loading || refreshing || !characterId} onClick={() => void reloadSavedFeed()}>
+        <GlassButton tone="neutral" disabled={loading || loadingMorePosts || refreshing || !characterId} onClick={() => void reloadSavedFeed()}>
           <Icon name="refresh" size={16} /> {fa ? "بازخوانی ذخیره‌ها" : "Reload saved feed"}
         </GlassButton>
       </div>
@@ -251,6 +281,27 @@ export default function AIWUPage() {
 
     {error && <div className="kira-home-error" role="alert">{error}</div>}
     {status && <div className="kira-home-status" role="status">{status}</div>}
+    {feedHealth && feedHealth.sourceCount > 0 && <div className={`kira-home-status kira-aiwu-health kira-aiwu-health--${feedHealth.status}`} role="status">
+      <strong>{healthLabels[feedHealth.status] || healthLabels.unknown}</strong>
+      <span>
+        {fa
+          ? `${feedHealth.sourceCount} منبع · ${feedHealth.healthySources} سالم · ${feedHealth.emptySources} خالی · ${feedHealth.failedSources} خطادار · ${feedHealth.staleSources} قدیمی`
+          : `${feedHealth.sourceCount} sources · ${feedHealth.healthySources} healthy · ${feedHealth.emptySources} empty · ${feedHealth.failedSources} failed · ${feedHealth.staleSources} stale`}
+      </span>
+      <details>
+        <summary>{fa ? "جزئیات منابع" : "Source details"}</summary>
+        <ul>
+          {feedHealth.sources.map((source, index) => <li key={source.sourceKey || `${source.label}-${index}`}>
+            <strong>{source.label}</strong>
+            <span>{sourceStatusLabels[source.status] || sourceStatusLabels.fetch_error}</span>
+            {source.lastAttemptAt > 0 && <small>{(fa ? "آخرین تلاش: " : "Last attempt: ") + formatDate(source.lastAttemptAt, locale)}</small>}
+            {source.lastSuccessAt > 0 && <small>{(fa ? "آخرین موفقیت: " : "Last success: ") + formatDate(source.lastSuccessAt, locale)}</small>}
+            <small>{fa ? `${source.itemCount} آیتم · ${source.durationMs}ms` : `${source.itemCount} items · ${source.durationMs}ms`}</small>
+            {source.errorCode && <code>{source.errorCode}</code>}
+          </li>)}
+        </ul>
+      </details>
+    </div>}
     {loading && <p className="kira-home-loading" role="status">{fa ? "در حال دریافت خبرهای ذخیره‌شده…" : "Loading saved articles…"}</p>}
 
     {characterId === "mika" && <GlassPanel className="kira-aiwu-region">
@@ -277,15 +328,44 @@ export default function AIWUPage() {
         const url = safeExternalUrl(post.url);
         const title = String(post.title || (fa ? "بدون عنوان" : "Untitled"));
         const summary = String(post.summary || "");
+        const metadata = getNewsMetadata(post);
         const id = String(post.id || post.url || title + "-" + index);
-        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article">
+        return <GlassPanel key={id} tier="flat" className="kira-aiwu-article" data-news-sentiment={characterId === "ren" ? getNewsSentiment(post) : undefined}>
           <div className="kira-aiwu-article__meta">
             <span>{String(post.category || (fa ? "خبر" : "News"))}</span>
-            {post.published_at && <time>{formatDate(post.published_at, locale)}</time>}
+            {(metadata.publishedAt ?? post.published_at) && <time>{formatDate(metadata.publishedAt ?? post.published_at, locale)}</time>}
+            {metadata.updatedAt && <small>{(fa ? "به‌روزرسانی: " : "Updated: ") + formatDate(metadata.updatedAt, locale)}</small>}
             {post.expires_at && <small>{(fa ? "انقضا: " : "Expires: ") + formatDate(post.expires_at, locale)}</small>}
+            {metadata.importance && <span className={`kira-aiwu-badge kira-aiwu-badge--importance-${metadata.importance}`}>{({
+              urgent: fa ? "فوری" : "Urgent", high: fa ? "مهم" : "High importance",
+              normal: fa ? "عادی" : "Normal", low: fa ? "کم‌اهمیت" : "Low"
+            })[metadata.importance]}</span>}
+            {metadata.confidence && <span className="kira-aiwu-badge kira-aiwu-badge--confidence">{({
+              confirmed: fa ? "تأییدشده" : "Confirmed", reported: fa ? "گزارش‌شده" : "Reported",
+              unverified: fa ? "تأییدنشده" : "Unverified"
+            })[metadata.confidence]}</span>}
+            {metadata.sentiment && <span className={`kira-aiwu-badge kira-aiwu-badge--sentiment kira-aiwu-badge--sentiment-${metadata.sentiment}`}>{({
+              positive: fa ? "حس مثبت" : "Positive",
+              negative: fa ? "حس منفی" : "Negative",
+              neutral: fa ? "خنثی" : "Neutral"
+            })[metadata.sentiment]}</span>}
+            {metadata.updateState && metadata.updateState !== "new" && <span className={`kira-aiwu-badge kira-aiwu-badge--update kira-aiwu-badge--update-${metadata.updateState}`}>{({
+              duplicate: fa ? "تکراری" : "Duplicate", updated: fa ? "به‌روزرسانی‌شده" : "Updated",
+              corrected: fa ? "اصلاح‌شده" : "Corrected", retracted: fa ? "پس‌گرفته‌شده" : "Retracted",
+              conflicting: fa ? "گزارش‌های متناقض" : "Conflicting reports"
+            })[metadata.updateState]}</span>}
+            {metadata.corroborationCount !== null && <small>{fa ? `${metadata.corroborationCount} ناشر مستقل` : `${metadata.corroborationCount} independent publishers`}</small>}
           </div>
           <h2>{title}</h2>
           {summary && <p>{summary}</p>}
+          {metadata.sources.length > 0 && <ul className="kira-aiwu-article__sources" aria-label={fa ? "منابع خبر" : "News sources"}>
+            {metadata.sources.map((source, sourceIndex) => <li key={source.url || `${source.label}-${sourceIndex}`}>
+              {source.url
+                ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.label || (fa ? "مشاهده منبع" : "Open source")}</a>
+                : <span>{source.label}</span>}
+              {source.publishedAt && <time>{formatDate(source.publishedAt, locale)}</time>}
+            </li>)}
+          </ul>}
           <div className="kira-aiwu-article__footer">
             <small>{[post.source, post.region].filter(Boolean).map(String).join(" · ")}</small>
             <div>
