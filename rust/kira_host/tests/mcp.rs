@@ -179,13 +179,13 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
         approvals_for_callback.fetch_add(1, Ordering::SeqCst);
         true
     });
-    let context = || ToolContext {
-        character: "kira".into(),
-        session: "session-1".into(),
-        run_id: "chat-request-1".into(),
-        user_text: "Please use the configured MCP tool".into(),
-        cancel: Arc::new(AtomicBool::new(false)),
-    };
+    let context = || ToolContext::new(
+        "kira".into(),
+        "session-1".into(),
+        "chat-request-1".into(),
+        "Please use the configured MCP tool".into(),
+        Arc::new(AtomicBool::new(false)),
+    );
     let mut port = None;
     for _ in 0..100 {
         port = factory.open(context(), Arc::clone(&approve));

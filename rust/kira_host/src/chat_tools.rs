@@ -668,7 +668,7 @@ impl DiagnosticsFileAccess {
         let redacted = kira_capability::broker::redact(&decoded);
         let sanitized: String = redacted.chars()
             .map(|character| {
-                if character.is_control() && !matches!(character, '\\n' | '\\r' | '\\t') {
+                if character.is_control() && !matches!(character, '\n' | '\r' | '\t') {
                     ' '
                 } else {
                     character
@@ -1237,7 +1237,7 @@ mod runtime_diagnostics_tool_tests {
 
         let mut file = tempfile::tempfile().expect("startup diagnostics file");
         use std::io::Write;
-        file.write_all(b"startup failure at 2026-12-15T08:57:51Z\\nerror: host failed\\napi_key: super-secret-value\\n")
+        file.write_all(b"startup failure at 2026-12-15T08:57:51Z\nerror: host failed\napi_key: super-secret-value\n")
             .expect("write startup fixture");
         file.seek(SeekFrom::Start(0)).expect("rewind startup fixture");
 
@@ -1256,11 +1256,22 @@ mod runtime_diagnostics_tool_tests {
         let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
         let sources = batch["observations"].as_array().expect("observation array");
 
+        eprintln!("DEBUG batch: {}", serde_json::to_string_pretty(&batch).unwrap());
+        eprintln!("DEBUG sources[0]: {}", serde_json::to_string_pretty(&sources[0]).unwrap());
+        eprintln!("DEBUG payload type: {:?}", sources[0]["payload"].is_string());
+        eprintln!("DEBUG payload value: {:?}", sources[0]["payload"]);
+
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0]["source"], "startup_error");
         assert_eq!(sources[0]["status"], "available");
-        let content = sources[0]["payload"]["content"].as_str()
-            .expect("startup error content");
+        let content = match &sources[0]["payload"] {
+            Value::String(s) => {
+                let parsed: Value = serde_json::from_str(s).expect("payload string is valid JSON");
+                parsed["content"].as_str().expect("content in parsed payload").to_owned()
+            }
+            Value::Object(_) => sources[0]["payload"]["content"].as_str().expect("content in object payload").to_owned(),
+            other => panic!("unexpected payload type: {:?}", other),
+        };
         assert!(content.contains("host failed"));
         assert!(!content.contains("super-secret-value"));
         assert!(content.contains("[REDACTED]"));

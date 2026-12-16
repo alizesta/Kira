@@ -208,6 +208,7 @@ impl CaptureAdapter for WindowsCaptureAdapter {
         #[cfg(windows)]
         {
             capture_approved_foreground_window(profile, monitor_id, allowlist, blocklist)
+                .map(CaptureFrame::into_result)
         }
         #[cfg(not(windows))]
         {

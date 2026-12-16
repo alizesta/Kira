@@ -155,6 +155,9 @@ fn unavailable_reads_are_honest_and_game_mode_denies() {
 fn vision_settings_are_real_but_protected_keys_need_a_grant() {
     let (_d, h, mut rt) = host();
     let s = call(&h, "vision.get_state", json!({}));
+    #[cfg(windows)]
+    assert_eq!(s["payload"]["capture_available"], true, "Windows capture adapter is available");
+    #[cfg(not(windows))]
     assert_eq!(s["payload"]["capture_available"], false);
     let snap = call(&h, "vision.snapshot", json!({"session_id":"s"}));
     assert_eq!(snap["ok"], true, "{snap}");

@@ -1088,7 +1088,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
 
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا**
+**شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا**
 
 **محدوده**
 - `rust/kira_host/src/chat_tools.rs` — تشخیص Intent و اجرای Preflight ابزارهای Diagnostics
@@ -1101,8 +1101,8 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - انتخاب ابزار، اجرای Preflight و راهنمایی مدل در چند نقطه پخش شده‌اند و یک قرارداد واحد برای Intent/Plan/Result ندارند.
 - نتیجه ابزارها به‌صورت متن به Context اضافه می‌شود؛ وضعیت منبع، زمان مشاهده، محدودیت پوشش و خطا ساختاریافته و قابل‌ردیابی نیست.
 - رفتار خطای جزئی، Deadline، Cancellation، سقف خروجی و حفظ شواهد موفق هنگام شکست یک منبع باید صریح و قابل‌آزمون باشد.
-- در پیاده‌سازی فعلی `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation با نام `_cancel` عمداً نادیده گرفته می‌شود؛ به‌ویژه `kira.diagnostics.health` و خواندن فایل‌های تشخیصی پس از Cancel هم می‌توانند ادامه پیدا کنند.
-- آخرین Windows CI در commit زمان ثبت این تسک، در تست قدیمی `a_user_added_local_route_serves_the_turn_through_the_openai_driver` از `bootstrap.rs` شکست خورده و با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خاتمه یافته است؛ پیش از نسبت‌دادن آن به این تغییرات، علت مستقل آن بررسی شود.
+- در نسخهٔ مبنای ثبت BUG، `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation را با نام `_cancel` نادیده می‌گرفت؛ این مسیر اکنون در کد اصلاح شده و باید با تست‌های اجراشده تأیید شود.
+- گزارش تاریخی Windows CI از شکست تست `a_user_added_local_route_serves_the_turn_through_the_openai_driver` با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خبر می‌دهد؛ این تست در `bootstrap.rs` روی HEAD فعلی پیدا نشد و Run/Commit مرجع شکست هنوز مشخص نیست. برای Root-Cause قطعی به SHA و لاگ Job تاریخی نیاز است.
 
 **تسک اصلاح**
 1. یک Intent Resolver قطعی و واحد بسازید که درخواست فارسی/انگلیسی را به Intentهای محدود و تایپ‌شده مانند ConsoleLogs، Telemetry، CrashEvidence، Health و CapabilityInventory نگاشت کند؛ واژه عمومی به‌تنهایی نباید همه منابع را فعال کند.
@@ -1128,6 +1128,15 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - این تسک بازنویسی سراسری Harness نیست؛ فقط مسیر Self-Observation و اتصال Evidence به Chat را اصلاح می‌کند.
 - لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
 - بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
+
+**پیشرفت پیاده‌سازی — 2026-12-17**
+- `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
+- `RuntimeDiagnosticsTools::open` فقط Capabilityهای انتخاب‌شده را در اختیار همان مسیر Authorizer/ExecutionBroker می‌گذارد؛ Preflight و Tool Call بعدی نتیجهٔ همسان را از Cache همان Turn می‌گیرند.
+- خروجی به Evidence Batch نسخه‌دار با Envelopeهای `source/observed_at/status/payload/error/coverage` تبدیل شده است. وضعیت‌های available، partial، unavailable، permission_denied، cancelled، timed_out و failed تفکیک می‌شوند.
+- `RuntimeDiagnosticsAdapter` دیگر Cancellation را نادیده نمی‌گیرد؛ `DiagnosticsHandle::check_health_cancellable` بین Probeها و حین انتظار، لغو را می‌بیند و Worker فعال را به‌زور یا با ایجاد Worker موازی جایگزین نمی‌کند.
+- `startup-error.log` ثابت Tauri از طریق Handle محافظت‌شدهٔ `data_dir::open_diagnostics_file` به Host متصل شده؛ هیچ مسیر دلخواهی از مدل پذیرفته نمی‌شود. خواندن به ۱۶ KiB محدود و پیش از Context با Redactor مشترک Capability پاک‌سازی می‌شود.
+- تست‌های Regression برای Intent عمومی/False Positive، فارسی/انگلیسی، Envelopeهای جزئی/ناموجود/لغوشده/Timeout، Cache، Startup Log، Redaction و سقف اندازه اضافه شده‌اند.
+- **باز مانده:** اجرای `cargo fmt`، تست‌های Rust و Integration ویندوز، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. این محیط Checkout قابل Build ندارد و طبق `AGENTS.md` اجرای GitHub Actions تا پایان تسک‌های ترکر ممنوع است؛ بنابراین هیچ تستی سبز اعلام نشده است.
 
 ### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
 **شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**

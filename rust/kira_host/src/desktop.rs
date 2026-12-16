@@ -102,14 +102,13 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     fn ctx() -> ToolContext {
-        ToolContext {
-            character: "kira".into(),
-            session: "s".into(),
-            run_id: "r".into(),
-            user_text: "click the Save button".into(),
-            cancel: Arc::new(AtomicBool::new(false)),
-            observation_cache: Arc::default(),
-        }
+        ToolContext::new(
+            "kira".into(),
+            "s".into(),
+            "r".into(),
+            "click the Save button".into(),
+            Arc::new(AtomicBool::new(false)),
+        )
     }
 
     #[test]
