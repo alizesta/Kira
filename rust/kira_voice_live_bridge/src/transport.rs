@@ -484,10 +484,7 @@ async fn run_one_session(
 
     let mut output_assembler = PcmPacketAssembler::new();
     let mut output_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
-    let mut input_transcript = String::new();
-    let mut output_transcript = String::new();
-    let mut input_language = String::new();
-    let mut output_language = String::new();
+    let mut transcripts = TurnTranscripts::default();
     let mut send_tick = interval(Duration::from_millis(40));
     send_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let connected_at = Instant::now();
@@ -598,27 +595,19 @@ async fn run_one_session(
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
                         let content = value.get("serverContent");
-                        let input_transcription = transcription_payload(content, &value, "inputTranscription");
-                        if let Some(transcript) = input_transcription {
+                        if let Some(transcript) = transcription_payload(content, &value, "inputTranscription") {
                             let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                             if !text.is_empty() {
                                 pending_response_since = Some(Instant::now());
                             }
-                            input_transcript.push_str(text);
-                            if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
-                                input_language = language.to_owned();
-                            }
+                            transcripts.push_input(text, transcript.get("languageCode").and_then(Value::as_str));
                         }
-                        let output_transcription = transcription_payload(content, &value, "outputTranscription");
-                        if let Some(transcript) = output_transcription {
+                        if let Some(transcript) = transcription_payload(content, &value, "outputTranscription") {
                             let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                             if !text.is_empty() {
                                 pending_response_since = None;
                             }
-                            output_transcript.push_str(text);
-                            if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
-                                output_language = language.to_owned();
-                            }
+                            transcripts.push_output(text, transcript.get("languageCode").and_then(Value::as_str));
                         }
 
                         if let Some(content) = content {
@@ -626,6 +615,8 @@ async fn run_one_session(
                             if interrupted {
                                 output_assembler.clear();
                                 pending_response_since = None;
+                                // A cut-off answer must never bleed its partial transcript into the next turn.
+                                transcripts.clear_output();
                                 output_epoch = match control.interrupt() {
                                     Ok(epoch) => epoch,
                                     Err(error) => return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}")),
@@ -675,23 +666,19 @@ async fn run_one_session(
                             }
                             if content.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
                                 pending_response_since = None;
-                                if !input_transcript.is_empty() {
+                                if let Some((text, language_code)) = transcripts.take_input() {
                                     control.event("transcript", json!({
                                         "role": "user",
-                                        "text": input_transcript.clone(),
-                                        "language_code": input_language.clone()
+                                        "text": text,
+                                        "language_code": language_code
                                     }));
-                                    input_transcript.clear();
-                                    input_language.clear();
                                 }
-                                if !output_transcript.is_empty() {
+                                if let Some((text, language_code)) = transcripts.take_output() {
                                     control.event("transcript", json!({
                                         "role": "assistant",
-                                        "text": output_transcript.clone(),
-                                        "language_code": output_language.clone()
+                                        "text": text,
+                                        "language_code": language_code
                                     }));
-                                    output_transcript.clear();
-                                    output_language.clear();
                                 }
                                 if let Some(packet) = output_assembler.flush_padded() {
                                     match audio.submit_output_packet_at_epoch(&packet, output_epoch) {
@@ -766,6 +753,58 @@ fn transcription_payload<'a>(
 ) -> Option<&'a Value> {
     server_content.and_then(|content| content.get(field))
         .or_else(|| root.get(field))
+}
+
+/// Accumulates input and output transcript fragments for the current Gemini Live turn.
+///
+/// Input audio already spoken by the user is independent of the model answer and is kept
+/// across an interruption. Output text from an interrupted answer is discarded so it can
+/// never be glued onto the next assistant reply.
+#[derive(Default)]
+struct TurnTranscripts {
+    input: String,
+    input_language: String,
+    output: String,
+    output_language: String,
+}
+
+impl TurnTranscripts {
+    fn push_input(&mut self, text: &str, language_code: Option<&str>) {
+        self.input.push_str(text);
+        if let Some(language) = language_code {
+            self.input_language = language.to_owned();
+        }
+    }
+
+    fn push_output(&mut self, text: &str, language_code: Option<&str>) {
+        self.output.push_str(text);
+        if let Some(language) = language_code {
+            self.output_language = language.to_owned();
+        }
+    }
+
+    fn clear_output(&mut self) {
+        self.output.clear();
+        self.output_language.clear();
+    }
+
+    fn take_input(&mut self) -> Option<(String, String)> {
+        if self.input.is_empty() {
+            return None;
+        }
+        let text = std::mem::take(&mut self.input);
+        let language = std::mem::take(&mut self.input_language);
+        Some((text, language))
+    }
+
+    fn take_output(&mut self) -> Option<(String, String)> {
+        if self.output.is_empty() {
+            return None;
+        }
+        let text = std::mem::take(&mut self.output);
+        let language = std::mem::take(&mut self.output_language);
+        Some((text, language))
+    }
 }
 
 fn setup_with_resumption(base_setup: &Value, handle: Option<&str>) -> Result<Value, String> {
@@ -902,6 +941,38 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_turn_discards_only_the_partial_assistant_transcript() {
+        let mut transcripts = TurnTranscripts::default();
+        transcripts.push_input("سلام کاربر", Some("fa-IR"));
+        transcripts.push_output("جواب نیمه", Some("fa-IR"));
+        transcripts.push_output(" اول", None);
+
+        // Barge-in: the partial assistant answer is dropped, the user's input survives.
+        transcripts.clear_output();
+        assert!(transcripts.take_output().is_none());
+
+        transcripts.push_output("پاسخ کامل جدید", Some("en-US"));
+        transcripts.push_input(" ادامه", None);
+        assert_eq!(
+            transcripts.take_output(),
+            Some(("پاسخ کامل جدید".to_owned(), "en-US".to_owned())),
+        );
+        assert_eq!(
+            transcripts.take_input(),
+            Some(("سلام کاربر ادامه".to_owned(), "fa-IR".to_owned())),
+        );
+
+        // A second interruption with no new output cannot leak language or text either.
+        transcripts.push_output("old", Some("de-DE"));
+        transcripts.clear_output();
+        transcripts.push_output("fresh", None);
+        assert_eq!(
+            transcripts.take_output(),
+            Some(("fresh".to_owned(), String::new())),
+        );
+    }
+
+    #[test]
     fn transcript_payload_accepts_nested_and_top_level_api_shapes() {
         let nested = json!({
             "serverContent": {
@@ -943,7 +1014,7 @@ mod video_frame_validation_tests {
 
     #[test]
     fn validates_jpeg_and_native_png_frames_and_returns_the_exact_mime_type() {
-        let mut jpeg = vec![0xff, 0xd8, 1, 2, 0xff, 0xd9];
+        let mut jpeg = vec![0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9];
         assert_eq!(video_mime_type(&jpeg), Some("image/jpeg"));
 
         let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
