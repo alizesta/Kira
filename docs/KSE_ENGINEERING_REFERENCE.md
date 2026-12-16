@@ -10,7 +10,7 @@
 # Kira Self-Evolving Engine (KSE)
 
 **Status:** KSE is a capability profile inside the unified Kira Harness; this document specifies its domain responsibilities, not a separate agent loop or orchestration platform.  
-**Canonical architecture:** [Kira Harness Architecture](KIRA_HARNESS_ARCHITECTURE.md) · [Persian](KIRA_HARNESS_ARCHITECTURE_FA.md)  
+**Canonical architecture:** [Current architecture](ARCHITECTURE_REFERENCE.md) · [Platform boundaries](PLATFORM_ARCHITECTURE_REFERENCE.md)  
 **Active task tracker:** [`../PROJECT_TRACKER.md`](../PROJECT_TRACKER.md) — one ordered Harness plan.  
 **Historical workstreams:** completed UI and voice tracker snapshots are retained separately for traceability; they are not active plans.
 
