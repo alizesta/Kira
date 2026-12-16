@@ -14,6 +14,9 @@ url = "2"
 kira-capability = { path = "../kira_capability", optional = true }
 ureq = { version = "2.10", default-features = false, features = ["tls"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [features]
 # Real HTTP adapter (`adapter_ureq`). Off by default: the policy crate stays dependency-light.
 ureq-adapter = ["dep:ureq"]

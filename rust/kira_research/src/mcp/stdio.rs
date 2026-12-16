@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const STDERR_TAIL: usize = 2000;
+const READER_GRACE: Duration = Duration::from_secs(2);
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
@@ -77,6 +78,11 @@ impl StdioClient {
             .stderr(Stdio::piped());
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0); // own group: close() kills every descendant (BUG-086)
         }
         #[cfg(windows)]
         {
@@ -221,13 +227,42 @@ impl StdioClient {
     /// Closes stdin, then terminates the process; never blocks for long.
     pub fn close(&mut self) {
         lock(&self.stdin).take();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        kill_tree(&mut self.child);
         lock(&self.pending).clear();
-        // The reader threads end on EOF. They are NOT joined: a grandchild that inherited the pipes
-        // could keep them open and block shutdown.
-        self.threads.clear();
+        // With the whole tree dead the pipes reach EOF and the readers end; join them within a
+        // grace period. A straggler that still holds a pipe is detached rather than blocking.
+        let deadline = Instant::now() + READER_GRACE;
+        for handle in self.threads.drain(..) {
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
     }
+}
+
+/// Kills the server and every descendant: the process group on Unix, `taskkill /T` on Windows
+/// (no Windows target is available to test the latter), then the direct child as a fallback.
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        // SAFETY: killpg on the group this child leads (spawned with `process_group(0)`).
+        unsafe {
+            libc::killpg(child.id() as i32, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Drop for StdioClient {
@@ -385,5 +420,41 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[]}}}}'
             err.err().map(|e| e.0),
             Some("cwd does not exist".to_owned())
         );
+    }
+
+    #[test]
+    fn close_kills_a_grandchild_holding_the_pipes_and_joins_the_readers() {
+        let dir = std::env::temp_dir().join(format!("kira-mcp-gc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("gc.pid");
+        let script = format!(
+            "sleep 300 & echo $! > '{}'; read l; sleep 300",
+            pidfile.display()
+        );
+        let mut client = sh(&script).unwrap();
+        let mut pid = String::new();
+        for _ in 0..200 {
+            pid = std::fs::read_to_string(&pidfile).unwrap_or_default();
+            if pid.trim().len() > 0 && pid.ends_with('\n') {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pid: i32 = pid.trim().parse().expect("grandchild pid");
+        let started = Instant::now();
+        client.close();
+        assert!(started.elapsed() < Duration::from_millis(1500), "close must not wait for the grace");
+        assert!(client.threads.is_empty());
+        let mut gone = false;
+        for _ in 0..100 {
+            // SAFETY: signal 0 only probes for existence.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "grandchild must be killed with the group");
     }
 }
