@@ -29,7 +29,7 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 - [~] SEC-011 — Claude 3, 2026-12-16: parity check
 - [~] SEC-024 — Claude 3, 2026-12-16: confirm acceptance
 - [a] OPT-050 — unverified: WebView visual check
-- [~] OPT-051 — GPT-6, 2026-12-16: production capture/transport wiring; integrate existing CaptureHandle → VisionService/FrameGate → Gemini Live with explicit consent and bounded cancellation.
+- [~] OPT-051 — GPT-6, 2026-12-17: wired production CaptureHandle → VisionService/FrameGate → Gemini Live through the Host-owned VisionLiveController and explicit IPC consent. Fixed the Host settings snapshot map mismatch; live capture now reads `eye_mode_profile` separately from the cadence policy. Added `kira-vision` tests proving ContinuousDesktop, CloudUpload and LiveStream consent are independent and revocation drops queued frames. **Not verified:** tests/build could not be executed in this environment; the latest recorded Host build also had an unrelated `voice_tts.rs::resolve_voice` lifetime error. Windows foreground capture, cancellation and Gemini Live runtime acceptance remain open.
 - [a] OPT-052 — **unfinished:** Windows integration tests and owner verification only. Done 2026-12-16 (Claude 6): `desktop.key` (allowlisted single keys) and `desktop.drag` Control capabilities, fake + cfg(windows) backends, kill switch via Ctrl+Alt+Pause (`spawn_kill_hotkey`) and composer button (`desktop.kill`). Linux evidence: `/tmp/claude-0/ct.sh test -q -p kira-desktop -p kira-host` desktop 11 + host lib 160 pass; UI 143, typecheck 0 new, contracts:check OK.
 - [a] OPT-001, OPT-005, OPT-010, OPT-020, OPT-028, OPT-037, OPT-038 — waived earlier
 
