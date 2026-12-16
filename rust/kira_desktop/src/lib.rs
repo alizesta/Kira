@@ -1,0 +1,10 @@
+//! Desktop-control vertical slice (OPT-052). OS access sits behind [`backend::DesktopBackend`];
+//! authorization and approval stay with the Capability Authorizer/ExecutionBroker. This crate only
+//! declares typed capabilities and an `Adapter`; it never grants itself approval.
+pub mod backend;
+pub mod capabilities;
+pub mod controller;
+pub mod dpi;
+pub mod fake;
+#[cfg(windows)]
+pub mod windows;

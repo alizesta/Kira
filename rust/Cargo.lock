@@ -1161,6 +1161,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kira-desktop"
+version = "0.1.0"
+dependencies = [
+ "kira-capability",
+]
+
+[[package]]
 name = "kira-dev-checks"
 version = "0.1.0"
 dependencies = [

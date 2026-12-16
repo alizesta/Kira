@@ -1,0 +1,10 @@
+[package]
+name = "kira-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Kira desktop control: UIA-first targeting behind the Capability Broker (OPT-052)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+kira-capability = { path = "../kira_capability" }
