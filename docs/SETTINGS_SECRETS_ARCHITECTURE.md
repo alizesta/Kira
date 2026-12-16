@@ -8,7 +8,7 @@
 Settings and Secrets are Rust-owned domains inside Kira's existing modular monolith.
 
 - Application owns the Settings model, schema, validation, authorization ports, typed operations, revision rules, migration policy and domain errors.
-- Host owns filesystem and Windows Credential Manager adapters, legacy DPAPI compatibility, path selection and production composition.
+- Host owns filesystem and Windows Credential Manager adapters, path selection and production composition.
 - One Runtime constructs one Settings owner and injects its repository, vault, authorizer and event sink.
 - Application consumers use a narrow read-only SettingsReader port. They do not receive a mutable SettingsService or unrestricted callback.
 - Tauri is a thin command adapter; React uses the generated, versioned IPC contract.
@@ -60,17 +60,13 @@ The Windows Credential Manager adapter enforces the credential blob limit in byt
 
 The UI sends only a provider ID. Host resolves the configured route and uses the same guarded transport, DNS pinning, proxy, redirect, TLS, timeout and egress policy as normal provider requests. Never accept arbitrary URLs or return response bodies, keys, headers or secret-bearing diagnostics. Responses are bounded and status-only.
 
-## 6. DPAPI migration and backup
+## 6. Legacy DPAPI retirement and backup
 
-DPAPI-to-Credential Manager migration is a recoverable saga:
+The DPAPI compatibility reader was retired by SEC-014 (owner confirmed 2026-12-16). Legacy `dpapi:` ciphertext is never decrypted again:
 
-1. Preserve and read the legacy value under the current Windows user.
-2. Write a bounded zeroizing value to the new target.
-3. Read back and verify the bytes.
-4. Commit versioned migration metadata atomically.
-5. Retire the legacy value only after verified commit and owner acceptance.
-
-An interrupted step must be resumable and must not overwrite a newer credential or destroy the only recoverable copy.
+1. A legacy field with a readable Credential Manager value leaves the vault value authoritative; the legacy field is preserved untouched.
+2. A legacy field without a vault value is preserved verbatim and journaled `needs_reentry`; the user re-enters the credential.
+3. Migrations never delete user data. Interrupted credential removals (`retiring`) still resume idempotently.
 
 Secret backup/import is separate from ordinary Settings export. It requires explicit user action, authenticated encryption, a passphrase-derived key, strict bounds, all-or-nothing staging and zeroization. Ordinary Settings export never exports credentials.
 

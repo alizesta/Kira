@@ -85,3 +85,4 @@ The former tracker also contained stale blocker statements that were later super
 این فایل خلاصهٔ تاریخچهٔ تسک‌های تکمیل‌شده است، نه ترکر فعال. ۵۰ مورد آرشیوشده شامل ۳۹ تسک معماری/بهینه‌سازی و ۱۱ تسک Settings/Secrets است. تسک‌های AIWU از OPT-051 تا OPT-059 نیز با موفقیت Workflow ویندوز و ۱۰۱ تست News ثبت شده‌اند؛ اما نمایش واقعی WebView، صدای Read Aloud، مهاجرت دیتابیس واقعی مالک و Benchmark روی دستگاه مالک همچنان نیازمند بررسی جداگانه‌اند.
 
 وجود علامت تکمیل در آرشیو به معنی اجرای همهٔ تست‌ها نیست. برای وضعیت امروز فقط ترکر ریشه، کد فعلی و شواهد اجرای تازه ملاک هستند.
+- **SEC-014 (2026-12-16, owner confirmed in chat):** Windows DPAPI read path retired. Legacy `dpapi:` ciphertext is no longer decrypted; entries without a Credential Manager value are preserved and marked `needs_reentry`. Kira-app lib tests 337/337 pass; Windows execution not run. (The requested `docs/PROJECT_TRACKER_COMPLETED_2026-12-14.md` does not exist; this is the only completed-archive file.)

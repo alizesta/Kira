@@ -1,4 +1,4 @@
-//! Host-owned Settings adapters (SEC-016): atomic JSON file repository, Windows DPAPI secret
+//! Host-owned Settings adapters (SEC-016): atomic JSON file repository, retired legacy secret
 //! store and the Runtime composition of the single Settings owner. `kira_app` keeps only the
 //! domain service, the repository/secret-store ports and the read port.
 
@@ -647,67 +647,29 @@ fn revision_of(bytes: &[u8]) -> u64 {
     u64::from_be_bytes(prefix)
 }
 
-/// Windows DPAPI adapter compatible with the existing dpapi:<base64> settings representation.
-/// Other platforms fail closed; an insecure plaintext fallback is never used.
+/// SEC-014: the Windows DPAPI compatibility reader is retired (owner confirmed 2026-12-16).
+/// Legacy `dpapi:` ciphertext in Settings is never decrypted again; it stays preserved in the
+/// document and reads report it as unreadable so the user re-enters the credential. New
+/// credentials are written only to the Credential Manager vault, so this store can neither
+/// protect nor read anything and never falls back to plaintext.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct DpapiSecretStore;
+pub struct RetiredLegacySecretStore;
 
-impl SecretStore for DpapiSecretStore {
-    fn protect(&self, plaintext: &[u8]) -> Result<String, SettingsError> {
-        if plaintext.len() > MAX_SECRET_LEN {
-            return Err(SettingsError::SecretTooLong);
-        }
-        #[cfg(windows)]
-        {
-            let encrypted = dpapi_protect(plaintext)?;
-            let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted);
-            Ok(format!("dpapi:{encoded}"))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = plaintext;
-            Err(SettingsError::SecretVaultUnavailable)
-        }
+impl SecretStore for RetiredLegacySecretStore {
+    fn protect(&self, _plaintext: &[u8]) -> Result<String, SettingsError> {
+        Err(SettingsError::SecretVaultUnavailable)
     }
 
-    fn is_configured(&self, protected: &str) -> bool {
-        // Structural validity is insufficient: DPAPI ciphertext may be corrupt
-        // or bound to another Windows user. Probe actual readability and wipe
-        // the decrypted SecretMaterial immediately after the check.
-        self.with_secret(protected, |bytes| !bytes.is_empty())
-            .unwrap_or(false)
+    fn is_configured(&self, _protected: &str) -> bool {
+        false
     }
 
     fn with_secret<T>(
         &self,
-        protected: &str,
-        consume: impl FnOnce(&[u8]) -> T,
+        _protected: &str,
+        _consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError> {
-        self.with_secret_material(protected, |material| consume(material.expose_to_provider()))
-    }
-
-    fn with_secret_material<T>(
-        &self,
-        protected: &str,
-        consume: impl FnOnce(SecretMaterial) -> T,
-    ) -> Result<T, SettingsError> {
-        let encoded = protected
-            .strip_prefix("dpapi:")
-            .filter(|value| !value.is_empty() && value.len() <= 8192)
-            .ok_or(SettingsError::SecretUnavailable)?;
-        let encrypted = base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .map_err(|_| SettingsError::SecretUnavailable)?;
-        #[cfg(windows)]
-        {
-            let material = SecretMaterial::new(dpapi_unprotect(&encrypted)?);
-            Ok(consume(material))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (encrypted, consume);
-            Err(SettingsError::SecretVaultUnavailable)
-        }
+        Err(SettingsError::SecretUnavailable)
     }
 }
 
@@ -715,109 +677,6 @@ impl SecretStore for DpapiSecretStore {
 #[link(name = "Kernel32")]
 extern "system" {
     fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
-}
-
-#[cfg(windows)]
-#[repr(C)]
-struct DataBlob {
-    cb_data: u32,
-    pb_data: *mut u8,
-}
-
-#[cfg(windows)]
-#[link(name = "Crypt32")]
-extern "system" {
-    fn CryptProtectData(
-        data_in: *const DataBlob,
-        description: *const u16,
-        optional_entropy: *const DataBlob,
-        reserved: *mut std::ffi::c_void,
-        prompt: *mut std::ffi::c_void,
-        flags: u32,
-        data_out: *mut DataBlob,
-    ) -> i32;
-    fn CryptUnprotectData(
-        data_in: *const DataBlob,
-        description: *mut *mut u16,
-        optional_entropy: *const DataBlob,
-        reserved: *mut std::ffi::c_void,
-        prompt: *mut std::ffi::c_void,
-        flags: u32,
-        data_out: *mut DataBlob,
-    ) -> i32;
-}
-
-#[cfg(windows)]
-#[link(name = "Kernel32")]
-extern "system" {
-    fn LocalFree(memory: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
-}
-
-#[cfg(windows)]
-fn dpapi_protect(plaintext: &[u8]) -> Result<Vec<u8>, SettingsError> {
-    let length = u32::try_from(plaintext.len()).map_err(|_| SettingsError::SecretTooLong)?;
-    let input = DataBlob {
-        cb_data: length,
-        pb_data: plaintext.as_ptr() as *mut u8,
-    };
-    let description: Vec<u16> = "Kira setting secret\0".encode_utf16().collect();
-    let mut output = DataBlob {
-        cb_data: 0,
-        pb_data: std::ptr::null_mut(),
-    };
-    let succeeded = unsafe {
-        CryptProtectData(
-            &input,
-            description.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            1,
-            &mut output,
-        )
-    };
-    if succeeded == 0 || output.pb_data.is_null() {
-        return Err(SettingsError::SecretProtection);
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
-    unsafe { LocalFree(output.pb_data.cast()) };
-    Ok(bytes)
-}
-
-#[cfg(windows)]
-fn dpapi_unprotect(encrypted: &[u8]) -> Result<Vec<u8>, SettingsError> {
-    let length = u32::try_from(encrypted.len()).map_err(|_| SettingsError::SecretUnavailable)?;
-    let input = DataBlob {
-        cb_data: length,
-        pb_data: encrypted.as_ptr() as *mut u8,
-    };
-    let mut output = DataBlob {
-        cb_data: 0,
-        pb_data: std::ptr::null_mut(),
-    };
-    let succeeded = unsafe {
-        CryptUnprotectData(
-            &input,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            1,
-            &mut output,
-        )
-    };
-    if succeeded == 0 || output.pb_data.is_null() {
-        return Err(SettingsError::SecretUnavailable);
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize) }.to_vec();
-    unsafe {
-        let plaintext = std::slice::from_raw_parts_mut(output.pb_data, output.cb_data as usize);
-        for byte in plaintext {
-            std::ptr::write_volatile(byte, 0);
-        }
-        LocalFree(output.pb_data.cast());
-    }
-    Ok(bytes)
 }
 
 /// Collects committed Settings events so the Host can publish them only after the matching
@@ -845,7 +704,7 @@ impl SettingsChangeSink for PendingSettingsEvents {
 
 /// Registers the single Settings owner with the application Runtime. The authorizer is
 /// injected by the capability layer; this adapter deliberately has no permissive default.
-pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = RetiredLegacySecretStore> {
     make_repository: Box<dyn Fn() -> R + Send>,
     secret_store: S,
     credential_vault: Option<Arc<dyn kira_app::credentials::CredentialVault>>,
@@ -857,7 +716,7 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSe
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
 
-pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
+pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = RetiredLegacySecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
     secret_store: S,
@@ -1135,9 +994,8 @@ where
     pub fn migrate_legacy_secrets(
         &self,
         vault: &dyn kira_app::credentials::CredentialVault,
-        policy: kira_app::secret_migration::MigrationPolicy,
     ) -> Result<kira_app::secret_migration::MigrationReport, SettingsError> {
-        self.with_mutation(|s| s.migrate_legacy_secrets(vault, policy))
+        self.with_mutation(|s| s.migrate_legacy_secrets(vault))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
         match self.read_secret_lease_for_provider(key)? {
@@ -1146,8 +1004,8 @@ where
         }
     }
 
-    /// Reads one credential into a move-only request lease. The DPAPI adapter transfers its
-    /// zeroizing allocation directly; no second plaintext Vec is created.
+    /// Reads one credential into a move-only request lease. Vault leases are
+    /// move-only and zeroizing; legacy ciphertext is reported unreadable.
     pub fn read_secret_lease_for_provider(
         &self,
         key: &str,
@@ -1242,12 +1100,12 @@ impl<A> SettingsRuntimeService<A>
 where
     A: SettingsAuthorizer,
 {
-    /// Production composition: JSON file repository plus the legacy DPAPI compatibility store.
+    /// Production composition: JSON file repository plus the retired (fail-closed) legacy secret store.
     pub fn new(path: impl Into<PathBuf>, authorizer: A) -> Self {
         let path: PathBuf = path.into();
         Self::with_adapters(
             move || JsonFileSettingsRepository::new(path.clone()),
-            DpapiSecretStore,
+            RetiredLegacySecretStore,
             authorizer,
         )
     }
@@ -2312,26 +2170,6 @@ mod tests {
         runtime.shutdown();
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn dpapi_request_lease_reuses_the_decrypted_allocation() {
-        let store = DpapiSecretStore;
-        let protected = store.protect(b"dpapi-lease-canary").expect("protect test credential");
-        let (original_allocation, lease) = store
-            .with_secret_material(&protected, |material| {
-                let allocation = material.expose_to_provider().as_ptr();
-                let lease = material.into_lease().expect("bounded request lease");
-                (allocation, lease)
-            })
-            .expect("read DPAPI material");
-        assert_eq!(lease.as_bytes(), b"dpapi-lease-canary");
-        assert_eq!(
-            lease.as_bytes().as_ptr(),
-            original_allocation,
-            "the production DPAPI adapter must transfer, not copy, plaintext"
-        );
-    }
-
     #[test]
     fn provider_secret_status_uses_the_bounded_request_lease_contract() {
         let state: Shared = Arc::new(Mutex::new(None));
@@ -2940,7 +2778,7 @@ mod tests {
             &path,
             serde_json::to_vec(&serde_json::json!({
                 "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
-                "tavily_api_key": "dpapi:%%%not-valid%%%"
+                "tavily_api_key": "plaintext-not-protectable"
             })).expect("invalid secret fixture"),
         ).expect("write invalid secret fixture");
 
@@ -3011,7 +2849,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_dpapi_ciphertext_is_preserved_and_never_reencrypted_as_plaintext() {
+    fn legacy_dpapi_ciphertext_is_preserved_unreadable_and_never_reencrypted() {
         let directory = std::env::temp_dir().join(format!(
             "kira-settings-bad-secret-{}-{}",
             std::process::id(),
@@ -3021,17 +2859,16 @@ mod tests {
         fs::create_dir_all(&directory).expect("directory");
         let original = br#"{"settings_version":11,"tavily_api_key":"dpapi:%%%bad"}"#;
         fs::write(&path, original).expect("fixture");
-        assert_eq!(
-            SettingsService::open(
-                JsonFileSettingsRepository::new(&path),
-                DpapiSecretStore,
-                AllowAll,
-                SettingsSchema::current().expect("schema"),
-                None,
-            ).err(),
-            Some(SettingsError::SecretUnavailable)
-        );
-        assert_eq!(fs::read(&path).expect("preserved settings"), original);
+        let service = SettingsService::open(
+            JsonFileSettingsRepository::new(&path),
+            RetiredLegacySecretStore,
+            AllowAll,
+            SettingsSchema::current().expect("schema"),
+            None,
+        ).expect("retired DPAPI ciphertext must not block Settings");
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+        let stored = fs::read_to_string(&path).expect("settings document");
+        assert!(stored.contains("dpapi:%%%bad"), "legacy ciphertext must stay preserved for re-entry");
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
@@ -3048,7 +2885,7 @@ mod tests {
         fs::write(&path, corrupt).expect("corrupt fixture");
         let service = SettingsService::open(
             JsonFileSettingsRepository::new(&path),
-            DpapiSecretStore,
+            RetiredLegacySecretStore,
             AllowAll,
             SettingsSchema::current().expect("schema"),
             None,
@@ -3111,7 +2948,7 @@ mod tests {
         let open = || {
             SettingsService::open(
                 JsonFileSettingsRepository::new(&path),
-                DpapiSecretStore,
+                RetiredLegacySecretStore,
                 AllowAll,
                 SettingsSchema::current().expect("schema"),
                 None,

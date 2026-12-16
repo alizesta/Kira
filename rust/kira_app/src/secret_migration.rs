@@ -4,37 +4,23 @@
 //! protocol orders the steps such that a process may die (or any boundary may fail) between any two
 //! of them and a retry converges without losing the only recoverable copy of a credential:
 //!
-//! 1. decrypt the legacy field (Host-only `LegacySecretReader`),
-//! 2. `store` into the typed vault target (replace semantics, so retries never duplicate),
-//! 3. read back and compare in constant time,
-//! 4. atomically commit the journal entry `verified` (legacy field still present),
-//! 5. only when policy allows, atomically commit "legacy field cleared + entry `migrated`".
+//! The Windows DPAPI compatibility reader was retired by SEC-014 (owner confirmed 2026-12-16):
+//! legacy `dpapi:` ciphertext is never decrypted again. A legacy field that has no Credential
+//! Manager value is preserved untouched and journaled `needs_reentry` so the user re-enters it.
+//! A readable Credential Manager value is authoritative and never replaced by legacy data.
 //!
-//! The journal lives inside the settings document (`secret_migration`), so state and legacy
-//! retirement are committed together. Undecryptable entries are preserved and journaled
-//! `needs_reentry`. Nothing here logs, returns or formats secret bytes.
+//! The journal lives inside the settings document (`secret_migration`) so state changes commit
+//! atomically with the field they describe. Nothing here deletes user data, and nothing here logs,
+//! returns or formats secret bytes.
 
 use crate::credentials::{
-    BuiltinCredentialKind, CredentialTarget, CredentialVault, SecretBytes,
+    BuiltinCredentialKind, CredentialTarget, CredentialVault,
 };
-use crate::settings::{SecretStore, SettingsError};
+use crate::settings::SettingsError;
 use serde_json::{json, Map, Value};
 
 pub const JOURNAL_KEY: &str = "secret_migration";
 pub const JOURNAL_VERSION: u64 = 1;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LegacyReadError {
-    /// Corrupt, wrong user/machine, or unsupported format: the ciphertext can never be read here.
-    Undecryptable,
-    /// Transient: the legacy facility could not be reached. Retry later.
-    Unavailable,
-}
-
-/// Host-only decryption of the legacy (DPAPI) ciphertext. Never implemented in the Application.
-pub trait LegacySecretReader: Send + Sync {
-    fn decrypt(&self, ciphertext: &str) -> Result<SecretBytes, LegacyReadError>;
-}
 
 /// The single settings writer, as seen by the migration. `commit` must atomically replace the
 /// whole document or leave it unchanged.
@@ -43,25 +29,11 @@ pub trait MigrationDocument {
     fn commit(&mut self, next: Value) -> Result<(), SettingsError>;
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MigrationPolicy {
-    /// When false (the compatibility default until owner-machine acceptance) the legacy field is
-    /// kept after a verified copy exists; when true it is retired atomically with the journal.
-    pub retire_legacy: bool,
-}
-
-impl Default for MigrationPolicy {
-    fn default() -> Self {
-        Self { retire_legacy: false }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MigrationReport {
+    /// Interrupted credential removals completed on this run.
     pub migrated: usize,
-    pub verified_legacy_kept: usize,
-    /// A valid existing Vault entry is authoritative, but its stale legacy ciphertext cannot
-    /// be decrypted on this Windows identity; retirement remains owner-policy gated.
+    /// A valid existing Vault entry is authoritative; stale legacy ciphertext is kept untouched.
     pub vault_authoritative_legacy_unreadable: usize,
     pub needs_reentry: usize,
     pub already_migrated: usize,
@@ -147,23 +119,6 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         return false;
     }
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
-/// Adapts the legacy `SecretStore` (DPAPI in Host) as the migration's read-only decryptor.
-pub struct SecretStoreLegacyReader<'a, S: SecretStore>(pub &'a S);
-
-impl<S: SecretStore> LegacySecretReader for SecretStoreLegacyReader<'_, S> {
-    fn decrypt(&self, ciphertext: &str) -> Result<SecretBytes, LegacyReadError> {
-        self.0
-            .with_secret_material(ciphertext, |material| material.into_secret_bytes())
-            .map_err(|error| match error {
-                SettingsError::SecretVaultUnavailable | SettingsError::LockPoisoned => {
-                    LegacyReadError::Unavailable
-                }
-                _ => LegacyReadError::Undecryptable,
-            })?
-            .map_err(|_| LegacyReadError::Undecryptable)
-    }
 }
 
 struct Source {
@@ -254,21 +209,19 @@ fn with_journal(
     next
 }
 
-/// Runs (or resumes) the migration. Idempotent: a finished entry is a no-op, an interrupted one
-/// resumes at the first unfinished boundary. Per-entry boundary failures are counted in
-/// `failed` and leave that entry's legacy data intact; a settings commit failure stops the run.
+/// Runs (or resumes) the migration. Idempotent. Legacy ciphertext is never decrypted: an entry
+/// without a Vault value is preserved and journaled `needs_reentry`; per-entry boundary failures
+/// are counted in `failed`; a settings commit failure stops the run.
 pub fn run_migration(
     store: &mut dyn MigrationDocument,
-    reader: &dyn LegacySecretReader,
     vault: &dyn CredentialVault,
-    policy: MigrationPolicy,
 ) -> Result<MigrationReport, MigrationError> {
     let mut report = MigrationReport::default();
     for source in sources(store.document()) {
         let state = journal_state(store.document(), &source.id)?;
 
-        // A persisted retirement marker is a delete tombstone. Resume deletion before looking
-        // at the legacy ciphertext, otherwise a crash could resurrect it on the next startup.
+        // A persisted retirement marker is a delete tombstone. Resume deletion first, otherwise
+        // a crash could resurrect the credential on the next startup.
         if state == Some(EntryState::Retiring) {
             if vault.remove(&source.target).is_err() {
                 report.failed += 1;
@@ -289,58 +242,20 @@ pub fn run_migration(
             continue;
         }
 
-        let ciphertext = match legacy_field(store.document(), &source.path) {
-            Some(value) if !value.is_empty() => value.to_owned(),
-            _ => {
-                if state == Some(EntryState::Migrated) {
-                    report.already_migrated += 1;
-                } else {
-                    report.not_configured += 1;
-                }
-                continue;
+        if !legacy_field(store.document(), &source.path).is_some_and(|value| !value.is_empty()) {
+            if state == Some(EntryState::Migrated) {
+                report.already_migrated += 1;
+            } else {
+                report.not_configured += 1;
             }
-        };
+            continue;
+        }
 
-        // A pre-existing Credential Manager value is authoritative. Never overwrite a
-        // newer user-entered vault value with stale DPAPI ciphertext after an interrupted write.
-        let existing_vault = match vault.read(&source.target) {
-            Ok(lease) => Some(lease),
-            Err(crate::credentials::CredentialVaultError::NotFound) => None,
-            Err(_) => {
-                report.failed += 1;
-                continue;
+        match vault.read(&source.target) {
+            Ok(_lease) => {
+                report.vault_authoritative_legacy_unreadable += 1;
             }
-        };
-
-        let plaintext = match reader.decrypt(&ciphertext) {
-            Ok(bytes) => bytes,
-            Err(LegacyReadError::Unavailable) => {
-                report.failed += 1;
-                continue;
-            }
-            Err(LegacyReadError::Undecryptable) => {
-                // A readable vault entry remains usable even when the stale compatibility
-                // ciphertext cannot be decrypted under this Windows identity. Keep it until
-                // explicit owner acceptance; then retire it without ever replacing the Vault value.
-                if existing_vault.is_some() {
-                    if policy.retire_legacy {
-                        let mut next = with_journal(
-                            store.document(),
-                            &source.id,
-                            &source.target,
-                            EntryState::Migrated,
-                        );
-                        if !set_legacy_field(&mut next, &source.path, "") {
-                            report.failed += 1;
-                            continue;
-                        }
-                        store.commit(next).map_err(|_| MigrationError::Commit)?;
-                        report.migrated += 1;
-                    } else {
-                        report.vault_authoritative_legacy_unreadable += 1;
-                    }
-                    continue;
-                }
+            Err(crate::credentials::CredentialVaultError::NotFound) => {
                 if state != Some(EntryState::NeedsReentry) {
                     let next = with_journal(
                         store.document(),
@@ -351,55 +266,9 @@ pub fn run_migration(
                     store.commit(next).map_err(|_| MigrationError::Commit)?;
                 }
                 report.needs_reentry += 1;
-                continue;
             }
-        };
-        let expected = zeroize::Zeroizing::new(plaintext.as_bytes().to_vec());
-        if let Some(existing) = existing_vault.as_ref() {
-            if !constant_time_eq(existing.as_bytes(), &expected) {
-                // Preserve both values for explicit recovery. The legacy value must not
-                // silently replace the credential already owned by Credential Manager.
-                report.failed += 1;
-                continue;
-            }
-        } else if vault.store(&source.target, plaintext).is_err() {
-            report.failed += 1;
-            continue;
+            Err(_) => report.failed += 1,
         }
-
-        let verified = match vault.read(&source.target) {
-            Ok(lease) => constant_time_eq(lease.as_bytes(), &expected),
-            Err(_) => false,
-        };
-        if !verified {
-            report.failed += 1;
-            continue;
-        }
-        if state != Some(EntryState::Verified) {
-            let next = with_journal(
-                store.document(),
-                &source.id,
-                &source.target,
-                EntryState::Verified,
-            );
-            store.commit(next).map_err(|_| MigrationError::Commit)?;
-        }
-        if !policy.retire_legacy {
-            report.verified_legacy_kept += 1;
-            continue;
-        }
-        let mut next = with_journal(
-            store.document(),
-            &source.id,
-            &source.target,
-            EntryState::Migrated,
-        );
-        if !set_legacy_field(&mut next, &source.path, "") {
-            report.failed += 1;
-            continue;
-        }
-        store.commit(next).map_err(|_| MigrationError::Commit)?;
-        report.migrated += 1;
     }
     Ok(report)
 }
@@ -407,13 +276,11 @@ pub fn run_migration(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credentials::{CredentialVaultError, SecretLease};
+    use crate::credentials::{CredentialVaultError, SecretBytes, SecretLease};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::collections::HashMap;
     use std::sync::Mutex;
-
-    const CANARY: &[u8] = b"sk-canary-legacy-secret";
 
     /// Shared boundary counter: the n-th boundary call (0-based) fails when `fail_at == n`.
     #[derive(Clone, Default)]
@@ -432,22 +299,6 @@ mod tests {
         }
         fn clear(&self) {
             self.fail_at.store(0, Ordering::SeqCst);
-        }
-    }
-
-    struct Reader {
-        faults: Faults,
-        outcome: Result<Vec<u8>, LegacyReadError>,
-    }
-    impl LegacySecretReader for Reader {
-        fn decrypt(&self, _: &str) -> Result<SecretBytes, LegacyReadError> {
-            if self.faults.hit() {
-                return Err(LegacyReadError::Unavailable);
-            }
-            match &self.outcome {
-                Ok(bytes) => SecretBytes::new(bytes.clone()).map_err(|_| LegacyReadError::Undecryptable),
-                Err(error) => Err(*error),
-            }
         }
     }
 
@@ -516,233 +367,92 @@ mod tests {
         Vault { faults: faults.clone(), values: Mutex::new(HashMap::new()), corrupt_read: false }
     }
 
-    fn reader(faults: &Faults) -> Reader {
-        Reader { faults: faults.clone(), outcome: Ok(CANARY.to_vec()) }
-    }
-
     fn doc(faults: &Faults) -> Doc {
         Doc { faults: faults.clone(), value: document(), commits: 0 }
     }
 
-    const RETIRE: MigrationPolicy = MigrationPolicy { retire_legacy: true };
-
-    /// Invariant at every instant: a credential is never lost. Either the legacy field still
-    /// holds it, or the vault holds a byte-identical copy.
-    fn assert_no_loss(doc: &Doc, vault: &Vault) {
-        for (path, target) in [
-            ("tavily_api_key", "kira:tavily"),
-            ("providers.acme.api_key", "kira:provider:acme"),
-        ] {
-            let legacy_present = legacy_field(&doc.value, path).is_some_and(|v| !v.is_empty());
-            let in_vault = vault.values.lock().unwrap().get(target).map(|v| v.as_slice() == CANARY).unwrap_or(false);
-            assert!(legacy_present || in_vault, "credential lost at {path}");
-        }
+    #[test]
+    fn legacy_ciphertext_without_vault_value_is_preserved_and_marked_for_reentry_once() {
+        let faults = Faults::default();
+        let (mut d, v) = (doc(&faults), vault(&faults));
+        let report = run_migration(&mut d, &v).unwrap();
+        assert_eq!(report.needs_reentry, 2);
+        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
+        assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some("dpapi:BBBB"));
+        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "needs_reentry");
+        assert!(v.values.lock().unwrap().is_empty(), "legacy ciphertext is never decrypted");
+        let commits = d.commits;
+        run_migration(&mut d, &v).unwrap();
+        assert_eq!(d.commits, commits, "second run is a no-op");
     }
 
     #[test]
-    fn existing_vault_credential_is_never_overwritten_by_stale_legacy_value() {
+    fn existing_vault_credential_is_authoritative_and_legacy_is_preserved() {
         let faults = Faults::default();
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
+        let (mut d, v) = (doc(&faults), vault(&faults));
         let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
-        v.values
-            .lock()
-            .unwrap()
-            .insert(target.as_str().to_owned(), b"new-user-entered-value".to_vec());
-
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.failed, 1, "conflicting legacy value remains for explicit recovery");
+        v.values.lock().unwrap().insert(target.as_str().to_owned(), b"new-user-entered-value".to_vec());
+        let report = run_migration(&mut d, &v).unwrap();
+        assert_eq!(report.vault_authoritative_legacy_unreadable, 1);
+        assert_eq!(report.needs_reentry, 1);
         assert_eq!(
             v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
-            Some(&b"new-user-entered-value"[..]),
-            "startup migration must not replace the current Credential Manager value"
+            Some(&b"new-user-entered-value"[..])
         );
-        assert_eq!(
-            legacy_field(&d.value, "tavily_api_key"),
-            Some("dpapi:AAAA"),
-            "conflicting legacy data must remain intact"
-        );
-        assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some(""));
+        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
     }
 
     #[test]
-    fn retiring_tombstone_resumes_delete_before_legacy_decryption() {
+    fn retiring_tombstone_resumes_delete() {
         let faults = Faults::default();
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
+        let (mut d, v) = (doc(&faults), vault(&faults));
         let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
-        v.values
-            .lock()
-            .unwrap()
-            .insert(target.as_str().to_owned(), b"vault-value-to-delete".to_vec());
+        v.values.lock().unwrap().insert(target.as_str().to_owned(), b"vault-value-to-delete".to_vec());
         let pending = with_journal(&d.value, "tavily", &target, EntryState::Retiring);
         d.commit(pending).expect("persist delete tombstone");
 
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.failed, 0);
+        let report = run_migration(&mut d, &v).unwrap();
+        assert_eq!(report.migrated, 1);
         assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
         assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "migrated");
-        assert_eq!(
-            v.read(&target).unwrap_err(),
-            CredentialVaultError::NotFound,
-            "restart must finish the pending OS-vault deletion"
-        );
-    }
-
-    #[test]
-    fn happy_path_migrates_and_retires_legacy_atomically() {
-        let faults = Faults::default();
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.migrated, 2);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
-        assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some(""));
-        assert_eq!(d.value["providers"]["acme"]["model"], "m");
-        assert_eq!(v.values.lock().unwrap().get("kira:provider:acme").unwrap().as_slice(), CANARY);
-        assert!(!d.value.to_string().contains("sk-canary"));
-    }
-
-    #[test]
-    fn compatibility_policy_keeps_legacy_after_verified_copy() {
-        let faults = Faults::default();
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        let report = run_migration(&mut d, &r, &v, MigrationPolicy::default()).unwrap();
-        assert_eq!(report.verified_legacy_kept, 2);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "verified");
-        // Flipping the flag later retires without re-asking the user.
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.migrated, 2);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
+        assert_eq!(v.read(&target).unwrap_err(), CredentialVaultError::NotFound);
     }
 
     #[test]
     fn fault_at_every_boundary_never_loses_data_and_retry_converges() {
-        // Count boundaries of a clean run first.
         let clean = Faults::default();
-        let (mut d, v, r) = (doc(&clean), vault(&clean), reader(&clean));
-        run_migration(&mut d, &r, &v, RETIRE).unwrap();
+        let (mut d, v) = (doc(&clean), vault(&clean));
+        run_migration(&mut d, &v).unwrap();
         let total = clean.calls.load(Ordering::SeqCst);
-        assert!(total >= 10);
-
+        assert!(total >= 4);
         for fail_at in 0..total {
             let faults = Faults::default();
             faults.fail(fail_at);
-            let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-            let first = run_migration(&mut d, &r, &v, RETIRE);
-            // Failed commit aborts, other boundaries are counted; both preserve data.
+            let (mut d, v) = (doc(&faults), vault(&faults));
+            let first = run_migration(&mut d, &v);
             assert!(first.is_err() || first.is_ok_and(|r| r.failed > 0));
-            assert_no_loss(&d, &v);
-            // "Process restart": faults cleared, same persisted state.
+            assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"), "fail_at={fail_at}");
+            assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some("dpapi:BBBB"), "fail_at={fail_at}");
             faults.clear();
-            let second = run_migration(&mut d, &r, &v, RETIRE).unwrap();
+            let second = run_migration(&mut d, &v).unwrap();
             assert_eq!(second.failed, 0, "fail_at={fail_at}");
-            assert_no_loss(&d, &v);
-            assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""), "fail_at={fail_at}");
-            assert_eq!(legacy_field(&d.value, "providers.acme.api_key"), Some(""), "fail_at={fail_at}");
-            // Duplicate retry is a no-op with no extra commits and no duplicate ownership.
+            assert_eq!(second.needs_reentry, 2);
+            assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
             let commits = d.commits;
-            let third = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-            assert_eq!(third.already_migrated, 2);
-            assert_eq!(third.migrated, 0);
+            run_migration(&mut d, &v).unwrap();
             assert_eq!(d.commits, commits);
-            assert_eq!(v.values.lock().unwrap().len(), 2);
         }
-    }
-
-    #[test]
-    fn read_back_mismatch_keeps_legacy_and_commits_nothing() {
-        let faults = Faults::default();
-        let (mut d, mut v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        v.corrupt_read = true;
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.failed, 2);
-        assert_eq!(report.migrated, 0);
-        assert_eq!(d.commits, 0);
-        assert_eq!(d.value, document());
-    }
-
-    #[test]
-    fn vault_failure_keeps_legacy() {
-        let faults = Faults::default();
-        faults.fail(1); // first vault.store (call 0 is decrypt)
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.failed, 1);
-        assert_eq!(report.migrated, 1);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-    }
-
-    #[test]
-    fn settings_commit_failure_stops_run_and_preserves_legacy() {
-        let faults = Faults::default();
-        faults.fail(4); // decrypt, store, read, journal commit(3)... 4 = retire commit
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        let result = run_migration(&mut d, &r, &v, RETIRE);
-        assert_eq!(result, Err(MigrationError::Commit));
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_no_loss(&d, &v);
-    }
-
-    #[test]
-    fn undecryptable_entries_are_preserved_and_marked_for_reentry_once() {
-        let faults = Faults::default();
-        let (mut d, v) = (doc(&faults), vault(&faults));
-        let r = Reader { faults: faults.clone(), outcome: Err(LegacyReadError::Undecryptable) };
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.needs_reentry, 2);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "needs_reentry");
-        assert!(v.values.lock().unwrap().is_empty());
-        let commits = d.commits;
-        run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(d.commits, commits);
-    }
-
-    #[test]
-    fn unreadable_legacy_is_retained_or_retired_only_with_owner_policy_when_vault_is_valid() {
-        let faults = Faults::default();
-        let (mut d, v) = (doc(&faults), vault(&faults));
-        let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
-        v.values.lock().unwrap().insert(target.as_str().into(), b"vault-is-authoritative".to_vec());
-        let r = Reader { faults: faults.clone(), outcome: Err(LegacyReadError::Undecryptable) };
-
-        let conservative = run_migration(&mut d, &r, &v, MigrationPolicy::default()).unwrap();
-        assert_eq!(conservative.vault_authoritative_legacy_unreadable, 1);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
-        assert_eq!(
-            v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
-            Some(&b"vault-is-authoritative"[..])
-        );
-
-        let accepted = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(accepted.migrated, 1);
-        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
-        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "migrated");
-        assert_eq!(
-            v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
-            Some(&b"vault-is-authoritative"[..]),
-            "retiring unreadable legacy ciphertext must not mutate the primary vault value"
-        );
-    }
-
-    #[test]
-    fn transient_legacy_unavailability_is_retried_not_marked_unreadable() {
-        let faults = Faults::default();
-        let (mut d, v) = (doc(&faults), vault(&faults));
-        let r = Reader { faults: faults.clone(), outcome: Err(LegacyReadError::Unavailable) };
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.failed, 2);
-        assert!(d.value.get(JOURNAL_KEY).is_none());
     }
 
     #[test]
     fn corrupt_journal_changes_nothing_and_unconfigured_is_skipped() {
         let faults = Faults::default();
-        let (v, r) = (vault(&faults), reader(&faults));
+        let v = vault(&faults);
         let mut d = doc(&faults);
         d.value[JOURNAL_KEY] = json!({"v": 99});
-        assert_eq!(run_migration(&mut d, &r, &v, RETIRE), Err(MigrationError::CorruptJournal));
+        assert_eq!(run_migration(&mut d, &v), Err(MigrationError::CorruptJournal));
         let mut empty = Doc { faults: faults.clone(), value: json!({"tavily_api_key": ""}), commits: 0 };
-        let report = run_migration(&mut empty, &r, &v, RETIRE).unwrap();
+        let report = run_migration(&mut empty, &v).unwrap();
         assert_eq!(report.not_configured, 1);
         assert_eq!(empty.commits, 0);
     }
@@ -750,23 +460,14 @@ mod tests {
     #[test]
     fn invalid_provider_ids_are_left_untouched() {
         let faults = Faults::default();
-        let (v, r) = (vault(&faults), reader(&faults));
+        let v = vault(&faults);
         let mut d = Doc {
             faults: faults.clone(),
             value: json!({"providers": {"bad id": {"api_key": "dpapi:CCCC"}}}),
             commits: 0,
         };
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert_eq!(report.migrated, 0);
+        let report = run_migration(&mut d, &v).unwrap();
+        assert_eq!(report.needs_reentry, 0);
         assert_eq!(d.commits, 0);
-    }
-
-    #[test]
-    fn reports_and_errors_never_contain_secret_bytes() {
-        let faults = Faults::default();
-        let (mut d, v, r) = (doc(&faults), vault(&faults), reader(&faults));
-        let report = run_migration(&mut d, &r, &v, RETIRE).unwrap();
-        assert!(!format!("{report:?}{:?}", MigrationError::Commit).contains("canary"));
-        assert!(!d.value.to_string().contains("canary"));
     }
 }

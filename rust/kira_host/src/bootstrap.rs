@@ -353,13 +353,10 @@ impl Host {
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
 
-        // SEC-003 / SEC-004: Settings must be recovered before running the DPAPI -> Credential
-        // Manager migration. The compatibility policy keeps legacy ciphertext until explicit
-        // owner-machine acceptance; failures remain non-fatal and never log secret material.
-        let _ = settings_handle.migrate_legacy_secrets(
-            credential_vault.as_ref(),
-            kira_app::secret_migration::MigrationPolicy::default(),
-        );
+        // SEC-003 / SEC-014: Settings must be recovered before the legacy-credential journal runs.
+        // Legacy ciphertext is preserved and marked for re-entry, never decrypted; failures
+        // remain non-fatal and never log secret material.
+        let _ = settings_handle.migrate_legacy_secrets(credential_vault.as_ref());
 
         // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
         let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);

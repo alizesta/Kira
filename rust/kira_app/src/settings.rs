@@ -1295,13 +1295,12 @@ where
         Ok(staged.len())
     }
 
-    /// SEC-004: runs the verified legacy-secret -> vault migration through the one settings
-    /// writer. With the default policy the legacy ciphertext is kept (compatibility flag) and
-    /// only a verified vault copy plus journal entry are added. Returns counts only.
+    /// SEC-004 / SEC-014: runs the legacy-credential journal through the one settings writer.
+    /// Legacy ciphertext is never decrypted; entries without a vault value are preserved and
+    /// marked for re-entry. Returns counts only.
     pub fn migrate_legacy_secrets(
         &mut self,
         vault: &dyn crate::credentials::CredentialVault,
-        policy: crate::secret_migration::MigrationPolicy,
     ) -> Result<crate::secret_migration::MigrationReport, SettingsError> {
         struct Doc<'a, R: SettingsRepository> {
             repository: &'a mut R,
@@ -1325,14 +1324,13 @@ where
                 Ok(())
             }
         }
-        let reader = crate::secret_migration::SecretStoreLegacyReader(&self.secret_store);
         let mut doc = Doc {
             repository: &mut self.repository,
             settings: &mut self.settings,
             revision: &mut self.revision,
             generation: &mut self.generation,
         };
-        crate::secret_migration::run_migration(&mut doc, &reader, vault, policy)
+        crate::secret_migration::run_migration(&mut doc, vault)
             .map_err(|_| SettingsError::Persistence)
     }
 
@@ -2130,9 +2128,10 @@ fn protect_legacy_secrets<S: SecretStore>(
                 let sensitive = is_sensitive_setting_name(prefix)
                     || schema.resolve(prefix).is_some_and(|spec| spec.sensitive);
                 if sensitive {
-                    if current.starts_with("dpapi:") && !secret_store.is_configured(current) {
-                        // Never reinterpret a malformed legacy ciphertext as plaintext.
-                        return Err(SettingsError::SecretUnavailable);
+                    if current.starts_with("dpapi:") {
+                        // SEC-014: retired legacy ciphertext is preserved verbatim for re-entry
+                        // handling; it is never decrypted and never re-protected as plaintext.
+                        return Ok(());
                     }
                     if !current.is_empty() && !secret_store.is_configured(current) {
                         let protected = secret_store.protect(current.as_bytes())?;
@@ -3042,7 +3041,7 @@ mod tests {
         // Startup migration retries the idempotent delete and completes the tombstone.
         vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
         let report = service
-            .migrate_legacy_secrets(&vault, crate::secret_migration::MigrationPolicy::default())
+            .migrate_legacy_secrets(&vault)
             .expect("resume retirement");
         assert_eq!(report.migrated, 1);
         assert_eq!(
@@ -3059,61 +3058,30 @@ mod tests {
     }
 
     #[test]
-    fn migrate_legacy_secrets_verifies_keeps_legacy_by_default_and_survives_reopen() {
-        use crate::secret_migration::MigrationPolicy;
-        let mut service = open_service(MemoryRepository::default(), None);
-        service.set_secret("tavily_api_key", b"canary-migrate-credential", None).expect("legacy");
-        let legacy = service.settings["tavily_api_key"].clone();
-        let vault = MapVault::default();
-
-        let report = service.migrate_legacy_secrets(&vault, MigrationPolicy::default()).expect("migrate");
-        assert_eq!(report.verified_legacy_kept, 1);
-        assert_eq!(service.settings["tavily_api_key"], legacy, "compatibility flag keeps legacy reads");
-        assert_eq!(
-            vault.0.lock().expect("vault").get("kira:tavily").map(Vec::as_slice),
-            Some(&b"canary-migrate-credential"[..])
-        );
-        assert!(!service.export().to_string().contains("canary-migrate-credential"));
-
-        // Restart: journal and legacy field come back from the repository unchanged.
-        let repository = std::mem::take(&mut service.repository);
-        let mut reopened = open_service(repository, None);
-        assert_eq!(reopened.settings[crate::secret_migration::JOURNAL_KEY]["entries"]["tavily"]["state"], "verified");
-        assert_eq!(reopened.settings["tavily_api_key"], legacy);
-
-        // Owner acceptance flips the flag: retire atomically; legacy read path is then empty.
-        let report = reopened.migrate_legacy_secrets(&vault, MigrationPolicy { retire_legacy: true }).expect("retire");
-        assert_eq!(report.migrated, 1);
-        assert_eq!(reopened.settings["tavily_api_key"], "");
-        let again = reopened.migrate_legacy_secrets(&vault, MigrationPolicy { retire_legacy: true }).expect("idempotent");
-        assert_eq!((again.migrated, again.already_migrated), (0, 1));
-    }
-
-    #[test]
-    fn migrate_legacy_secrets_preserves_undecryptable_and_survives_commit_failure() {
-        use crate::secret_migration::MigrationPolicy;
+    fn migrate_legacy_secrets_never_decrypts_and_preserves_legacy_for_reentry() {
         let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let repository = MemoryRepository { fail_commits: Some(fail.clone()), ..MemoryRepository::default() };
         let mut service = open_service(repository, None);
         service.settings["tavily_api_key"] = Value::String("dpapi:AAAA".into());
         let vault = MapVault::default();
-        let report = service.migrate_legacy_secrets(&vault, MigrationPolicy { retire_legacy: true }).expect("run");
-        assert_eq!(report.needs_reentry, 1);
-        assert_eq!(service.settings["tavily_api_key"], "dpapi:AAAA");
-        assert!(vault.0.lock().expect("vault").is_empty());
 
-        service.settings["tavily_api_key"] = Value::String(TestSecrets.protect(b"canary-commit-fail").expect("protect"));
         fail.store(true, std::sync::atomic::Ordering::SeqCst);
         let before = service.settings.clone();
-        assert_eq!(
-            service.migrate_legacy_secrets(&vault, MigrationPolicy { retire_legacy: true }).err(),
-            Some(SettingsError::Persistence)
-        );
+        assert_eq!(service.migrate_legacy_secrets(&vault).err(), Some(SettingsError::Persistence));
         assert_eq!(service.settings, before, "failed commit leaves the document and legacy field intact");
+
         fail.store(false, std::sync::atomic::Ordering::SeqCst);
-        let report = service.migrate_legacy_secrets(&vault, MigrationPolicy { retire_legacy: true }).expect("retry");
-        assert_eq!(report.migrated, 1);
-        assert_eq!(service.settings["tavily_api_key"], "");
+        let report = service.migrate_legacy_secrets(&vault).expect("run");
+        assert_eq!(report.needs_reentry, 1);
+        assert_eq!(service.settings["tavily_api_key"], "dpapi:AAAA", "legacy data is never deleted");
+        assert_eq!(
+            service.settings[crate::secret_migration::JOURNAL_KEY]["entries"]["tavily"]["state"],
+            "needs_reentry"
+        );
+        assert!(vault.0.lock().expect("vault").is_empty());
+        let repository = std::mem::take(&mut service.repository);
+        let reopened = open_service(repository, None);
+        assert_eq!(reopened.settings["tavily_api_key"], "dpapi:AAAA", "ciphertext survives reopen");
     }
 
     #[test]
