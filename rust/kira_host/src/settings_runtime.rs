@@ -492,7 +492,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
         };
         let backup = self.pre_migration_backup_path(u64::from(from_version), revision_of(&bytes));
         if !backup.exists() {
-            write_new_synced(&backup, &bytes)?;
+            write_backup_synced(&backup, &self.path, &bytes)?;
         }
         let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
             .map_err(|_| SettingsError::Persistence)?;
