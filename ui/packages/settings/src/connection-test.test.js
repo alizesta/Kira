@@ -44,7 +44,7 @@ test("local credential availability has separate labels and re-entry is only req
 
 test("provider validation has independent accepted, rate-limit, rejected and unreachable states", () => {
   assert.match(providerValidationMessage("accepted", "Acme", 200, false), /accepted/);
-  assert.match(providerValidationMessage("rate_limited", "Acme", 429, false), /rate-limited/);
+  assert.match(providerValidationMessage("rate_limited", "Acme", 429, false), /rate-limited.*HTTP 429/);
   assert.match(providerValidationMessage("rejected_by_provider", "Acme", 401, false), /HTTP 401/);
   assert.match(providerValidationMessage("unreachable", "Acme", 503, false), /HTTP 503/);
   assert.match(providerValidationMessage("unknown", "Acme", undefined, false), /not been validated/);
