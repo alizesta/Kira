@@ -1795,6 +1795,87 @@ mod tests {
         runtime.shutdown();
     }
 
+    #[test]
+    fn concurrent_global_and_character_reads_writes_preserve_kira_ren_mika_isolation() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let sink = Arc::new(RevisionSink::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let barrier = Arc::new(std::sync::Barrier::new(7));
+        let writes = [
+            ("character_notes", "Kira private note", Some("kira")),
+            ("character_notes", "Ren private note", Some("ren")),
+            ("character_notes", "Mika private note", Some("mika")),
+            ("ui_lang", "fa", None),
+        ];
+        let readers = [
+            ("kira", "Kira private note"),
+            ("ren", "Ren private note"),
+            ("mika", "Mika private note"),
+        ];
+        let mut workers = Vec::new();
+
+        for (key, value, character_id) in writes {
+            let writer = handle.clone();
+            let start = Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                start.wait();
+                writer.set(key, serde_json::json!(value), character_id)
+            }));
+        }
+        for (character_id, expected) in readers {
+            let reader = handle.clone();
+            let start = Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                start.wait();
+                for _ in 0..64 {
+                    let value = reader
+                        .get("character_notes", Some(character_id))
+                        .expect("character snapshot read");
+                    let actual = value.as_str().expect("character note string");
+                    assert!(
+                        actual.is_empty() || actual == expected,
+                        "{character_id} observed another character's value: {actual}"
+                    );
+                }
+            }));
+        }
+
+        for worker in workers {
+            worker.join().expect("concurrent settings worker");
+        }
+        for (character_id, expected) in readers {
+            assert_eq!(
+                handle.get("character_notes", Some(character_id)).expect("final character read"),
+                serde_json::json!(expected)
+            );
+        }
+        assert_eq!(handle.get("ui_lang", None).expect("global read"), serde_json::json!("fa"));
+        assert_eq!(
+            handle.get("ui_lang", Some("ren")).expect("global read in Ren scope"),
+            serde_json::json!("fa")
+        );
+        let events = sink.0.lock().expect("revision events").clone();
+        assert_eq!(events.len(), writes.len());
+        assert!(
+            events.windows(2).all(|pair| pair[0] < pair[1]),
+            "global and per-character commit events must be ordered: {events:?}"
+        );
+        runtime.shutdown();
+    }
+
     #[cfg(windows)]
     #[test]
     fn dpapi_request_lease_reuses_the_decrypted_allocation() {
