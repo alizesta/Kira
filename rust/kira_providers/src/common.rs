@@ -155,6 +155,25 @@ fn public_provider_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// Upper bound for the DNS lookup of a provider host (the OS resolver call itself cannot be cancelled).
+const DNS_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Runs a blocking name lookup on a helper thread and gives up after `deadline`; a lookup that
+/// never returns is abandoned on its own thread instead of blocking the caller (BUG-085).
+fn resolve_bounded(
+    lookup: impl FnOnce() -> io::Result<Vec<SocketAddr>> + Send + 'static,
+    deadline: Duration,
+) -> io::Result<Vec<SocketAddr>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("kira-provider-dns".into())
+        .spawn(move || {
+            let _ = tx.send(lookup());
+        })?;
+    rx.recv_timeout(deadline)
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"))?
+}
+
 /// Construct a provider HTTP agent only for pinned loopback endpoints or public HTTPS.
 /// Redirects and environment proxies are disabled so API credentials cannot be forwarded
 /// to an unvalidated destination. Local adapters may opt out of public HTTPS entirely.
@@ -194,7 +213,14 @@ pub fn guarded_agent(
         || literal.is_some_and(|ip| ip.is_loopback());
     let addresses: Vec<SocketAddr> = match literal {
         Some(ip) => vec![SocketAddr::new(ip, port)],
-        None => (host.as_str(), port).to_socket_addrs().map_err(|_| invalid())?.collect(),
+        None => {
+            let name = host.clone();
+            resolve_bounded(
+                move || (name.as_str(), port).to_socket_addrs().map(Iterator::collect),
+                connect_timeout.min(DNS_DEADLINE),
+            )
+            .map_err(|_| invalid())?
+        }
     };
     if addresses.is_empty() {
         return Err(invalid());
@@ -238,6 +264,22 @@ pub fn guarded_agent(
 
 #[cfg(test)]
 mod guarded_agent_tests {
+    #[test]
+    fn a_blocked_dns_lookup_is_abandoned_at_the_deadline() {
+        let started = std::time::Instant::now();
+        let result = super::resolve_bounded(
+            || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                Ok(Vec::new())
+            },
+            std::time::Duration::from_millis(100),
+        );
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let ok = super::resolve_bounded(|| Ok(vec!["127.0.0.1:1".parse().unwrap()]), std::time::Duration::from_secs(1));
+        assert_eq!(ok.unwrap().len(), 1);
+    }
+
     use super::*;
 
     #[test]
