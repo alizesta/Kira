@@ -661,3 +661,23 @@ fn many_queued_turns_each_end_in_exactly_one_terminal_in_order() {
     let ids: std::collections::HashSet<_> = terms.iter().map(|e| e.1["request_id"].to_string()).collect();
     assert_eq!(ids.len(), 6, "duplicate terminal for one request");
 }
+
+#[test]
+fn rapid_back_to_back_submits_never_strand_a_queued_turn() {
+    // BUG-051: a fast first turn can finish between queue registration and job insertion of the
+    // second. Every submitted request must still reach exactly one terminal event.
+    for round in 0..25 {
+        let r = rig(8);
+        let sid = open(&r);
+        for i in 0..3 {
+            let ack = submit(&r, &sid, &format!("r{round}-t{i}"));
+            assert_eq!(ack["ok"], json!(true), "{ack}");
+        }
+        let ev = events_until(&r, 3);
+        let terms = ev
+            .iter()
+            .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+            .count();
+        assert_eq!(terms, 3, "round {round}: {ev:?}");
+    }
+}

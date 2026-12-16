@@ -770,9 +770,29 @@ impl ChatService {
             character_id: scope.character.as_str().into(),
             conversation_id: Some(conversation),
         };
+        // BUG-051: park the job where the worker can find it BEFORE the queue can hand this
+        // request out. Otherwise a worker finishing the previous turn could promote this
+        // request to Active between `submit` and the insert, miss the job and leave the lane
+        // Active with no worker.
+        let parked = {
+            let mut jobs = lock(&self.jobs);
+            if jobs.contains_key(&rid_text) {
+                false
+            } else {
+                jobs.insert(rid_text.clone(), job.clone());
+                true
+            }
+        };
         let verdict = lock(&self.queues).submit(chat_req);
+        let unpark = |this: &Self| {
+            if parked {
+                lock(&this.jobs).remove(&rid_text);
+            }
+        };
         match verdict {
             Ok(Submission::Dispatched) => {
+                // The worker owns the job directly; a dispatched request is never in the queue.
+                unpark(self);
                 let _ = self.registry.mark_running(&request_id);
                 self.emit(
                     "request_submitted",
@@ -802,10 +822,10 @@ impl ChatService {
                     &job,
                     json!({"request_id": rid_text, "queued": true}),
                 );
-                lock(&self.jobs).insert(rid_text.clone(), job);
                 Ok(json!({"request_id": rid_text, "status": "queued"}))
             }
             Ok(Submission::Full) | Err(_) => {
+                unpark(self);
                 let _ = self.registry.begin_finalizing(&request_id);
                 let _ = self.registry.finish(&request_id, Outcome::Failed);
                 let _ = self.registry.reap_finished_over(1024);
