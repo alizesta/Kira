@@ -301,6 +301,18 @@ impl ProbeWorker {
     }
 
     fn run(&self) -> Result<ProbeCompletion, &'static str> {
+        self.run_with_cancel(None)
+    }
+
+    /// Wait for a probe without outliving the caller's cancellation request. A callback already
+    /// running is not forcibly killed; its worker remains marked busy until it actually exits.
+    fn run_with_cancel(
+        &self,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ProbeCompletion, &'static str> {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return Err("PROBE_CANCELLED");
+        }
         if self.stopping.load(Ordering::Acquire) {
             return Err("PROBE_WORKER_STOPPING");
         }
@@ -328,10 +340,22 @@ impl ProbeWorker {
             }
         }
 
-        match response.recv_timeout(self.probe.timeout) {
-            Ok(completion) => Ok(completion),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err("PROBE_TIMEOUT"),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("PROBE_WORKER_EXITED"),
+        let deadline = Instant::now() + self.probe.timeout;
+        loop {
+            if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                return Err("PROBE_CANCELLED");
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match response.recv_timeout(remaining.min(Duration::from_millis(20))) {
+                Ok(completion) => return Ok(completion),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("PROBE_WORKER_EXITED");
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if remaining.is_zero() => {
+                    return Err("PROBE_TIMEOUT");
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
         }
     }
 
@@ -597,6 +621,25 @@ impl DiagnosticsHandle {
     }
 
     pub fn check_health(&self, correlation: Option<&str>) -> Result<HealthRun, DiagnosticsError> {
+        self.check_health_with_cancel(correlation, None)
+    }
+
+    /// Run health probes while respecting cancellation between and during individual probes.
+    /// A cancelled run returns the evidence already collected and marks remaining components
+    /// UNKNOWN/CANCELLED; it never dispatches another probe after cancellation.
+    pub fn check_health_cancellable(
+        &self,
+        correlation: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<HealthRun, DiagnosticsError> {
+        self.check_health_with_cancel(correlation, Some(cancel))
+    }
+
+    fn check_health_with_cancel(
+        &self,
+        correlation: Option<&str>,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<HealthRun, DiagnosticsError> {
         let correlation_id = match correlation {
             Some(value) if !contains_secret_canary_marker(value) => {
                 CorrelationId::new(value.to_owned()).map_err(|_| DiagnosticsError::InvalidCorrelation)?
@@ -644,7 +687,7 @@ impl DiagnosticsHandle {
                     return Err(DiagnosticsError::NotReady);
                 }
             }
-            let observation = match worker.run() {
+            let observation = match worker.run_with_cancel(cancel) {
                 Ok(completion) => match completion.result {
                     Some(result) => ProbeObservation {
                         component_id: component_id.clone(),
@@ -705,6 +748,9 @@ impl DiagnosticsHandle {
             }
             let mut emitted = Vec::new();
             for observation in &observations {
+                if observation.reason_code == "PROBE_CANCELLED" {
+                    continue;
+                }
                 emitted.extend(update_faults(&mut state, observation, &correlation_id, captured_at));
             }
             let run = HealthRun {
@@ -1167,6 +1213,65 @@ mod tests {
         assert_eq!(shutdown_evidence.worker_name.as_deref(), Some("shutdown_probe"));
         assert_eq!(shutdown_evidence.thread_name, "KiraHealth-shutdown_probe");
         assert_eq!(shutdown_evidence.process_name, None);
+    }
+
+    #[test]
+    fn cancellable_health_check_returns_partial_evidence_without_dispatching_more_probes() {
+        let (handle, mut runtime) = ready_service();
+        let (started_tx, started_rx) = sync_channel(1);
+        let (release_tx, release_rx) = sync_channel(1);
+        let release_rx = Mutex::new(release_rx);
+        let later_probe_runs = Arc::new(AtomicUsize::new(0));
+
+        handle.register_probe(
+            "blocked",
+            Duration::from_secs(5),
+            false,
+            move || {
+                let _ = started_tx.send(());
+                let _ = release_rx.lock().ok().and_then(|receiver| receiver.recv().ok());
+                ProbeResult::healthy()
+            },
+        ).expect("register blocked probe");
+
+        let later_runs = Arc::clone(&later_probe_runs);
+        handle.register_probe(
+            "later",
+            Duration::from_secs(1),
+            false,
+            move || {
+                later_runs.fetch_add(1, Ordering::SeqCst);
+                ProbeResult::healthy()
+            },
+        ).expect("register later probe");
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let checking = handle.clone();
+        let checking_cancel = Arc::clone(&cancel);
+        let (result_tx, result_rx) = sync_channel(1);
+        let checker = thread::spawn(move || {
+            let result = checking.check_health_cancellable(None, &checking_cancel);
+            let _ = result_tx.send(result);
+        });
+
+        started_rx.recv_timeout(Duration::from_secs(1)).expect("blocked probe started");
+        let cancelled_at = Instant::now();
+        cancel.store(true, Ordering::Release);
+        let run = result_rx.recv_timeout(Duration::from_millis(500))
+            .expect("cancellation should release the health caller")
+            .expect("partial health evidence should be returned");
+
+        assert!(cancelled_at.elapsed() < Duration::from_millis(500));
+        assert!(!run.snapshot.complete);
+        assert!(run.observations.iter().all(|observation| {
+            observation.reason_code == "PROBE_CANCELLED"
+                || observation.status == HealthStatus::Healthy
+        }));
+        assert_eq!(later_probe_runs.load(Ordering::SeqCst), 0);
+
+        release_tx.send(()).expect("release blocked probe");
+        checker.join().expect("health checker thread");
+        runtime.shutdown();
     }
 
     #[test]
