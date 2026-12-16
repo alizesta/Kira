@@ -1,5 +1,8 @@
 # Agent playbook (read this first, keep it short)
 
+## Active claims (small tasks with no tracker line; do not take these)
+- `[~]` UI dependency check: declare `@kira/tokens` in `ui/package.json` — Claude 3, 2026-12-16.
+
 ## GitHub Actions (owner rule)
 - Run Actions **only after all tracker tasks are finished**. Never use them to apply, commit or test a single task.
 - Until then, end every commit message with `[skip ci]` (pushes to `new-main` otherwise start workflows).
