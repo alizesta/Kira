@@ -76,10 +76,11 @@ pub enum MigrationError {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum EntryState {
+pub(crate) enum EntryState {
     Verified,
     Migrated,
     NeedsReentry,
+    Retiring,
 }
 
 impl EntryState {
@@ -88,6 +89,7 @@ impl EntryState {
             Self::Verified => "verified",
             Self::Migrated => "migrated",
             Self::NeedsReentry => "needs_reentry",
+            Self::Retiring => "retiring",
         }
     }
     fn parse(value: &str) -> Option<Self> {
@@ -95,9 +97,51 @@ impl EntryState {
             "verified" => Some(Self::Verified),
             "migrated" => Some(Self::Migrated),
             "needs_reentry" => Some(Self::NeedsReentry),
+            "retiring" => Some(Self::Retiring),
             _ => None,
         }
     }
+}
+
+/// Stable journal identity for one supported Settings credential field.
+pub(crate) fn credential_journal_id(field: &str) -> Option<String> {
+    if field == "tavily_api_key" {
+        return Some("tavily".to_owned());
+    }
+    let provider_id = field
+        .strip_prefix("providers.")
+        .and_then(|value| value.strip_suffix(".api_key"))?;
+    CredentialTarget::provider(provider_id).ok()?;
+    Some(format!("provider:{provider_id}"))
+}
+
+pub(crate) fn credential_entry_state(
+    document: &Value,
+    field: &str,
+) -> Result<Option<EntryState>, MigrationError> {
+    let id = credential_journal_id(field).ok_or(MigrationError::CorruptJournal)?;
+    journal_state(document, &id)
+}
+
+pub(crate) fn with_credential_entry_state(
+    document: &Value,
+    field: &str,
+    target: &CredentialTarget,
+    state: EntryState,
+) -> Result<Value, MigrationError> {
+    let id = credential_journal_id(field).ok_or(MigrationError::CorruptJournal)?;
+    Ok(with_journal(document, &id, target, state))
+}
+
+pub(crate) fn clear_legacy_credential(document: &mut Value, field: &str) -> bool {
+    set_legacy_field(document, field, "")
+}
+
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Adapts the legacy `SecretStore` (DPAPI in Host) as the migration's read-only decryptor.
@@ -224,6 +268,29 @@ pub fn run_migration(
     let mut report = MigrationReport::default();
     for source in sources(store.document()) {
         let state = journal_state(store.document(), &source.id)?;
+
+        // A persisted retirement marker is a delete tombstone. Resume deletion before looking
+        // at the legacy ciphertext, otherwise a crash could resurrect it on the next startup.
+        if state == Some(EntryState::Retiring) {
+            if vault.remove(&source.target).is_err() {
+                report.failed += 1;
+                continue;
+            }
+            let mut next = with_journal(
+                store.document(),
+                &source.id,
+                &source.target,
+                EntryState::Migrated,
+            );
+            if !set_legacy_field(&mut next, &source.path, "") {
+                report.failed += 1;
+                continue;
+            }
+            store.commit(next).map_err(|_| MigrationError::Commit)?;
+            report.migrated += 1;
+            continue;
+        }
+
         let ciphertext = match legacy_field(store.document(), &source.path) {
             Some(value) if !value.is_empty() => value.to_owned(),
             _ => {
@@ -235,6 +302,18 @@ pub fn run_migration(
                 continue;
             }
         };
+
+        // A pre-existing Credential Manager value is authoritative. Never overwrite a
+        // newer user-entered vault value with stale DPAPI ciphertext after an interrupted write.
+        let existing_vault = match vault.read(&source.target) {
+            Ok(lease) => Some(lease),
+            Err(crate::credentials::CredentialVaultError::NotFound) => None,
+            Err(_) => {
+                report.failed += 1;
+                continue;
+            }
+        };
+
         let plaintext = match reader.decrypt(&ciphertext) {
             Ok(bytes) => bytes,
             Err(LegacyReadError::Unavailable) => {
@@ -242,6 +321,12 @@ pub fn run_migration(
                 continue;
             }
             Err(LegacyReadError::Undecryptable) => {
+                // A readable vault entry remains usable even when the stale compatibility
+                // ciphertext cannot be decrypted under this Windows identity.
+                if existing_vault.is_some() {
+                    report.verified_legacy_kept += 1;
+                    continue;
+                }
                 if state != Some(EntryState::NeedsReentry) {
                     let next = with_journal(
                         store.document(),
@@ -255,12 +340,19 @@ pub fn run_migration(
                 continue;
             }
         };
-        let expected = plaintext.as_bytes().to_vec();
-        let expected = zeroize::Zeroizing::new(expected);
-        if vault.store(&source.target, plaintext).is_err() {
+        let expected = zeroize::Zeroizing::new(plaintext.as_bytes().to_vec());
+        if let Some(existing) = existing_vault.as_ref() {
+            if !constant_time_eq(existing.as_bytes(), &expected) {
+                // Preserve both values for explicit recovery. The legacy value must not
+                // silently replace the credential already owned by Credential Manager.
+                report.failed += 1;
+                continue;
+            }
+        } else if vault.store(&source.target, plaintext).is_err() {
             report.failed += 1;
             continue;
         }
+
         let verified = match vault.read(&source.target) {
             Ok(lease) => constant_time_eq(lease.as_bytes(), &expected),
             Err(_) => false,
