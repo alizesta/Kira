@@ -483,6 +483,11 @@ impl SecretMaterial {
         SecretLease::new(std::mem::take(&mut *self.bytes))
     }
 
+    /// Moves the existing zeroizing allocation into the migration's bounded vault-write buffer.
+    pub fn into_secret_bytes(mut self) -> Result<SecretBytes, SecretBufferError> {
+        SecretBytes::new(std::mem::take(&mut *self.bytes))
+    }
+
     /// Clears the buffer immediately (also happens on drop).
     pub fn clear(&mut self) {
         zeroize::Zeroize::zeroize(&mut *self.bytes);
@@ -3688,6 +3693,19 @@ mod secret_normalization_tests {
         assert_eq!(
             normalize_secret(over_limit.as_bytes()),
             Err(SettingsError::SecretTooLong)
+        );
+    }
+
+    #[test]
+    fn secret_material_transfers_the_same_allocation_into_migration_bytes() {
+        let material = SecretMaterial::new(b"migration-secret".to_vec());
+        let allocation = material.bytes.as_ptr();
+        let secret = material.into_secret_bytes().expect("bounded migration bytes");
+        assert_eq!(secret.as_bytes(), b"migration-secret");
+        assert_eq!(
+            secret.as_bytes().as_ptr(),
+            allocation,
+            "migration staging must not allocate or copy plaintext"
         );
     }
 
