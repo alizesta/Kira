@@ -894,14 +894,13 @@ mod runtime_diagnostics_tool_tests {
     }
 
     fn tool_context(user_text: &str) -> ToolContext {
-        ToolContext {
-            character: "kira".to_owned(),
-            session: "session-diagnostics-test".to_owned(),
-            run_id: "run-diagnostics-test".to_owned(),
-            user_text: user_text.to_owned(),
-            cancel: Arc::new(AtomicBool::new(false)),
-            observation_cache: Arc::new(Mutex::new(HashMap::new())),
-        }
+        ToolContext::new(
+            "kira".to_owned(),
+            "session-diagnostics-test".to_owned(),
+            "run-diagnostics-test".to_owned(),
+            user_text.to_owned(),
+            Arc::new(AtomicBool::new(false)),
+        )
     }
 
     #[test]
