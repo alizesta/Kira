@@ -3,7 +3,7 @@ import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwi
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
 import { DomainSettingsPanel } from "./domain-panels";
-import { isStaleSettingsGeneration } from "./settings-generation.js";
+import { shouldApplySettingsSnapshot } from "./settings-generation.js";
 import { ProviderConnectionTestPanel } from "./provider-connection-test-panel";
 import type { SettingsDomainClient } from "./domain-client";
 import "./settings.css";
@@ -607,8 +607,12 @@ export function SettingsWorkspace({
       return true;
     }
     const snapshot = await readSettingsInBatches(client, specs, selectedCharacterId);
-    if (requestId !== latestLoadRequest.current) return false;
-    if (isStaleSettingsGeneration(snapshot.generation, latestGeneration.current)) return false;
+    if (!shouldApplySettingsSnapshot(
+      requestId,
+      latestLoadRequest.current,
+      snapshot.generation,
+      latestGeneration.current
+    )) return false;
     latestGeneration.current = snapshot.generation;
     setValues(snapshot.values);
     return true;
