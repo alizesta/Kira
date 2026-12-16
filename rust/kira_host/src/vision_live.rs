@@ -15,6 +15,7 @@ use kira_vision::privacy::{RuleKind, WindowPolicy};
 use kira_vision::service::{Admission, Mode, VisionService};
 use kira_voice_runtime::routing::VoiceRoute;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
@@ -346,7 +347,7 @@ fn read_cadence(data_dir: &Path) -> String {
         .unwrap_or_else(|| "smart".to_owned())
 }
 
-fn setting_string(values: &serde_json::Map<String, Value>, key: &str, fallback: &str) -> String {
+fn setting_string(values: &BTreeMap<String, Value>, key: &str, fallback: &str) -> String {
     values.get(key).and_then(Value::as_str)
         .map(str::trim).filter(|value| !value.is_empty())
         .unwrap_or(fallback).to_owned()
@@ -381,6 +382,7 @@ fn register<A: SettingsAuthorizer + 'static>(
             "desktop_vision_blocklist",
             "eye_live_min_interval_seconds",
             "eye_live_max_frames_per_minute",
+            "eye_mode_profile",
         ].into_iter().map(str::to_owned).collect::<Vec<_>>();
         let values = start_settings.get_many(&keys, None)
             .map_err(|_| IpcError::new("vision.settings", "Vision settings are unavailable.", false))?;
@@ -405,9 +407,10 @@ fn register<A: SettingsAuthorizer + 'static>(
             eye_settings.get("desktop_vision_enabled", None)
                 .ok().and_then(|value| value.as_bool()).unwrap_or(false)
         });
+        let response_session_id = session_id.clone();
         let config = VisionLiveConfig {
             session_id,
-            capture_profile: cadence.clone(),
+            capture_profile: setting_string(&values, "eye_mode_profile", "economic"),
             monitor_id: setting_string(&values, "desktop_vision_monitor_id", ""),
             allowlist,
             blocklist,
@@ -426,7 +429,7 @@ fn register<A: SettingsAuthorizer + 'static>(
             };
             IpcError::new("vision.live_start_failed", &format!("{message} ({code})"), false)
         })?;
-        Ok(json!({"running": true, "session_id": request.character_id}))
+        Ok(json!({"running": true, "session_id": response_session_id}))
     }))?;
 
     let stop_controller = controller;
@@ -462,6 +465,15 @@ mod tests {
         assert_eq!(rules.len(), 3);
         assert_eq!(rules[0], (RuleKind::Exe, "password.exe".to_owned()));
         assert_eq!(rules[1], (RuleKind::Title, "*private*".to_owned()));
+    }
+
+    #[test]
+    fn settings_lookup_reads_the_host_snapshot_map_and_uses_safe_defaults() {
+        let values = BTreeMap::from([
+            ("monitor".to_owned(), Value::String("  DISPLAY1  ".to_owned())),
+        ]);
+        assert_eq!(setting_string(&values, "monitor", "auto"), "DISPLAY1");
+        assert_eq!(setting_string(&values, "missing", "auto"), "auto");
     }
 
     #[test]
