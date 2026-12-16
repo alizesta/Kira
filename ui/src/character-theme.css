@@ -77,9 +77,9 @@
   background: color-mix(in srgb, var(--kira-accent) 20%, transparent);
   box-shadow: 0 0 12px var(--kira-character-glow);
 }
-.kira-app .kira-side-people [data-character="kira"] em .kira-icon { color: oklch(78% .17 292); }
-.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: var(--kira-character-accent-soft); }
-.kira-app .kira-side-people [data-character="mika"] em .kira-icon { color: oklch(82% .16 350); }
+.kira-app .kira-side-people [data-character="kira"] em .kira-icon { color: oklch(84% .12 292); }
+.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: oklch(64% .09 8); }
+.kira-app .kira-side-people [data-character="mika"] em .kira-icon { color: oklch(86% .1 350); }
 
 /* Chat, messages, composer and action controls. */
 .kira-app .kira-chat-card.glass-surface,
