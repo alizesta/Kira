@@ -6,6 +6,7 @@ import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
+import { createLatestLoad } from "./latest-load.js";
 import { secretTooLong } from "./secret-limits.js";
 import { clearProviderSecretDraft } from "./provider-secret-drafts.js";
 
@@ -852,7 +853,9 @@ function SkillsPanel({
   const [status, setStatus] = useState("");
   const currentCharacter = characterId || "kira";
 
+  const loadGate = useRef(createLatestLoad()).current;
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     const payload = await client.call("skills.list");
     const snapshot = asRecord(payload);
     const source = Array.isArray(payload) ? payload : Array.isArray(snapshot.skills) ? snapshot.skills : [];
@@ -862,14 +865,15 @@ function SkillsPanel({
       const result = await client.call("skills.is_enabled", { skill_id: id, character_id: currentCharacter });
       return [id, result === true || asRecord(result).enabled === true] as const;
     }));
+    if (!isCurrent()) return;
     setSkills(normalized);
     setEnabled(Object.fromEntries(flags));
-  }, [client, currentCharacter]);
+  }, [client, currentCharacter, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const toggle = async (skillId: string, value: boolean) => {
@@ -935,8 +939,10 @@ function NewsPanel({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const currentCharacter = characterId || "kira";
+  const loadGate = useRef(createLatestLoad()).current;
 
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     if (!["kira", "ren", "mika"].includes(currentCharacter)) {
       setPosts([]);
       setStatus(fa
@@ -945,16 +951,17 @@ function NewsPanel({
       return;
     }
     const payload = await client.call("news.list", { character_id: currentCharacter, limit: 30 });
+    if (!isCurrent()) return;
     const source = Array.isArray(payload) ? payload
       : Array.isArray(asRecord(payload).posts) ? asRecord(payload).posts as unknown[]
       : Array.isArray(asRecord(payload).items) ? asRecord(payload).items as unknown[] : [];
     setPosts(source.map(asRecord));
-  }, [client, currentCharacter]);
+  }, [client, currentCharacter, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const refresh = async () => {
@@ -1459,8 +1466,11 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
   const [status, setStatus] = useState("");
   const scope = characterId || "kira";
 
+  const loadGate = useRef(createLatestLoad()).current;
   const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
     const result = asRecord(await client.call("brain.status", { character_id: scope }));
+    if (!isCurrent()) return;
     setSnapshot({
       turn: typeof result.turn === "number" ? result.turn : 0,
       hint_pending: result.hint_pending === true,
@@ -1468,12 +1478,12 @@ function BrainPanel({ client, characterId, fa }: Omit<DomainPanelProps, "group" 
         ? result.background_running.filter((item): item is string => typeof item === "string")
         : []
     });
-  }, [client, scope]);
+  }, [client, scope, loadGate]);
 
   useEffect(() => {
     let active = true;
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
+    return () => { active = false; loadGate.cancel(); };
   }, [load, fa]);
 
   const reset = async () => {
