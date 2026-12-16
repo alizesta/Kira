@@ -27,12 +27,22 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long Kode waits for the owner before treating silence as "no".
 static RUN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+/// Upper bound `Host::close` waits for cancelled Kode workers and their process trees.
+pub const KODE_SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+
+/// Outcome of a service shutdown: how many live runs were cancelled and how many were still
+/// active when the grace deadline expired.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct KodeShutdownReport {
+    pub cancelled: usize,
+    pub remaining: usize,
+}
 
 struct Control {
     session: String,
@@ -68,6 +78,10 @@ pub struct KodeService {
     planner: Arc<Planner>,
     store: RunStore,
     runs: Mutex<HashMap<String, Control>>,
+    /// Notified whenever a worker leaves `runs`, waking shutdown drain waiters.
+    runs_done: Condvar,
+    shutting_down: AtomicBool,
+    last_shutdown: Mutex<Option<KodeShutdownReport>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     chat_approvals: Mutex<Option<Arc<crate::chat::ApprovalBoard>>>,
     projects_file: PathBuf,
@@ -117,6 +131,9 @@ impl KodeService {
             planner,
             store,
             runs: Mutex::new(HashMap::new()),
+            runs_done: Condvar::new(),
+            shutting_down: AtomicBool::new(false),
+            last_shutdown: Mutex::new(None),
             projects_file: data_dir.join("projects.json"),
             crash_evidence: None,
             chat_approvals: Mutex::new(None),
@@ -144,6 +161,9 @@ impl KodeService {
 
     /// Runs one task to a terminal state. `approve(summary)` is asked for every elevated action.
     pub fn run(&self, t: &KodeTask, approve: &mut dyn FnMut(&str) -> bool) -> KodeOutcome {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return KodeOutcome::Cancelled;
+        }
         let workspace = match Workspace::open(&t.workspace) {
             Ok(w) => w,
             Err(_) => return KodeOutcome::Failed("workspace is not usable".into()),
@@ -311,12 +331,87 @@ impl KodeService {
         let runs = self.lock();
         let mut n = 0;
         for c in runs.values().filter(|c| c.session == session) {
-            c.cancel.store(true, Ordering::Release);
-            let _ = c.approve.send(false);
+            cancel_control(c);
             n += 1;
         }
         n
     }
+
+    /// Number of Kode workers currently registered as active.
+    pub fn active_runs(&self) -> usize {
+        self.lock().len()
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::Acquire)
+    }
+
+    /// Report from the last `shutdown()` call (or `None` when the service never shut down).
+    pub fn last_shutdown_report(&self) -> Option<KodeShutdownReport> {
+        *self.last_shutdown.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Refuse new runs and cancel every live control, waking pending approvals with `false`.
+    /// Returns how many live runs were cancelled.
+    pub fn begin_shutdown(&self) -> usize {
+        let runs = self.lock();
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let mut n = 0;
+        for c in runs.values() {
+            cancel_control(c);
+            n += 1;
+        }
+        n
+    }
+
+    /// Wait until every cancelled run has left the registry, up to `grace`.
+    /// Returns the number of runs still active when the deadline expired.
+    pub fn wait_for_shutdown(&self, grace: Duration) -> usize {
+        let deadline = Instant::now() + grace;
+        let mut runs = self.lock();
+        loop {
+            if runs.is_empty() {
+                return 0;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return runs.len();
+            }
+            let (guard, _) = self
+                .runs_done
+                .wait_timeout(runs, deadline - now)
+                .unwrap_or_else(|p| p.into_inner());
+            runs = guard;
+        }
+    }
+
+    /// Second half of a shutdown that already called `begin_shutdown`: wait up to `grace` for the
+    /// cancelled workers and record the report. Remaining runs are reported, never silently ignored.
+    pub fn complete_shutdown(&self, cancelled: usize, grace: Duration) -> KodeShutdownReport {
+        let remaining = self.wait_for_shutdown(grace);
+        let report = KodeShutdownReport { cancelled, remaining };
+        *self.last_shutdown.lock().unwrap_or_else(|p| p.into_inner()) = Some(report);
+        report
+    }
+
+    /// Explicit service shutdown: stop admission, cancel all runs, wake approvals, then drain
+    /// workers up to `grace`. Remaining runs are reported, never silently ignored.
+    pub fn shutdown(&self, grace: Duration) -> KodeShutdownReport {
+        let cancelled = self.begin_shutdown();
+        self.complete_shutdown(cancelled, grace)
+    }
+
+    fn remove_run(&self, run_id: &str) {
+        let mut runs = self.lock();
+        runs.remove(run_id);
+        self.runs_done.notify_all();
+    }
+}
+
+fn cancel_control(control: &Control) {
+    control.cancel.store(true, Ordering::Release);
+    // The approval receiver is an unbounded channel; a pending `recv_timeout` wakes with false.
+    let _ = control.approve.send(false);
 }
 
 /// Kode only works inside folders the owner registered with `project.add` (stored canonicalised).
@@ -360,10 +455,22 @@ pub fn register(
             let run_id = format!("kode-{}-{}", now_ms(), RUN_SEQ.fetch_add(1, Ordering::Relaxed));
             let (tx, rx) = channel::<bool>();
             let cancel = Arc::new(AtomicBool::new(false));
-            start_svc.lock().insert(
-                run_id.clone(),
-                Control { session: session.clone(), cancel: cancel.clone(), approve: tx },
-            );
+            {
+                let mut runs = start_svc.lock();
+                // Shutdown sets the flag under the same lock, so either this run is inserted
+                // before shutdown (and then cancelled by it) or it is refused here.
+                if start_svc.is_shutting_down() {
+                    return Err(IpcError::new(
+                        "bridge_closed",
+                        "The application is shutting down",
+                        false,
+                    ));
+                }
+                runs.insert(
+                    run_id.clone(),
+                    Control { session: session.clone(), cancel: cancel.clone(), approve: tx },
+                );
+            }
             let (svc, hub, rid, answer) = (start_svc.clone(), start_hub.clone(), run_id.clone(), run_id.clone());
             let rid2 = run_id.clone();
             let worker_evidence = svc.crash_evidence.clone();
@@ -395,10 +502,14 @@ pub fn register(
                         KodeOutcome::Cancelled => emit("cancelled", String::new()),
                         KodeOutcome::Failed(why) => emit("failed", why),
                     }
-                    svc.lock().remove(&run_id);
+                    svc.remove_run(&run_id);
                 })
                 ;
-            unregister_on_spawn_failure(&spawn_svc.runs, &answer, spawn_result)?;
+            let spawned = unregister_on_spawn_failure(&spawn_svc.runs, &answer, spawn_result);
+            if spawned.is_err() {
+                spawn_svc.runs_done.notify_all();
+            }
+            spawned?;
             Ok(json!({"run_id": answer}))
         }),
     )

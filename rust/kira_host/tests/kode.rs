@@ -1,10 +1,10 @@
 use kira_host::bootstrap::{Host, HostConfig};
-use kira_host::kode::{KodeOutcome, KodeTask};
+use kira_host::kode::{KodeOutcome, KodeShutdownReport, KodeTask};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Fake Ollama: answers each request with the next scripted reply (NDJSON stream).
 fn scripted(replies: Vec<&'static str>) -> String {
@@ -130,5 +130,154 @@ fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
     }
     assert!(end.contains("declined") || end.contains("\"done\""), "{end}");
     h.close();
+    rt.shutdown();
+}
+
+fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if condition() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    condition()
+}
+
+fn add_project(h: &Host, ws: &std::path::Path) {
+    let added: serde_json::Value = serde_json::from_str(&h.handle(
+        &serde_json::json!({"protocol_version":1,"request_id":"p","command":"project.add","character_id":"kira","payload":{"path":ws}}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(added["ok"], true, "{added}");
+}
+
+fn wait_for_approvals(h: &Host, count: usize) -> String {
+    let mut seen = String::new();
+    let found = wait_until(Duration::from_secs(8), || {
+        seen.push_str(&h.drain_events("t").join("\n"));
+        seen.matches("\"approval\"").count() >= count
+    });
+    assert!(found, "expected {count} approval events, saw: {seen}");
+    seen
+}
+
+#[test]
+fn host_shutdown_wakes_pending_kode_approval_and_clears_registry() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(data.path().to_path_buf());
+    cfg.ollama_url = scripted(vec![
+        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile x.py"}}</kira_tool>"#,
+        "done",
+    ]);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    add_project(&h, ws.path());
+    let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check x"}));
+    assert_eq!(started["ok"], true, "{started}");
+    wait_for_approvals(&h, 1);
+    assert_eq!(h.kode().active_runs(), 1);
+
+    let began = Instant::now();
+    h.close();
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "shutdown should wake the pending approval promptly: {:?}",
+        began.elapsed()
+    );
+    assert_eq!(h.kode().active_runs(), 0);
+    assert!(h.kode().is_shutting_down());
+    assert_eq!(
+        h.kode().last_shutdown_report(),
+        Some(KodeShutdownReport { cancelled: 1, remaining: 0 })
+    );
+    let after = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"again"}));
+    assert_eq!(after["ok"], false, "{after}");
+    rt.shutdown();
+}
+
+#[test]
+fn host_shutdown_terminates_a_long_kode_process_before_it_can_write() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    std::fs::write(
+        ws.path().join("slow_test.py"),
+        "import time, unittest\nfrom pathlib import Path\n\nclass Slow(unittest.TestCase):\n    def test_slow(self):\n        Path('started.flag').write_text('started', encoding='utf-8')\n        time.sleep(30)\n        Path('after_shutdown.txt').write_text('late', encoding='utf-8')\n",
+    )
+    .unwrap();
+    let mut cfg = HostConfig::new(data.path().to_path_buf());
+    cfg.ollama_url = scripted(vec![
+        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m unittest slow_test"}}</kira_tool>"#,
+        "done",
+    ]);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    add_project(&h, ws.path());
+    let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"run slow test"}));
+    assert_eq!(started["ok"], true, "{started}");
+    wait_for_approvals(&h, 1);
+    let run_id = started["payload"]["run_id"].as_str().unwrap().to_string();
+    let approved = call(&h, "coding.approve", serde_json::json!({"session_id":sid,"character_id":"kira","run_id":run_id,"approved":true}));
+    assert_eq!(approved["ok"], true, "{approved}");
+    assert!(
+        wait_until(Duration::from_secs(10), || ws.path().join("started.flag").exists()),
+        "long-running kode process never started"
+    );
+
+    let began = Instant::now();
+    h.close();
+    let elapsed = began.elapsed();
+    assert_eq!(
+        h.kode().last_shutdown_report(),
+        Some(KodeShutdownReport { cancelled: 1, remaining: 0 }),
+        "cancelled kode process was not drained within the grace deadline"
+    );
+    assert!(
+        elapsed < Duration::from_secs(4),
+        "shutdown waited too long for the kode process: {elapsed:?}"
+    );
+    assert_eq!(h.kode().active_runs(), 0);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !ws.path().join("after_shutdown.txt").exists(),
+        "kode process kept running and wrote after shutdown"
+    );
+    rt.shutdown();
+}
+
+#[test]
+fn session_close_cancels_its_kode_run() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let mut cfg = HostConfig::new(data.path().to_path_buf());
+    cfg.ollama_url = scripted(vec![
+        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile a.py"}}</kira_tool>"#,
+        "done",
+    ]);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+    let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
+        .as_str().unwrap().to_string();
+    add_project(&h, ws.path());
+    let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check"}));
+    assert_eq!(started["ok"], true, "{started}");
+    wait_for_approvals(&h, 1);
+    assert_eq!(h.kode().active_runs(), 1);
+
+    let closed = call(&h, "session.close", serde_json::json!({"session_id":sid,"character_id":"kira"}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    assert_eq!(closed["payload"]["cancelled_runs"], 1, "{closed}");
+    assert!(
+        wait_until(Duration::from_secs(3), || h.kode().active_runs() == 0),
+        "closing the session did not drain its kode run"
+    );
+
+    h.close();
+    assert_eq!(
+        h.kode().last_shutdown_report(),
+        Some(KodeShutdownReport { cancelled: 0, remaining: 0 })
+    );
     rt.shutdown();
 }

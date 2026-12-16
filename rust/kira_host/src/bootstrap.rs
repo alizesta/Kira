@@ -854,6 +854,9 @@ impl Host {
     }
 
     pub fn close(&self) {
+        // Stop admitting Kode runs and cancel live ones (waking pending approvals with false)
+        // before command admission closes; workers are then drained after the other teardown.
+        let kode_cancelled = self.kode.begin_shutdown();
         // Close command admission first so no new stream can start during shutdown.
         self.dispatcher.close();
         // Stop consented screen sharing before Voice runtime teardown.
@@ -861,6 +864,21 @@ impl Host {
         // Cancel and drain voice workers (model download, file ASR).
         self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
         let _ = crate::game_audio::reap_timed_out_workers();
+        // Drain cancelled Kode workers and their process trees within a bounded grace.
+        let report = self
+            .kode
+            .complete_shutdown(kode_cancelled, crate::kode::KODE_SHUTDOWN_GRACE);
+        kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+            component: "host".to_owned(),
+            operation: "kode_shutdown".to_owned(),
+            status: if report.remaining == 0 { "ok" } else { "timeout" }.to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: vec![
+                ("cancelled".to_owned(), report.cancelled.to_string()),
+                ("remaining".to_owned(), report.remaining.to_string()),
+            ],
+        });
     }
 }
 

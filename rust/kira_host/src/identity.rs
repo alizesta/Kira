@@ -182,7 +182,7 @@ where
         }),
     )?;
 
-    let (sh, reg) = (sessions.clone(), requests.clone());
+    let (sh, reg, close_stop) = (sessions.clone(), requests.clone(), stop_hook.clone());
     d.register(
         "session.close",
         Box::new(move |r| {
@@ -197,7 +197,15 @@ where
             for id in &cancelled {
                 let _ = reg.cancel(id);
             }
-            Ok(json!({"closed": true, "cancelled_requests": cancelled.len()}))
+            // Service-owned Kode runs belong to the session too; cancel exactly this session's.
+            let cancelled_runs = close_stop
+                .as_ref()
+                .map_or(0, |hook| hook(scope.session.as_str()));
+            Ok(json!({
+                "closed": true,
+                "cancelled_requests": cancelled.len(),
+                "cancelled_runs": cancelled_runs,
+            }))
         }),
     )?;
 
