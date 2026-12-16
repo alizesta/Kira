@@ -56,13 +56,13 @@ export function providerValidationMessage(validation, label, httpStatus, fa) {
   const messages = fa ? {
     unknown: `اعتبارسنجی ${name} انجام نشد.`,
     accepted: `اتصال ${name} تأیید شد.`,
-    rate_limited: `اتصال ${name} برقرار است، اما Provider محدودیت نرخ اعمال کرده است.`,
+    rate_limited: `اتصال ${name} برقرار است، اما Provider محدودیت نرخ اعمال کرده است.${status}`,
     rejected_by_provider: `Provider کلید یا درخواست ${name} را رد کرد.${status}`,
     unreachable: `Provider ${name} در دسترس نیست.${status}`
   } : {
     unknown: `${name} has not been validated.`,
     accepted: `${name} connection was accepted.`,
-    rate_limited: `${name} is reachable, but the provider rate-limited the request.`,
+    rate_limited: `${name} is reachable, but the provider rate-limited the request.${status}`,
     rejected_by_provider: `${name} rejected the credential or request.${status}`,
     unreachable: `${name} could not be reached.${status}`
   };
