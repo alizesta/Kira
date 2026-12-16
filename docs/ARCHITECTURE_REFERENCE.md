@@ -10,7 +10,7 @@ React/TypeScript UI → Tauri 2 desktop host → Rust Host → Rust Application 
 - **Tauri host:** window lifecycle, WebView2, native integration and packaging.
 - **Rust Host:** production composition root, IPC dispatch, concrete OS/storage/provider/device adapters and event delivery.
 - **Application Runtime:** use cases, lifecycle coordination, typed ports, Settings and domain orchestration.
-- **Domain crates:** Chat, Providers, Voice, Memory, Emotion, News, Coding, Research and related capabilities.
+- **Domain crates:** Chat, Providers, Voice, Memory, Emotion, News and Coding. Research Safe Fetch remains an opt-in prototype pending production Host use-case integration.
 
 The production desktop package is ui/src-tauri/Cargo.toml; the UI workspace is ui/. The versioned UI/Core schema is kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript is ui/src/bridge/contracts.ts. Qt/WebShell and the former Python application runtime are not the production entry point.
 
@@ -32,7 +32,7 @@ React feature client → typed bridge → Tauri command → Host dispatcher → 
 | OS credential storage | Secrets stay out of WebView state, Settings exports and logs. Missing, unreadable, vault-unavailable and provider-rejected states remain distinct. |
 | Typed mood contract | Core owns mood state and publishes a fixed versioned DTO; UI does not infer object shapes or intensity. |
 | Chat workspace separation | Split responsibilities only when profiling proves a bottleneck; preserve buffered streaming and request/session identity. |
-| Research and KSE ownership | Both have explicit lifecycle and registration. Neither creates a parallel application Runtime. |
+| Research and KSE ownership | KSE has explicit lifecycle and registration. Research Safe Fetch remains opt-in until a production Host use case consumes its policy and provenance path; neither may create a parallel Runtime. |
 
 ## 4. Cross-domain invariants
 
