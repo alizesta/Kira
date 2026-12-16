@@ -26,7 +26,7 @@ This directory is the documentation hub. The active project plan remains in the 
 - [MCP Agents](MCP_AGENTS.md)
 - [Route Manager](ROUTE_MANAGER_GUIDE.md)
 - [Web Research](WEB_RESEARCH.md)
-- [UI Inventory](UI_INVENTORY.md), [UI Visual Specification](UI_VISUAL_SPEC.md), [UI Performance Protocol](UI_PERFORMANCE_PROTOCOL.md)
+- [UI Architecture and Performance Reference](UI_REFERENCE.md)
 - [Shared Skills](SHARED_SKILLS.md), [Version Metadata](VERSION_METADATA.md), [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
 
 ## Historical records

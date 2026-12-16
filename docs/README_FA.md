@@ -23,7 +23,7 @@
 - [مرجع شخصیت و هوشمندی](CHARACTER_INTELLIGENCE_REFERENCE_FA.md)
 - [تعامل دسکتاپ](DESKTOP_FA.md)، [File Agent](FILE_AGENT_FA.md)، [MCP Agents](MCP_AGENTS_FA.md)
 - [Route Manager](ROUTE_MANAGER_GUIDE_FA.md)، [تحقیق وب](WEB_RESEARCH_FA.md)
-- [فهرست UI](UI_INVENTORY.md)، [مشخصات بصری UI](UI_VISUAL_SPEC.md)، [پروتکل عملکرد UI](UI_PERFORMANCE_PROTOCOL.md)
+- [مرجع معماری و عملکرد UI](UI_REFERENCE.md)
 - [Shared Skills](SHARED_SKILLS.md)، [فرادادهٔ نسخه](VERSION_METADATA_FA.md)، [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
 
 ## سوابق تاریخی
