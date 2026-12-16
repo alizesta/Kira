@@ -5,6 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
+/// Single keys only; no modifier chords, so a model cannot synthesise shortcuts like Ctrl+Alt+Del.
+pub const ALLOWED_KEYS: &[&str] = &[
+    "enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end",
+    "pageup", "pagedown",
+];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DesktopError {
@@ -16,6 +21,7 @@ pub enum DesktopError {
     Stale(&'static str),
     Interrupted,
     TooLong,
+    BadKey,
     Backend(String),
 }
 
@@ -30,6 +36,7 @@ impl DesktopError {
             Self::Stale(why) => format!("stale target: {why}; take a new snapshot"),
             Self::Interrupted => "interrupted by user".into(),
             Self::TooLong => "text too long".into(),
+            Self::BadKey => "key not allowed".into(),
             Self::Backend(m) => m.clone(),
         }
     }
@@ -180,5 +187,33 @@ impl Controller {
         self.revalidate(&window, &target)?;
         self.guarded(cancel, || self.backend.type_text(text))?;
         Ok(format!("typed {} chars", text.chars().count()))
+    }
+
+    /// Press one allowed key in the snapshot window after revalidating focus.
+    pub fn press_key(&self, key: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let key = key.to_ascii_lowercase();
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(DesktopError::BadKey);
+        }
+        let window = self.last().as_ref().ok_or(DesktopError::NoSnapshot)?.window.clone();
+        if self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let fg = self.backend.foreground().map_err(be)?;
+        if fg.handle != window.handle || fg.pid != window.pid {
+            return Err(DesktopError::Stale("focus or process changed"));
+        }
+        self.guarded(cancel, || self.backend.key(&key))?;
+        Ok(format!("pressed {key}"))
+    }
+
+    /// Drag between two uniquely resolved elements; both are revalidated right before input.
+    pub fn drag(&self, from: &str, to: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let (window, a) = self.resolve(from, None)?;
+        let (_, b) = self.resolve(to, None)?;
+        let fa = self.revalidate(&window, &a)?;
+        let fb = self.revalidate(&window, &b)?;
+        self.guarded(cancel, || self.backend.drag(fa.rect.center(), fb.rect.center()))?;
+        Ok("dragged".into())
     }
 }

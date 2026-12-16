@@ -519,6 +519,16 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const call = useCallback((command, payload = {}, characterId) =>
     callCore(command, payload, characterId), []);
 
+  const [desktopKill, setDesktopKill] = useState(false);
+  const toggleDesktopKill = async () => {
+    try {
+      const res = await call("desktop.kill", { engaged: !desktopKill }, "kira");
+      setDesktopKill(res?.engaged === true);
+    } catch {
+      setStatusMessage(fa ? "تغییر وضعیت توقف اضطراری انجام نشد." : "Could not change the desktop kill switch.");
+    }
+  };
+
   const callShell = useCallback(async (method, ...args) => {
     const nativeMethod = window.kiraShell?.[method];
     if (typeof nativeMethod !== "function") return false;
@@ -1821,6 +1831,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
                 }
               }} />
             <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}><Icon name="smile" /></button>
+            <button className={`kira-composer-tool${desktopKill ? " is-stop" : ""}`} type="button" onClick={toggleDesktopKill} aria-pressed={desktopKill} title={desktopKill ? (fa ? "کنترل دسکتاپ متوقف است (Ctrl+Alt+Pause)" : "Desktop control stopped (Ctrl+Alt+Pause)") : (fa ? "توقف اضطراری کنترل دسکتاپ (Ctrl+Alt+Pause)" : "Emergency stop for desktop control (Ctrl+Alt+Pause)")} aria-label={fa ? "توقف اضطراری کنترل دسکتاپ" : "Desktop control kill switch"}><Icon name="stop" /></button>
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>

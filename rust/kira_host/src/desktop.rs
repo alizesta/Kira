@@ -28,6 +28,8 @@ impl DesktopTools {
 pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
     #[cfg(windows)]
     {
+        // Ctrl+Alt+Pause toggles the kill switch; if the hotkey is taken the UI button still works.
+        let _ = kira_desktop::windows::spawn_kill_hotkey(kill.clone());
         Some(Arc::new(kira_desktop::windows::WindowsBackend::new(kill.clone())))
     }
     #[cfg(not(windows))]
@@ -119,7 +121,7 @@ mod tests {
         let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
         let port = t.open(ctx(), Arc::new(|_| false)).expect("tools");
         let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["desktop_click", "desktop_snapshot", "desktop_type"]);
+        assert_eq!(names, ["desktop_click", "desktop_drag", "desktop_key", "desktop_snapshot", "desktop_type"]);
         let mut other = ctx();
         other.character = "ren".into();
         assert!(t.open(other, Arc::new(|_| true)).is_none());

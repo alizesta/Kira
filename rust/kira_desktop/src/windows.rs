@@ -8,7 +8,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPRO
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos};
 
@@ -118,6 +118,69 @@ fn unit(u: u16, up: bool) -> INPUT {
     }
 }
 
+fn vk(key: &str) -> Option<u16> {
+    Some(match key {
+        "enter" => 0x0D,
+        "tab" => 0x09,
+        "escape" => 0x1B,
+        "backspace" => 0x08,
+        "delete" => 0x2E,
+        "space" => 0x20,
+        "up" => 0x26,
+        "down" => 0x28,
+        "left" => 0x25,
+        "right" => 0x27,
+        "home" => 0x24,
+        "end" => 0x23,
+        "pageup" => 0x21,
+        "pagedown" => 0x22,
+        _ => return None,
+    })
+}
+
+fn vkey(code: u16, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(code),
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+/// Global kill hotkey Ctrl+Alt+Pause (`RegisterHotKey` on a dedicated message-loop thread). Each press
+/// toggles the switch. Returns false if the hotkey is taken. UNVERIFIED on Windows.
+pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().name("kira-desktop-kill-hotkey".into()).spawn(move || {
+        // SAFETY: registers on this thread's queue, then pumps only its own messages.
+        let ok = unsafe { RegisterHotKey(HWND(0), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x13) }.is_ok();
+        let _ = tx.send(ok);
+        if !ok {
+            return;
+        }
+        let mut msg = MSG::default();
+        // SAFETY: valid MSG buffer; loop ends when GetMessageW reports quit/error.
+        while unsafe { GetMessageW(&mut msg, HWND(0), 0, 0) }.0 > 0 {
+            if msg.message == WM_HOTKEY {
+                if kill.tripped() {
+                    kill.reset();
+                } else {
+                    kill.trip();
+                }
+            }
+        }
+    });
+    spawned.is_ok() && rx.recv().unwrap_or(false)
+}
+
 impl DesktopBackend for WindowsBackend {
     fn foreground(&self) -> Result<WindowId, BackendError> {
         // SAFETY: Win32 queries with valid buffers.
@@ -161,6 +224,41 @@ impl DesktopBackend for WindowsBackend {
             send(&[unit(u, false), unit(u, true)])?;
         }
         Ok(())
+    }
+
+    fn key(&self, key: &str) -> Result<(), BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        let vk = vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?;
+        send(&[vkey(vk, false), vkey(vk, true)])
+    }
+
+    fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        // SAFETY: plain Win32 calls.
+        unsafe { SetCursorPos(from.0, from.1).map_err(fail)? };
+        send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
+        let mut result = Ok(());
+        for step in 1..=10 {
+            if self.kill.tripped() {
+                result = Err(BackendError::Failed("interrupted".into()));
+                break;
+            }
+            let x = from.0 + (to.0 - from.0) * step / 10;
+            let y = from.1 + (to.1 - from.1) * step / 10;
+            // SAFETY: plain Win32 call.
+            if unsafe { SetCursorPos(x, y) }.is_err() {
+                result = Err(BackendError::Failed("cursor move failed".into()));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        // The button is released on every path, including failure and kill.
+        let up = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+        result.and(up)
     }
 
     fn release_all(&self) -> Result<(), BackendError> {

@@ -51,6 +51,10 @@ pub trait DesktopBackend: Send + Sync {
     fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError>;
     fn click(&self, x: i32, y: i32) -> Result<(), BackendError>;
     fn type_text(&self, text: &str) -> Result<(), BackendError>;
+    /// Press and release one named key from `controller::ALLOWED_KEYS`.
+    fn key(&self, key: &str) -> Result<(), BackendError>;
+    /// Left-button drag from one point to another; the button is always released.
+    fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
     /// Release any held key or mouse button. Must be safe to call at any time.
     fn release_all(&self) -> Result<(), BackendError>;
 }

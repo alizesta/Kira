@@ -95,5 +95,43 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Control);
-    assert_eq!(cat.len(), 3);
+    assert_eq!(cat.len(), 5);
+    assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Control);
+    assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Control);
+}
+
+#[test]
+fn key_allowlist_focus_and_kill() {
+    let (fb, c, k) = setup(vec![el("a", "button", "OK")]);
+    assert_eq!(c.press_key("enter", &nc()), Err(DesktopError::NoSnapshot));
+    c.snapshot().unwrap();
+    assert_eq!(c.press_key("ctrl+c", &nc()), Err(DesktopError::BadKey));
+    assert_eq!(c.press_key("f4", &nc()), Err(DesktopError::BadKey));
+    c.press_key("Enter", &nc()).unwrap();
+    assert_eq!(fb.state().keys, vec!["enter".to_string()]);
+    fb.state().window = Some(WindowId { handle: 2, pid: 7, title: "Other".into() });
+    assert!(matches!(c.press_key("tab", &nc()), Err(DesktopError::Stale(_))));
+    fb.state().window = Some(WindowId { handle: 1, pid: 7, title: "App".into() });
+    k.trip();
+    assert_eq!(c.press_key("tab", &nc()), Err(DesktopError::Interrupted));
+    assert_eq!(fb.state().keys.len(), 1);
+}
+
+#[test]
+fn drag_resolves_both_ends_and_refuses_stale_secure_or_killed() {
+    let mut b = el("b", "button", "Target");
+    b.rect = Rect { left: 100, top: 100, right: 120, bottom: 120 };
+    let mut pw = el("p", "edit", "Pass");
+    pw.secure = true;
+    let (fb, c, k) = setup(vec![el("a", "button", "Src"), b, pw]);
+    c.snapshot().unwrap();
+    c.drag("Src", "Target", &nc()).unwrap();
+    assert_eq!(fb.state().drags, vec![((20, 15), (110, 110))]);
+    assert_eq!(c.drag("Src", "Pass", &nc()), Err(DesktopError::NotFound));
+    assert_eq!(c.drag("Src", "Nope", &nc()), Err(DesktopError::NotFound));
+    fb.state().elements.retain(|e| e.id != "b");
+    assert!(matches!(c.drag("Src", "Target", &nc()), Err(DesktopError::Stale(_))));
+    k.trip();
+    assert_eq!(c.drag("Src", "Target", &nc()), Err(DesktopError::Interrupted));
+    assert_eq!(fb.state().drags.len(), 1);
 }

@@ -30,7 +30,7 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 - [~] SEC-024 — Claude 3, 2026-12-16: confirm acceptance
 - [a] OPT-050 — unverified: WebView visual check
 - [~] OPT-051 — GPT-6, 2026-12-16: production capture/transport wiring; integrate existing CaptureHandle → VisionService/FrameGate → Gemini Live with explicit consent and bounded cancellation.
-- [a] OPT-052 — **unfinished:** kill-switch hotkey/UI button, key/drag input, Windows integration tests
+- [a] OPT-052 — **unfinished:** Windows integration tests and owner verification only. Done 2026-12-16 (Claude 6): `desktop.key` (allowlisted single keys) and `desktop.drag` Control capabilities, fake + cfg(windows) backends, kill switch via Ctrl+Alt+Pause (`spawn_kill_hotkey`) and composer button (`desktop.kill`). Linux evidence: `/tmp/claude-0/ct.sh test -q -p kira-desktop -p kira-host` desktop 11 + host lib 160 pass; UI 143, typecheck 0 new, contracts:check OK.
 - [a] OPT-001, OPT-005, OPT-010, OPT-020, OPT-028, OPT-037, OPT-038 — waived earlier
 
 ## Debugging checklist (Windows)
@@ -40,6 +40,8 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 4. `desktop.kill` mid-typing stops input; `engaged:false` re-enables.
 5. High-DPI / multi-monitor click lands correctly; a changed foreground window is refused as stale.
 6. Add and remove a custom provider (credential retirement).
+7. `desktop_key` presses only allowlisted keys; `desktop_drag` between two named controls works and releases the button.
+8. Ctrl+Alt+Pause (RegisterHotKey in `windows.rs`, never compiled) and the composer kill button toggle the kill switch.
 
 ## Open
 - [ ] **OPT-040 — Independent architecture review and 10/10 gate.** Reviewer must be independent of the implementation and score all ten dimensions from recorded evidence; no unresolved critical/high findings; owner accepts remaining risks. Cannot be self-certified.

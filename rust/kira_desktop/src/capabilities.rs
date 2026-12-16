@@ -31,6 +31,13 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         vec![s("name", true), s("role", false)],
         &[],
     ))?;
+    cat.register(cap("desktop.key", Permission::Control, vec![s("key", true)], &[]))?;
+    cat.register(cap(
+        "desktop.drag",
+        Permission::Control,
+        vec![s("from", true), s("to", true)],
+        &[],
+    ))?;
     cat.register(cap(
         "desktop.type",
         Permission::Control,
@@ -60,6 +67,8 @@ impl Adapter for DesktopAdapter {
             "desktop.snapshot" => self.ctl.snapshot(),
             "desktop.click" => self.ctl.click(need("name")?, arg(args, "role"), cancel),
             "desktop.type" => self.ctl.type_into(need("name")?, arg(args, "role"), need("text")?, cancel),
+            "desktop.key" => self.ctl.press_key(need("key")?, cancel),
+            "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
             _ => return Err(AdapterError::Unavailable),
         };
         r.map_err(|e| AdapterError::Failed(e.message()))
