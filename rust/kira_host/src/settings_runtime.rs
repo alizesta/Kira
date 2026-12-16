@@ -1159,6 +1159,10 @@ where
         self.with_mutation(|service| service.finalize_provider_removal(provider_id, vault.as_ref()))
     }
 
+    pub fn registered_provider_ids(&self) -> Result<Vec<String>, SettingsError> {
+        self.with_snapshot("snapshot_provider_ids", |snapshot| Ok(snapshot.registered_provider_ids()))
+    }
+
     /// Convenience path for callers without an external route-registry transaction.
     /// The Host Provider registry uses the explicit two-phase methods above.
     pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
