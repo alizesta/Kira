@@ -116,6 +116,37 @@ fn gate_uses_visual_sample_threshold() {
     assert!(g.accept(s(4), b"3", false, &[200; 100]));
 }
 
+#[test]
+fn live_vision_frames_are_admitted_to_the_bounded_queue() {
+    let mut service = VisionService::new(
+        WindowPolicy::new(&[]),
+        Duration::from_secs(5),
+        Budget::default(),
+    );
+    service.consent_mut().grant("live-session", Purpose::ContinuousDesktop);
+    service.consent_mut().grant("live-session", Purpose::LiveStream);
+    service.set_mode("live-session", Mode::Eye).unwrap();
+
+    let admission = service.submit(
+        "live-session",
+        Some(&win("notepad.exe", "document")),
+        vec![1, 2, 3],
+        &[10; 100],
+        true,
+        false,
+        s(0),
+    );
+    let frame_id = match admission {
+        Admission::Accepted { frame_id, route: Route::Live } => frame_id,
+        other => panic!("expected an admitted Live frame, got {other:?}"),
+    };
+
+    let frame = service.take().expect("Live frame must reach the consumer queue");
+    assert_eq!(frame.context.frame_id, frame_id);
+    assert_eq!(service.route_for(&frame_id), Some(&Route::Live));
+    service.finish(&frame_id);
+}
+
 fn orch() -> Orchestrator {
     Orchestrator::new(
         1,
