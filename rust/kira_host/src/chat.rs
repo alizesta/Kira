@@ -362,6 +362,9 @@ impl Drop for ChatWorkerExitGuard {
     }
 }
 
+/// Called with the service and the request id right after `queues.submit`.
+pub type SubmitHook = Arc<dyn Fn(&ChatService, &str) + Send + Sync>;
+
 pub struct ChatService {
     sessions: SessionHandle,
     registry: Arc<RequestRegistry>,
@@ -377,6 +380,8 @@ pub struct ChatService {
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
+    /// Test seam (BUG-051): runs between queue registration and the dispatch/queue decision.
+    after_submit_hook: Mutex<Option<SubmitHook>>,
     /// (turn id, character, session, raw attachments); in memory only, newest last.
     turn_attachments: Mutex<VecDeque<TurnAttachments>>,
     /// Optional durable copy of `turn_attachments` (bounded, atomically replaced).
@@ -471,6 +476,16 @@ impl Drop for ChatService {
 }
 
 impl ChatService {
+    #[doc(hidden)]
+    pub fn set_after_submit_hook(&self, hook: Option<SubmitHook>) {
+        *lock(&self.after_submit_hook) = hook;
+    }
+
+    /// True while a worker could still find the job for `request_id` (BUG-051 invariant).
+    #[doc(hidden)]
+    pub fn has_parked_job(&self, request_id: &str) -> bool {
+        lock(&self.jobs).contains_key(request_id)
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         sessions: SessionHandle,
@@ -499,6 +514,7 @@ impl ChatService {
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
+            after_submit_hook: Mutex::new(None),
             turn_attachments: Mutex::new(VecDeque::new()),
             attachments_file: Mutex::new(None),
             // Request ids are also turn ids in durable history: never reuse one after a restart.
@@ -784,6 +800,10 @@ impl ChatService {
             }
         };
         let verdict = lock(&self.queues).submit(chat_req);
+        let hook = lock(&self.after_submit_hook).clone();
+        if let Some(hook) = hook {
+            hook(self, &rid_text);
+        }
         let unpark = |this: &Self| {
             if parked {
                 lock(&this.jobs).remove(&rid_text);

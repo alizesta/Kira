@@ -681,3 +681,28 @@ fn rapid_back_to_back_submits_never_strand_a_queued_turn() {
         assert_eq!(terms, 3, "round {round}: {ev:?}");
     }
 }
+
+#[test]
+fn bug_051_job_is_findable_the_instant_the_queue_registers_a_request() {
+    // Deterministic form of the race: the hook runs exactly in the old window (after the queue
+    // accepted the request, before the job was inserted) and checks a worker could find the job.
+    let r = rig(8);
+    let sid = open(&r);
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    r.chat.set_after_submit_hook(Some(Arc::new(move |svc, rid| {
+        log.lock().unwrap().push(svc.has_parked_job(rid));
+    })));
+    for i in 0..3 {
+        let ack = submit(&r, &sid, &format!("det-{i}"));
+        assert_eq!(ack["ok"], json!(true), "{ack}");
+    }
+    r.chat.set_after_submit_hook(None);
+    assert_eq!(*seen.lock().unwrap(), vec![true, true, true]);
+    let ev = events_until(&r, 3);
+    let terms = ev
+        .iter()
+        .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+        .count();
+    assert_eq!(terms, 3, "{ev:?}");
+}
