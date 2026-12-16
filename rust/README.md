@@ -20,12 +20,10 @@ See:
 - [Unified Harness architecture](../docs/ARCHITECTURE_REFERENCE.md) for the single run/runtime ownership design.
 - [Active project tracker](../PROJECT_TRACKER.md) for the Kira Optimization program (40 evidence-gated architecture, reliability, security and performance tasks).
 
-## Consolidated migration records
+## Migration history
 
-- [KRP-010–016: Core and runtime foundations](docs/MIGRATION_KRP_010_016.md)
-- [KRP-017–024: Character, memory, voice, vision and research](docs/MIGRATION_KRP_017_024.md)
-- [KRP-025–029: Execution, diagnostics and acceptance](docs/MIGRATION_KRP_025_029.md)
-- [Voice architecture and migration evidence](VOICE_ARCHITECTURE_REFERENCE.md)
+- [KRP-010–029 migration summary](docs/MIGRATION_HISTORY_KRP_010_029.md)
+- [Voice architecture](VOICE_ARCHITECTURE_REFERENCE.md)
 - [Current task specification](docs/TASKS_SPEC.md)
 - [Stage acceptance records](docs/STAGE4_ACCEPTANCE.md) · [Stage 5](docs/STAGE5_ACCEPTANCE.md)
 

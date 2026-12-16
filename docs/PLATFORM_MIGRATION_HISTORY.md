@@ -20,7 +20,7 @@ The migration records were organized around these areas:
 - **Character, Memory, Voice, Vision and Research (KRP-017–024):** character scope, memory/emotion ownership, audio/device boundaries, perception/capture and repository-backed research.
 - **Execution, diagnostics and acceptance (KRP-025–029):** tool execution, diagnostics, failure containment, persistence and platform acceptance.
 
-Detailed task-level migration records remain in [KRP-010–016](../rust/docs/MIGRATION_KRP_010_016.md), [KRP-017–024](../rust/docs/MIGRATION_KRP_017_024.md) and [KRP-025–029](../rust/docs/MIGRATION_KRP_025_029.md).
+Detailed task-level migration records remain in [KRP-010–029 migration history](../rust/docs/MIGRATION_HISTORY_KRP_010_029.md).
 
 ## 3. Key ownership decisions
 
