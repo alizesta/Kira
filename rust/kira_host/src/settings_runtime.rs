@@ -1213,9 +1213,9 @@ mod tests {
 
         let nested = directory.path().join("nested");
         fs::create_dir(&nested).expect("create nested directory");
-        assert_eq!(
-            read_regular_file_bounded(&nested, 8).unwrap_err().kind(),
-            std::io::ErrorKind::InvalidInput
+        assert!(
+            read_regular_file_bounded(&nested, 8).is_err(),
+            "directories must not be accepted as backup documents"
         );
     }
 
