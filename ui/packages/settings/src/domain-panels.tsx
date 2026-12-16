@@ -1020,6 +1020,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
   const [consent, setConsent] = useState(false);
+  const [liveConsent, setLiveConsent] = useState(false);
   const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
   const audioPollInFlight = useRef(false);
 
@@ -1062,6 +1063,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
     const next = normalizeVisionState(snapshot);
+    const liveStatus = asRecord(await client.call("vision.live_status"));
     const gameMode = asRecord(await client.call("game_mode.permissions", {
       profile: String(next.profile || "competitive_safe")
     }));
@@ -1073,6 +1075,8 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     const resolved: Dict = {
       ...next,
       permissions,
+      live_streaming: liveStatus.running === true,
+      live_error: typeof liveStatus.last_error === "string" ? liveStatus.last_error : "",
       game_mode_available: gameMode.allowed === true
     };
     setState(resolved);
@@ -1099,8 +1103,17 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         if (command === "vision.set_mode" && typeof result.mode === "string") {
           update.vision_mode = result.mode;
         }
+        if (command === "vision.start_live") update.live_streaming = result.running === true;
+        if (command === "vision.stop_live") update.live_streaming = result.running === true;
+        if (command === "vision.set_eye_enabled" && result.enabled === false && current?.live_streaming === true) {
+          update.live_streaming = false;
+        }
         return { ...(current || {}), ...update };
       });
+      if (command === "vision.set_eye_enabled" && result.enabled === false) {
+        const stopped = asRecord(await client.call("vision.stop_live"));
+        setState(current => ({ ...(current || {}), live_streaming: stopped.running === true }));
+      }
       setStatus(success);
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -1142,6 +1155,18 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     void apply("vision.allow_window", { kind: allowKind, value: allowValue.trim() },
       fa ? "قانون مجازسازی ذخیره شد." : "Privacy allow rule saved.");
     setAllowValue("");
+  };
+  const startLiveVision = () => {
+    if (!liveConsent) {
+      setStatus(fa ? "برای ارسال تصویر به Gemini Live ابتدا رضایت صریح بده." : "Explicit consent is required before sending screen frames to Gemini Live.");
+      return;
+    }
+    void apply("vision.start_live", { user_confirmed: true },
+      fa ? "اشتراک امن تصویر با Gemini Live شروع شد." : "Consented screen sharing to Gemini Live started.");
+  };
+  const stopLiveVision = () => {
+    void apply("vision.stop_live", {},
+      fa ? "اشتراک تصویر متوقف شد." : "Screen sharing stopped.");
   };
 
   if (!state) return <GlassPanel className="kira-domain-panel">
@@ -1185,6 +1210,22 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       label={fa ? "فعال‌سازی Eye Mode" : "Enable Eye Mode"}
       onChange={enabled => void apply("vision.set_eye_enabled", { enabled },
         enabled ? (fa ? "Eye Mode فعال شد." : "Eye Mode enabled.") : (fa ? "Eye Mode خاموش شد." : "Eye Mode disabled."))} />
+    <div className="kira-domain-form">
+      <h4>{fa ? "اشتراک زندهٔ صفحه با Gemini Live" : "Live screen sharing to Gemini Live"}</h4>
+      <p className="kira-domain-hint">{fa
+        ? "فقط پنجرهٔ فعال و تأییدشده با نرخ محدود ارسال می‌شود. رمزها و پنجره‌های مسدودشده وارد جریان نمی‌شوند. با توقف Voice یا خاموش‌شدن Eye Mode ارسال خودکار قطع می‌شود."
+        : "Only the verified foreground window is sent at a bounded rate. Blocked/private windows are excluded. Sharing stops automatically when Gemini Live or Eye Mode stops."}</p>
+      <GlassSwitch checked={liveConsent} disabled={busy || state.eye_mode_enabled !== true || state.capture_available !== true}
+        label={fa ? "تأیید می‌کنم فریم‌های صفحه به Gemini Live ارسال شوند." : "I explicitly consent to sending screen frames to Gemini Live."}
+        onChange={setLiveConsent} />
+      <div className="kira-domain-actions">
+        <GlassButton disabled={busy || !liveConsent || state.live_streaming === true || state.eye_mode_enabled !== true || state.capture_available !== true}
+          onClick={startLiveVision}>{fa ? "شروع اشتراک صفحه" : "Start screen sharing"}</GlassButton>
+        <GlassButton disabled={busy || state.live_streaming !== true}
+          onClick={stopLiveVision}>{fa ? "توقف اشتراک" : "Stop sharing"}</GlassButton>
+      </div>
+      {state.live_error && <p className="kira-domain-hint" role="status">{String(state.live_error)}</p>}
+    </div>
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
         <span>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</span>
