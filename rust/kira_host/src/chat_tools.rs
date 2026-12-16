@@ -20,15 +20,30 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone)]
+#[derive(Clone)]
+pub struct CachedObservationResult {
+    pub text: String,
+    pub is_error: bool,
+}
+
+pub type ObservationCache = Arc<Mutex<HashMap<String, CachedObservationResult>>>;
+
 pub struct ToolContext {
     pub character: String,
     pub session: String,
     pub run_id: String,
     pub user_text: String,
     pub cancel: Arc<AtomicBool>,
+    /// Per-turn cache shared by preflight and subsequent model tool calls.
+    pub observation_cache: ObservationCache,
+}
+
+fn observation_cache_key(call: &ToolCall) -> String {
+    format!("{}:{}", call.name, call.arguments)
 }
 
 /// Asks the owner to approve one elevated action; returns the answer (false on silence/cancel).
@@ -121,10 +136,11 @@ impl ToolFactory for WorkspaceTools {
                 workspace: Some(self.workspace.to_string_lossy().into_owned()),
                 user_text: ctx.user_text,
             },
-            cancel: ctx.cancel,
+            cancel: Arc::clone(&ctx.cancel),
             approve,
             specs,
             names,
+            observation_cache: Arc::clone(&ctx.observation_cache),
         }))
     }
 }
@@ -137,6 +153,7 @@ pub(crate) struct CapabilityToolPort {
     pub(crate) approve: Approver,
     pub(crate) specs: Vec<ToolSpec>,
     pub(crate) names: HashMap<String, String>,
+    observation_cache: ObservationCache,
 }
 
 fn err(text: &str) -> ToolResult {
@@ -149,6 +166,18 @@ impl ToolPort for CapabilityToolPort {
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
+            return err("cancelled");
+        }
+        let cache_key = observation_cache_key(call);
+        if let Ok(cache) = self.observation_cache.lock() {
+            if let Some(cached) = cache.get(&cache_key) {
+                return ToolResult {
+                    text: cached.text.clone(),
+                    is_error: cached.is_error,
+                };
+            }
+        }
         let Some(id) = self.names.get(&call.name) else {
             return err("unknown tool");
         };
@@ -277,6 +306,239 @@ const CAPABILITY_INTENT: &[&str] = &[
     "مجوز", "خودآگاهی", "خودشناسی",
 ];
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ObservationSource {
+    CapabilityInventory,
+    ConsoleLogs,
+    Telemetry,
+    CrashEvidence,
+    Health,
+}
+
+impl ObservationSource {
+    fn tool_call(self) -> ToolCall {
+        let (id, name, arguments) = match self {
+            Self::CapabilityInventory => ("self_observation_capabilities", "kira_runtime_capabilities", json!({})),
+            Self::ConsoleLogs => ("self_observation_console_logs", "kira_console_logs", json!({"limit": 100})),
+            Self::Telemetry => ("self_observation_telemetry_logs", "kira_telemetry_logs", json!({"limit": 50})),
+            Self::CrashEvidence => ("self_observation_crash_evidence", "kira_crash_evidence", json!({"limit": 30})),
+            Self::Health => ("self_observation_health", "kira_diagnostics_health", json!({})),
+        };
+        ToolCall { id: id.to_owned(), name: name.to_owned(), arguments }
+    }
+
+    fn tool_name(self) -> &'static str {
+        match self {
+            Self::CapabilityInventory => "kira_runtime_capabilities",
+            Self::ConsoleLogs => "kira_console_logs",
+            Self::Telemetry => "kira_telemetry_logs",
+            Self::CrashEvidence => "kira_crash_evidence",
+            Self::Health => "kira_diagnostics_health",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::CapabilityInventory => "capability_inventory",
+            Self::ConsoleLogs => "console_logs",
+            Self::Telemetry => "telemetry",
+            Self::CrashEvidence => "crash_evidence",
+            Self::Health => "health",
+        }
+    }
+
+    fn coverage(self) -> Vec<&'static str> {
+        match self {
+            Self::CapabilityInventory => vec!["running Kira process", "registered local diagnostic capabilities"],
+            Self::ConsoleLogs => vec!["bounded in-memory Kira command-failure console", "not provider/server logs"],
+            Self::Telemetry => vec!["bounded Kira telemetry JSONL source", "not operating-system event logs"],
+            Self::CrashEvidence => vec!["metadata-only Kira crash and worker-exit evidence", "not full crash dumps"],
+            Self::Health => vec!["registered live Rust health probes and metrics", "unknown probes remain unknown"],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EvidenceStatus {
+    Available,
+    Partial,
+    Unavailable,
+    PermissionDenied,
+    Cancelled,
+    TimedOut,
+    Failed,
+}
+
+impl EvidenceStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::Partial => "partial",
+            Self::Unavailable => "unavailable",
+            Self::PermissionDenied => "permission_denied",
+            Self::Cancelled => "cancelled",
+            Self::TimedOut => "timed_out",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn is_error(self) -> bool {
+        matches!(self, Self::PermissionDenied | Self::Cancelled | Self::TimedOut | Self::Failed)
+    }
+}
+
+struct EvidenceEnvelope {
+    source: &'static str,
+    observed_at_unix_ms: u64,
+    status: EvidenceStatus,
+    payload: Option<Value>,
+    error: Option<String>,
+    coverage: Vec<&'static str>,
+}
+
+impl EvidenceEnvelope {
+    fn from_result(source: ObservationSource, result: ToolResult) -> Self {
+        let payload = serde_json::from_str::<Value>(&result.text)
+            .unwrap_or_else(|_| Value::String(result.text.clone()));
+        let unavailable = payload.get("available").and_then(Value::as_bool) == Some(false);
+        let partial = payload.get("snapshot")
+            .and_then(|snapshot| snapshot.get("complete"))
+            .and_then(Value::as_bool) == Some(false);
+        let lower = result.text.to_ascii_lowercase();
+        let status = if result.is_error {
+            if lower.contains("cancel") {
+                EvidenceStatus::Cancelled
+            } else if lower.contains("deadline") || lower.contains("timeout") {
+                EvidenceStatus::TimedOut
+            } else if lower.contains("permission") || lower.contains("denied") {
+                EvidenceStatus::PermissionDenied
+            } else {
+                EvidenceStatus::Failed
+            }
+        } else if unavailable {
+            EvidenceStatus::Unavailable
+        } else if partial {
+            EvidenceStatus::Partial
+        } else {
+            EvidenceStatus::Available
+        };
+        let error = result.is_error.then_some(result.text);
+        Self {
+            source: source.name(),
+            observed_at_unix_ms: SystemTime::now().duration_since(UNIX_EPOCH)
+                .unwrap_or_default().as_millis().min(u128::from(u64::MAX)) as u64,
+            status,
+            payload: (!result.is_error).then_some(payload),
+            error,
+            coverage: source.coverage(),
+        }
+    }
+
+    fn cancelled(source: ObservationSource) -> Self {
+        Self {
+            source: source.name(),
+            observed_at_unix_ms: SystemTime::now().duration_since(UNIX_EPOCH)
+                .unwrap_or_default().as_millis().min(u128::from(u64::MAX)) as u64,
+            status: EvidenceStatus::Cancelled,
+            payload: None,
+            error: Some("Observation was cancelled before this source was read.".to_owned()),
+            coverage: source.coverage(),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        let mut value = json!({
+            "source": self.source,
+            "observed_at_unix_ms": self.observed_at_unix_ms,
+            "status": self.status.as_str(),
+            "coverage": self.coverage,
+        });
+        if let Some(payload) = &self.payload {
+            value["payload"] = payload.clone();
+        }
+        if let Some(error) = &self.error {
+            value["error"] = Value::String(error.clone());
+        }
+        value
+    }
+}
+
+#[derive(Default)]
+struct ObservationPlan {
+    sources: Vec<ObservationSource>,
+}
+
+impl ObservationPlan {
+    fn resolve(text: &str) -> Option<Self> {
+        let normalized = normalize_text(text);
+        let contains = |terms: &[&str]| {
+            terms.iter().any(|term| {
+                let phrase = normalize_text(term);
+                !phrase.is_empty() && format!(" {normalized} ").contains(&format!(" {phrase} "))
+            })
+        };
+
+        let self_reference = contains(&[
+            "kira", "kira's", "your", "your own", "yourself", "your tools",
+            "کیرای", "کیرات", "خودت", "لاگت", "خطاهات",
+        ]);
+        let architecture_question = contains(&[
+            "self awareness", "self-awareness", "harness", "introspection",
+            "سلف آوارنس", "هارنس", "خودآگاهی", "خودشناسی",
+        ]);
+        let capability_question = architecture_question
+            || (self_reference && contains(&[
+                "capability", "capabilities", "tool", "tools", "access", "permission",
+                "توانایی", "قابلیت", "ابزار", "دسترسی", "مجوز",
+            ]));
+
+        let log_question = self_reference && contains(&[
+            "log", "logs", "log file", "console logs", "error", "errors",
+            "لاگ", "لاگت", "فایل لاگ", "خطا", "خطاهات",
+        ]);
+        let explicit_console = contains(&["console log", "console logs", "لاگ کنسول"]);
+        let explicit_telemetry = contains(&["telemetry", "metrics", "متریک", "متریک‌ها", "آمار عملکرد"]);
+        let crash_question = self_reference && contains(&[
+            "crash", "crashes", "panic", "worker exit", "worker panic", "crash evidence",
+            "کرش", "پانیک", "خروج ورکر", "خروج پردازش", "سقوط",
+        ]);
+        let health_question = self_reference && contains(&[
+            "health", "health status", "status", "latency", "slow", "delay", "hang", "freeze",
+            "سلامت", "وضعیت", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ",
+        ]);
+
+        let mut sources = Vec::new();
+        if capability_question {
+            sources.push(ObservationSource::CapabilityInventory);
+        }
+        if log_question {
+            if explicit_console {
+                sources.push(ObservationSource::ConsoleLogs);
+            }
+            if explicit_telemetry {
+                sources.push(ObservationSource::Telemetry);
+            }
+            if !explicit_console && !explicit_telemetry {
+                sources.push(ObservationSource::ConsoleLogs);
+                sources.push(ObservationSource::Telemetry);
+            }
+        }
+        if crash_question {
+            sources.push(ObservationSource::CrashEvidence);
+        }
+        if health_question {
+            sources.push(ObservationSource::Health);
+        }
+
+        (!sources.is_empty()).then_some(Self { sources })
+    }
+}
+
+fn observation_time_unix_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH)
+        .unwrap_or_default().as_millis().min(u128::from(u64::MAX)) as u64
+}
+
 #[derive(Default)]
 struct DiagnosticsReaders {
     crash: Option<Arc<JsonlCrashEvidenceFileSink>>,
@@ -344,9 +606,7 @@ impl RuntimeDiagnosticsTools {
     }
 
     fn guidance_requested(text: &str) -> bool {
-        let normalized = normalize_text(text);
-        DIAGNOSTIC_INTENT.iter().chain(CAPABILITY_INTENT.iter())
-            .any(|keyword| normalized.contains(&normalize_text(keyword)))
+        ObservationPlan::resolve(text).is_some()
     }
 }
 
@@ -391,6 +651,14 @@ struct RuntimeDiagnosticsAdapter {
     files: Arc<DiagnosticsFileAccess>,
 }
 
+fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), AdapterError> {
+    if cancel.load(Ordering::Acquire) {
+        Err(AdapterError::Failed("cancelled".to_owned()))
+    } else {
+        Ok(())
+    }
+}
+
 fn arg_limit(args: &Args, default: usize, maximum: usize) -> usize {
     args.get("limit")
         .and_then(Value::as_u64)
@@ -404,8 +672,9 @@ impl Adapter for RuntimeDiagnosticsAdapter {
         &self,
         capability: &str,
         args: &Args,
-        _cancel: &AtomicBool,
+        cancel: &AtomicBool,
     ) -> Result<String, AdapterError> {
+        ensure_not_cancelled(cancel)?;
         let payload = match capability {
             "kira.runtime.capabilities" => {
                 let (crash_available, telemetry_available) = self.files.availability()
@@ -432,7 +701,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 json!({"source": "in_process_console", "entries": self.console.snapshot(limit, query, level)})
             }
             "kira.diagnostics.health" => {
-                let run = self.diagnostics.check_health(None)
+                let run = self.diagnostics.check_health_cancellable(None, cancel)
                     .map_err(|_| AdapterError::Failed("live health diagnostics are unavailable".to_owned()))?;
                 json!({
                     "snapshot": run.snapshot,
@@ -444,6 +713,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 let limit = arg_limit(args, 50, 100);
                 let entries = self.files.telemetry_recent(limit)
                     .map_err(AdapterError::Failed)?;
+                ensure_not_cancelled(cancel)?;
                 json!({
                     "source": "diagnostics/telemetry.jsonl",
                     "available": entries.is_some(),
@@ -456,6 +726,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 let limit = arg_limit(args, 30, 50);
                 let entries = self.files.crash_recent(limit)
                     .map_err(AdapterError::Failed)?;
+                ensure_not_cancelled(cancel)?;
                 json!({
                     "source": "diagnostics/crash-evidence.jsonl",
                     "available": entries.is_some(),
@@ -464,6 +735,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
             }
             _ => return Err(AdapterError::Unavailable),
         };
+        ensure_not_cancelled(cancel)?;
         serde_json::to_string(&payload)
             .map_err(|_| AdapterError::Failed("diagnostic output could not be encoded".to_owned()))
     }
@@ -514,10 +786,11 @@ impl ToolFactory for RuntimeDiagnosticsTools {
                 workspace: None,
                 user_text: ctx.user_text,
             },
-            cancel: ctx.cancel,
+            cancel: Arc::clone(&ctx.cancel),
             approve,
             specs,
             names,
+            observation_cache: Arc::clone(&ctx.observation_cache),
         }))
     }
 
@@ -532,72 +805,43 @@ impl ToolFactory for RuntimeDiagnosticsTools {
     }
 
     fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
-        let normalized = normalize_text(&ctx.user_text);
-        let contains_any = |keywords: &[&str]| {
-            keywords.iter().any(|keyword| normalized.contains(&normalize_text(keyword)))
-        };
-
-        let mut calls: Vec<ToolCall> = Vec::new();
-
-        // The exact request determines this small read-only set. Every call still
-        // passes through the same Authorizer and ExecutionBroker as model-proposed calls.
-        if contains_any(CAPABILITY_INTENT) {
-            calls.push(ToolCall {
-                id: "self_observation_capabilities".to_owned(),
-                name: "kira_runtime_capabilities".to_owned(),
-                arguments: json!({}),
-            });
-        }
-        if contains_any(DIAGNOSTIC_INTENT) {
-            calls.push(ToolCall {
-                id: "self_observation_console_logs".to_owned(),
-                name: "kira_console_logs".to_owned(),
-                arguments: json!({"limit": 100}),
-            });
-            calls.push(ToolCall {
-                id: "self_observation_telemetry_logs".to_owned(),
-                name: "kira_telemetry_logs".to_owned(),
-                arguments: json!({"limit": 50}),
-            });
-        }
-        if contains_any(&["crash", "crashes", "panic", "worker exit", "کرش", "پانیک"]) {
-            calls.push(ToolCall {
-                id: "self_observation_crash_evidence".to_owned(),
-                name: "kira_crash_evidence".to_owned(),
-                arguments: json!({"limit": 30}),
-            });
-        }
-        if contains_any(&["health", "status", "latency", "slow", "hang", "freeze", "سلامت", "وضعیت", "سرویس", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ"]) {
-            calls.push(ToolCall {
-                id: "self_observation_health".to_owned(),
-                name: "kira_diagnostics_health".to_owned(),
-                arguments: json!({}),
-            });
-        }
-        if calls.is_empty() {
-            return None;
-        }
-
+        let plan = ObservationPlan::resolve(&ctx.user_text)?;
         let port = self.open(ctx.clone(), Arc::new(|_| false))?;
-        let mut observations = Vec::with_capacity(calls.len());
-        for call in calls {
-            if ctx.cancel.load(Ordering::SeqCst) {
-                break;
-            }
-            let result = port.execute(&call, &ctx.cancel);
-            observations.push(format!(
-                "{} [{}]: {}",
-                call.name,
-                if result.is_error { "ERROR" } else { "OK" },
-                result.text
+        let mut observations = Vec::with_capacity(plan.sources.len());
+        let mut cached_results = Vec::with_capacity(plan.sources.len());
+
+        // Each source is resolved once, through the same Authorizer and ExecutionBroker used by
+        // model-proposed tools. Source failures are envelopes, not reasons to discard good reads.
+        for source in &plan.sources {
+            let call = source.tool_call();
+            let envelope = if ctx.cancel.load(Ordering::Acquire) {
+                EvidenceEnvelope::cancelled(*source)
+            } else {
+                EvidenceEnvelope::from_result(*source, port.execute(&call, &ctx.cancel))
+            };
+            let serialized_envelope = serde_json::to_string(&envelope.to_value()).ok()?;
+            cached_results.push((
+                observation_cache_key(&call),
+                CachedObservationResult {
+                    text: serialized_envelope,
+                    is_error: envelope.status.is_error(),
+                },
             ));
+            observations.push(envelope.to_value());
         }
 
-        if observations.is_empty() {
-            None
-        } else {
-            Some(observations.join("\n\n"))
+        if let Ok(mut cache) = ctx.observation_cache.lock() {
+            for (key, result) in cached_results {
+                cache.insert(key, result);
+            }
         }
+        let plan_names: Vec<&str> = plan.sources.iter().map(|source| source.name()).collect();
+        let batch = json!({
+            "schema_version": 1,
+            "plan": plan_names,
+            "observations": observations
+        });
+        serde_json::to_string(&batch).ok()
     }
 }
 
@@ -632,6 +876,63 @@ mod runtime_diagnostics_tool_tests {
             user_text: user_text.to_owned(),
             cancel: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    #[test]
+    fn observation_plan_routes_only_relevant_sources_and_ignores_generic_words() {
+        let plan = ObservationPlan::resolve("از فایل های لاگت میتونی ببینی")
+            .expect("Persian possessive log request");
+        assert_eq!(
+            plan.sources,
+            vec![ObservationSource::ConsoleLogs, ObservationSource::Telemetry]
+        );
+
+        let plan = ObservationPlan::resolve("Please show me Kira's crash logs")
+            .expect("Kira crash log request");
+        assert_eq!(
+            plan.sources,
+            vec![
+                ObservationSource::ConsoleLogs,
+                ObservationSource::Telemetry,
+                ObservationSource::CrashEvidence,
+            ]
+        );
+
+        let plan = ObservationPlan::resolve("سلف آوارنس و هارنس برای چی بود؟")
+            .expect("architecture question");
+        assert_eq!(plan.sources, vec![ObservationSource::CapabilityInventory]);
+
+        assert!(ObservationPlan::resolve("سلام چه خبر").is_none());
+        assert!(ObservationPlan::resolve("what is the weather status").is_none());
+        assert!(ObservationPlan::resolve("please explain a compiler error").is_none());
+        assert_eq!(
+            ObservationPlan::resolve("Kira health status").map(|plan| plan.sources),
+            Some(vec![ObservationSource::Health])
+        );
+    }
+
+    #[test]
+    fn evidence_envelope_marks_unavailable_and_partial_sources_explicitly() {
+        let unavailable = EvidenceEnvelope::from_result(
+            ObservationSource::Telemetry,
+            ToolResult {
+                text: r#"{"available":false,"entries":[]}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(unavailable.status, EvidenceStatus::Unavailable);
+        assert_eq!(unavailable.to_value()["source"], "telemetry");
+        assert!(unavailable.to_value().get("observed_at_unix_ms").is_some());
+        assert!(unavailable.to_value().get("coverage").is_some());
+
+        let partial = EvidenceEnvelope::from_result(
+            ObservationSource::Health,
+            ToolResult {
+                text: r#"{"snapshot":{"complete":false}}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(partial.status, EvidenceStatus::Partial);
     }
 
     #[test]
