@@ -1216,6 +1216,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "ureq 2.12.1",
+ "url",
  "windows-sys 0.61.2",
  "zeroize",
 ]

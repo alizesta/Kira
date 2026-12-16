@@ -29,15 +29,36 @@ pub struct RouteRegistry {
     load_error: Option<&'static str>,
 }
 
+/// BUG-054: structural validation with `url::Url`. Credentials (userinfo), any query and any
+/// fragment are rejected before anything is persisted; the returned string is the cleaned URL.
 fn clean_url(u: &str) -> Option<String> {
     let u = u.trim();
-    let rest = u
-        .strip_prefix("https://")
-        .or_else(|| u.strip_prefix("http://"))?;
-    let host = rest.split('/').next()?;
-    // credentials in the URL would be stored in plain text
-    (!host.is_empty() && !host.contains('@') && !u.chars().any(char::is_control))
-        .then(|| u.to_owned())
+    if u.chars().any(char::is_control) {
+        return None;
+    }
+    let parsed = url::Url::parse(u).ok()?;
+    let ok = matches!(parsed.scheme(), "http" | "https")
+        && parsed.host_str().is_some_and(|h| !h.is_empty())
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed.query().is_none()
+        && parsed.fragment().is_none();
+    ok.then(|| u.to_owned())
+}
+
+/// Plain HTTP is accepted only for loopback hosts; remote endpoints must use HTTPS.
+fn clean_user_url(u: &str) -> Option<String> {
+    let cleaned = clean_url(u)?;
+    let parsed = url::Url::parse(&cleaned).ok()?;
+    if parsed.scheme() == "https" {
+        return Some(cleaned);
+    }
+    let loopback = match parsed.host()? {
+        url::Host::Domain(d) => d.eq_ignore_ascii_case("localhost"),
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    };
+    loopback.then_some(cleaned)
 }
 
 impl RouteRegistry {
@@ -302,7 +323,7 @@ fn register_crud(
         "providers.add_provider",
         Box::new(move |r| {
             let label = s(r, "label").trim().to_owned();
-            let url = clean_url(s(r, "base_url")).ok_or_else(|| bad("base_url must be an http(s) URL without credentials"))?;
+            let url = clean_user_url(s(r, "base_url")).ok_or_else(|| bad("base_url must be an https URL (http only for loopback) without credentials, query or fragment"))?;
             let local = r.payload.get("local").and_then(Value::as_bool).unwrap_or(false);
             let model = s(r, "first_model").trim().to_owned();
             let registered_id = Arc::new(Mutex::new(None::<String>));
@@ -352,7 +373,7 @@ fn register_crud(
                 let p = find(v, "providers", "provider_id", &id)
                     .ok_or_else(|| bad("unknown or built-in provider"))?;
                 if let Some(u) = ch.get("base_url").and_then(Value::as_str) {
-                    p["base_url"] = json!(clean_url(u).ok_or_else(|| bad("invalid base_url"))?);
+                    p["base_url"] = json!(clean_user_url(u).ok_or_else(|| bad("invalid base_url"))?);
                 }
                 for k in ["label", "enabled"] {
                     if let Some(x) = ch.get(k) {
@@ -1218,3 +1239,38 @@ mod route_limits_tests {
     }
 }
 
+
+#[cfg(test)]
+mod clean_url_tests {
+    use super::{clean_url, clean_user_url};
+
+    #[test]
+    fn secrets_in_url_parts_are_rejected() {
+        for bad in [
+            "https://api.example.com/v1?api_key=SECRET",
+            "https://api.example.com/v1?token=x",
+            "https://api.example.com/v1?access_token=x",
+            "https://api.example.com/v1?password=x",
+            "https://api.example.com/v1?",
+            "https://user:pw@api.example.com/v1",
+            "https://user@api.example.com/v1",
+            "https://api.example.com/v1#frag",
+            "ftp://api.example.com",
+            "https://",
+            "https://api.example.com/\nx",
+        ] {
+            assert!(clean_url(bad).is_none(), "{bad}");
+        }
+        assert_eq!(clean_url(" https://api.example.com/v1 ").as_deref(), Some("https://api.example.com/v1"));
+    }
+
+    #[test]
+    fn plain_http_only_for_loopback() {
+        assert!(clean_user_url("http://127.0.0.1:1234/v1").is_some());
+        assert!(clean_user_url("http://localhost:11434").is_some());
+        assert!(clean_user_url("http://[::1]:8080").is_some());
+        assert!(clean_user_url("http://api.example.com/v1").is_none());
+        assert!(clean_user_url("http://192.168.1.5/v1").is_none());
+        assert!(clean_user_url("https://api.example.com/v1").is_some());
+    }
+}
