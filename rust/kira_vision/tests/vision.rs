@@ -2,6 +2,7 @@ use kira_vision::consent::*;
 use kira_vision::gate::*;
 use kira_vision::orchestrator::*;
 use kira_vision::privacy::*;
+use kira_vision::service::*;
 use std::time::Duration;
 
 fn win(exe: &str, title: &str) -> WindowInfo {
@@ -299,7 +300,8 @@ fn only_analysis_routed_nonempty_bounded_frames_are_queued() {
     let c = o.context("s1", s(0));
     let r = o.decide(&c, true, true, s(0)); // live route
     assert_eq!(r, Route::Live);
-    assert!(!o.enqueue(FrameJob {
+    // Live frames are admitted to the bounded queue since de1bdc9.
+    assert!(o.enqueue(FrameJob {
         context: c,
         payload: vec![1]
     }));
