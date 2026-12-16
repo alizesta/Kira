@@ -6,7 +6,10 @@ This directory is the documentation hub. The active project plan remains in the 
 
 - [User and Operations Guide](OPERATIONS_GUIDE.md) — installation, launch, settings, dependencies, performance, logging and Windows operations.
 - [Architecture Reference](ARCHITECTURE_REFERENCE.md) — as-built architecture, target architecture, platform boundaries and historical architecture decisions.
-- [KSE Engineering Reference](KSE_ENGINEERING_REFERENCE.md) — Kira Self-Evolving Engine design, contracts, safety, validation and lifecycle.
+- [KSE Engineering Reference](KSE_ENGINEERING_REFERENCE.md) — Kira Self-Evolving Engine architecture, contracts, safety and lifecycle.
+- [KSE Operations: Acceptance and Planning](KSE_OPERATIONS_ACCEPTANCE.md)
+- [KSE Operations: Diagnostics and Maintenance](KSE_OPERATIONS_DIAGNOSTICS.md)
+- [KSE Operations: Repair, Release and Security](KSE_OPERATIONS_REPAIR_RELEASE.md)
 - [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision, tools and system access.
 - [Chat Architecture Reference](CHAT_ARCHITECTURE_REFERENCE.md) — chat lifecycle, events, persistence, retrieval, attachments and transfer.
 - [Rust workspace overview](../rust/README.md) — Rust crates and bridge documentation.

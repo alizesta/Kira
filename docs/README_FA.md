@@ -6,7 +6,10 @@
 
 - [راهنمای کاربر و راهبری](OPERATIONS_GUIDE.md) — نصب، اجرا، تنظیمات، وابستگی‌ها، عملکرد، لاگ و عملیات ویندوز.
 - [مرجع معماری](ARCHITECTURE_REFERENCE.md) — معماری پیاده‌سازی‌شده، معماری هدف، مرزهای پلتفرم و تصمیم‌های تاریخی.
-- [مرجع مهندسی KSE](KSE_ENGINEERING_REFERENCE.md) — طراحی موتور خودتکاملی کیرا، قراردادها، امنیت، اعتبارسنجی و چرخهٔ اجرا.
+- [مرجع مهندسی KSE](KSE_ENGINEERING_REFERENCE.md) — معماری، قراردادها، امنیت و چرخهٔ اجرای موتور خودتکاملی.
+- [عملیات KSE: پذیرش و برنامه‌ریزی](KSE_OPERATIONS_ACCEPTANCE.md)
+- [عملیات KSE: عیب‌یابی و نگه‌داری](KSE_OPERATIONS_DIAGNOSTICS.md)
+- [عملیات KSE: تعمیر، انتشار و امنیت](KSE_OPERATIONS_REPAIR_RELEASE.md)
 - [مرجع Runtime](RUNTIME_REFERENCE.md) — صوت، صدا، احساسات، بینایی، ابزارها و دسترسی سیستم.
 - [مرجع معماری چت](CHAT_ARCHITECTURE_REFERENCE.md) — چرخهٔ گفتگو، رویدادها، ذخیره‌سازی، بازیابی، پیوست‌ها و انتقال.
 - [نمای کلی فضای کاری Rust](../rust/README.md) — crateها و مستندات bridge.
