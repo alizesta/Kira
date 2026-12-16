@@ -60,6 +60,9 @@ impl Default for MigrationPolicy {
 pub struct MigrationReport {
     pub migrated: usize,
     pub verified_legacy_kept: usize,
+    /// A valid existing Vault entry is authoritative, but its stale legacy ciphertext cannot
+    /// be decrypted on this Windows identity; retirement remains owner-policy gated.
+    pub vault_authoritative_legacy_unreadable: usize,
     pub needs_reentry: usize,
     pub already_migrated: usize,
     pub not_configured: usize,
@@ -324,9 +327,25 @@ pub fn run_migration(
             }
             Err(LegacyReadError::Undecryptable) => {
                 // A readable vault entry remains usable even when the stale compatibility
-                // ciphertext cannot be decrypted under this Windows identity.
+                // ciphertext cannot be decrypted under this Windows identity. Keep it until
+                // explicit owner acceptance; then retire it without ever replacing the Vault value.
                 if existing_vault.is_some() {
-                    report.verified_legacy_kept += 1;
+                    if policy.retire_legacy {
+                        let mut next = with_journal(
+                            store.document(),
+                            &source.id,
+                            &source.target,
+                            EntryState::Migrated,
+                        );
+                        if !set_legacy_field(&mut next, &source.path, "") {
+                            report.failed += 1;
+                            continue;
+                        }
+                        store.commit(next).map_err(|_| MigrationError::Commit)?;
+                        report.migrated += 1;
+                    } else {
+                        report.vault_authoritative_legacy_unreadable += 1;
+                    }
                     continue;
                 }
                 if state != Some(EntryState::NeedsReentry) {
@@ -683,6 +702,33 @@ mod tests {
         let commits = d.commits;
         run_migration(&mut d, &r, &v, RETIRE).unwrap();
         assert_eq!(d.commits, commits);
+    }
+
+    #[test]
+    fn unreadable_legacy_is_retained_or_retired_only_with_owner_policy_when_vault_is_valid() {
+        let faults = Faults::default();
+        let (mut d, v) = (doc(&faults), vault(&faults));
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Tavily);
+        v.values.lock().unwrap().insert(target.as_str().into(), b"vault-is-authoritative".to_vec());
+        let r = Reader { faults: faults.clone(), outcome: Err(LegacyReadError::Undecryptable) };
+
+        let conservative = run_migration(&mut d, &r, &v, MigrationPolicy::default()).unwrap();
+        assert_eq!(conservative.vault_authoritative_legacy_unreadable, 1);
+        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some("dpapi:AAAA"));
+        assert_eq!(
+            v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
+            Some(&b"vault-is-authoritative"[..])
+        );
+
+        let accepted = run_migration(&mut d, &r, &v, RETIRE).unwrap();
+        assert_eq!(accepted.migrated, 1);
+        assert_eq!(legacy_field(&d.value, "tavily_api_key"), Some(""));
+        assert_eq!(d.value[JOURNAL_KEY]["entries"]["tavily"]["state"], "migrated");
+        assert_eq!(
+            v.values.lock().unwrap().get(target.as_str()).map(Vec::as_slice),
+            Some(&b"vault-is-authoritative"[..]),
+            "retiring unreadable legacy ciphertext must not mutate the primary vault value"
+        );
     }
 
     #[test]
