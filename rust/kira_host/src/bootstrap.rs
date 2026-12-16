@@ -220,13 +220,8 @@ impl Host {
         .with_credential_vault(Arc::clone(&credential_vault))
         .with_events(settings_events);
         let settings_handle = setsvc.handle();
-        // SEC-004: copy legacy DPAPI secrets into the vault and verify by read-back. The default
-        // policy keeps the legacy ciphertext (compatibility flag) until owner-machine acceptance.
-        // Failure is non-fatal and never blocks startup; nothing secret is logged.
-        let _ = settings_handle.migrate_legacy_secrets(
-            credential_vault.as_ref(),
-            kira_app::secret_migration::MigrationPolicy::default(),
-        );
+        // Voice service lifecycle is part of the one Rust Runtime. It does not claim
+        // audio devices during startup; a session opens only after an explicit request.
         // Voice service lifecycle is part of the one Rust Runtime. It does not claim
         // audio devices during startup; a session opens only after an explicit request.
         let voice_service = VoiceRuntimeService::new()
@@ -353,6 +348,14 @@ impl Host {
         );
         let mut runtime = builder.build().map_err(|e| format!("{e:?}"))?;
         runtime.start().map_err(|e| format!("{e:?}"))?;
+
+        // SEC-003 / SEC-004: Settings must be recovered before running the DPAPI -> Credential
+        // Manager migration. The compatibility policy keeps legacy ciphertext until explicit
+        // owner-machine acceptance; failures remain non-fatal and never log secret material.
+        let _ = settings_handle.migrate_legacy_secrets(
+            credential_vault.as_ref(),
+            kira_app::secret_migration::MigrationPolicy::default(),
+        );
 
         // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
         let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);
