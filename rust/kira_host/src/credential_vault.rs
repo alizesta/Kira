@@ -4,6 +4,7 @@ use kira_app::credentials::{
     CredentialTarget, CredentialVault, CredentialVaultError, SecretBufferError, SecretBytes,
     SecretLease, MAX_CREDENTIAL_BYTES,
 };
+use zeroize::Zeroize;
 
 /// Windows generic credentials have a documented 2,560-byte credential-blob limit.
 pub const MAX_CREDENTIAL_BLOB_BYTES: usize = MAX_CREDENTIAL_BYTES;
@@ -118,9 +119,13 @@ impl CredentialVault for WindowsCredentialVault {
             // releasing the block with CredFree, on both success and validation failure.
             unsafe {
                 let item = pointer.as_ref();
-                if !item.CredentialBlob.is_null() {
-                    let wipe_len = (item.CredentialBlobSize as usize).min(MAX_CREDENTIAL_BLOB_BYTES);
-                    std::ptr::write_bytes(item.CredentialBlob, 0, wipe_len);
+                if !item.CredentialBlob.is_null() && item.CredentialBlobSize > 0 {
+                    // Wipe the full OS-reported allocation, including oversized blobs rejected above.
+                    let blob = slice::from_raw_parts_mut(
+                        item.CredentialBlob,
+                        item.CredentialBlobSize as usize,
+                    );
+                    blob.zeroize();
                 }
                 CredFree(pointer.as_ptr() as *const c_void);
             }
