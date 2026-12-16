@@ -285,14 +285,20 @@ fn linear16_as_wav(audio: Vec<u8>) -> Result<Vec<u8>, AudioError> {
     Ok(wav)
 }
 
-fn obtain_access_token() -> Result<String, AudioError> {
-    if let Ok(value) = std::env::var("KIRA_GCP_ACCESS_TOKEN") {
-        let token = value.trim().to_owned();
-        if !token.is_empty() && token.len() <= 8192 {
-            return Ok(token);
-        }
-    }
+/// Non-secret variables the gcloud child needs to locate its own credential store.
+/// No provider key or access token is ever forwarded; gcloud reads ADC from disk.
+const GCLOUD_ENV_ALLOWLIST: &[&str] = &[
+    "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SYSTEMROOT",
+    "ComSpec", "TEMP", "TMP", "CLOUDSDK_CONFIG", "CLOUDSDK_PYTHON",
+];
 
+fn gcloud_child_environment(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<(&'static str, std::ffi::OsString)> {
+    GCLOUD_ENV_ALLOWLIST.iter().filter_map(|name| lookup(name).map(|v| (*name, v))).collect()
+}
+
+fn obtain_access_token() -> Result<String, AudioError> {
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
@@ -307,6 +313,10 @@ fn obtain_access_token() -> Result<String, AudioError> {
         command.args(["auth", "application-default", "print-access-token"]);
         command
     };
+    command.env_clear();
+    for (name, value) in gcloud_child_environment(|name| std::env::var_os(name)) {
+        command.env(name, value);
+    }
     let mut child = command.stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn()
         .map_err(|_| AudioError::InvalidConfiguration(
@@ -416,5 +426,24 @@ mod tests {
         assert_eq!(&wav[24..28], &24_000u32.to_le_bytes());
         assert_eq!(&wav[40..44], &4u32.to_le_bytes());
         assert_eq!(&wav[44..], &[0x34, 0x12, 0x78, 0x56]);
+    }
+}
+
+#[cfg(test)]
+mod gcloud_env_tests {
+    use super::*;
+
+    #[test]
+    fn gcloud_child_environment_never_forwards_secrets() {
+        let env = gcloud_child_environment(|name| {
+            Some(std::ffi::OsString::from(format!("value-for-{name}")))
+        });
+        assert!(!env.is_empty());
+        let secretish = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"];
+        assert!(env.iter().all(|(name, _)| !secretish.iter().any(|s| name.to_ascii_uppercase().contains(s))));
+        let only_secrets = gcloud_child_environment(|name| {
+            (name == "KIRA_GCP_ACCESS_TOKEN" || name == "GEMINI_API_KEY").then(|| "x".into())
+        });
+        assert!(only_secrets.is_empty());
     }
 }
