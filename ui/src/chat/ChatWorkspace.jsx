@@ -19,6 +19,7 @@ import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
+import { refreshCharacterNews } from "./news-refresh.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
@@ -1442,13 +1443,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     if (!activeCharacterRef.current || newsBusy) return;
     setNewsBusy(true);
     setError("");
+    const characterId = activeCharacterRef.current;
     try {
-      const refreshed = await call("news.refresh", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
-      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "هسته درخواست به‌روزرسانی AIWU را نپذیرفت." : "Core rejected the AIWU refresh request.");
-      const result = await call("news.list", { character_id: activeCharacterRef.current, limit: 100 }, activeCharacterRef.current);
-      setNews(listOf(result));
+      const outcome = await refreshCharacterNews({ call, characterId, getActiveCharacter: () => activeCharacterRef.current });
+      if (!outcome.applied) return;
+      if (outcome.rejected) throw new Error(fa ? "هسته درخواست به‌روزرسانی AIWU را نپذیرفت." : "Core rejected the AIWU refresh request.");
+      setNews(listOf(outcome.news));
       setStatusMessage(text.journalRefreshed);
     } catch (cause) {
+      if (activeCharacterRef.current !== characterId) return;
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setNewsBusy(false);
