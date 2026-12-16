@@ -1032,8 +1032,10 @@ where
                 }
                 Err(
                     kira_app::credentials::CredentialVaultError::AccessDenied
-                    | kira_app::credentials::CredentialVaultError::Unreadable
-                    | kira_app::credentials::CredentialVaultError::Unavailable
+                    | kira_app::credentials::CredentialVaultError::Unavailable,
+                ) => return Err(SettingsError::SecretVaultUnavailable),
+                Err(
+                    kira_app::credentials::CredentialVaultError::Unreadable
                     | kira_app::credentials::CredentialVaultError::TooLarge
                     | kira_app::credentials::CredentialVaultError::EmptySecret,
                 ) => return Ok(Err(SecretState::Unreadable)),
@@ -1460,6 +1462,7 @@ mod tests {
     struct FakeCredentialVault {
         values: Mutex<BTreeMap<String, Vec<u8>>>,
         fail_remove: std::sync::atomic::AtomicBool,
+        fail_read: std::sync::atomic::AtomicBool,
     }
 
     impl kira_app::credentials::CredentialVault for FakeCredentialVault {
@@ -1479,6 +1482,9 @@ mod tests {
             &self,
             target: &kira_app::credentials::CredentialTarget,
         ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+            if self.fail_read.load(Ordering::SeqCst) {
+                return Err(kira_app::credentials::CredentialVaultError::Unavailable);
+            }
             let bytes = self.values
                 .lock()
                 .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
@@ -1557,6 +1563,45 @@ mod tests {
 
         let status = handle.get("tavily_api_key", None).expect("credential status");
         assert_eq!(status, serde_json::json!({"configured": true}));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn unavailable_credential_vault_is_not_misreported_as_an_unreadable_key() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"legacy-must-not-mask-vault-outage")
+            .expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+        credential_vault.fail_read.store(true, Ordering::SeqCst);
+
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("tavily_api_key"),
+            Err(SettingsError::SecretVaultUnavailable)
+        ));
+        assert_eq!(
+            handle.secret_state("tavily_api_key"),
+            Err(SettingsError::SecretVaultUnavailable)
+        );
         runtime.shutdown();
     }
 
