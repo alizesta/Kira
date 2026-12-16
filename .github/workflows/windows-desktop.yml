@@ -82,8 +82,8 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news ipc_refresh_and_list_keep_concurrent_character_feeds_isolated -- --exact --test-threads=1 --nocapture
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
 
-      - name: Run focused Rust security and storage tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-core -p kira-providers -p kira-app -p kira-chat -- --test-threads=1 --nocapture
+      - name: Run focused Rust security, storage and Host tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-live-bridge -p kira-core -p kira-providers -p kira-app -p kira-chat -p kira-host -- --test-threads=1 --nocapture
 
       - name: Test bounded Tauri Host dispatch pool
         run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop host_dispatch_pool_tests
