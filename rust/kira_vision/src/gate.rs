@@ -24,7 +24,7 @@ pub fn policy_for(name: &str) -> VisionPolicy {
         jpeg_quality: q,
     };
     match name.trim().to_lowercase().as_str() {
-        "smart" => p("smart", 1.0, 2.0, 0.035, 768, 432, 78),
+        "smart" => p("smart", 1.0, 3.0, 0.035, 768, 432, 78),
         "fast" => p("fast", 0.5, 1.0, 0.025, 960, 540, 80),
         _ => p("economic", 5.0, 10.0, 0.045, 768, 432, 75),
     }
