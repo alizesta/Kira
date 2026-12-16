@@ -149,8 +149,15 @@ impl Orchestrator {
                 .insert(c.frame_id.clone(), (c.session_id.clone(), now));
         }
         if self.decisions.len() >= 4096 {
-            let keep: HashSet<&String> = self.reserved.keys().collect();
-            self.decisions.retain(|k, _| keep.contains(k));
+            // Only frames still queued or in flight need their reservation/decision;
+            // `sent` keeps the rate-limit window on its own.
+            let live: HashSet<&String> = self
+                .in_flight
+                .iter()
+                .chain(self.pending.iter().map(|p| &p.context.frame_id))
+                .collect();
+            self.reserved.retain(|k, _| live.contains(k));
+            self.decisions.retain(|k, _| live.contains(k));
         }
         self.decisions.insert(c.frame_id.clone(), route.clone());
         route
@@ -226,6 +233,10 @@ impl Orchestrator {
 
     pub fn finish(&mut self, frame_id: &str) {
         self.in_flight.remove(frame_id);
+        // The timestamp stays in `sent` for the rate-limit window; the rollback
+        // reservation and cached decision are no longer needed.
+        self.reserved.remove(frame_id);
+        self.decisions.remove(frame_id);
     }
 
     /// Release a reservation when capture or downstream processing fails.
@@ -251,6 +262,11 @@ impl Orchestrator {
             self.cancelled += 1;
         }
         gen
+    }
+
+    /// `(reserved, decisions)` entries held; bounded regardless of how many frames completed.
+    pub fn bookkeeping_len(&self) -> (usize, usize) {
+        (self.reserved.len(), self.decisions.len())
     }
 
     pub fn pending_len(&self) -> usize {

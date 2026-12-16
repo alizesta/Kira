@@ -412,3 +412,24 @@ mod service_tests {
         assert!(s.release_ocr("ren", Some(&w), "t").is_err());
     }
 }
+
+#[test]
+fn finished_frames_do_not_accumulate_reservations_or_decisions() {
+    let mut o = Orchestrator::new(
+        2,
+        Duration::from_secs(10_000_000),
+        Budget {
+            per_minute: 1_000_000,
+            min_interval: Duration::ZERO,
+        },
+    );
+    for i in 0..6000u64 {
+        let now = Duration::from_secs(i);
+        let (j, r) = job(&mut o, "kira", now);
+        assert_eq!(r, Route::Analysis);
+        assert!(o.enqueue(j));
+        let taken = o.take().unwrap();
+        o.finish(&taken.context.frame_id);
+    }
+    assert_eq!(o.bookkeeping_len(), (0, 0));
+}
