@@ -45,4 +45,4 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 
 ## Open
 - [ ] **OPT-040 — Independent architecture review and 10/10 gate.** Reviewer must be independent of the implementation and score all ten dimensions from recorded evidence; no unresolved critical/high findings; owner accepts remaining risks. Cannot be self-certified.
-- [ ] **OPT-053 — Local command fast paths, incremental action dispatch, latency evidence.** Bounded local parser for exact low-risk commands (unknown phrases fall through); dispatch only complete validated actions; order dependent mutations; batches of at most 8; check post-conditions, no blind retries; record p50/p95/p99 before/after on Windows. No Actions.
+- [~] **OPT-053 — Local command fast paths, incremental action dispatch, latency evidence.** Bounded local parser for exact low-risk commands (unknown phrases fall through); dispatch only complete validated actions; order dependent mutations; batches of at most 8; check post-conditions, no blind retries; record p50/p95/p99 before/after on Windows. No Actions. — Claude 2, 2026-12-16
