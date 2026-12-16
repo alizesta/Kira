@@ -36,6 +36,10 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | BUG-013 | Inventory با UI فعلی همگام است (بررسی شد). |
 | BUG-026 | لینک‌های خراب `../rust/PROJECT_TRACKER.md` در docs به `../PROJECT_TRACKER.md` اصلاح شد؛ بازنویسی As-Built انجام نشد. |
 | BUG-027/028 | با ADR-005 (Option A) در `rust/Cargo.toml` حل‌شده؛ kira-host وابستگی KSE ندارد. |
-| BUG-029/031 | انتخاب نشد: Refactor معماری/طراحی لازم (Polling 50ms در `main.rs` هنوز هست). |
+| BUG-029 | بخشی اصلاح شد: Settings قبلاً در `kira_host/settings_runtime.rs` بود؛ `JsonFileCharacterProfileRepository` و `FileSystemProfileDataCleaner` و Win32 `MoveFileExW` از `kira_app` به `kira_host/src/character_profile_store.rs` منتقل شد و تست‌های App با Fake اجرا می‌شوند. باقی: SQLite و Telemetry در `kira-core` و Dependency checker. |
+| BUG-031 | اصلاح شد: Forwarder با `Subscription::drain_wait` (Condvar) بیدار می‌شود؛ Sleep ثابت 50ms حذف شد و Stop با `wake_events` بیدار می‌کند. باقی: Channel اختصاصی Stream و متریک Lag. |
+| BUG-045 | اصلاح شد: `ui/src/chat/local-id.js` + تست. |
+| BUG-046 | اصلاح شد: تست‌های `kira-chat` کامپایل و سبز شدند (تست سقف بافر کهنه بود) و `kira-chat` به CI اضافه شد. |
+| BUG-051 | اصلاح شد: Job قبل از ثبت در Queue در Map قرار می‌گیرد؛ تست Stress اضافه شد (غیرقطعی، Hook قطعی انجام نشد). |
 | BUG-032..043 | عمداً در این دور انجام نشد. |
 | غیر مربوط | `collect.rs:172` E0382 اصلاح شد؛ `cargo test -p kira-news` هنوز 9 تست lib ناموفق دارد و تست `service` به‌خاطر امضای `generate` کامپایل نمی‌شود (کار سشن دیگر). |
