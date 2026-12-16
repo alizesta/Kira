@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS: u64 = 10;
 const DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS: u64 = 2;
@@ -14,6 +14,11 @@ const DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS: u64 = 60;
 const DOWNLOAD_READ_TIMEOUT_DEFAULT_SECS: u64 = 30;
 const DOWNLOAD_READ_TIMEOUT_MIN_SECS: u64 = 5;
 const DOWNLOAD_READ_TIMEOUT_MAX_SECS: u64 = 180;
+/// Absolute caps independent of the idle timeout so a slow-drip server cannot hold an install forever.
+const DOWNLOAD_FILE_DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
+const INSTALL_TOTAL_DEADLINE: Duration = Duration::from_secs(3 * 60 * 60);
+/// Socket read slice: cancel and deadlines are re-checked at least this often during a blocked read.
+const READ_POLL_SLICE: Duration = Duration::from_millis(500);
 
 /// The connect timeout bounds DNS/TCP/TLS connection establishment per request.
 fn download_connect_timeout_secs(value: Option<&str>) -> u64 {
@@ -90,17 +95,23 @@ pub fn snapshot_dir(cache: &Path, repo: &str) -> PathBuf {
     cache.join(format!("models--{}", repo.replace('/', "--"))).join("snapshots").join(REVISION)
 }
 
-fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
+fn download(url: &str, dest: &Path, cancel: &AtomicBool, deadline: Instant) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(download_connect_timeout())
-        .timeout_read(download_read_timeout())
+        .timeout_read(READ_POLL_SLICE)
         .build();
     let mut current = url.to_owned();
     let mut response = None;
     for _ in 0..6 {
         if !allowed_url(&current) {
             return Err("blocked_host".into());
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("timeout".into());
         }
         match agent.get(&current).call() {
             Ok(r) if (300..400).contains(&r.status()) => {
@@ -128,27 +139,20 @@ fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let response = response.ok_or("too_many_redirects")?;
     let part = dest.with_extension("part");
     let mut file = fs::File::create(&part).map_err(|_| "io_error".to_owned())?;
-    let mut reader = response.into_reader();
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
+    let total = match copy_with_limits(
+        &mut response.into_reader(),
+        &mut file,
+        cancel,
+        deadline,
+        download_read_timeout(),
+    ) {
+        Ok(total) => total,
+        Err(error) => {
             drop(file);
             let _ = fs::remove_file(&part);
-            return Err("cancelled".into());
+            return Err(error);
         }
-        let n = reader.read(&mut buf).map_err(|_| "download_failed".to_owned())?;
-        if n == 0 {
-            break;
-        }
-        total += n as u64;
-        if total > MAX_FILE_BYTES {
-            drop(file);
-            let _ = fs::remove_file(&part);
-            return Err("too_large".into());
-        }
-        file.write_all(&buf[..n]).map_err(|_| "io_error".to_owned())?;
-    }
+    };
     file.flush().map_err(|_| "io_error".to_owned())?;
     drop(file);
     if total == 0 {
@@ -158,17 +162,65 @@ fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     fs::rename(&part, dest).map_err(|_| "io_error".to_owned())
 }
 
+/// Copy with cancel and absolute-deadline checks between short read slices. A socket read
+/// timeout only means "no data this slice": it counts toward the idle limit, not as failure.
+fn copy_with_limits(
+    reader: &mut dyn Read,
+    file: &mut dyn Write,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    idle_limit: Duration,
+) -> Result<u64, String> {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    let mut last_progress = Instant::now();
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("timeout".into());
+        }
+        let n = match reader.read(&mut buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                if last_progress.elapsed() >= idle_limit {
+                    return Err("download_failed".into());
+                }
+                continue;
+            }
+            Err(_) => return Err("download_failed".into()),
+        };
+        if n == 0 {
+            return Ok(total);
+        }
+        last_progress = Instant::now();
+        total += n as u64;
+        if total > MAX_FILE_BYTES {
+            return Err("too_large".into());
+        }
+        file.write_all(&buf[..n]).map_err(|_| "io_error".to_owned())?;
+    }
+}
+
 /// Blocking install of one repo; returns a short outcome code.
 pub fn install(repo: &str, cache: &Path, base_url: &str, cancel: &AtomicBool) -> Result<(), String> {
     let files = files_for(repo).ok_or("unknown_model")?;
     let dir = snapshot_dir(cache, repo);
     fs::create_dir_all(&dir).map_err(|_| "io_error".to_owned())?;
+    let install_deadline = Instant::now() + INSTALL_TOTAL_DEADLINE;
     for name in files {
         let dest = dir.join(name);
         if dest.is_file() {
             continue;
         }
-        download(&format!("{base_url}/{repo}/resolve/main/{name}"), &dest, cancel)?;
+        let deadline = (Instant::now() + DOWNLOAD_FILE_DEADLINE).min(install_deadline);
+        download(&format!("{base_url}/{repo}/resolve/main/{name}"), &dest, cancel, deadline)?;
     }
     Ok(())
 }
@@ -268,6 +320,72 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(install("x/y", d.path(), "https://huggingface.co", &AtomicBool::new(false)), Err("unknown_model".into()));
         assert!(snapshot_dir(d.path(), INT8_REPO).ends_with("models--SajjadMajdi--shenava-koochik-fa-int8/snapshots/main-kira"));
+    }
+
+    struct Drip {
+        sent: usize,
+    }
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(20));
+            self.sent += 1;
+            buf[0] = b'x';
+            Ok(1)
+        }
+    }
+
+    struct Stalled;
+    impl Read for Stalled {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(20));
+            Err(std::io::ErrorKind::TimedOut.into())
+        }
+    }
+
+    #[test]
+    fn slow_drip_stops_at_the_total_deadline() {
+        let started = Instant::now();
+        let r = copy_with_limits(
+            &mut Drip { sent: 0 },
+            &mut Vec::new(),
+            &AtomicBool::new(false),
+            Instant::now() + Duration::from_millis(200),
+            Duration::from_secs(30),
+        );
+        assert_eq!(r, Err("timeout".into()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn cancel_is_seen_while_reads_are_timing_out() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let r = copy_with_limits(
+            &mut Stalled,
+            &mut Vec::new(),
+            &cancel,
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
+        assert_eq!(r, Err("cancelled".into()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn idle_limit_still_fails_a_stalled_download() {
+        let r = copy_with_limits(
+            &mut Stalled,
+            &mut Vec::new(),
+            &AtomicBool::new(false),
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_millis(100),
+        );
+        assert_eq!(r, Err("download_failed".into()));
     }
 
     #[test]
