@@ -66,22 +66,29 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
     payload: Record<string, unknown> = {},
     characterId?: string
   ): Promise<T> => unwrap<T>(await invoke(command, payload, characterId));
+  const getSnapshot = async (keys: string[], characterId?: string) => {
+    const response = await call<unknown>("settings.get", { keys }, characterId);
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      return { values: {}, revision: 0, generation: 0 };
+    }
+    const snapshot = response as Record<string, unknown>;
+    const values = snapshot.values && typeof snapshot.values === "object" && !Array.isArray(snapshot.values)
+      ? snapshot.values as Record<string, unknown>
+      : snapshot as Record<string, unknown>;
+    const revision = Number.isSafeInteger(snapshot.revision) && Number(snapshot.revision) >= 0
+      ? Number(snapshot.revision)
+      : 0;
+    const generation = Number.isSafeInteger(snapshot.generation) && Number(snapshot.generation) >= 0
+      ? Number(snapshot.generation)
+      : 0;
+    return { values, revision, generation };
+  };
 
   return {
     catalog: async () => listResult<SettingSpec>(await call<unknown>("settings.catalog"), "catalog"),
     search: async (query, limit = 50) => listResult<SettingSpec>(await call<unknown>("settings.search", { query, limit }), "results"),
-    get: async (keys, characterId) => {
-      const snapshot = await call<unknown>("settings.get", { keys }, characterId);
-      if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)) {
-        const values = (snapshot as Record<string, unknown>).values;
-        if (values && typeof values === "object" && !Array.isArray(values)) {
-          return values as Record<string, unknown>;
-        }
-      }
-      return snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
-        ? snapshot as Record<string, unknown>
-        : {};
-    },
+    get: async (keys, characterId) => (await getSnapshot(keys, characterId)).values,
+    getSnapshot,
     set: (key, value, characterId) => call<SettingsWriteResult>(
       "settings.set", { key, value }, characterId
     ),
