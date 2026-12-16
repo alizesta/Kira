@@ -60,9 +60,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+struct VideoFrame {
+    mime_type: &'static str,
+    bytes: Vec<u8>,
+}
+
 struct TransportControl {
     stopped: AtomicBool,
-    video: Mutex<Option<Vec<u8>>>,
+    video: Mutex<Option<VideoFrame>>,
     events: Mutex<VecDeque<String>>,
     audio_shared: Arc<super::Shared>,
     stable_session: AtomicBool,
@@ -94,18 +99,24 @@ impl TransportControl {
         lock(&self.events).drain(..).collect()
     }
 
-    fn queue_video(&self, jpeg: &[u8]) -> bool {
-        if jpeg.len() < 4 || jpeg.len() > MAX_VIDEO_BYTES
-            || !jpeg.starts_with(&[0xff, 0xd8]) || !jpeg.ends_with(&[0xff, 0xd9])
+    fn queue_video(&self, image: &[u8]) -> bool {
+        if image.len() < 8 || image.len() > MAX_VIDEO_BYTES
             || self.stopped.load(Ordering::Acquire)
         {
             return false;
         }
-        *lock(&self.video) = Some(jpeg.to_vec());
+        let mime_type = if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
+            "image/jpeg"
+        } else if image.starts_with(b"\x89PNG\r\n\x1a\n") && image.ends_with(b"IEND\xaeB\x60\x82") {
+            "image/png"
+        } else {
+            return false;
+        };
+        *lock(&self.video) = Some(VideoFrame { mime_type, bytes: image.to_vec() });
         true
     }
 
-    fn take_video(&self) -> Option<Vec<u8>> {
+    fn take_video(&self) -> Option<VideoFrame> {
         lock(&self.video).take()
     }
 
@@ -194,8 +205,8 @@ impl GeminiLiveTransport {
         Ok(Self { control, worker: Some(worker) })
     }
 
-    pub fn send_video_frame(&self, jpeg: &[u8]) -> bool {
-        self.control.queue_video(jpeg)
+    pub fn send_video_frame(&self, image: &[u8]) -> bool {
+        self.control.queue_video(image)
     }
 
     pub fn clear_video_frame(&self) {
@@ -521,12 +532,12 @@ async fn run_one_session(
                         return SessionExit::Reconnect("WebSocket audio send failed or timed out".to_owned());
                     }
                 }
-                if let Some(jpeg) = control.take_video() {
+                if let Some(frame) = control.take_video() {
                     let message = json!({
                         "realtimeInput": {
                             "video": {
-                                "mimeType": "image/jpeg",
-                                "data": BASE64.encode(jpeg)
+                                "mimeType": frame.mime_type,
+                                "data": BASE64.encode(frame.bytes)
                             }
                         }
                     });

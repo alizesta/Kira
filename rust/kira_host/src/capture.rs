@@ -28,6 +28,22 @@ pub struct CaptureResult {
     pub height: u32,
 }
 
+/// A validated one-shot frame plus the foreground-window identity that was checked
+/// immediately before and after capture. Window metadata stays inside the Host.
+#[derive(Clone, Debug)]
+pub struct CaptureFrame {
+    pub image: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub window: Option<WindowInfo>,
+}
+
+impl CaptureFrame {
+    fn into_result(self) -> CaptureResult {
+        CaptureResult { image: self.image, width: self.width, height: self.height }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaptureError {
     Unavailable,
@@ -71,7 +87,7 @@ fn capture_and_route(
     adapter: &dyn CaptureAdapter,
     shared: &SharedCapture,
     clock: &std::time::Instant,
-) -> Result<CaptureResult, CaptureError> {
+) -> Result<CaptureFrame, CaptureError> {
     telemetry::measure_result("vision", "capture", None, Vec::new(), || {
         capture_and_route_inner(orchestrator, request, adapter, shared, clock)
     })
@@ -83,7 +99,7 @@ fn capture_and_route_inner(
     adapter: &dyn CaptureAdapter,
     shared: &SharedCapture,
     clock: &std::time::Instant,
-) -> Result<CaptureResult, CaptureError> {
+) -> Result<CaptureFrame, CaptureError> {
     orchestrator.set_budget(Budget {
         per_minute: request.max_frames_per_minute,
         min_interval: request.min_interval,
@@ -96,7 +112,7 @@ fn capture_and_route_inner(
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Unavailable);
             }
-            let frame = match adapter.capture(
+            let frame = match adapter.capture_frame(
                 &request.profile,
                 &request.monitor_id,
                 &request.allowlist,
@@ -118,6 +134,7 @@ fn capture_and_route_inner(
             }
             let width = frame.width;
             let height = frame.height;
+            let window = frame.window;
             if !orchestrator.enqueue(FrameJob {
                 context: context.clone(),
                 payload: frame.image,
@@ -133,10 +150,11 @@ fn capture_and_route_inner(
                 }
             };
             orchestrator.finish(&job.context.frame_id);
-            Ok(CaptureResult {
+            Ok(CaptureFrame {
                 image: job.payload,
                 width,
                 height,
+                window,
             })
         }
         Route::Drop("frame_budget_exhausted") => Err(CaptureError::FrameBudget),
@@ -154,6 +172,23 @@ pub trait CaptureAdapter: Send + Sync + 'static {
         allowlist: &[String],
         blocklist: &[String],
     ) -> Result<CaptureResult, CaptureError>;
+
+    /// Capture with trusted foreground identity when the platform adapter can provide it.
+    /// Test and alternate adapters remain source-compatible and fail closed for live Vision.
+    fn capture_frame(
+        &self,
+        profile: &str,
+        monitor_id: &str,
+        allowlist: &[String],
+        blocklist: &[String],
+    ) -> Result<CaptureFrame, CaptureError> {
+        self.capture(profile, monitor_id, allowlist, blocklist).map(|frame| CaptureFrame {
+            image: frame.image,
+            width: frame.width,
+            height: frame.height,
+            window: None,
+        })
+    }
 }
 
 struct WindowsCaptureAdapter;
@@ -180,6 +215,24 @@ impl CaptureAdapter for WindowsCaptureAdapter {
             Err(CaptureError::Unavailable)
         }
     }
+
+    fn capture_frame(
+        &self,
+        profile: &str,
+        monitor_id: &str,
+        allowlist: &[String],
+        blocklist: &[String],
+    ) -> Result<CaptureFrame, CaptureError> {
+        #[cfg(windows)]
+        {
+            capture_approved_foreground_window(profile, monitor_id, allowlist, blocklist)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (profile, monitor_id, allowlist, blocklist);
+            Err(CaptureError::Unavailable)
+        }
+    }
 }
 
 struct CaptureRequest {
@@ -190,7 +243,7 @@ struct CaptureRequest {
     blocklist: Vec<String>,
     max_frames_per_minute: usize,
     min_interval: Duration,
-    response: SyncSender<Result<CaptureResult, CaptureError>>,
+    response: SyncSender<Result<CaptureFrame, CaptureError>>,
 }
 
 enum CaptureMessage {
@@ -225,6 +278,22 @@ impl CaptureHandle {
         max_frames_per_minute: usize,
         min_interval: Duration,
     ) -> Result<CaptureResult, CaptureError> {
+        self.capture_frame(
+            session_id, profile, monitor_id, allowlist, blocklist,
+            max_frames_per_minute, min_interval,
+        ).map(CaptureFrame::into_result)
+    }
+
+    pub fn capture_frame(
+        &self,
+        session_id: impl Into<String>,
+        profile: impl Into<String>,
+        monitor_id: impl Into<String>,
+        allowlist: Vec<String>,
+        blocklist: Vec<String>,
+        max_frames_per_minute: usize,
+        min_interval: Duration,
+    ) -> Result<CaptureFrame, CaptureError> {
         if !self.available() {
             return Err(CaptureError::Unavailable);
         }
@@ -462,7 +531,7 @@ fn capture_approved_foreground_window(
     monitor_id: &str,
     allowlist: &[String],
     blocklist: &[String],
-) -> Result<CaptureResult, CaptureError> {
+) -> Result<CaptureFrame, CaptureError> {
     let (window, hwnd) = foreground_window_info()?;
     if !monitor_id.trim().is_empty() {
         let actual = monitor_device_name(hwnd)?;
@@ -506,7 +575,12 @@ fn capture_approved_foreground_window(
     if unsafe { GetForegroundWindow() } != hwnd {
         return Err(CaptureError::PrivacyDenied);
     }
-    Ok(captured)
+    Ok(CaptureFrame {
+        image: captured.image,
+        width: captured.width,
+        height: captured.height,
+        window: Some(window),
+    })
 }
 
 #[cfg(windows)]
@@ -783,7 +857,7 @@ fn capture_approved_foreground_window(
     _monitor_id: &str,
     _allowlist: &[String],
     _blocklist: &[String],
-) -> Result<CaptureResult, CaptureError> {
+) -> Result<CaptureFrame, CaptureError> {
     Err(CaptureError::Unavailable)
 }
 
