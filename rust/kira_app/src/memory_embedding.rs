@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(records[0].kind, CrashEvidenceKind::NativeWorkerExit);
         assert_eq!(records[0].worker_name.as_deref(), Some("memory_embedding"));
         assert_eq!(records[0].payload_kind, PanicPayloadKind::None);
-        assert_eq!(records[0].exit_code, None);
+        assert_eq!(records[0].exit_code, Some(1));
     }
 
     struct SlowEmbedder;
