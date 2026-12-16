@@ -1,95 +1,65 @@
 # Kira Architecture Reference
 
-This is the concise entry point for the current architecture. It records only the production boundaries and the rules needed to reason about changes. Dated design proposals and implementation histories are not repeated here.
+This is the single entry point for production architecture, platform ownership and cross-domain decisions. Historical implementation records live in the history references, not in this file.
 
-## Current production shape
+## 1. Production structure
 
-`React UI (ui/) → Tauri 2 host (ui/src-tauri/) → Rust Host (rust/kira_host/) → Application Runtime (rust/kira_app/) → domain services and adapters`
+React/TypeScript UI → Tauri 2 desktop host → Rust Host → Rust Application Runtime → domain services and adapters.
 
-- **UI:** React/TypeScript presentation, navigation, localization and feature clients.
-- **Desktop host:** Tauri window lifecycle, WebView2, native integration and packaging.
-- **Rust Host:** production composition root, IPC dispatch, concrete OS/storage adapters, provider/device services and event delivery.
-- **Application Runtime:** use cases, lifecycle coordination, typed ports, settings and domain orchestration.
-- **Domain crates:** chat, providers, voice, memory, emotion, news, coding, research and harness capabilities.
-- **Shared contracts:** `kira/ui_bridge/ui-bridge-v1.schema.json` is the versioned UI/Core command-event contract; generated TypeScript is `ui/src/bridge/contracts.ts`.
+- **UI:** presentation, navigation, localization and feature clients.
+- **Tauri host:** window lifecycle, WebView2, native integration and packaging.
+- **Rust Host:** production composition root, IPC dispatch, concrete OS/storage/provider/device adapters and event delivery.
+- **Application Runtime:** use cases, lifecycle coordination, typed ports, Settings and domain orchestration.
+- **Domain crates:** Chat, Providers, Voice, Memory, Emotion, News, Coding, Research and related capabilities.
 
-The production desktop package is `ui/src-tauri/Cargo.toml` (`kira-desktop`). The single production UI workspace is `ui/`. Qt/WebShell and the former Python application runtime are not the production entry point.
+The production desktop package is ui/src-tauri/Cargo.toml; the UI workspace is ui/. The versioned UI/Core schema is kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript is ui/src/bridge/contracts.ts. Qt/WebShell and the former Python application runtime are not the production entry point.
 
-## Request and lifecycle boundaries
+## 2. Request and lifecycle boundaries
 
-The normal request path is:
+React feature client → typed bridge → Tauri command → Host dispatcher → Application use case/domain port → owning adapter or store → typed response.
 
-`React feature client → typed bridge → Tauri command → Host dispatcher → application use case/domain port → owning adapter or store → typed response`.
-
-- The Application Runtime owns application lifecycle. Domain crates must not create another runtime, duplicate scheduler or parallel store.
+- Application Runtime owns lifecycle. Domain crates must not create parallel runtimes, schedulers or stores.
 - Host owns concrete platform and persistence adapters. UI must use the versioned bridge, not Rust internals.
-- Each domain owns its state and persistence contract. Chat transcripts, Memory, Emotion and Settings are intentionally separate ownership boundaries.
-- A source file, commit or test definition is not proof that a runtime or test passed. Verification status belongs in the active root tracker.
+- Each domain owns its state and persistence contract. Chat, Memory, Emotion and Settings are separate ownership boundaries.
+- Composition is explicit and dependencies flow inward. Domain/Application code must not depend on React, Tauri, Win32 APIs or concrete database/provider implementations.
+- Source code or a test definition is not proof of a runtime pass; verification belongs in the active tracker.
 
-## Known implementation constraints
+## 3. Platform decision register
 
-The reviewed source snapshot (2026-12-15) identified these constraints; check the active tracker and source before treating any item as still open:
+| Decision | Required invariant |
+|---|---|
+| One data-root resolver | Never silently switch data roots when the selected root is unavailable; show the active root and require an explicit choice to change it. |
+| OS credential storage | Secrets stay out of WebView state, Settings exports and logs. Missing, unreadable, vault-unavailable and provider-rejected states remain distinct. |
+| Typed mood contract | Core owns mood state and publishes a fixed versioned DTO; UI does not infer object shapes or intensity. |
+| Chat workspace separation | Split responsibilities only when profiling proves a bottleneck; preserve buffered streaming and request/session identity. |
+| Research and KSE ownership | Both have explicit lifecycle and registration. Neither creates a parallel application Runtime. |
 
-- Tauri Host dispatch was synchronous and event forwarding used polling (BUG-030/031).
-- Research product registration and network-policy ownership needed reconciliation (BUG-028).
-- Concrete SQLite/telemetry utilities remained in the shared core crate (BUG-029/042).
-- Windows credential migration and owner-machine data acceptance had separate verification gates.
+## 4. Cross-domain invariants
 
-These are dated observations, not a live bug list.
+1. One owner for composition, lifecycle, command registry and event authority.
+2. Persistent state remains with its owning domain; do not merge unrelated stores into one mutable global store.
+3. IPC is versioned, validated and transport-independent. Commands, events, cancellation and errors use canonical typed contracts.
+4. Provider execution is bounded and cancellable. Retry only transient/idempotent operations; preserve request identity and terminal-state guarantees.
+5. Secrets and privileged OS actions stay behind Rust-owned adapters and explicit authorization.
+6. Windows-only behavior must be verified on Windows. Source inspection and Linux tests do not establish Windows acceptance.
+7. Performance optimization is measurement-led; do not add complexity without a demonstrated bottleneck.
 
-## Authoritative references
+## 5. Maintained references
 
-- [Platform and system architecture](PLATFORM_ARCHITECTURE_REFERENCE.md) — platform decisions, lifecycle and ownership.
-- [Chat architecture](CHAT_ARCHITECTURE_REFERENCE.md) — request lifecycle, persistence, streaming and conversation contracts.
-- [Runtime reference](RUNTIME_REFERENCE.md) — voice, emotion, vision and tool execution.
-- [KSE engineering reference](KSE_ENGINEERING_REFERENCE.md) — controlled self-maintenance architecture and safety.
-- [Rust workspace](../rust/README.md) — crate boundaries and Rust-specific contracts.
-- [UI reference](UI_REFERENCE.md) — UI structure and performance constraints.
-- [Operations guide](OPERATIONS_GUIDE.md) — installation, configuration and runtime operation.
+- [Chat lifecycle and persistence](CHAT_ARCHITECTURE_REFERENCE.md)
+- [Runtime capabilities](RUNTIME_REFERENCE.md)
+- [KSE engineering](KSE_ENGINEERING_REFERENCE.md) and [KSE operations](KSE_OPERATIONS_REFERENCE.md)
+- [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
+- [UI architecture and performance](UI_REFERENCE.md)
+- [Platform and migration history](PLATFORM_MIGRATION_HISTORY.md)
+- [Engineering verification history](ENGINEERING_VERIFICATION_HISTORY.md)
+- [Rust workspace](../rust/README.md)
+- [Operations guide](OPERATIONS_GUIDE.md)
 
-## مرجع معماری Kira
+## 6. Persian summary
 
-این فایل نقطهٔ ورود فشرده به معماری فعلی است و فقط مرزهای Production و قواعد ضروری برای تغییرات را نگه می‌دارد. پیشنهادهای تاریخ‌دار و تاریخچهٔ پیاده‌سازی در اینجا تکرار نمی‌شوند.
+مسیر Production کیرا شامل React/TypeScript، میزبان Tauri 2، Rust Host، Application Runtime و Crateهای دامنه است. UI فقط از Bridge نسخه‌دار استفاده می‌کند. Host مالک Adapterهای سیستم‌عامل و ذخیره‌سازی است و هر دامنه مالک State خودش باقی می‌ماند. Runtime، Scheduler، Store و Event Bus موازی نسازید. قراردادها باید تایپ‌شده، محدود و قابل اعتبارسنجی باشند. هر ادعای تکمیل باید به تست اجراشده و محیط واقعی متکی باشد.
 
-### ساختار فعلی Production
+## 7. Historical status warning
 
-`React UI (ui/) → Tauri 2 (ui/src-tauri/) → Rust Host (rust/kira_host/) → Application Runtime (rust/kira_app/) → سرویس‌ها و Adapterهای دامنه`
-
-- **UI:** نمایش React/TypeScript، ناوبری، بومی‌سازی و Client قابلیت‌ها.
-- **Desktop Host:** چرخهٔ پنجره، WebView2، یکپارچگی Native و بسته‌بندی.
-- **Rust Host:** نقطهٔ ترکیب Production، Dispatch مربوط به IPC، Adapterهای سیستم‌عامل و ذخیره‌سازی، سرویس‌های Provider و Device و تحویل Event.
-- **Application Runtime:** Use Caseها، هماهنگی Lifecycle، Portهای تایپ‌شده، تنظیمات و هماهنگی دامنه‌ها.
-- **Crateهای دامنه:** Chat، Provider، Voice، Memory، Emotion، News، Coding، Research و Harness.
-- **قرارداد مشترک UI/Core:** فایل `kira/ui_bridge/ui-bridge-v1.schema.json` مرجع نسخه‌دار Command/Event است و TypeScript تولیدشده در `ui/src/bridge/contracts.ts` قرار دارد.
-
-بستهٔ Production در `ui/src-tauri/Cargo.toml` تعریف شده و UI از Workspace واحد `ui/` ساخته می‌شود. Qt/WebShell و Runtime قدیمی Python نقطهٔ ورود Production نیستند.
-
-### مرز درخواست و چرخهٔ عمر
-
-`React → Bridge تایپ‌شده → فرمان Tauri → Host Dispatcher → Use Case/Port دامنه → Adapter یا Store مالک → پاسخ تایپ‌شده`
-
-- مالک Lifecycle برنامه، Application Runtime است؛ Crateهای دامنه نباید Runtime، Scheduler یا Store موازی بسازند.
-- Host مالک Adapterهای Concrete سیستم‌عامل و Persistence است. UI فقط از Bridge نسخه‌دار استفاده می‌کند.
-- هر دامنه مالک وضعیت و قرارداد ذخیره‌سازی خودش است؛ Chat، Memory، Emotion و Settings عمداً مرزهای جدا دارند.
-- وجود کد یا تست به معنی اجرای موفق نیست؛ وضعیت تأیید فقط در ترکر فعال ثبت می‌شود.
-
-### محدودیت‌های ثبت‌شده
-
-بازبینی ۱۵ دسامبر ۲۰۲۶ موارد زیر را ثبت کرده بود؛ برای وضعیت فعلی باید کد و ترکر بررسی شوند:
-
-- Dispatch همگام Host و Polling رویدادها (BUG-030/031).
-- ثبت محصول Research و مالکیت سیاست شبکه (BUG-028).
-- وجود بخشی از SQLite/Telemetry در Crate مشترک Core (BUG-029/042).
-- مهاجرت Credential ویندوز و پذیرش داده روی دستگاه مالک.
-
-این موارد snapshot تاریخ‌دار هستند، نه فهرست زندهٔ باگ‌ها.
-
-### مراجع اصلی
-
-- [معماری پلتفرم و سیستم](PLATFORM_ARCHITECTURE_REFERENCE.md)
-- [معماری Chat](CHAT_ARCHITECTURE_REFERENCE.md)
-- [مرجع Runtime](RUNTIME_REFERENCE.md)
-- [مرجع مهندسی KSE](KSE_ENGINEERING_REFERENCE.md)
-- [فضای کاری Rust](../rust/README.md)
-- [مرجع UI](UI_REFERENCE.md)
-- [راهنمای عملیات](OPERATIONS_GUIDE.md)
+Older platform reviews recorded gaps in synchronous Host dispatch, event polling, Research registration, shared-core persistence utilities and Windows credential migration. Those are dated observations, not live defects. Check current source and the root tracker before reopening or closing any item.

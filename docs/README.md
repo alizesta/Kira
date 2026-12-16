@@ -1,47 +1,36 @@
 # Kira Documentation
 
-This directory is the documentation hub. The active project plan remains in the root `PROJECT_TRACKER.md`; agent operating rules remain in `AGENT.md` / `AGENT_FA.md`. Bug tracking remains in the root Bugsbunny files. These operational files are intentionally separate from reference documentation.
+The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bugs Bunny records are intentionally separate and are not part of this documentation consolidation.
 
 ## Start here
 
-- [User and Operations Guide](OPERATIONS_GUIDE.md) — installation, launch, settings, dependencies, performance, logging and Windows operations.
-- [Architecture Reference](ARCHITECTURE_REFERENCE.md) — as-built architecture, target architecture and platform boundaries.
-- [Platform Decisions and Ownership](PLATFORM_ARCHITECTURE_REFERENCE.md) — decision records and boundary history; check the current Architecture Reference and source before relying on dated status.
-- [Optimization Evidence Archive](OPTIMIZATION_EVIDENCE_ARCHIVE.md) — dated optimization reviews, baselines, blockers, traces and SLO evidence.
-- [Engineering Audit and Regression History](ENGINEERING_AUDIT_HISTORY.md) — dependency audits, regression baselines, QA reports and implementation handoffs.
-- [KSE Engineering Reference](KSE_ENGINEERING_REFERENCE.md) — Kira Self-Evolving Engine architecture, contracts, safety and lifecycle.
-- [KSE Operations: Acceptance and Planning](KSE_OPERATIONS_ACCEPTANCE.md)
-- [KSE Operations: Diagnostics and Maintenance](KSE_OPERATIONS_DIAGNOSTICS.md)
-- [KSE Operations: Repair, Release and Security](KSE_OPERATIONS_REPAIR_RELEASE.md)
-- [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision, tools and system access.
-- [Chat Architecture Reference](CHAT_ARCHITECTURE_REFERENCE.md) — chat lifecycle, events, persistence, retrieval, attachments and transfer.
-- [Rust workspace overview](../rust/README.md) — Rust crates and bridge documentation.
-- [Current architecture entry point](../ARCHITECTURE.md) — short repository-level architecture overview.
+- [Architecture Reference](ARCHITECTURE_REFERENCE.md) — production structure, platform ownership and cross-domain invariants.
+- [Operations and User Guide](OPERATIONS_GUIDE.md) — installation, configuration and Windows operations.
+- [Chat Architecture](CHAT_ARCHITECTURE_REFERENCE.md) — request lifecycle, streaming, persistence and attachments.
+- [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision and tools.
+- [UI Reference](UI_REFERENCE.md) — UI structure and performance.
+- [Character Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [KSE Engineering](KSE_ENGINEERING_REFERENCE.md) · [KSE Operations](KSE_OPERATIONS_REFERENCE.md)
+- [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
+- [Platform Migration History](PLATFORM_MIGRATION_HISTORY.md)
+- [Engineering Verification History](ENGINEERING_VERIFICATION_HISTORY.md)
+- [Completed Implementation Summary](PROJECT_TRACKER_COMPLETED_2026-12-16.md)
+- [Rust workspace](../rust/README.md)
 
-## Maintained standalone references
+## Other maintained references
 
-- [Character and Intelligence Reference](CHARACTER_INTELLIGENCE_REFERENCE.md)
-- [Desktop Interaction](DESKTOP.md)
-- [File Agent](FILE_AGENT.md)
-- [MCP Agents](MCP_AGENTS.md)
-- [Route Manager](ROUTE_MANAGER_GUIDE.md)
-- [Web Research](WEB_RESEARCH.md)
-- [UI Architecture and Performance Reference](UI_REFERENCE.md)
-- [Shared Skills](SHARED_SKILLS.md), [Version Metadata](VERSION_METADATA.md), [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
+- [Desktop Interaction](DESKTOP.md) · [File Agent](FILE_AGENT.md) · [MCP Agents](MCP_AGENTS.md)
+- [Route Manager](ROUTE_MANAGER_GUIDE.md) · [Web Research](WEB_RESEARCH.md)
+- [Shared Skills](SHARED_SKILLS.md) · [Version Metadata](VERSION_METADATA.md) · [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
 
-## Historical records
+## Historical and evidence rules
 
-- [Harness Verification and Runtime Audit Archive](HARNESS_VERIFICATION_ARCHIVE.md)
-- [Rust, Settings and Platform Migration Evidence](RUST_PLATFORM_MIGRATION_EVIDENCE.md)
-- [Change History and Migration Reference](CHANGE_MIGRATION_REFERENCE.md)
+The migration and verification references are dated records, not live status. Use the active root tracker and current source for present state. Distinguish source inspection, authored tests, executed tests, platform acceptance and owner waivers.
 
-Dated audits, acceptance reports, tracker archives, implementation handoffs and migration evidence are historical snapshots. They are not current implementation guarantees. Use the active root tracker for current work and the consolidated references above for maintained technical guidance.
+## Documentation maintenance
 
-## Documentation rules
-
-1. Update the relevant consolidated reference instead of creating another narrow document for an existing topic.
-2. Keep one authoritative explanation per contract; link to it rather than copying it into multiple documents.
-3. Keep dated audit evidence as history, clearly labeled with its date and status.
-4. Do not claim a feature is implemented without source-code or test evidence.
-5. Keep `AGENT.md`, `PROJECT_TRACKER.md` and Bugsbunny files outside documentation consolidation.
-6. For meaningful English/Persian content, maintain the paired language sections in the same consolidated reference.
+1. Update an existing reference before creating a new file for an already-covered topic.
+2. Keep one authoritative explanation per contract; link instead of copying.
+3. Keep only the history needed to explain a decision, migration or verification result.
+4. Never describe a test as passed unless it actually ran.
+5. Keep PROJECT_TRACKER.md, AGENT.md, AGENT_FA.md, AGENTS.md and Bugs Bunny files outside documentation consolidation.

@@ -1,3 +1,3 @@
-# Historical path retained
+# Optimization Blocker Reconciliation — Historical Pointer
 
-This document was consolidated into [Optimization Evidence Archive](OPTIMIZATION_EVIDENCE_ARCHIVE.md). The dated blocker reconciliation section remains available there. This compatibility page preserves existing tracker links.
+The 2026-12-13 source-level blocker review is summarized in [Engineering Verification History](ENGINEERING_VERIFICATION_HISTORY.md). Its classifications are historical and must not be copied as current task status. Use the root PROJECT_TRACKER.md and current source.

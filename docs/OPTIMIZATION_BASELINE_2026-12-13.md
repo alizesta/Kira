@@ -1,3 +1,3 @@
-# Historical path retained
+# Optimization Baseline — Historical Pointer
 
-This document was consolidated into [Optimization Evidence Archive](OPTIMIZATION_EVIDENCE_ARCHIVE.md). The dated baseline section remains available there. This compatibility page preserves existing tracker links.
+The original 2026-12-13 static inventory and verification plan are summarized in [Engineering Verification History](ENGINEERING_VERIFICATION_HISTORY.md). It was not a target-machine performance measurement. Use the root PROJECT_TRACKER.md and fresh Windows measurements for current status.
