@@ -762,7 +762,9 @@ impl VoiceHandle {
                 other => return Err(VoiceError::UnsupportedTtsEngine(other.to_owned())),
             }
         };
-        if engine != TtsEngineKind::Piper && self.tts_engine_factory.is_none() {
+        let has_tts_engine_factory = self.tts_engine_factory.is_some()
+            || self.tts_engine_factory_with_exit_observer.is_some();
+        if engine != TtsEngineKind::Piper && !has_tts_engine_factory {
             return Err(VoiceError::UnsupportedTtsEngine(profile.engine));
         }
         let (voice_id, model_id) = if fallback_to_piper {

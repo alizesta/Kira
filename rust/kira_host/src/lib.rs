@@ -44,4 +44,5 @@ pub mod skills;
 pub mod sqlite_store;
 pub mod voice;
 pub mod voice_live;
+pub mod voice_tts;
 pub mod vision_live;

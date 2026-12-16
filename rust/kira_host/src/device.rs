@@ -198,7 +198,7 @@ fn project_root() -> Result<PathBuf, IpcError> {
     Err(voice_configuration_error())
 }
 
-fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
+pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
     if let Some(value) = std::env::var_os("KIRA_PIPER") {
         let path = PathBuf::from(value);
         if path.is_file() {
@@ -217,7 +217,7 @@ fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
     Err(voice_configuration_error())
 }
 
-fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
+pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
     const FILE: &str = "fa_IR-mana-medium.onnx";
     if let Some(value) = std::env::var_os("KIRA_PIPER_MODEL") {
         let path = PathBuf::from(value);
