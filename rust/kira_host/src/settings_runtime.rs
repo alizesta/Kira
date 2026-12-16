@@ -1140,7 +1140,23 @@ where
         self.with_mutation(|s| s.register_provider(provider_id))
     }
     pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
-        self.with_mutation(|s| s.remove_provider(provider_id))
+        if let Some(vault) = self.credential_vault.clone() {
+            self.with_mutation(|service| {
+                // Remove the OS credential through the durable tombstone protocol before
+                // deleting provider metadata. Unknown providers retain the existing false result.
+                match service.set_secret_with_vault(
+                    "provider_api_key",
+                    b"",
+                    Some(provider_id),
+                    vault.as_ref(),
+                ) {
+                    Ok(_) | Err(SettingsError::UnknownProvider) => service.remove_provider(provider_id),
+                    Err(error) => Err(error),
+                }
+            })
+        } else {
+            self.with_mutation(|service| service.remove_provider(provider_id))
+        }
     }
     pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
         self.with_snapshot("snapshot_legacy_routing", |snapshot| Ok(snapshot.legacy_provider_routing_settings()))
