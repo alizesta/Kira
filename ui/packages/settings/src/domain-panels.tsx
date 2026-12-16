@@ -6,6 +6,7 @@ import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
+import { activateCharacter } from "./activate-character.js";
 import { createLatestLoad } from "./latest-load.js";
 import { secretTooLong } from "./secret-limits.js";
 import { clearProviderSecretDraft } from "./provider-secret-drafts.js";
@@ -183,11 +184,13 @@ function CharacterProfilesPanel({
     setBusy(true);
     setStatus("");
     try {
-      const result = await client.call("character.set_active", { character_id: selectedId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
-      await client.call("emotion.activate_character", { character_id: selectedId });
+      const { secondaryError } = await activateCharacter(
+        (command, payload) => client.call(command, payload), selectedId,
+        fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
       onCharacterChange?.(selectedId);
-      setStatus(fa ? "شخصیت فعال تغییر کرد." : "Active character changed.");
+      setStatus(secondaryError
+        ? `${fa ? "شخصیت فعال تغییر کرد، اما آماده‌سازی احساسات ناموفق بود: " : "Active character changed, but emotion setup failed: "}${errorMessage(secondaryError, fa)}`
+        : (fa ? "شخصیت فعال تغییر کرد." : "Active character changed."));
     } catch (error) {
       setStatus(errorMessage(error, fa));
     } finally {
