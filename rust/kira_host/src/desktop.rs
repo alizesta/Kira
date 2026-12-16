@@ -74,6 +74,7 @@ impl ToolFactory for DesktopTools {
             approve,
             specs,
             names,
+            observation_cache: ctx.observation_cache,
         }))
     }
 }
@@ -107,6 +108,7 @@ mod tests {
             run_id: "r".into(),
             user_text: "click the Save button".into(),
             cancel: Arc::new(AtomicBool::new(false)),
+            observation_cache: Arc::default(),
         }
     }
 

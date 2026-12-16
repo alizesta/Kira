@@ -180,7 +180,7 @@ pub(crate) struct CapabilityToolPort {
     pub(crate) approve: Approver,
     pub(crate) specs: Vec<ToolSpec>,
     pub(crate) names: HashMap<String, String>,
-    observation_cache: ObservationCache,
+    pub(crate) observation_cache: ObservationCache,
 }
 
 fn err(text: &str) -> ToolResult {
