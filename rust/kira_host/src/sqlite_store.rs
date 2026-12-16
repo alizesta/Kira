@@ -361,6 +361,9 @@ fn migrate_chat_schema(con: &Connection) -> Result<(), String> {
     tx.commit().map_err(e)
 }
 
+/// Upper bound for one message page; larger or wrapped limits would read whole transcripts (BUG-056).
+pub const MAX_MESSAGE_PAGE: usize = 2000;
+
 impl SqliteChatStore {
     /// Resolve the existing transcript database without hiding user history behind a new file.
     /// Prefer the legacy Python-compatible name when both stores exist; retain chat.db as the
@@ -733,7 +736,7 @@ impl SqliteChatStore {
             .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id>? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
             .map_err(e)?;
         let rows = st
-            .query_map(params![character, conversation, after_id, limit as i64], |r| {
+            .query_map(params![character, conversation, after_id, limit.clamp(1, MAX_MESSAGE_PAGE) as i64], |r| {
                 Ok(json!({"id": r.get::<_, i64>(0)?, "role": r.get::<_, String>(1)?, "content": r.get::<_, String>(2)?, "status": r.get::<_, String>(3)?, "created_at": r.get::<_, Option<String>>(4)?}))
             })
             .map_err(e)?;
@@ -758,7 +761,7 @@ impl SqliteChatStore {
             .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id<? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
             .map_err(e)?;
         let rows = statement
-            .query_map(params![character, conversation, before_id, limit.clamp(1, 2000) as i64], |row| {
+            .query_map(params![character, conversation, before_id, limit.clamp(1, MAX_MESSAGE_PAGE) as i64], |row| {
                 Ok(json!({
                     "id": row.get::<_, i64>(0)?,
                     "role": row.get::<_, String>(1)?,

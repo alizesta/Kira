@@ -199,3 +199,18 @@ fn transcript_export_is_byte_bounded_utf8_safe_and_prefers_newest_rows() {
         .unwrap_err();
     assert!(empty.contains("unknown conversation"));
 }
+
+#[test]
+fn message_page_limit_is_clamped() {
+    let d = tempfile::tempdir().unwrap();
+    let s = SqliteChatStore::open(&d.path().join("c.db")).unwrap();
+    for i in 0..2005 {
+        s.append("kira", "c1", "user", &format!("m{i}")).unwrap();
+    }
+    assert_eq!(s.messages("kira", "c1", 0, 0).unwrap().len(), 1);
+    assert_eq!(s.messages("kira", "c1", 200, 0).unwrap().len(), 200);
+    assert_eq!(s.messages("kira", "c1", 2000, 0).unwrap().len(), 2000);
+    // usize::MAX would wrap to -1 (= unlimited in SQLite) without the clamp
+    assert_eq!(s.messages("kira", "c1", usize::MAX, 0).unwrap().len(), 2000);
+    assert_eq!(s.messages("kira", "c1", (i64::MAX as usize) + 5, 0).unwrap().len(), 2000);
+}

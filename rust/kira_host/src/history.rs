@@ -128,7 +128,8 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 .payload
                 .get("limit")
                 .and_then(Value::as_u64)
-                .unwrap_or(200) as usize;
+                .unwrap_or(200)
+                .clamp(1, crate::sqlite_store::MAX_MESSAGE_PAGE as u64) as usize;
             let character = text(r, "character_id")?;
             let conversation = text(r, "conversation_id")?;
             let msgs = (if let Some(before) = r.payload.get("before_id").and_then(Value::as_i64) {
