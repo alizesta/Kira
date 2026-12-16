@@ -36,12 +36,12 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | BUG-013 | Inventory با UI فعلی همگام است (بررسی شد). |
 | BUG-026 | لینک‌های خراب `../rust/PROJECT_TRACKER.md` در docs به `../PROJECT_TRACKER.md` اصلاح شد؛ بازنویسی As-Built انجام نشد. |
 | BUG-027/028 | با ADR-005 (Option A) در `rust/Cargo.toml` حل‌شده؛ kira-host وابستگی KSE ندارد. |
-| BUG-029 | بخشی اصلاح شد: Settings قبلاً در `kira_host/settings_runtime.rs` بود؛ `JsonFileCharacterProfileRepository` و `FileSystemProfileDataCleaner` و Win32 `MoveFileExW` از `kira_app` به `kira_host/src/character_profile_store.rs` منتقل شد و تست‌های App با Fake اجرا می‌شوند. باقی: SQLite و Telemetry در `kira-core` و Dependency checker. |
-| BUG-031 | اصلاح شد: Forwarder با `Subscription::drain_wait` (Condvar) بیدار می‌شود؛ Sleep ثابت 50ms حذف شد و Stop با `wake_events` بیدار می‌کند. باقی: Channel اختصاصی Stream و متریک Lag. |
+| BUG-029 | بخشی: SQLite و `SqliteError` از `kira-core` به crate جدید `kira-sqlite` منتقل شد و قواعد dependency به‌روز شد. باقی: انتقال JSONL file sink از Telemetry، بررسی منبع (`std::fs`/Win32) در dependency checker. |
+| BUG-031 | Forwarder با Condvar بیدار می‌شود؛ متریک Lag (`Host::event_lag_count` و Telemetry) اضافه شد. باقی: Channel اختصاصی Tauri برای Stream (نیازمند UI/Tauri و تست Windows). |
 | BUG-045 | اصلاح شد: `ui/src/chat/local-id.js` + تست. |
 | BUG-046 | اصلاح شد: تست‌های `kira-chat` کامپایل و سبز شدند (تست سقف بافر کهنه بود) و `kira-chat` به CI اضافه شد. |
-| BUG-051 | اصلاح شد: Job قبل از ثبت در Queue در Map قرار می‌گیرد؛ تست Stress اضافه شد (غیرقطعی، Hook قطعی انجام نشد). |
-| BUG-032..043 | عمداً در این دور انجام نشد. |
+| BUG-051 | اصلاح شد؛ تست قطعی با hook بعد از `queues.submit` اضافه شد (`bug_051_job_is_findable_...`). |
+| BUG-032..043 | فقط بخشی از BUG-042 انجام شد: redaction تله‌متری به `telemetry/redact.rs` منتقل شد (بدون تغییر رفتار). بقیه انجام نشد. |
 | BUG-048 | اصلاح شد (`1b0b5ba`): Busy درخواست نصب مستقل از Busy ذخیره تنظیمات؛ لغو موفق (`cancelled: true`) خطا نمایش داده نمی‌شود (`voice-install-events.js` + تست). |
 | BUG-049 | اصلاح شد (`f699975`): `request-guard.js`؛ پاسخ دیررس Memories/AIWU پس از تعویض شخصیت رد می‌شود و Load اولیه Memories تا تعیین شخصیت فعال به تعویق می‌افتد (تست deferred-promise). |
 | BUG-050 | اصلاح شد (`4a04606`): متن پنل MCP از وضعیت واقعی Runtime ساخته می‌شود (`mcp-state.js` + تست). |
@@ -84,3 +84,5 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | BUG-088 | اصلاح شد: Deadline هر فایل (2h) و کل نصب (3h)، Read با Slice 500ms و Cancel حین Read دیده می‌شود، `.part` پاک می‌شود (تست). |
 | BUG-094 | اصلاح شد: `for_each_line` Read را در Thread کمکی انجام می‌دهد و Cancel فوری است؛ Thread پس از بازگشت Read می‌میرد (تست). |
 | BUG-086/089 | انجام نشد: نیاز به Job Object/Process Group (Win32) و Task Registry مرتبط با Shutdown؛ Refactor بزرگ. |
+
+| BUG-086/089/085 (دور Claude 6) | 086: kill گروه پردازش + join خوانندگان (Windows: taskkill /T، تست‌نشده). 089: `VoiceTaskRegistry` با cancel/drain در `Host::close` و فرمان `voice.cancel_file_transcription`. 085: ددلاین DNS در `guarded_agent`. |
