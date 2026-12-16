@@ -119,9 +119,9 @@ function CharacterProfilesPanel({
   }, [load, fa]);
 
   useEffect(() => () => {
-    if (providerCreateKeyInput.current) providerCreateKeyInput.current.value = "";
-    for (const input of providerKeyInputs.current.values()) input.value = "";
-    providerKeyInputs.current.clear();
+    providerSecretsContainer.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+      .forEach(input => { input.value = ""; });
   }, []);
 
   useEffect(() => {
@@ -331,8 +331,7 @@ function ConnectionsPanel({
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
   const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
   const [providerCreate, setProviderCreate] = useState({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
-  const providerCreateKeyInput = useRef<HTMLInputElement | null>(null);
-  const providerKeyInputs = useRef(new Map<string, HTMLInputElement>());
+  const providerSecretsContainer = useRef<HTMLDivElement | null>(null);
   const [providerRemovalPending, setProviderRemovalPending] = useState("");
   const [routeCreate, setRouteCreate] = useState({ providerId: "", model: "" });
   const [routeRemovalPending, setRouteRemovalPending] = useState("");
@@ -395,14 +394,10 @@ function ConnectionsPanel({
       providerId: normalizedProviders.some(provider => provider.provider_id === current.providerId)
         ? current.providerId : normalizedProviders[0]?.provider_id || ""
     }));
-    setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => {
-      const previous = current[provider.provider_id];
-      return [provider.provider_id, {
-        label: previous?.label ?? provider.label,
-        baseUrl: previous?.baseUrl ?? provider.base_url,
-        apiKey: ""
-      }];
-    })));
+    setProviderDrafts(Object.fromEntries(normalizedProviders.map(provider => [
+      provider.provider_id,
+      { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
+    ])));
     setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
   }, [client]);
 
@@ -679,7 +674,7 @@ function ConnectionsPanel({
       </div>
       <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
     </div>
-    <div className="kira-domain-provider-list">
+    <div className="kira-domain-provider-list" ref={providerSecretsContainer}>
       <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
       <div className="kira-domain-create">
         <h5>{fa ? "افزودن Provider" : "Add provider"}</h5>
@@ -700,7 +695,6 @@ function ConnectionsPanel({
         {!providerCreate.local && <GlassField type="password" autoComplete="new-password" dir="ltr"
           aria-label={fa ? "API Key اولیه" : "Initial API key"}
           placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
-          ref={providerCreateKeyInput}
           value={providerCreate.apiKey} disabled={busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, apiKey: event.target.value }))} />}
         <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\/\/\S+$/i.test(providerCreate.baseUrl.trim())}
@@ -736,10 +730,6 @@ function ConnectionsPanel({
               placeholder={provider.has_api_key
                 ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
                 : (fa ? "کلید API" : "API key")}
-              ref={node => {
-                if (node) providerKeyInputs.current.set(provider.provider_id, node);
-                else providerKeyInputs.current.delete(provider.provider_id);
-              }}
               value={draft.apiKey} disabled={busy}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
                 ...current, [provider.provider_id]: { ...draft, apiKey: event.target.value }
