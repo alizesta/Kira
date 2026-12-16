@@ -394,6 +394,10 @@ impl Host {
             &legacy_provider_settings,
             &legacy_route_settings,
         ));
+        // Reconcile cross-store Provider metadata only after Settings recovery and migration.
+        // Corrupt registries fail closed; transient Vault/persistence errors remain retryable.
+        let _provider_reconciliation =
+            crate::providers::reconcile_provider_settings(&route_registry, &settings_handle);
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_app::settings::SecretState;
