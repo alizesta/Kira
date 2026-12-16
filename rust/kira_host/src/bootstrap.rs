@@ -222,8 +222,6 @@ impl Host {
         let settings_handle = setsvc.handle();
         // Voice service lifecycle is part of the one Rust Runtime. It does not claim
         // audio devices during startup; a session opens only after an explicit request.
-        // Voice service lifecycle is part of the one Rust Runtime. It does not claim
-        // audio devices during startup; a session opens only after an explicit request.
         let voice_service = VoiceRuntimeService::new()
             .with_settings(settings_handle.clone())
             .with_live_transport_factory(Arc::new(
