@@ -128,7 +128,7 @@ Every dimension must independently score **10/10** at final review:
 
 ## Execution phases
 
-The Optimization program contains OPT-001–OPT-059 across phases 0–10. Settings/Secrets is a dedicated Rust-native program (SEC-001–SEC-024). Execute the canonical dependency queues below; phase numbering is organizational, not permission to bypass prerequisites.
+The Optimization program contains OPT-001–OPT-067 across phases 0–11. Settings/Secrets is a dedicated Rust-native program (SEC-001–SEC-024). Execute the canonical dependency queues below; phase numbering is organizational, not permission to bypass prerequisites.
 
 ---
 
