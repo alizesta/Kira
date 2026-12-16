@@ -20,6 +20,8 @@ This directory is the documentation hub. The active project plan remains in the 
 
 ## Maintained standalone references
 
+- [Character and Intelligence Reference](CHARACTER_INTELLIGENCE_REFERENCE.md) — character identity, profiles, model/provider configuration, decisions, initiative and evidence memory.
+
 These documents cover distinct subjects and remain separate:
 
 - [API Manager](API_MANAGER.md)
