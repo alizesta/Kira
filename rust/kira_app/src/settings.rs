@@ -1248,9 +1248,62 @@ where
         let mut next = self.settings.clone();
         let removed = remove_path(&mut next, &provider_path)?;
         if removed {
+            // The journal entry belongs to the credential, so it leaves in the same commit.
+            drop_credential_journal_entry(&mut next, provider_id);
             self.persist(next)?;
         }
         Ok(removed)
+    }
+
+    /// SEC-020: provider ids that still have a credential journal entry but no provider metadata
+    /// (and are not statically known). Detection only; no secret is read and no second provider
+    /// registry is consulted: the Settings provider subtree stays the single metadata owner.
+    pub fn orphaned_provider_credentials(&self) -> Vec<String> {
+        let Some(entries) = self
+            .settings
+            .get(crate::secret_migration::JOURNAL_KEY)
+            .and_then(|journal| journal.get("entries"))
+            .and_then(Value::as_object)
+        else {
+            return Vec::new();
+        };
+        entries
+            .keys()
+            .filter_map(|key| key.strip_prefix("provider:"))
+            .filter(|id| valid_provider_id(id))
+            .filter(|id| self.schema.resolve(&format!("providers.{id}.api_key")).is_none())
+            .filter(|id| !read_path(&self.settings, &format!("providers.{id}")).is_some_and(Value::is_object))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// SEC-020 startup reconciliation: remove each orphaned credential (idempotent vault delete),
+    /// then drop its journal entry. A failure keeps the entry so the next start retries.
+    pub fn reconcile_orphan_credentials(
+        &mut self,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> OrphanCredentialReport {
+        let mut report = OrphanCredentialReport::default();
+        for id in self.orphaned_provider_credentials() {
+            let Ok(target) = crate::credentials::CredentialTarget::provider(&id) else {
+                report.failed += 1;
+                continue;
+            };
+            match vault.remove(&target) {
+                Ok(()) | Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
+            }
+            let mut next = self.settings.clone();
+            drop_credential_journal_entry(&mut next, &id);
+            match self.persist(next) {
+                Ok(()) => report.removed += 1,
+                Err(_) => report.failed += 1,
+            }
+        }
+        report
     }
 
     /// Retires a custom provider and its encrypted credentials from persistent settings.
@@ -1646,6 +1699,23 @@ impl IntoEnvelope for SettingsError {
             Self::LockPoisoned => "Settings are temporarily unavailable.",
             _ => "Settings could not be saved safely.",
         }
+    }
+}
+
+/// Counts only: how many orphaned provider credentials were removed or left for a retry.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OrphanCredentialReport {
+    pub removed: usize,
+    pub failed: usize,
+}
+
+fn drop_credential_journal_entry(settings: &mut Value, provider_id: &str) {
+    if let Some(entries) = settings
+        .get_mut(crate::secret_migration::JOURNAL_KEY)
+        .and_then(|journal| journal.get_mut("entries"))
+        .and_then(Value::as_object_mut)
+    {
+        entries.remove(&format!("provider:{provider_id}"));
     }
 }
 
@@ -3892,6 +3962,174 @@ mod tests {
         assert!(document["providers"]["custom-demo"].get("api_key").is_none());
         assert_eq!(document["providers"]["custom-demo"]["model"], "m");
         assert_eq!(document["safe"], true);
+    }
+
+    // ---- SEC-020: credential lifecycle failure matrix, retry, orphans ----
+
+    fn provider_journal_state(
+        service: &SettingsService<MemoryRepository, TestSecrets, AllowAll>,
+        provider_id: &str,
+    ) -> Option<crate::secret_migration::EntryState> {
+        crate::secret_migration::credential_entry_state(
+            &service.settings,
+            &format!("providers.{provider_id}.api_key"),
+        )
+        .expect("journal")
+    }
+
+    fn provider_target(id: &str) -> crate::credentials::CredentialTarget {
+        crate::credentials::CredentialTarget::provider(id).expect("provider target")
+    }
+
+    #[test]
+    fn provider_removal_failure_matrix_keeps_metadata_and_converges_on_retry() {
+        let fail_commits = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut service = open_service(
+            MemoryRepository { fail_commits: Some(fail_commits.clone()), ..MemoryRepository::default() },
+            None,
+        );
+        let vault = MapVault::default();
+        service.register_provider("custom-demo").unwrap();
+        service
+            .set_secret_with_vault("provider_api_key", b"canary-provider", Some("custom-demo"), &vault)
+            .unwrap();
+        let metadata = |service: &SettingsService<MemoryRepository, TestSecrets, AllowAll>| {
+            read_path(&service.settings, "providers.custom-demo").is_some_and(Value::is_object)
+        };
+
+        // 1. Tombstone commit fails: nothing changed, credential still in the vault.
+        fail_commits.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.retire_provider_credential("custom-demo", &vault).err(),
+            Some(SettingsError::Persistence)
+        );
+        fail_commits.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(metadata(&service));
+        assert!(vault.read(&provider_target("custom-demo")).is_ok());
+
+        // 2. Vault delete fails after the durable tombstone: metadata retained, finalize refuses.
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.retire_provider_credential("custom-demo", &vault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert!(metadata(&service));
+        assert_eq!(
+            provider_journal_state(&service, "custom-demo"),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        assert!(service.finalize_provider_removal("custom-demo", &vault).is_err());
+        assert!(metadata(&service));
+
+        // 3. Retry after the vault recovers: idempotent retire, then finalize commit failure.
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(vault.read(&provider_target("custom-demo")).is_err());
+        fail_commits.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.finalize_provider_removal("custom-demo", &vault).err(),
+            Some(SettingsError::Persistence)
+        );
+        fail_commits.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(metadata(&service));
+
+        // 4. Final retry converges; the journal entry leaves with the metadata; repeats are no-ops.
+        assert!(service.finalize_provider_removal("custom-demo", &vault).unwrap());
+        assert!(!metadata(&service));
+        assert_eq!(provider_journal_state(&service, "custom-demo"), None);
+        assert!(!service.finalize_provider_removal("custom-demo", &vault).unwrap());
+        assert!(!service.retire_provider_credential("custom-demo", &vault).unwrap());
+        assert!(service.orphaned_provider_credentials().is_empty());
+        assert!(!service.settings.to_string().contains("canary-provider"));
+    }
+
+    #[test]
+    fn failed_vault_write_leaves_the_previous_credential_and_settings_untouched() {
+        struct DeadVault;
+        impl crate::credentials::CredentialVault for DeadVault {
+            fn store(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+                _: crate::credentials::SecretBytes,
+            ) -> Result<(), crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+            fn read(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+            ) -> Result<crate::credentials::SecretLease, crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+            fn remove(
+                &self,
+                _: &crate::credentials::CredentialTarget,
+            ) -> Result<(), crate::credentials::CredentialVaultError> {
+                Err(crate::credentials::CredentialVaultError::Unavailable)
+            }
+        }
+        let mut service = open_service(MemoryRepository::default(), None);
+        let before = service.settings.clone();
+        let generation = service.generation;
+        assert_eq!(
+            service.set_secret_with_vault("tavily_api_key", b"canary-new", None, &DeadVault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(service.settings, before);
+        assert_eq!(service.generation, generation);
+    }
+
+    #[test]
+    fn tavily_clear_is_idempotent_and_retryable_through_the_same_call() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service.set_secret_with_vault("tavily_api_key", b"canary-tavily", None, &vault).unwrap();
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(service.set_secret_with_vault("tavily_api_key", b"", None, &vault).is_err());
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key").unwrap(),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(!service.set_secret_with_vault("tavily_api_key", b"", None, &vault).unwrap().configured);
+        assert!(!service.set_secret_with_vault("tavily_api_key", b"", None, &vault).unwrap().configured);
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key").unwrap();
+        assert_eq!(vault.read(&target).unwrap_err(), crate::credentials::CredentialVaultError::NotFound);
+        assert!(!service.settings.to_string().contains("canary-tavily"));
+    }
+
+    #[test]
+    fn orphaned_provider_credentials_are_detected_and_removed_with_retry() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service.register_provider("custom-live").unwrap();
+        service.set_secret_with_vault("provider_api_key", b"keep-me", Some("custom-live"), &vault).unwrap();
+        service.set_secret_with_vault("tavily_api_key", b"keep-tavily", None, &vault).unwrap();
+        // A provider whose metadata vanished (restored/edited document) but whose vault entry stayed.
+        service.register_provider("ghost").unwrap();
+        service.set_secret_with_vault("provider_api_key", b"leftover", Some("ghost"), &vault).unwrap();
+        let mut next = service.settings.clone();
+        remove_path(&mut next, "providers.ghost").unwrap();
+        service.persist(next).unwrap();
+
+        assert_eq!(service.orphaned_provider_credentials(), vec!["ghost".to_owned()]);
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.reconcile_orphan_credentials(&vault),
+            OrphanCredentialReport { removed: 0, failed: 1 }
+        );
+        assert_eq!(service.orphaned_provider_credentials(), vec!["ghost".to_owned()]);
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.reconcile_orphan_credentials(&vault),
+            OrphanCredentialReport { removed: 1, failed: 0 }
+        );
+        assert!(vault.read(&provider_target("ghost")).is_err());
+        assert!(vault.read(&provider_target("custom-live")).is_ok());
+        let tavily = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key").unwrap();
+        assert!(vault.read(&tavily).is_ok());
+        assert!(service.orphaned_provider_credentials().is_empty());
+        assert_eq!(service.reconcile_orphan_credentials(&vault), OrphanCredentialReport::default());
     }
 }
 

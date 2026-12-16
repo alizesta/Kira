@@ -1159,6 +1159,16 @@ where
         self.with_mutation(|service| service.finalize_provider_removal(provider_id, vault.as_ref()))
     }
 
+    /// SEC-020: startup removal of credentials whose provider metadata no longer exists; counts only.
+    pub fn reconcile_orphan_credentials(&self) -> Result<kira_app::settings::OrphanCredentialReport, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| Ok(service.reconcile_orphan_credentials(vault.as_ref())))
+    }
+
     pub fn registered_provider_ids(&self) -> Result<Vec<String>, SettingsError> {
         self.with_snapshot("snapshot_provider_ids", |snapshot| Ok(snapshot.registered_provider_ids()))
     }

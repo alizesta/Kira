@@ -398,6 +398,8 @@ impl Host {
         // Corrupt registries fail closed; transient Vault/persistence errors remain retryable.
         let _provider_reconciliation =
             crate::providers::reconcile_provider_settings(&route_registry, &settings_handle);
+        // SEC-020: drop credentials/journal entries that no provider metadata owns any more.
+        let _ = settings_handle.reconcile_orphan_credentials();
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_app::settings::SecretState;
