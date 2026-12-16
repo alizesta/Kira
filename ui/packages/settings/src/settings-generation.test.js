@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isStaleSettingsGeneration } from "./settings-generation.js";
+import { isStaleSettingsGeneration, shouldApplySettingsSnapshot } from "./settings-generation.js";
 
 test("rejects older persisted generations", () => {
   assert.equal(isStaleSettingsGeneration(8, 9), true);
