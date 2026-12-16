@@ -1077,30 +1077,6 @@ where
         (providers, routes)
     }
 
-    /// Provider-only access: for provider drivers in the host; never expose it as an IPC/Tauri command.
-    pub fn with_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<T, SettingsError> {
-        let schema_marks_sensitive = self.schema.resolve(key).is_some_and(|spec| spec.sensitive);
-        let registered_custom_provider_secret = key
-            .strip_prefix("providers.")
-            .and_then(|path| path.strip_suffix(".api_key"))
-            .is_some_and(|provider_id| {
-                valid_provider_id(provider_id)
-                    && read_path(&self.settings, &format!("providers.{provider_id}"))
-                        .is_some_and(Value::is_object)
-            });
-        if !schema_marks_sensitive && !registered_custom_provider_secret {
-            return Err(SettingsError::SecretUnavailable);
-        }
-        let stored = read_path(&self.settings, key)
-            .and_then(Value::as_str)
-            .ok_or(SettingsError::SecretUnavailable)?;
-        self.secret_store.with_secret(stored, consume)
-    }
-
     /// Presence/readability of one stored secret, without exposing it (SEC-001).
     /// Empty or absent = `NotConfigured`; stored but not decryptable here = `Unreadable`.
     pub fn secret_state(&self, key: &str) -> SecretState {
@@ -2248,6 +2224,23 @@ mod tests {
         }
     }
 
+    fn stored_secret_matches<R, A>(
+        service: &SettingsService<R, TestSecrets, A>,
+        key: &str,
+        expected: &[u8],
+    ) -> bool
+    where
+        R: SettingsRepository,
+        A: SettingsAuthorizer,
+    {
+        let Some(stored) = read_path(&service.settings, key).and_then(Value::as_str) else {
+            return false;
+        };
+        TestSecrets
+            .with_secret(stored, |bytes| bytes == expected)
+            .expect("test-only secret comparison")
+    }
+
     struct DenyAll;
     impl SettingsAuthorizer for DenyAll {
         fn authorize(&self, _key: &str, _operation: SettingsOperation) -> Result<(), SettingsError> {
@@ -2791,9 +2784,7 @@ mod tests {
             repository, TestSecrets, AllowAll, schema(), None,
         ).expect("legacy settings should migrate");
         assert_eq!(
-            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-                .expect("vaulted legacy secret"),
-            b"legacy-secret"
+            stored_secret_matches(&service, "tavily_api_key", b"legacy-secret")
         );
         service.set_secret("tavily_api_key", b"", None).expect("clear secret");
         assert_eq!(
@@ -2837,12 +2828,12 @@ mod tests {
         let mut service = open_service(MemoryRepository::default(), None);
         service.register_provider("runtime-custom").unwrap();
         service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom")).unwrap();
-        assert!(service.with_secret_for_provider("providers.runtime-custom.api_key", |secret| secret == b"runtime-token").unwrap());
+        assert!(stored_secret_matches(&service, "providers.runtime-custom.api_key", b"runtime-token"));
         assert!(service.remove_provider("runtime-custom").unwrap());
         assert!(!service.remove_provider("runtime-custom").unwrap());
         assert_eq!(
-            service.with_secret_for_provider("providers.runtime-custom.api_key", |_| ()),
-            Err(SettingsError::SecretUnavailable)
+            service.secret_state("providers.runtime-custom.api_key"),
+            SecretState::NotConfigured
         );
         assert_eq!(service.remove_provider("../runtime-custom"), Err(SettingsError::InvalidProvider));
     }
@@ -2856,9 +2847,7 @@ mod tests {
         service.set_secret("provider_api_key", b"runtime-token", Some("runtime-custom"))
             .expect("registered runtime provider secret");
 
-        let secret_matches = service
-            .with_secret_for_provider(key, |secret| secret == b"runtime-token")
-            .expect("provider may consume its registered secret");
+        let secret_matches = stored_secret_matches(&service, key, b"runtime-token");
         assert!(secret_matches);
     }
 
@@ -3390,14 +3379,10 @@ mod tests {
         assert!(result.imported_keys.contains(&"enabled".to_owned()));
         assert_eq!(service.get("enabled", None).expect("setting"), Value::Bool(false));
         assert_eq!(
-            service.with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-                .expect("original secret"),
-            b"keep-this-secret"
+            stored_secret_matches(&service, "tavily_api_key", b"keep-this-secret")
         );
         assert_eq!(
-            service.with_secret_for_provider("providers.custom-demo.api_key", |bytes| bytes.to_vec())
-                .expect("original provider secret"),
-            b"keep-provider-secret"
+            stored_secret_matches(&service, "providers.custom-demo.api_key", b"keep-provider-secret")
         );
         assert!(!service.export().to_string().contains("attacker-secret"));
     }
