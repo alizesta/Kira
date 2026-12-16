@@ -3629,6 +3629,46 @@ mod tests {
     }
 
     #[test]
+    fn export_hides_and_import_cannot_replace_the_credential_migration_journal() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service
+            .set_secret_with_vault("tavily_api_key", b"vault-owned-secret", None, &vault)
+            .expect("store Vault credential");
+        let current_journal = service.settings[crate::secret_migration::JOURNAL_KEY].clone();
+
+        let mut document = service.export();
+        assert!(
+            document["settings"].get(crate::secret_migration::JOURNAL_KEY).is_none(),
+            "migration journal is internal runtime metadata"
+        );
+        document["settings"]["enabled"] = Value::Bool(false);
+        document["settings"][crate::secret_migration::JOURNAL_KEY] = serde_json::json!({
+            "version": 1,
+            "entries": {
+                "tavily": {
+                    "target": "kira:tavily",
+                    "state": "retiring"
+                }
+            }
+        });
+
+        service.import(&document).expect("safe import");
+        assert_eq!(
+            service.settings[crate::secret_migration::JOURNAL_KEY],
+            current_journal,
+            "untrusted import must not forge, remove or downgrade a credential tombstone"
+        );
+        assert_eq!(
+            vault.read(
+                &crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+                    .expect("Tavily target")
+            ).expect("Vault remains configured").as_bytes(),
+            b"vault-owned-secret"
+        );
+    }
+
+    #[test]
     fn import_restores_array_secrets_by_stable_id_after_reordering() {
         let mut service = open_service(MemoryRepository::default(), None);
         let alpha_secret = TestSecrets.protect(b"alpha-secret").expect("protect Alpha secret");
