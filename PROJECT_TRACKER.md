@@ -92,6 +92,8 @@ A code change, source inspection, authored-but-unrun test, green build alone, or
 
 ## Non-negotiable engineering rules
 
+- **Agent playbook:** every agent reads [AGENTS.md](AGENTS.md) before starting.
+
 - **Claim before work (all agents):** before editing any file, pull `new-main`, mark the task `[~]` with your name and date, and commit and push only that tracker change. Never work on a task another agent has claimed. When finished, tick it in this tracker under the status rules above; do not create a separate handoff file.
 
 1. Work on `new-main`; never commit directly to `main`. Before each write, inspect current HEAD and target blobs. Preserve concurrent work and use expected-SHA/fast-forward updates.
