@@ -1165,6 +1165,7 @@ name = "kira-desktop"
 version = "0.1.0"
 dependencies = [
  "kira-capability",
+ "windows",
 ]
 
 [[package]]

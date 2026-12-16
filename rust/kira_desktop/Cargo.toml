@@ -8,3 +8,13 @@ license = "LicenseRef-Proprietary"
 
 [dependencies]
 kira-capability = { path = "../kira_capability" }
+
+# Windows-only OS adapter (UIA + SendInput). Compiled only on Windows; UNVERIFIED there (owner checklist).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.54", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
