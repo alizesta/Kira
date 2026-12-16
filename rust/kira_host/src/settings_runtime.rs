@@ -1010,6 +1010,9 @@ where
         snapshot: &SettingsReadSnapshot,
         key: &str,
     ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        if !snapshot.is_sensitive(key) {
+            return Err(SettingsError::SecretUnavailable);
+        }
         if snapshot.credential_is_retiring(key)? {
             return Ok(Err(SecretState::NotConfigured));
         }
