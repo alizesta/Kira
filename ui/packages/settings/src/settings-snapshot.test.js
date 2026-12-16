@@ -15,6 +15,12 @@ test("supports legacy values-only snapshots without inventing a generation", () 
   });
 });
 
+test("does not expose malformed envelope metadata as setting values", () => {
+  assert.deepEqual(normalizeSettingsSnapshot({ revision: 3, generation: 4 }), {
+    values: {}, revision: 3, generation: 4
+  });
+});
+
 test("rejects malformed envelopes and invalid generation metadata", () => {
   assert.deepEqual(normalizeSettingsSnapshot(null), { values: {}, revision: 0, generation: 0 });
   assert.deepEqual(normalizeSettingsSnapshot({ values: {}, revision: -1, generation: "7" }), {
