@@ -976,30 +976,9 @@ where
         self.with_mutation(|s| s.migrate_legacy_secrets(vault, policy))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
-        match self.read_secret_for_provider(key, |_| ())? {
-            Ok(()) => Ok(SecretState::Readable),
+        match self.read_secret_lease_for_provider(key)? {
+            Ok(_lease) => Ok(SecretState::Readable),
             Err(state) => Ok(state),
-        }
-    }
-
-    /// Resolves the protected vault reference from one immutable Settings snapshot, then
-    /// performs one vault read without holding the broad Settings mutex or snapshot read lock.
-    /// The callback must only create request-owned data; provider I/O happens after return.
-    pub fn read_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<Result<T, SecretState>, SettingsError> {
-        let snapshot = self.read_snapshot()?;
-        let Some(protected) = snapshot.protected_secret(key)? else {
-            return Ok(Err(SecretState::NotConfigured));
-        };
-        match self.secret_store.with_secret(&protected, consume) {
-            Ok(value) => Ok(Ok(value)),
-            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
-                Ok(Err(SecretState::Unreadable))
-            }
-            Err(error) => Err(error),
         }
     }
 
@@ -1028,15 +1007,6 @@ where
         }
     }
 
-    /// The callback receives a request-owned result after the vault read; do not perform
-    /// provider I/O until this method returns.
-    pub fn with_secret_for_provider<T>(
-        &self,
-        key: &str,
-        consume: impl FnOnce(&[u8]) -> T,
-    ) -> Result<Result<T, SecretState>, SettingsError> {
-        self.read_secret_for_provider(key, consume)
-    }
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
     }
@@ -1754,10 +1724,6 @@ mod tests {
 
         handle.set_secret("tavily_api_key", b"canary-key", None).expect("secret");
         assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
-        let read = handle
-            .with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-            .expect("legacy borrowed read");
-        assert_eq!(read, Ok(b"canary-key".to_vec()));
         let request_lease = handle
             .read_secret_lease_for_provider("tavily_api_key")
             .expect("request lease")
