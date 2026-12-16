@@ -518,11 +518,21 @@ struct ObservationPlan {
 
 impl ObservationPlan {
     fn resolve(text: &str) -> Option<Self> {
-        let normalized = normalize_text(text);
+        let normalize_intent = |value: &str| {
+            normalize_text(value)
+                .chars()
+                .map(|character| if character.is_alphanumeric() { character } else { ' ' })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let normalized = normalize_intent(text);
+        let padded = format!(" {normalized} ");
         let contains = |terms: &[&str]| {
             terms.iter().any(|term| {
-                let phrase = normalize_text(term);
-                !phrase.is_empty() && format!(" {normalized} ").contains(&format!(" {phrase} "))
+                let phrase = normalize_intent(term);
+                !phrase.is_empty() && padded.contains(&format!(" {phrase} "))
             })
         };
 
@@ -1018,6 +1028,22 @@ mod runtime_diagnostics_tool_tests {
         assert_eq!(
             ObservationPlan::resolve("Read Kira startup-error.log").map(|plan| plan.sources),
             Some(vec![ObservationSource::StartupError])
+        );
+        assert_eq!(
+            ObservationPlan::resolve("Kira logs?").map(|plan| plan.sources),
+            Some(vec![
+                ObservationSource::ConsoleLogs,
+                ObservationSource::Telemetry,
+                ObservationSource::StartupError,
+            ])
+        );
+        assert_eq!(
+            ObservationPlan::resolve("میشه لاگ های کیرا رو ببینی؟").map(|plan| plan.sources),
+            Some(vec![
+                ObservationSource::ConsoleLogs,
+                ObservationSource::Telemetry,
+                ObservationSource::StartupError,
+            ])
         );
         assert_eq!(
             ObservationPlan::resolve("Kira logs").map(|plan| plan.sources),
