@@ -71,3 +71,16 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | BUG-059 | اصلاح شد: Reset ورودی Resampler/Framer هنگام تغییر Epoch؛ اعتبارسنجی Epoch هر Capture Frame انجام نشد. |
 | باقی‌مانده | BUG-077..079، 085..089، 094 (بررسی نشد)؛ BUG-032..043 عمداً رد شد. |
 | غیر مربوط | تست `bootstrap::a_user_added_local_route_serves_the_turn_through_the_openai_driver` روی HEAD قبل از تغییرات نیز ناموفق است؛ `cargo check` تایپ UI به‌خاطر نبود `react` در Sandbox خطای TS7026 می‌دهد. |
+
+## دور چهارم (Claude 5، 2026-12-16)
+
+| باگ | وضعیت |
+|---|---|
+| BUG-077 | اصلاح شد: `fetch_conditional` بدنه را chunked می‌خواند و Deadline کل را بین Chunkها اعمال می‌کند (تست Slow-Drip). |
+| BUG-078 | اصلاح شد: `finish()` رزرو و Decision را آزاد می‌کند؛ پاک‌سازی سقف 4096 فقط فریم‌های صف/در-حال-پردازش را نگه می‌دارد؛ `sent` برای Rate Limit می‌ماند (تست 6000 Capture). |
+| BUG-079 | اصلاح شد: `select_devices` Session در حال Opening را هم می‌بندد (`voice_session_in_progress`؛ تست واحد، نه Integration با Worker مسدود). |
+| BUG-085 | بخشی: Worker بدنه با `closed` و Deadline مطلق پس از اولین بازگشت Read متوقف می‌شود؛ Abort فوری Socket بلاک‌شده ممکن نیست (ureq) و باقی است. |
+| BUG-087 | اصلاح شد برای `SafeFetcher`: `resolve_bounded` با Thread محدود (حداکثر 8) و Deadline/Cancel. DNS در `guarded_agent` (kira_providers) هنوز بدون Deadline است. |
+| BUG-088 | اصلاح شد: Deadline هر فایل (2h) و کل نصب (3h)، Read با Slice 500ms و Cancel حین Read دیده می‌شود، `.part` پاک می‌شود (تست). |
+| BUG-094 | اصلاح شد: `for_each_line` Read را در Thread کمکی انجام می‌دهد و Cancel فوری است؛ Thread پس از بازگشت Read می‌میرد (تست). |
+| BUG-086/089 | انجام نشد: نیاز به Job Object/Process Group (Win32) و Task Registry مرتبط با Shutdown؛ Refactor بزرگ. |
