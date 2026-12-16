@@ -6,6 +6,9 @@
 - [~] Bugsbunny BUG-077..079,085..089,094 — Claude 5, 2026-12-16
 - `[x]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16 (`cargo test -p kira-ipc` passes locally).
 
+## Known Linux-only test failure (do not chase)
+- `kira-host` `--test memory` `provider_registry_crud_persists_and_protects_built_ins`: `remove_provider` fails closed ("could not retire provider credentials") because there is no Windows vault on Linux. Verify on Windows.
+
 ## GitHub Actions (owner rule)
 - Run Actions **only after all tracker tasks are finished**. Never use them to apply, commit or test a single task.
 - Until then, end every commit message with `[skip ci]` (pushes to `new-main` otherwise start workflows).
