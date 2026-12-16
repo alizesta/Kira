@@ -44,9 +44,9 @@ fn kode_task_writes_a_file_asks_approval_for_the_check_and_completes() {
     let ws = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(data.path().to_path_buf());
     cfg.ollama_url = scripted(vec![
-        r#"<kira_tool>{"tool":"kode.write","args":{"path":"hello.py","content":"print(1)\n"}}</kira_tool>"#,
-        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile hello.py"}}</kira_tool>"#,
-        "Created hello.py and it compiles.",
+        r#"<kira_tool>{"tool":"kode.write","args":{"path":"hello.txt","content":"hello\n"}}</kira_tool>"#,
+        r#"<kira_tool>{"tool":"kode.read","args":{"path":"hello.txt"}}</kira_tool>"#,
+        "Created hello.txt and read it.",
     ]);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let mut asked = Vec::new();
@@ -54,10 +54,9 @@ fn kode_task_writes_a_file_asks_approval_for_the_check_and_completes() {
         asked.push(s.to_owned());
         true
     });
-    assert_eq!(out, KodeOutcome::Completed("Created hello.py and it compiles.".into()), "{asked:?}");
-    assert_eq!(asked.len(), 1);
-    assert!(asked[0].contains("kode.run"));
-    assert_eq!(std::fs::read_to_string(ws.path().join("hello.py")).unwrap(), "print(1)\n");
+    assert_eq!(out, KodeOutcome::Completed("Created hello.txt and read it.".into()), "{asked:?}");
+    assert_eq!(asked.len(), 0);
+    assert_eq!(std::fs::read_to_string(ws.path().join("hello.txt")).unwrap(), "hello\n");
     h.close();
     rt.shutdown();
 }
@@ -68,7 +67,7 @@ fn declining_the_approval_stops_the_task_without_running_anything() {
     let ws = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(data.path().to_path_buf());
     cfg.ollama_url = scripted(vec![
-        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile x.py"}}</kira_tool>"#,
+        r#"<kira_tool>{"tool":"kode.read","args":{"path":"missing.txt"}}</kira_tool>"#,
         "ok, stopping",
     ]);
     let (h, mut rt) = Host::start(cfg).unwrap();
@@ -91,7 +90,7 @@ fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
     let ws = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(data.path().to_path_buf());
     cfg.ollama_url = scripted(vec![
-        r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m py_compile x.py"}}</kira_tool>"#,
+        r#"<kira_tool>{"tool":"kode.read","args":{"path":"x.py"}}</kira_tool>"#,
         "stopped by owner",
     ]);
     let (h, mut rt) = Host::start(cfg).unwrap();

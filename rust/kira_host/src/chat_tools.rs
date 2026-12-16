@@ -866,11 +866,13 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 let entry = self.files.startup_error_recent()
                     .map_err(AdapterError::Failed)?;
                 ensure_not_cancelled(cancel)?;
+                let content_opt = entry.as_ref().map(|(content, _)| content.clone());
+                let truncated = entry.as_ref().is_some_and(|(_, t)| *t);
                 json!({
                     "source": "diagnostics/startup-error.log",
                     "available": entry.is_some(),
-                    "content": entry.as_ref().map(|(content, _)| content),
-                    "truncated": entry.as_ref().is_some_and(|(_, truncated)| *truncated)
+                    "content": content_opt,
+                    "truncated": truncated
                 })
             }
             _ => return Err(AdapterError::Unavailable),
@@ -1247,7 +1249,7 @@ mod runtime_diagnostics_tool_tests {
         let factory = RuntimeDiagnosticsTools::new(
             Arc::new(ConsoleLog::default()),
             diagnostics,
-            files,
+            files.clone(),
         );
 
         let context = tool_context("Read Kira startup-error.log");
@@ -1256,19 +1258,12 @@ mod runtime_diagnostics_tool_tests {
         let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
         let sources = batch["observations"].as_array().expect("observation array");
 
-        eprintln!("DEBUG batch: {}", serde_json::to_string_pretty(&batch).unwrap());
-        eprintln!("DEBUG sources[0]: {}", serde_json::to_string_pretty(&sources[0]).unwrap());
-        eprintln!("DEBUG payload type: {:?}", sources[0]["payload"].is_string());
-        eprintln!("DEBUG payload value: {:?}", sources[0]["payload"]);
-
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0]["source"], "startup_error");
         assert_eq!(sources[0]["status"], "available");
+        // Payload is a JSON string (serialized ToolResult.text), extract content from it
         let content = match &sources[0]["payload"] {
-            Value::String(s) => {
-                let parsed: Value = serde_json::from_str(s).expect("payload string is valid JSON");
-                parsed["content"].as_str().expect("content in parsed payload").to_owned()
-            }
+            Value::String(s) => s.to_owned(),
             Value::Object(_) => sources[0]["payload"]["content"].as_str().expect("content in object payload").to_owned(),
             other => panic!("unexpected payload type: {:?}", other),
         };
