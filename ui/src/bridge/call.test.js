@@ -58,6 +58,32 @@ test("subscribes to the scoped Host event channel and releases the native listen
   });
 });
 
+test("preserves timeout still_running and request handle metadata on bridge errors", async () => {
+  await withTauri({ core: { invoke: async (_command, args) => {
+    const request = JSON.parse(args.rawJson);
+    return JSON.stringify({
+      protocol_version: 1,
+      request_id: request.request_id,
+      ok: false,
+      payload: {},
+      error: {
+        code: "request_timeout",
+        message: "The Host request exceeded its response deadline.",
+        recoverable: true,
+        still_running: true,
+        request_handle: request.request_id
+      }
+    });
+  } } }, async () => {
+    await assert.rejects(call("chat.submit_message", { text: "hello" }), error => {
+      assert.equal(error.code, "request_timeout");
+      assert.equal(error.stillRunning, true);
+      assert.match(error.requestHandle, /^ui-/);
+      return true;
+    });
+  });
+});
+
 test("infers the transport scope from a character-scoped payload", async () => {
   await withTauri({ core: { invoke: async (_command, args) => {
     const request = JSON.parse(args.rawJson);

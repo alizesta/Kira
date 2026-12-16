@@ -2,6 +2,7 @@
 
 use kira_app::diagnostics::HealthStatus;
 use kira_host::bootstrap::{iso_now, Host, HostConfig};
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
@@ -26,11 +27,110 @@ const HOST_DISPATCH_WORKERS: usize = 4;
 const HOST_DISPATCH_QUEUE_CAPACITY: usize = 16;
 const HOST_DISPATCH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 const HOST_DISPATCH_STOP_GRACE: Duration = Duration::from_millis(500);
+const HOST_DISPATCH_REQUEST_CACHE_LIMIT: usize = 256;
+
+struct DispatchContext {
+    cancelled: AtomicBool,
+    finished: AtomicBool,
+    deadline: Instant,
+}
+
+impl DispatchContext {
+    fn new(deadline: Instant) -> Self {
+        Self {
+            cancelled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            deadline,
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    fn should_stop(&self) -> bool {
+        self.is_cancelled() || Instant::now() >= self.deadline
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Release);
+    }
+
+    fn is_finished(&self) -> bool {
+        self.finished.load(Ordering::Acquire)
+    }
+}
 
 struct HostDispatchJob {
+    key: String,
     queued_at: Instant,
     raw_json: String,
     response: SyncSender<String>,
+    context: Arc<DispatchContext>,
+}
+
+struct DispatchEntry {
+    context: Arc<DispatchContext>,
+    response: Option<String>,
+}
+
+struct DispatchRegistry {
+    entries: HashMap<String, DispatchEntry>,
+    order: VecDeque<String>,
+}
+
+impl DispatchRegistry {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn insert(&mut self, key: String, context: Arc<DispatchContext>) {
+        if self.entries.contains_key(&key) {
+            return;
+        }
+        while self.entries.len() >= HOST_DISPATCH_REQUEST_CACHE_LIMIT {
+            let oldest_completed = self
+                .order
+                .iter()
+                .find(|candidate| {
+                    self.entries
+                        .get(*candidate)
+                        .is_some_and(|entry| entry.response.is_some())
+                })
+                .cloned();
+            let Some(oldest_completed) = oldest_completed else {
+                break;
+            };
+            self.order.retain(|candidate| candidate != &oldest_completed);
+            self.entries.remove(&oldest_completed);
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(
+            key,
+            DispatchEntry {
+                context,
+                response: None,
+            },
+        );
+    }
+
+    fn remove_pending(&mut self, key: &str, context: &Arc<DispatchContext>) {
+        let matches_pending = self
+            .entries
+            .get(key)
+            .is_some_and(|entry| Arc::ptr_eq(&entry.context, context) && entry.response.is_none());
+        if matches_pending {
+            self.entries.remove(key);
+            self.order.retain(|candidate| candidate != key);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,21 +144,50 @@ struct HostDispatchPool {
     workers: Mutex<Vec<JoinHandle<()>>>,
     workers_done: Mutex<Receiver<()>>,
     closing: Arc<AtomicBool>,
+    response_timeout: Duration,
+    registry: Arc<Mutex<DispatchRegistry>>,
+    anonymous_sequence: std::sync::atomic::AtomicU64,
 }
+
+type DispatchHandler = Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync + 'static>;
 
 impl HostDispatchPool {
     fn start(host: Arc<Host>) -> io::Result<Self> {
         Self::with_handler(
-            Arc::new(move |raw_json: String| host.handle(&raw_json)),
+            Arc::new(move |raw_json: String, context: Arc<DispatchContext>| {
+                if context.should_stop() {
+                    return dispatch_error(
+                        &raw_json,
+                        "request_cancelled",
+                        "The Host request was cancelled before execution.",
+                        true,
+                    );
+                }
+                host.handle(&raw_json)
+            }),
             HOST_DISPATCH_WORKERS,
             HOST_DISPATCH_QUEUE_CAPACITY,
         )
     }
 
     fn with_handler(
-        handler: Arc<dyn Fn(String) -> String + Send + Sync + 'static>,
+        handler: DispatchHandler,
         worker_count: usize,
         queue_capacity: usize,
+    ) -> io::Result<Self> {
+        Self::with_handler_and_timeout(
+            handler,
+            worker_count,
+            queue_capacity,
+            HOST_DISPATCH_RESPONSE_TIMEOUT,
+        )
+    }
+
+    fn with_handler_and_timeout(
+        handler: DispatchHandler,
+        worker_count: usize,
+        queue_capacity: usize,
+        response_timeout: Duration,
     ) -> io::Result<Self> {
         if worker_count == 0 || queue_capacity == 0 {
             return Err(io::Error::new(
@@ -70,6 +199,7 @@ impl HostDispatchPool {
         let (sender, receiver) = sync_channel::<HostDispatchJob>(queue_capacity);
         let receiver = Arc::new(Mutex::new(receiver));
         let closing = Arc::new(AtomicBool::new(false));
+        let registry = Arc::new(Mutex::new(DispatchRegistry::new()));
         let (done_sender, done_receiver) = std::sync::mpsc::channel();
         let mut workers = Vec::with_capacity(worker_count);
 
@@ -77,6 +207,7 @@ impl HostDispatchPool {
             let worker_receiver = Arc::clone(&receiver);
             let worker_handler = Arc::clone(&handler);
             let worker_closing = Arc::clone(&closing);
+            let worker_registry = Arc::clone(&registry);
             let worker_done = done_sender.clone();
             match thread::Builder::new()
                 .name(format!("kira-host-dispatch-{index}"))
@@ -105,9 +236,16 @@ impl HostDispatchPool {
                                 "The application is shutting down.",
                                 false,
                             )
+                        } else if job.context.should_stop() {
+                            dispatch_error(
+                                &job.raw_json,
+                                "request_cancelled",
+                                "The Host request was cancelled before it started.",
+                                true,
+                            )
                         } else {
                             match catch_unwind(AssertUnwindSafe(|| {
-                                worker_handler(job.raw_json.clone())
+                                worker_handler(job.raw_json.clone(), Arc::clone(&job.context))
                             })) {
                                 Ok(response) => response,
                                 Err(_) => dispatch_error(
@@ -118,9 +256,18 @@ impl HostDispatchPool {
                                 ),
                             }
                         };
+                        job.context.mark_finished();
+                        {
+                            let mut registry = worker_registry
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            if let Some(entry) = registry.entries.get_mut(&job.key) {
+                                entry.response = Some(response.clone());
+                            }
+                        }
                         let _ = job.response.send(response);
+                        let _ = worker_done.send(());
                     }
-                    let _ = worker_done.send(());
                 }) {
                 Ok(worker) => workers.push(worker),
                 Err(error) => {
@@ -139,6 +286,9 @@ impl HostDispatchPool {
             workers: Mutex::new(workers),
             workers_done: Mutex::new(done_receiver),
             closing,
+            response_timeout,
+            registry,
+            anonymous_sequence: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -147,30 +297,121 @@ impl HostDispatchPool {
             return Err(DispatchSubmitError::Stopping);
         }
         let (response_sender, response_receiver) = sync_channel(1);
-        let guard = self
+        let parsed_handle = request_handle(&raw_json);
+        let has_request_handle = !parsed_handle.is_empty();
+        let key = if has_request_handle {
+            parsed_handle.clone()
+        } else {
+            format!(
+                "anon-{}",
+                self.anonymous_sequence.fetch_add(1, Ordering::Relaxed)
+            )
+        };
+        let context = Arc::new(DispatchContext::new(Instant::now() + self.response_timeout));
+        {
+            let registry = self
+                .registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(existing) = registry.entries.get(&key) {
+                let response = match &existing.response {
+                    Some(response) => response.clone(),
+                    None => dispatch_in_progress_response(&raw_json, &key),
+                };
+                let _ = response_sender.send(response);
+                return Ok(response_receiver);
+            }
+        }
+        {
+            let mut registry = self
+                .registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            registry.insert(key.clone(), Arc::clone(&context));
+        }
+
+        let sender_guard = self
             .sender
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let sender = guard.as_ref().ok_or(DispatchSubmitError::Stopping)?;
-        sender
-            .try_send(HostDispatchJob {
-                queued_at: Instant::now(),
-                raw_json,
-                response: response_sender,
-            })
-            .map_err(|error| match error {
+        let Some(sender) = sender_guard.as_ref() else {
+            drop(sender_guard);
+            let mut registry = self
+                .registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            registry.remove_pending(&key, &context);
+            return Err(DispatchSubmitError::Stopping);
+        };
+        let send_result = sender.try_send(HostDispatchJob {
+            key: key.clone(),
+            queued_at: Instant::now(),
+            raw_json,
+            response: response_sender,
+            context: Arc::clone(&context),
+        });
+        drop(sender_guard);
+        if let Err(error) = send_result {
+            let mut registry = self
+                .registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            registry.remove_pending(&key, &context);
+            return Err(match error {
                 TrySendError::Full(_) => DispatchSubmitError::QueueFull,
                 TrySendError::Disconnected(_) => DispatchSubmitError::Stopping,
-            })?;
+            });
+        }
         Ok(response_receiver)
+    }
+
+    fn cancel(&self, handle: &str) -> bool {
+        if handle.is_empty() {
+            return false;
+        }
+        let registry = self
+            .registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match registry.entries.get(handle) {
+            Some(entry) if entry.response.is_none() => {
+                entry.context.cancel();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn is_running(&self, handle: &str) -> bool {
+        if handle.is_empty() {
+            return false;
+        }
+        let registry = self
+            .registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        registry.entries.get(handle).is_some_and(|entry| {
+            entry.response.is_none() && !entry.context.is_finished()
+        })
     }
 
     fn shutdown(&self) {
         self.closing.store(true, Ordering::Release);
-        self.sender
+        {
+            self.sender
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+        }
+        let registry = self
+            .registry
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for entry in registry.entries.values() {
+            if entry.response.is_none() {
+                entry.context.cancel();
+            }
+        }
     }
 
     fn wait_for_shutdown(&self, grace: Duration) -> bool {
@@ -201,6 +442,35 @@ impl HostDispatchPool {
         }
         joined
     }
+
+    /// Wait until every worker has left its handler. Runtime teardown must not
+    /// begin while a dispatch handler can still call into the Host.
+    fn drain_workers(&self) -> bool {
+        let worker_count = self
+            .workers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len();
+        let done = self
+            .workers_done
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for _ in 0..worker_count {
+            if done.recv().is_err() {
+                return false;
+            }
+        }
+        drop(done);
+        let mut workers = self
+            .workers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut joined = true;
+        for worker in workers.drain(..) {
+            joined &= worker.join().is_ok();
+        }
+        joined
+    }
 }
 
 impl Drop for HostDispatchPool {
@@ -210,13 +480,8 @@ impl Drop for HostDispatchPool {
     }
 }
 
-fn dispatch_error(
-    raw_json: &str,
-    code: &'static str,
-    message: &'static str,
-    recoverable: bool,
-) -> String {
-    let request_id = serde_json::from_str::<Value>(raw_json)
+fn request_handle(raw_json: &str) -> String {
+    serde_json::from_str::<Value>(raw_json)
         .ok()
         .and_then(|value| {
             value
@@ -225,12 +490,68 @@ fn dispatch_error(
                 .filter(|id| !id.is_empty() && id.chars().count() <= 256)
                 .map(str::to_owned)
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn dispatch_error(
+    raw_json: &str,
+    code: &'static str,
+    message: &'static str,
+    recoverable: bool,
+) -> String {
+    let request_id = request_handle(raw_json);
     let error = IpcError::new(code, message, recoverable);
     error_response(&request_id, &error).to_string()
 }
 
-async fn dispatch_host(pool: Arc<HostDispatchPool>, raw_json: String) -> String {
+fn dispatch_error_with_state(
+    raw_json: &str,
+    code: &'static str,
+    message: &'static str,
+    recoverable: bool,
+    handle: &str,
+    still_running: bool,
+) -> String {
+    let request_id = request_handle(raw_json);
+    let error = IpcError::new(code, message, recoverable);
+    let mut response = error_response(&request_id, &error);
+    if let Some(error) = response.get_mut("error").and_then(Value::as_object_mut) {
+        error.insert("still_running".to_owned(), Value::Bool(still_running));
+        error.insert(
+            "request_handle".to_owned(),
+            Value::String(handle.to_owned()),
+        );
+    }
+    response.to_string()
+}
+
+fn dispatch_timeout_response(raw_json: &str, handle: &str, still_running: bool) -> String {
+    dispatch_error_with_state(
+        raw_json,
+        "request_timeout",
+        "The Host request exceeded its response deadline.",
+        true,
+        handle,
+        still_running,
+    )
+}
+
+fn dispatch_in_progress_response(raw_json: &str, handle: &str) -> String {
+    dispatch_error_with_state(
+        raw_json,
+        "request_in_progress",
+        "The Host request is already running; wait for it to finish before retrying.",
+        true,
+        handle,
+        true,
+    )
+}
+
+/// Submit one request and wait for its response within the pool deadline. On timeout
+/// the shared cancellation token is signalled and the reply carries the request handle
+/// so a retry with the same `request_id` is deduplicated instead of rerunning side effects.
+fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
+    let handle = request_handle(&raw_json);
     let receiver = match pool.submit(raw_json.clone()) {
         Ok(receiver) => receiver,
         Err(DispatchSubmitError::QueueFull) => {
@@ -250,21 +571,28 @@ async fn dispatch_host(pool: Arc<HostDispatchPool>, raw_json: String) -> String 
             );
         }
     };
-
-    match tauri::async_runtime::spawn_blocking(move || {
-        receiver.recv_timeout(HOST_DISPATCH_RESPONSE_TIMEOUT)
-    })
-    .await
-    {
-        Ok(Ok(response)) => response,
-        Ok(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => dispatch_error(
+    match receiver.recv_timeout(pool.response_timeout) {
+        Ok(response) => response,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            pool.cancel(&handle);
+            let still_running = pool.is_running(&handle);
+            dispatch_timeout_response(&raw_json, &handle, still_running)
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => dispatch_error(
             &raw_json,
-            "request_timeout",
-            "The Host request exceeded its response deadline.",
+            "request_worker_unavailable",
+            "The Host request worker is unavailable.",
             true,
         ),
-        Ok(Err(std::sync::mpsc::RecvTimeoutError::Disconnected)) | Err(_) => dispatch_error(
-            &raw_json,
+    }
+}
+
+async fn dispatch_host(pool: Arc<HostDispatchPool>, raw_json: String) -> String {
+    let fallback = raw_json.clone();
+    match tauri::async_runtime::spawn_blocking(move || dispatch_wait(&pool, raw_json)).await {
+        Ok(response) => response,
+        Err(_) => dispatch_error(
+            &fallback,
             "request_worker_unavailable",
             "The Host request worker is unavailable.",
             true,
@@ -505,7 +833,13 @@ fn write_startup_failure_diagnostics(
     let mut output = data_dir::open_diagnostics_file(path)?;
     writeln!(output, "startup failure at {}", iso_now())?;
     writeln!(output, "error: {error}")?;
-    let mut source = error.source();
+    // io::Error::new(kind, cause) delegates source() to the wrapped error's own source,
+    // so surface the wrapped payload itself as the first cause when it has none.
+    let wrapped = error
+        .downcast_ref::<io::Error>()
+        .and_then(io::Error::get_ref)
+        .map(|inner| inner as &(dyn std::error::Error + 'static));
+    let mut source = error.source().or(wrapped);
     while let Some(cause) = source {
         writeln!(output, "caused by: {cause}")?;
         source = cause.source();
@@ -777,8 +1111,10 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         }
     });
 
+    // Close admission, signal every active dispatch request, and wait for handlers to
+    // finish before any Runtime service is torn down beneath them.
     dispatch_pool.shutdown();
-    let dispatch_workers_stopped = dispatch_pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE);
+    let dispatch_workers_stopped = dispatch_pool.drain_workers();
     let event_worker_stopped = stop_event_forwarder(&stop, &host, event_worker, &event_done);
     host.close();
     runtime.shutdown();
@@ -917,19 +1253,23 @@ mod tests {
 
 #[cfg(test)]
 mod host_dispatch_pool_tests {
-    use super::{DispatchSubmitError, HostDispatchPool, HOST_DISPATCH_STOP_GRACE};
+    use super::{
+        dispatch_wait, DispatchContext, DispatchSubmitError, HostDispatchPool,
+        HOST_DISPATCH_STOP_GRACE,
+    };
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc, Barrier, Mutex};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn bounded_pool_rejects_requests_when_workers_and_queue_are_full() {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String| {
+            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
                 entered_tx.send(request.clone()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 format!("handled:{request}")
@@ -970,9 +1310,9 @@ mod host_dispatch_pool_tests {
     #[test]
     fn bounded_pool_executes_independent_requests_on_distinct_workers() {
         let barrier = Arc::new(Barrier::new(3));
-        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let barrier = Arc::clone(&barrier);
-            Arc::new(move |request: String| {
+            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
                 barrier.wait();
                 format!("handled:{request}")
             })
@@ -1003,9 +1343,9 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String| {
+            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
                 entered_tx.send(request.clone()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 format!("handled:{request}")
@@ -1032,6 +1372,154 @@ mod host_dispatch_pool_tests {
         let queued_reply = queued.recv_timeout(Duration::from_secs(1)).unwrap();
         assert!(queued_reply.contains("host_stopping"));
         assert!(pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE));
+    }
+
+    #[test]
+    fn timeout_returns_request_handle_and_deduplicates_retries_without_rerunning_side_effects() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> = {
+            let calls = Arc::clone(&calls);
+            Arc::new(move |request: String, _context: Arc<DispatchContext>| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                entered_tx.send(()).unwrap();
+                release_rx.lock().unwrap().recv().unwrap();
+                format!("handled:{request}")
+            })
+        };
+        let pool = Arc::new(
+            HostDispatchPool::with_handler_and_timeout(
+                handler,
+                1,
+                2,
+                Duration::from_millis(80),
+            )
+            .unwrap(),
+        );
+        let raw = r#"{"request_id":"slow-1","command":"chat.submit_message","payload":{}}"#.to_owned();
+
+        let pool_for_wait = Arc::clone(&pool);
+        let raw_for_wait = raw.clone();
+        let first = thread::spawn(move || dispatch_wait(&pool_for_wait, raw_for_wait));
+        entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+        let duplicate = dispatch_wait(&pool, raw.clone());
+        let duplicate: serde_json::Value = serde_json::from_str(&duplicate).unwrap();
+        assert_eq!(duplicate["error"]["code"], "request_in_progress");
+        assert_eq!(duplicate["error"]["still_running"], true);
+        assert_eq!(duplicate["error"]["request_handle"], "slow-1");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let timed_out = first.join().unwrap();
+        let timed_out: serde_json::Value = serde_json::from_str(&timed_out).unwrap();
+        assert_eq!(timed_out["error"]["code"], "request_timeout");
+        assert_eq!(timed_out["error"]["request_handle"], "slow-1");
+        assert_eq!(timed_out["error"]["still_running"], true);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while pool.is_running("slow-1") && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!pool.is_running("slow-1"));
+        let retry = dispatch_wait(&pool, raw);
+        assert!(retry.starts_with("handled:"), "{retry}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        pool.shutdown();
+        assert!(pool.drain_workers());
+    }
+
+    #[test]
+    fn timeout_signals_the_handler_cancellation_token() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (cancelled_tx, cancelled_rx) = mpsc::channel();
+        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, context: Arc<DispatchContext>| {
+                entered_tx.send(()).unwrap();
+                while !context.is_cancelled() {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                cancelled_tx.send(()).unwrap();
+                "cancelled".to_owned()
+            });
+        let pool = HostDispatchPool::with_handler_and_timeout(
+            handler,
+            1,
+            1,
+            Duration::from_millis(60),
+        )
+        .unwrap();
+        let response = dispatch_wait(
+            &pool,
+            r#"{"request_id":"cooperative","command":"x","payload":{}}"#.to_owned(),
+        );
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["error"]["code"], "request_timeout");
+        entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        cancelled_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        pool.shutdown();
+        assert!(pool.drain_workers());
+    }
+
+    #[test]
+    fn shutdown_cancels_active_handlers_and_drain_waits_until_non_cooperative_work_finishes() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, context: Arc<DispatchContext>| {
+                entered_tx.send(()).unwrap();
+                while !context.is_cancelled() {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                "cancelled-observed".to_owned()
+            });
+        let pool = HostDispatchPool::with_handler(handler, 1, 1).unwrap();
+        let active = pool
+            .submit(r#"{"request_id":"cooperative","command":"x","payload":{}}"#.to_owned())
+            .unwrap();
+        entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        pool.shutdown();
+        assert_eq!(
+            active.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "cancelled-observed"
+        );
+        assert!(pool.drain_workers());
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, _context: Arc<DispatchContext>| {
+                entered_tx.send(()).unwrap();
+                release_rx.lock().unwrap().recv().unwrap();
+                "finished".to_owned()
+            });
+        let pool = Arc::new(HostDispatchPool::with_handler(handler, 1, 1).unwrap());
+        let active = pool
+            .submit(r#"{"request_id":"non-cooperative","command":"x","payload":{}}"#.to_owned())
+            .unwrap();
+        entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        pool.shutdown();
+        let drained = Arc::new(AtomicBool::new(false));
+        let waiter = {
+            let pool = Arc::clone(&pool);
+            let drained = Arc::clone(&drained);
+            thread::spawn(move || {
+                assert!(pool.drain_workers());
+                drained.store(true, Ordering::Release);
+            })
+        };
+        thread::sleep(Duration::from_millis(80));
+        assert!(!drained.load(Ordering::Acquire));
+        release_tx.send(()).unwrap();
+        assert_eq!(
+            active.recv_timeout(Duration::from_secs(1)).unwrap(),
+            "finished"
+        );
+        waiter.join().unwrap();
+        assert!(drained.load(Ordering::Acquire));
     }
 }
 

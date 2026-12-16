@@ -45,6 +45,11 @@ export class BridgeCallError extends Error {
     this.name = "BridgeCallError";
     this.code = error?.code || "internal_error";
     this.recoverable = error?.recoverable === true;
+    // Timeout/dedupe metadata from the desktop dispatch pool (BUG-062).
+    if (typeof error?.still_running === "boolean") this.stillRunning = error.still_running;
+    if (typeof error?.request_handle === "string" && error.request_handle.length > 0) {
+      this.requestHandle = error.request_handle;
+    }
   }
 }
 
