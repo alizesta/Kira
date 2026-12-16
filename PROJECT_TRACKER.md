@@ -24,10 +24,10 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 - [a] SEC-018 — unverified: Windows
 - [a] SEC-021 — unverified: benchmark, Windows
 - [a] SEC-022 — unverified: Windows
-- [~] SEC-006 — Claude 3, 2026-12-16: sink canary tests
-- [~] SEC-007 — Claude 3, 2026-12-16: schema/capability/lifecycle tests
-- [~] SEC-011 — Claude 3, 2026-12-16: parity check
-- [~] SEC-024 — Claude 3, 2026-12-16: confirm acceptance
+- [x] SEC-006 — done 2026-12-17 (Claude 3): sink canaries pass (Linux only)
+- [a] SEC-007 — unverified: rendered lifecycle test, Windows
+- [x] SEC-011 — done 2026-12-17 (Claude 3): contract parity passes (Linux)
+- [x] SEC-024 — done 2026-12-17 (Claude 3): Linux tests pass; Windows revalidation not run
 - [a] OPT-050 — unverified: WebView visual check
 - [~] OPT-051 — GPT-6, 2026-12-17: wired production CaptureHandle → VisionService/FrameGate → Gemini Live through the Host-owned VisionLiveController and explicit IPC consent. Fixed the Host settings snapshot map mismatch; live capture now reads `eye_mode_profile` separately from the cadence policy. Added `kira-vision` tests proving ContinuousDesktop, CloudUpload and LiveStream consent are independent and revocation drops queued frames. Also added an explicit shared borrow lifetime to `voice_tts::resolve_voice` to address the second recorded Host compile blocker. **Not verified:** no Rust build/tests executed: the container has no repository checkout and cannot resolve `github.com` to clone it; GitHub Actions are prohibited until the tracker is finished. Windows foreground capture, cancellation and Gemini Live runtime acceptance remain open.
 - [a] OPT-052 — **unfinished:** Windows integration tests and owner verification only. Done 2026-12-16 (Claude 6): `desktop.key` (allowlisted single keys) and `desktop.drag` Control capabilities, fake + cfg(windows) backends, kill switch via Ctrl+Alt+Pause (`spawn_kill_hotkey`) and composer button (`desktop.kill`). Linux evidence: `/tmp/claude-0/ct.sh test -q -p kira-desktop -p kira-host` desktop 11 + host lib 160 pass; UI 143, typecheck 0 new, contracts:check OK.
