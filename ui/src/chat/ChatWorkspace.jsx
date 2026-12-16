@@ -19,6 +19,7 @@ import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
+import { codingStopOutcome } from "./coding-contract.js";
 import { refreshCharacterNews } from "./news-refresh.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
 
@@ -1515,7 +1516,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           session_id: activeSessionRef.current,
           character_id: "kira"
         }, "kira");
-        if (stopped !== true) throw new Error(fa ? "Kode عملیات فعالی برای توقف نداشت." : "Kode did not confirm an active operation to stop.");
+        const outcome = codingStopOutcome(stopped);
+        if (outcome === "none") throw new Error(fa ? "عملیات فعالی برای توقف وجود ندارد." : "There is no active Kode operation to stop.");
+        if (outcome !== "stopped") throw new Error(fa ? "Kode توقف عملیات را تأیید نکرد." : "Kode did not confirm an active operation to stop.");
         setStatusMessage(fa ? "درخواست توقف Kode ارسال شد." : "Kode stop requested.");
         return;
       }
