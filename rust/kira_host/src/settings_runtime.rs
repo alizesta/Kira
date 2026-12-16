@@ -165,7 +165,7 @@ impl JsonFileSettingsRepository {
     }
 
     fn read_bytes(&self) -> Result<Option<Vec<u8>>, SettingsError> {
-        match fs::read(&self.path) {
+        match read_settings_file_bounded(&self.path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(_) => Err(SettingsError::Persistence),
@@ -1108,6 +1108,18 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_live_settings_file_fails_closed_without_rewrite() {
+        let dir = std::env::temp_dir().join(format!("kira-settings-big-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::File::create(&path).unwrap().set_len(SETTINGS_FILE_MAX_BYTES + 1).unwrap();
+        let repo = JsonFileSettingsRepository::new(&path);
+        assert!(matches!(repo.read_bytes(), Err(SettingsError::Persistence)));
+        assert_eq!(fs::metadata(&path).unwrap().len(), SETTINGS_FILE_MAX_BYTES + 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     struct AllowAll;
 

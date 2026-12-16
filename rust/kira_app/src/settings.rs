@@ -3702,3 +3702,43 @@ mod secret_normalization_tests {
         assert_eq!(normalize_secret(over.as_bytes()).err(), Some(SettingsError::SecretTooLong));
     }
 }
+
+/// Largest accepted live `settings.json`; larger files fail closed instead of being read (BUG-093).
+pub const SETTINGS_FILE_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Bounded read shared by every `settings.json` reader. `InvalidData` means "too large".
+pub fn read_settings_file_bounded(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > SETTINGS_FILE_MAX_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "settings file too large"));
+    }
+    let mut bytes = Vec::new();
+    file.take(SETTINGS_FILE_MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > SETTINGS_FILE_MAX_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "settings file too large"));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+
+    #[test]
+    fn bounded_read_rejects_oversized_files_and_keeps_them() {
+        let dir = std::env::temp_dir().join(format!("kira-bounded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("settings.json");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(SETTINGS_FILE_MAX_BYTES + 1).unwrap();
+        let err = read_settings_file_bounded(&big).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(std::fs::metadata(&big).unwrap().len(), SETTINGS_FILE_MAX_BYTES + 1);
+        let ok = dir.join("ok.json");
+        std::fs::write(&ok, b"{}").unwrap();
+        assert_eq!(read_settings_file_bounded(&ok).unwrap(), b"{}");
+        assert_eq!(read_settings_file_bounded(&dir.join("none.json")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
