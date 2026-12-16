@@ -232,11 +232,24 @@ pub fn fetch_conditional(
                 .map(str::to_owned),
             }
         };
+        // `timeout_read` bounds each read, not the transfer: read in chunks and enforce
+        // the total deadline between them so a slow-drip body cannot stall the refresh.
         let mut body = Vec::new();
-        resp.into_reader()
-            .take(max_bytes as u64 + 1)
-            .read_to_end(&mut body)
-            .map_err(|_| "read_failed".to_owned())?;
+        let mut reader = resp.into_reader().take(max_bytes as u64 + 1);
+        let mut chunk = [0_u8; 8192];
+        loop {
+            if std::time::Instant::now() >= deadline {
+                return Err("timeout".into());
+            }
+            let read = match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::TimedOut
+                    || error.kind() == std::io::ErrorKind::WouldBlock => return Err("timeout".into()),
+                Err(_) => return Err("read_failed".into()),
+            };
+            body.extend_from_slice(&chunk[..read]);
+        }
         if body.len() > max_bytes {
             return Err("too_large".into());
         }
@@ -304,6 +317,35 @@ mod conditional_fetch_tests {
         assert_eq!(result.err().as_deref(), Some("timeout"));
         assert!(started.elapsed() < Duration::from_millis(320));
         server.join().expect("redirect server");
+    }
+
+    #[test]
+    fn slow_drip_body_is_cut_at_the_total_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("local test listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("request");
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n");
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(50));
+                if stream.write_all(b"x").is_err() {
+                    break;
+                }
+            }
+        });
+        let started = std::time::Instant::now();
+        let result = fetch_conditional(
+            &format!("http://{address}/drip"),
+            Guard::permissive_for_tests(),
+            MAX_FEED_FETCH_BYTES,
+            Duration::from_millis(400),
+            None,
+        );
+        assert_eq!(result.err().as_deref(), Some("timeout"));
+        assert!(started.elapsed() < Duration::from_millis(900));
+        let _ = server.join();
     }
 
     #[test]
