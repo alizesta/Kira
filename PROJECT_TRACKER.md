@@ -29,7 +29,7 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 - [~] SEC-011 — Claude 3, 2026-12-16: parity check
 - [~] SEC-024 — Claude 3, 2026-12-16: confirm acceptance
 - [a] OPT-050 — unverified: WebView visual check
-- [a] OPT-051 — **unfinished:** production capture/transport wiring (FrameGate/VisionService unused by capture), Windows smoke test
+- [~] OPT-051 — GPT-6, 2026-12-16: production capture/transport wiring; integrate existing CaptureHandle → VisionService/FrameGate → Gemini Live with explicit consent and bounded cancellation.
 - [a] OPT-052 — **unfinished:** kill-switch hotkey/UI button, key/drag input, Windows integration tests
 - [a] OPT-001, OPT-005, OPT-010, OPT-020, OPT-028, OPT-037, OPT-038 — waived earlier
 
