@@ -451,6 +451,8 @@ impl Host {
             };
             // a manual choice wins over the default; neither is a permission (policy still filters)
             let manual = pick("manual_route_id");
+            let failover = sh.get("failover_enabled", None).ok().and_then(|v| v.as_bool());
+            apply_route_preferences(&mut settings, &manual, failover);
             let preferred = if manual.is_empty() {
                 pick("default_route_id")
             } else {
@@ -883,5 +885,50 @@ mod news_profile_projection_tests {
             profile_extra_projection(&profile, &["editorial_preferences"], 24).chars().count(),
             24
         );
+    }
+}
+
+/// BUG-053: the user's manual route and failover switch reach the planner every turn.
+/// A missing/invalid failover value keeps the safe default (failover on).
+fn apply_route_preferences(settings: &mut PolicySettings, manual_route_id: &str, failover_enabled: Option<bool>) {
+    settings.manual_route_id = manual_route_id.to_owned();
+    settings.failover_enabled = failover_enabled.unwrap_or(true);
+}
+
+#[cfg(test)]
+mod route_preference_tests {
+    use super::*;
+
+    fn local(id: &str) -> Route {
+        Route {
+            id: id.into(),
+            provider: "ollama".into(),
+            model: id.into(),
+            kind: Kind::Local,
+            is_google: false,
+            supports_vision: false,
+            vision_enabled: false,
+        }
+    }
+
+    fn plan(manual: &str, failover: Option<bool>) -> Vec<String> {
+        let routes = vec![local("a"), local("b"), local("c")];
+        let mut settings = PolicySettings::default();
+        settings.role_provider_allowlist.insert("surface".into(), vec!["ollama".into()]);
+        apply_route_preferences(&mut settings, manual, failover);
+        select(&routes, &settings, Query { role: "surface", preferred_route_id: manual, ..Default::default() })
+            .0
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
+    #[test]
+    fn failover_switch_and_manual_route_shape_the_plan() {
+        assert_eq!(plan("b", Some(true))[0], "b");
+        assert_eq!(plan("b", Some(true)).len(), 3);
+        assert_eq!(plan("b", Some(false)), vec!["b".to_owned()]);
+        assert_eq!(plan("b", None).len(), 3, "missing value keeps failover on");
+        assert_eq!(plan("ghost", Some(false)).len(), 3, "unknown manual route does not empty the plan");
     }
 }
