@@ -3,9 +3,10 @@ export function normalizeSettingsSnapshot(response) {
     return { values: {}, revision: 0, generation: 0 };
   }
   const snapshot = response;
+  const hasMetadata = "revision" in snapshot || "generation" in snapshot;
   const values = snapshot.values && typeof snapshot.values === "object" && !Array.isArray(snapshot.values)
     ? snapshot.values
-    : snapshot;
+    : hasMetadata ? {} : snapshot;
   const revision = Number.isSafeInteger(snapshot.revision) && Number(snapshot.revision) >= 0
     ? Number(snapshot.revision)
     : 0;
