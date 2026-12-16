@@ -1099,6 +1099,24 @@ where
     ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
         self.with_mutation(|s| s.set_many(values, character_id))
     }
+    /// BUG-084: atomic read-modify-write inside one writer transaction. Appends `entry` to the
+    /// string-list setting `key` unless already present; concurrent callers cannot lose each other.
+    pub fn append_unique_string(
+        &self,
+        key: &str,
+        entry: &str,
+        character_id: Option<&str>,
+    ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
+        self.with_mutation(|s| {
+            let mut list: Vec<Value> =
+                s.get(key, character_id).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            if list.iter().any(|x| x.as_str() == Some(entry)) {
+                return Ok(Vec::new());
+            }
+            list.push(Value::String(entry.to_owned()));
+            s.set_many(&BTreeMap::from([(key.to_owned(), Value::Array(list))]), character_id)
+        })
+    }
     pub fn set_secret(
         &self,
         key: &str,

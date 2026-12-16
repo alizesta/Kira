@@ -969,7 +969,7 @@ where
             Ok(json!({"monitor_id": p(r, "monitor_id")}))
         }),
     )?;
-    let (hh, s) = (h.clone(), set);
+    let hh = h.clone();
     d.register(
         "vision.set_budget",
         Box::new(move |r| {
@@ -977,12 +977,15 @@ where
                 .and_then(Value::as_f64)
                 .unwrap_or(1.0)
                 .ceil() as i64;
-            s(&hh, "eye_live_min_interval_seconds", json!(secs))?;
-            s(
-                &hh,
-                "eye_live_max_frames_per_minute",
-                p(r, "frames_per_minute").cloned().unwrap_or(json!(1)),
-            )?;
+            let frames = p(r, "frames_per_minute").cloned().unwrap_or(json!(1));
+            hh.set_many(
+                &std::collections::BTreeMap::from([
+                    ("eye_live_min_interval_seconds".to_owned(), json!(secs)),
+                    ("eye_live_max_frames_per_minute".to_owned(), frames),
+                ]),
+                None,
+            )
+            .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))?;
             Ok(json!({"interval_seconds": secs, "frames_per_minute": p(r, "frames_per_minute")}))
         }),
     )?;
@@ -999,15 +1002,8 @@ where
                 return Err(invalid("invalid window rule"));
             }
             let entry = format!("{kind}:{value}");
-            let mut list: Vec<Value> = hh
-                .get("desktop_vision_allowlist", None)
-                .ok()
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default();
-            if !list.iter().any(|x| x.as_str() == Some(entry.as_str())) {
-                list.push(json!(entry));
-            }
-            set(&hh, "desktop_vision_allowlist", Value::Array(list))?;
+            hh.append_unique_string("desktop_vision_allowlist", &entry, None)
+                .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))?;
             Ok(json!({"allowed": entry}))
         }),
     )?;
