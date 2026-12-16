@@ -99,11 +99,11 @@ fn windows_file_identity(handle: &fs::File) -> Result<(u32, u64), WsError> {
     use std::os::windows::io::AsRawHandle;
 
     let mut information = ByHandleFileInformation::default();
-    let succeeded = unsafe {
-        GetFileInformationByHandle(handle.as_raw_handle(), &mut information)
-    };
+    let succeeded = unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut information) };
     if succeeded == 0 {
-        return Err(WsError::Io("could not verify workspace directory identity".to_owned()));
+        return Err(WsError::Io(
+            "could not verify workspace directory identity".to_owned(),
+        ));
     }
     let file_index =
         (u64::from(information.file_index_high) << 32) | u64::from(information.file_index_low);
@@ -727,7 +727,9 @@ mod workspace_boundary_tests {
     #[cfg(windows)]
     #[test]
     fn canonical_workspace_root_must_match_the_initially_opened_directory() {
-        use super::{open_directory_for_identity, open_pinned_directory, verify_same_workspace_directory};
+        use super::{
+            open_directory_for_identity, open_pinned_directory, verify_same_workspace_directory,
+        };
 
         let selected = tempfile::tempdir().expect("selected workspace");
         let replacement = tempfile::tempdir().expect("replacement workspace");
