@@ -1437,6 +1437,182 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct FakeCredentialVault {
+        values: Mutex<BTreeMap<String, Vec<u8>>>,
+        fail_remove: std::sync::atomic::AtomicBool,
+    }
+
+    impl kira_app::credentials::CredentialVault for FakeCredentialVault {
+        fn store(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+            secret: kira_app::credentials::SecretBytes,
+        ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+            self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .insert(target.as_str().to_owned(), secret.as_bytes().to_vec());
+            Ok(())
+        }
+
+        fn read(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+        ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+            let bytes = self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .get(target.as_str())
+                .cloned()
+                .ok_or(kira_app::credentials::CredentialVaultError::NotFound)?;
+            kira_app::credentials::SecretLease::new(bytes)
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unreadable)
+        }
+
+        fn remove(
+            &self,
+            target: &kira_app::credentials::CredentialTarget,
+        ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+            if self.fail_remove.load(Ordering::SeqCst) {
+                return Err(kira_app::credentials::CredentialVaultError::Unavailable);
+            }
+            self.values
+                .lock()
+                .map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?
+                .remove(target.as_str());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn credential_vault_is_primary_and_falls_back_to_dpapi_only_when_missing() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"legacy-dpapi-value").expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let legacy_read = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("legacy compatibility read")
+            .expect("legacy credential");
+        assert_eq!(legacy_read.as_bytes(), b"legacy-dpapi-value");
+
+        credential_vault
+            .store(
+                &target,
+                kira_app::credentials::SecretBytes::new(b"vault-primary-value".to_vec())
+                    .expect("bounded secret"),
+            )
+            .expect("seed primary vault");
+        let primary_read = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("vault read")
+            .expect("vault credential");
+        assert_eq!(
+            primary_read.as_bytes(),
+            b"vault-primary-value",
+            "an existing vault value must win over stale DPAPI ciphertext"
+        );
+
+        let status = handle.get("tavily_api_key", None).expect("credential status");
+        assert_eq!(status, serde_json::json!({"configured": true}));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn failed_vault_delete_publishes_tombstone_and_cannot_resurrect_legacy_secret() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let legacy = FakeVault.protect(b"old-dpapi-value").expect("legacy protect");
+        *state.lock().expect("settings state") = Some(SettingsSnapshot {
+            settings: serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": legacy
+            }),
+            revision: 1,
+        });
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        credential_vault
+            .store(
+                &target,
+                kira_app::credentials::SecretBytes::new(b"current-vault-value".to_vec())
+                    .expect("bounded secret"),
+            )
+            .expect("seed vault");
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        credential_vault.fail_remove.store(true, Ordering::SeqCst);
+        assert_eq!(
+            handle.set_secret("tavily_api_key", b"", None).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(
+            handle.read_secret_lease_for_provider("tavily_api_key").expect("read after failed delete"),
+            Err(SecretState::NotConfigured),
+            "durable tombstone must suppress both vault and DPAPI fallback"
+        );
+        assert_eq!(
+            state.lock().expect("state")
+                .as_ref().expect("settings document")
+                .settings["tavily_api_key"],
+            "fake:6f6c642d64706170692d76616c7565",
+            "legacy rollback material remains until the vault delete succeeds"
+        );
+
+        credential_vault.fail_remove.store(false, Ordering::SeqCst);
+        handle.set_secret("tavily_api_key", b"", None).expect("retry vault deletion");
+        assert_eq!(
+            handle.read_secret_lease_for_provider("tavily_api_key").expect("final read"),
+            Err(SecretState::NotConfigured)
+        );
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound
+        );
+        assert_eq!(
+            state.lock().expect("state")
+                .as_ref().expect("settings document")
+                .settings["tavily_api_key"],
+            ""
+        );
+        runtime.shutdown();
+    }
+
     struct BlockingAuthorizer {
         entered: std::sync::mpsc::Sender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
