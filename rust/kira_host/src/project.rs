@@ -34,17 +34,58 @@ fn err(code: &'static str, msg: &str) -> IpcError {
     IpcError::new(code, msg, false)
 }
 
+/// Moves a corrupt registry aside without overwriting an earlier quarantined copy.
+fn quarantine_corrupt(data_dir: &Path, file: &Path) -> std::io::Result<PathBuf> {
+    for attempt in 0..10_000u32 {
+        let dest = if attempt == 0 {
+            data_dir.join("projects.json.corrupt")
+        } else {
+            data_dir.join(format!("projects.json.corrupt.{attempt}"))
+        };
+        // Reserve the candidate exclusively so concurrent recoveries cannot clobber each other.
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        if let Err(e) = std::fs::rename(file, &dest) {
+            let _ = std::fs::remove_file(&dest);
+            return Err(e);
+        }
+        return Ok(dest);
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free quarantine file name",
+    ))
+}
+
 impl ProjectStore {
     pub fn open(data_dir: &Path) -> Result<Arc<Self>, String> {
+        Self::open_impl(data_dir, |path| std::fs::read(path), quarantine_corrupt)
+    }
+
+    fn open_impl<R, Q>(data_dir: &Path, read: R, quarantine: Q) -> Result<Arc<Self>, String>
+    where
+        R: FnOnce(&Path) -> std::io::Result<Vec<u8>>,
+        Q: FnOnce(&Path, &Path) -> std::io::Result<PathBuf>,
+    {
         std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
         let file = data_dir.join("projects.json");
-        let state = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice::<State>(&bytes).unwrap_or_else(|_| {
-                // keep the unreadable file for the owner and start clean instead of failing startup
-                let _ = std::fs::rename(&file, data_dir.join("projects.json.corrupt"));
-                State::default()
-            }),
-            Err(_) => State::default(),
+        let state = match read(&file) {
+            Ok(bytes) => match serde_json::from_slice::<State>(&bytes) {
+                Ok(state) => state,
+                Err(_) => {
+                    // Keep the unreadable file for the owner and start clean; a failed
+                    // quarantine is fatal so the corrupt original is never overwritten.
+                    quarantine(data_dir, &file).map_err(|e| {
+                        format!("Project registry is corrupt and could not be quarantined: {e}")
+                    })?;
+                    State::default()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) => return Err(format!("Project registry is unavailable: {e}")),
         };
         Ok(Arc::new(Self { file, state: Mutex::new(state) }))
     }
@@ -198,4 +239,66 @@ pub fn register(d: &mut Dispatcher, store: Arc<ProjectStore>) -> Result<(), Stri
         }),
     )
     .map_err(|e| format!("{e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    #[test]
+    fn io_error_other_than_not_found_fails_closed_and_preserves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("projects.json");
+        let original = br#"{"next_seq":1,"projects":[{"id":"project-1","name":"A","path":"C:/a"}],"selected":"project-1"}"#;
+        std::fs::write(&file, original).unwrap();
+
+        let result = ProjectStore::open_impl(
+            dir.path(),
+            |_| Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked by another process")),
+            |_, _| panic!("quarantine must not run for an I/O failure"),
+        );
+        let error = result.err().expect("registry open must fail closed");
+        assert!(error.contains("unavailable"), "{error}");
+        assert_eq!(std::fs::read(&file).unwrap(), original);
+        assert!(!dir.path().join("projects.json.corrupt").exists());
+    }
+
+    #[test]
+    fn missing_registry_starts_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProjectStore::open(dir.path()).unwrap();
+        assert_eq!(store.list()["projects"], json!([]));
+    }
+
+    #[test]
+    fn corrupt_registry_is_quarantined_without_overwriting_an_existing_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("projects.json");
+        std::fs::write(&file, b"not-json").unwrap();
+        std::fs::write(dir.path().join("projects.json.corrupt"), b"older corrupt").unwrap();
+
+        let store = ProjectStore::open(dir.path()).unwrap();
+        assert_eq!(store.list()["projects"], json!([]));
+        assert!(!file.exists());
+        assert_eq!(std::fs::read(dir.path().join("projects.json.corrupt")).unwrap(), b"older corrupt");
+        assert_eq!(std::fs::read(dir.path().join("projects.json.corrupt.1")).unwrap(), b"not-json");
+    }
+
+    #[test]
+    fn failed_quarantine_reports_an_error_and_leaves_the_corrupt_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("projects.json");
+        std::fs::write(&file, b"not-json").unwrap();
+
+        let result = ProjectStore::open_impl(
+            dir.path(),
+            |path| std::fs::read(path),
+            |_, _| Err(io::Error::new(io::ErrorKind::PermissionDenied, "rename denied")),
+        );
+        let error = result.err().expect("quarantine failure must fail closed");
+        assert!(error.contains("could not be quarantined"), "{error}");
+        assert_eq!(std::fs::read(&file).unwrap(), b"not-json");
+        assert!(!dir.path().join("projects.json.corrupt").exists());
+    }
 }
