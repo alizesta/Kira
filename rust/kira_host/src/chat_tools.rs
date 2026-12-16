@@ -656,7 +656,17 @@ impl DiagnosticsFileAccess {
             .map_err(|_| "startup diagnostics file could not be read".to_owned())?;
         file.seek(SeekFrom::End(0))
             .map_err(|_| "startup diagnostics file could not be repositioned".to_owned())?;
-        Ok(Some((String::from_utf8_lossy(&bytes).into_owned(), start > 0)))
+        let decoded = String::from_utf8_lossy(&bytes);
+        let redacted = kira_capability::broker::redact(&decoded);
+        let redacted_truncated = redacted.len() > MAX_STARTUP_ERROR_BYTES as usize;
+        let mut end = redacted.len().min(MAX_STARTUP_ERROR_BYTES as usize);
+        while !redacted.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
+        Ok(Some((
+            redacted[..end].to_owned(),
+            start > 0 || redacted_truncated,
+        )))
     }
 
     fn crash_recent(&self, limit: usize) -> Result<Option<Vec<CrashEvidence>>, String> {
@@ -1187,7 +1197,7 @@ mod runtime_diagnostics_tool_tests {
 
         let mut file = tempfile::tempfile().expect("startup diagnostics file");
         use std::io::Write;
-        file.write_all(b"startup failure at 2026-12-15T08:57:51Z\\nerror: host failed\\n")
+        file.write_all(b"startup failure at 2026-12-15T08:57:51Z\\nerror: host failed\\napi_key: super-secret-value\\n")
             .expect("write startup fixture");
         file.seek(SeekFrom::Start(0)).expect("rewind startup fixture");
 
@@ -1209,8 +1219,11 @@ mod runtime_diagnostics_tool_tests {
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0]["source"], "startup_error");
         assert_eq!(sources[0]["status"], "available");
-        assert!(sources[0]["payload"]["content"].as_str()
-            .is_some_and(|text| text.contains("host failed")));
+        let content = sources[0]["payload"]["content"].as_str()
+            .expect("startup error content");
+        assert!(content.contains("host failed"));
+        assert!(!content.contains("super-secret-value"));
+        assert!(content.contains("[REDACTED]"));
 
         runtime.shutdown();
     }
