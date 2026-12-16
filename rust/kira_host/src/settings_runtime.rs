@@ -1438,6 +1438,90 @@ mod tests {
         runtime.shutdown();
     }
 
+    struct BlockingSettingsEventSink {
+        published: std::sync::mpsc::Sender<SettingsChanged>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl SettingsChangeSink for BlockingSettingsEventSink {
+        fn publish(&self, change: SettingsChanged) {
+            let _ = self.published.send(change);
+            let _ = self
+                .release
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .recv();
+        }
+    }
+
+    #[test]
+    fn snapshot_reads_are_not_blocked_by_a_slow_event_consumer() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let (published_tx, published_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let sink = Arc::new(BlockingSettingsEventSink {
+            published: published_tx,
+            release: Mutex::new(release_rx),
+        });
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_events(sink);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let writer_handle = handle.clone();
+        let writer = std::thread::spawn(move || {
+            writer_handle.set("ui_font_scale", serde_json::json!(110), None)
+        });
+        let event = published_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("committed event reaches the external sink");
+
+        // The sink is deliberately held open. The committed snapshot must already be visible,
+        // and readers must not wait for external event-consumer work to finish.
+        let reader_handle = handle.clone();
+        let (read_tx, read_rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let _ = read_tx.send(reader_handle.get("ui_font_scale", None));
+        });
+        let read_while_sink_blocked = read_rx.recv_timeout(Duration::from_secs(2));
+
+        let _ = release_tx.send(());
+        writer.join().expect("writer thread").expect("settings commit");
+        reader.join().expect("reader thread");
+
+        assert!(
+            read_while_sink_blocked.is_ok(),
+            "snapshot reads must complete while an external event consumer is blocked"
+        );
+        assert_eq!(
+            read_while_sink_blocked.expect("reader completed before event release")
+                .expect("snapshot read"),
+            serde_json::json!(110),
+            "event delivery must start only after the committed snapshot is published"
+        );
+        let visible_generation = handle
+            .read_snapshot()
+            .expect("published snapshot")
+            .generation();
+        assert_eq!(
+            event.generation, visible_generation,
+            "the event generation must identify the snapshot visible during publication"
+        );
+        runtime.shutdown();
+    }
+
     #[derive(Default)]
     struct RevisionSink(Mutex<Vec<u64>>);
 
