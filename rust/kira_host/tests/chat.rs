@@ -3,6 +3,7 @@ use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::brain_state_store::BrainStateRepository;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::*;
+use kira_host::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::session::*;
 use kira_chat::context::{ContextRequest, Message, PromptPort};

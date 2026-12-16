@@ -14,10 +14,8 @@ use kira_app::character_profile_bootstrap::{
     existing_profile_ids, legacy_profile_metadata_seeds, legacy_profile_seeds,
     requested_active_character,
 };
-use kira_app::character_profiles::{
-    CharacterProfileRuntimeService,
-    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
-};
+use crate::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
+use kira_app::character_profiles::CharacterProfileRuntimeService;
 use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
