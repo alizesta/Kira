@@ -18,7 +18,7 @@ use crate::url_policy::clean_url;
 use std::io::{self, Read};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 struct PinnedResolver(IpAddr);
@@ -65,6 +65,40 @@ fn map_error(error: &ureq::Error) -> TransportError {
 struct ChannelBody {
     rx: mpsc::Receiver<Result<Vec<u8>, io::ErrorKind>>,
     done: bool,
+    /// Set by `close`; the worker checks it after every read and drops the connection.
+    closed: Arc<AtomicBool>,
+}
+
+/// Worker loop: stops (and so drops the connection) when the body is closed, the absolute
+/// deadline passes, the receiver is gone, or the stream ends. A blocked read can only end
+/// by data/timeout, but the next return always terminates the worker.
+fn pump(
+    mut reader: impl Read,
+    tx: mpsc::SyncSender<Result<Vec<u8>, io::ErrorKind>>,
+    closed: &AtomicBool,
+    deadline: std::time::Instant,
+) {
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        if closed.load(Ordering::SeqCst) || std::time::Instant::now() >= deadline {
+            break;
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => {
+                let _ = tx.send(Ok(Vec::new()));
+                break;
+            }
+            Ok(n) => {
+                if closed.load(Ordering::SeqCst) || tx.send(Ok(buf[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e.kind()));
+                break;
+            }
+        }
+    }
 }
 
 impl BodyStream for ChannelBody {
@@ -98,6 +132,7 @@ impl BodyStream for ChannelBody {
 
     fn close(&mut self) {
         self.done = true;
+        self.closed.store(true, Ordering::SeqCst);
         // Dropping the receiver makes the worker's next send fail; it then drops the connection.
         let (_, dead) = mpsc::channel();
         self.rx = dead;
@@ -133,27 +168,10 @@ impl HttpTransport for UreqTransport {
         );
         let content_length = header("content-length").and_then(|v| v.trim().parse().ok());
         let (tx, rx) = mpsc::sync_channel::<Result<Vec<u8>, io::ErrorKind>>(2);
-        std::thread::spawn(move || {
-            let mut reader = response.into_reader();
-            let mut buf = [0u8; 16 * 1024];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => {
-                        let _ = tx.send(Ok(Vec::new()));
-                        break;
-                    }
-                    Ok(n) => {
-                        if tx.send(Ok(buf[..n].to_vec())).is_err() {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = tx.send(Err(e.kind()));
-                        break;
-                    }
-                }
-            }
-        });
+        let closed = Arc::new(AtomicBool::new(false));
+        let worker_closed = closed.clone();
+        let deadline = std::time::Instant::now() + request.read_timeout;
+        std::thread::spawn(move || pump(response.into_reader(), tx, &worker_closed, deadline));
         Ok(HopResponse {
             status,
             location,
@@ -161,7 +179,7 @@ impl HttpTransport for UreqTransport {
             content_length,
             encoding,
             peer: PeerEvidence::Direct(ip),
-            body: Box::new(ChannelBody { rx, done: false }),
+            body: Box::new(ChannelBody { rx, done: false, closed }),
         })
     }
 }
@@ -365,5 +383,50 @@ mod tests {
             UreqTransport.get(&request(1, vec![lo])).err(),
             Some(TransportError::Connect)
         );
+    }
+}
+
+#[cfg(test)]
+mod pump_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct Drip(Arc<AtomicUsize>);
+    impl Read for Drip {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(20));
+            self.0.fetch_add(1, Ordering::SeqCst);
+            buf[0] = 1;
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn close_stops_the_worker_at_its_next_read() {
+        let reads = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::sync_channel(2);
+        let closed = Arc::new(AtomicBool::new(false));
+        let mut body = ChannelBody { rx, done: false, closed: closed.clone() };
+        let (r, c) = (reads.clone(), closed.clone());
+        let worker = std::thread::spawn(move || {
+            pump(Drip(r), tx, &c, std::time::Instant::now() + Duration::from_secs(60))
+        });
+        assert!(matches!(body.next_chunk(Duration::from_secs(1)), Ok(ChunkEvent::Data(_))));
+        body.close();
+        worker.join().unwrap();
+        assert!(reads.load(Ordering::SeqCst) <= 4);
+    }
+
+    #[test]
+    fn worker_stops_at_the_absolute_deadline() {
+        let (tx, _rx) = mpsc::sync_channel(1000);
+        let started = std::time::Instant::now();
+        pump(
+            Drip(Arc::new(AtomicUsize::new(0))),
+            tx,
+            &AtomicBool::new(false),
+            std::time::Instant::now() + Duration::from_millis(100),
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
