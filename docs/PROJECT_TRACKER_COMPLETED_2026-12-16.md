@@ -16,7 +16,7 @@ The archive also records the AIWU News implementation (**OPT-051–OPT-059**) as
 
 The 39 archived task IDs are:
 
-- **Architecture and dependency boundaries:** OPT-002, 003, 004, 006, 007, 008, 009, 010.
+- **Architecture and dependency boundaries:** OPT-002, 003, 004, 006, 007, 008, 009.
 - **UI, IPC and desktop boundary:** OPT-011, 012, 013, 014, 015.
 - **Runtime lifecycle and domain ownership:** OPT-016, 017, 018, 019, 021, 022, 023, 024, 025, 026.
 - **Persistence, security and acceptance:** OPT-027, 029, 030, 031, 032, 034, 035, 036, 039.
