@@ -2,7 +2,7 @@
 //! local paths never leave the Core.
 use serde_json::Value;
 
-const SECRET_SUFFIXES: [&str; 11] = [
+const SECRET_SUFFIXES: [&str; 15] = [
     "apikey",
     "authorization",
     "accesstoken",
@@ -14,6 +14,10 @@ const SECRET_SUFFIXES: [&str; 11] = [
     "credentials",
     "privatekey",
     "token",
+    "cookie",
+    "signature",
+    "jwt",
+    "bearer",
 ];
 pub const REDACTED: &str = "[REDACTED]";
 pub const LOCAL_PATH: &str = "[LOCAL_PATH]";
@@ -84,7 +88,14 @@ mod tests {
         let mut value = json!({
             "api_key": "canary-api-key",
             "Authorization": "Bearer canary-token",
-            "nested": [{"refresh_token": "canary-refresh", "password": "canary-password"}],
+            "nested": [{
+                "refresh_token": "canary-refresh",
+                "password": "canary-password",
+                "session_cookie": "canary-cookie",
+                "request_signature": "canary-signature",
+                "access_jwt": "canary-jwt",
+                "bearer": "canary-bearer"
+            }],
             "token_present": true,
             "credential_configured": true,
             "ordinary": "visible"
@@ -94,6 +105,10 @@ mod tests {
         assert_eq!(value["Authorization"], REDACTED);
         assert_eq!(value["nested"][0]["refresh_token"], REDACTED);
         assert_eq!(value["nested"][0]["password"], REDACTED);
+        assert_eq!(value["nested"][0]["session_cookie"], REDACTED);
+        assert_eq!(value["nested"][0]["request_signature"], REDACTED);
+        assert_eq!(value["nested"][0]["access_jwt"], REDACTED);
+        assert_eq!(value["nested"][0]["bearer"], REDACTED);
         assert_eq!(value["token_present"], true);
         assert_eq!(value["credential_configured"], true);
         assert_eq!(value["ordinary"], "visible");
