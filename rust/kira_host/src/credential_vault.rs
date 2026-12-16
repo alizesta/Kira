@@ -9,6 +9,10 @@ use zeroize::Zeroize;
 /// Windows generic credentials have a documented 2,560-byte credential-blob limit.
 pub const MAX_CREDENTIAL_BLOB_BYTES: usize = MAX_CREDENTIAL_BYTES;
 
+fn wipe_credential_blob(bytes: &mut [u8]) {
+    bytes.zeroize();
+}
+
 fn map_secret_buffer_error(error: SecretBufferError) -> CredentialVaultError {
     match error {
         SecretBufferError::Empty => CredentialVaultError::EmptySecret,
@@ -125,7 +129,7 @@ impl CredentialVault for WindowsCredentialVault {
                         item.CredentialBlob,
                         item.CredentialBlobSize as usize,
                     );
-                    blob.zeroize();
+                    wipe_credential_blob(blob);
                 }
                 CredFree(pointer.as_ptr() as *const c_void);
             }
@@ -229,6 +233,13 @@ mod tests {
         vault.remove(target).expect("remove");
         vault.remove(target).expect("remove remains idempotent");
         assert_eq!(vault.read(target).unwrap_err(), CredentialVaultError::NotFound);
+    }
+
+    #[test]
+    fn credential_blob_wiper_clears_the_entire_os_reported_length() {
+        let mut blob = vec![0xA5; MAX_CREDENTIAL_BLOB_BYTES + 1024];
+        wipe_credential_blob(&mut blob);
+        assert!(blob.iter().all(|byte| *byte == 0));
     }
 
     #[test]
