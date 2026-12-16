@@ -122,6 +122,7 @@ pub struct Host {
     console: Arc<crate::device::ConsoleLog>,
     diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
     kode: Arc<crate::kode::KodeService>,
+    voice_tasks: crate::model_install::VoiceTaskRegistry,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
 }
@@ -610,7 +611,8 @@ impl Host {
         )?;
         crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
         crate::chat::register(&mut dispatcher, chat.clone())?;
-        crate::device::register_with_mic_factory_and_crash_evidence(
+        let voice_tasks = crate::model_install::VoiceTaskRegistry::default();
+        crate::device::register_with_voice_tasks(
             &mut dispatcher,
             settings_handle.clone(),
             console.clone(),
@@ -621,6 +623,7 @@ impl Host {
             capture.clone(),
             cfg.mic_test_factory.as_ref().map(|f| f.0.clone()).unwrap_or_else(crate::mic_test::real_factory),
             Some(crash_evidence.clone()),
+            voice_tasks.clone(),
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
@@ -657,6 +660,7 @@ impl Host {
                 console,
                 diagnostics_files,
                 kode,
+                voice_tasks,
                 research,
                 credential_vault,
             },
@@ -814,6 +818,8 @@ impl Host {
     }
 
     pub fn close(&self) {
+        // Cancel and drain voice workers (model download, file ASR) before the bridge closes.
+        self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
         self.dispatcher.close();
         let _ = crate::game_audio::reap_timed_out_workers();
     }

@@ -284,6 +284,8 @@ fn model_install_rejects_unknown_and_cancel_is_idempotent() {
     assert_eq!(bad["ok"], false, "{bad}");
     let c = call(&h, "voice.cancel_model_install", json!({}));
     assert_eq!(c["payload"]["cancelled"], false, "{c}");
+    let f = call(&h, "voice.cancel_file_transcription", json!({}));
+    assert_eq!(f["payload"]["cancelled"], false, "{f}");
     h.close();
     rt.shutdown();
 }

@@ -91,6 +91,68 @@ impl InstallState {
     }
 }
 
+/// Host-owned registry of voice background workers (model install, file transcription). Shutdown
+/// cancels every task and joins them within a grace period, so none outlives the Host (BUG-089).
+#[derive(Clone, Default)]
+pub struct VoiceTaskRegistry {
+    inner: Arc<RegistryInner>,
+}
+
+#[derive(Default)]
+struct RegistryInner {
+    closed: AtomicBool,
+    tasks: Mutex<Vec<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+}
+
+impl VoiceTaskRegistry {
+    /// Starts `work` on a named thread owned by the registry. `cancel` is raised on shutdown.
+    /// Refused (false) once shutdown has begun or the thread cannot be created.
+    pub fn spawn(&self, name: &str, cancel: Arc<AtomicBool>, work: impl FnOnce() + Send + 'static) -> bool {
+        let mut tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return false;
+        }
+        tasks.retain(|(_, handle)| !handle.is_finished());
+        match std::thread::Builder::new().name(name.to_owned()).spawn(work) {
+            Ok(handle) => {
+                tasks.push((cancel, handle));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub fn live_tasks(&self) -> usize {
+        let tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+        tasks.iter().filter(|(_, handle)| !handle.is_finished()).count()
+    }
+
+    /// Cancels every task, then joins them until `grace` elapses. Returns true when all finished.
+    pub fn shutdown(&self, grace: Duration) -> bool {
+        let drained = {
+            let mut tasks = self.inner.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            self.inner.closed.store(true, Ordering::SeqCst);
+            for (cancel, _) in tasks.iter() {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            std::mem::take(&mut *tasks)
+        };
+        let deadline = Instant::now() + grace;
+        let mut all = true;
+        for (_, handle) in drained {
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                all = false;
+            }
+        }
+        all
+    }
+}
+
 pub fn snapshot_dir(cache: &Path, repo: &str) -> PathBuf {
     cache.join(format!("models--{}", repo.replace('/', "--"))).join("snapshots").join(REVISION)
 }
@@ -236,6 +298,17 @@ pub fn start_with_crash_evidence(
     events: VoiceTaskEvents,
     crash_evidence: Option<kira_app::crash_evidence::CrashEvidenceHandle>,
 ) -> bool {
+    start_registered(state, repo, cache, events, crash_evidence, &VoiceTaskRegistry::default())
+}
+
+pub fn start_registered(
+    state: &InstallState,
+    repo: String,
+    cache: PathBuf,
+    events: VoiceTaskEvents,
+    crash_evidence: Option<kira_app::crash_evidence::CrashEvidenceHandle>,
+    tasks: &VoiceTaskRegistry,
+) -> bool {
     if state.running.swap(true, Ordering::SeqCst) {
         return false;
     }
@@ -245,9 +318,7 @@ pub fn start_with_crash_evidence(
     }
     let st = state.clone();
     events.push("ModelInstallStarted", serde_json::json!({"engine_id":"shenava","model_id":repo}));
-    std::thread::Builder::new()
-        .name("kira-model-install".into())
-        .spawn(move || {
+    let started = tasks.spawn("kira-model-install", state.cancel.clone(), move || {
             let _exit_guard = ModelInstallExitGuard(crash_evidence);
             let result = install(&repo, &cache, "https://huggingface.co", &st.cancel);
             let code = match result {
@@ -264,12 +335,11 @@ pub fn start_with_crash_evidence(
                 *last = code;
             }
             st.running.store(false, Ordering::SeqCst);
-        })
-        .map(|_| true)
-        .unwrap_or_else(|_| {
-            state.running.store(false, Ordering::SeqCst);
-            false
-        })
+    });
+    if !started {
+        state.running.store(false, Ordering::SeqCst);
+    }
+    started
 }
 
 struct ModelInstallExitGuard(Option<kira_app::crash_evidence::CrashEvidenceHandle>);
@@ -564,6 +634,41 @@ pub fn transcribe_with_host_and_exit_observer(
     timeout_secs: u64,
     observer: kira_kode::process::ProcessExitObserver,
 ) -> Result<String, String> {
+    transcribe_cancellable(host, model, tokens, samples, timeout_secs, observer, &AtomicBool::new(false))
+}
+
+/// Waits for one host line in short slices so `cancel` is honoured while the ASR host is silent.
+fn recv_line(
+    rx: &std::sync::mpsc::Receiver<String>,
+    wait: Duration,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".to_owned());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("host_timeout".to_owned());
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(100))) {
+            Ok(line) => return Ok(line),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return Err("host_timeout".to_owned()),
+        }
+    }
+}
+
+pub fn transcribe_cancellable(
+    host: &Path,
+    model: &Path,
+    tokens: &Path,
+    samples: &[f32],
+    timeout_secs: u64,
+    observer: kira_kode::process::ProcessExitObserver,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
     let mut child = Command::new(host)
@@ -599,7 +704,7 @@ pub fn transcribe_with_host_and_exit_observer(
     };
     let wait = Duration::from_secs(timeout_secs);
     let result = (|| -> Result<String, String> {
-        let ready = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+        let ready = recv_line(&rx, wait, cancel)?;
         let v: serde_json::Value = serde_json::from_str(&ready).map_err(|_| "protocol_error".to_owned())?;
         if v["ok"] != true {
             return Err("host_not_ready".into());
@@ -609,7 +714,7 @@ pub fn transcribe_with_host_and_exit_observer(
             let req = serde_json::json!({"op":"transcribe","job_id":i as u64 + 1,"turn_epoch":1,"sample_rate":16000,"samples":chunk});
             writeln!(stdin, "{req}").map_err(|_| "host_io".to_owned())?;
             stdin.flush().map_err(|_| "host_io".to_owned())?;
-            let line = rx.recv_timeout(wait).map_err(|_| "host_timeout".to_owned())?;
+            let line = recv_line(&rx, wait, cancel)?;
             let r: serde_json::Value = serde_json::from_str(&line).map_err(|_| "protocol_error".to_owned())?;
             if r["ok"] != true {
                 return Err("transcription_failed".into());
@@ -676,5 +781,71 @@ mod wav_tests {
         assert_eq!(d.len(), 64);
         assert_eq!(d[0]["details"]["i"], 6);
         assert!(e.drain(10).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_cancels_and_joins_workers_and_refuses_new_ones() {
+        let registry = VoiceTaskRegistry::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let seen = cancel.clone();
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        assert!(registry.spawn("t", cancel, move || {
+            while !seen.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            done.store(true, Ordering::SeqCst);
+        }));
+        assert_eq!(registry.live_tasks(), 1);
+        assert!(registry.shutdown(Duration::from_secs(2)));
+        assert!(finished.load(Ordering::SeqCst), "worker was joined, not detached");
+        assert_eq!(registry.live_tasks(), 0);
+        assert!(!registry.spawn("late", Arc::new(AtomicBool::new(false)), || {}));
+    }
+
+    #[test]
+    fn shutdown_reports_a_worker_that_ignores_cancel_without_hanging() {
+        let registry = VoiceTaskRegistry::default();
+        let release = Arc::new(AtomicBool::new(false));
+        let hold = release.clone();
+        assert!(registry.spawn("stuck", Arc::new(AtomicBool::new(false)), move || {
+            while !hold.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }));
+        let started = Instant::now();
+        assert!(!registry.shutdown(Duration::from_millis(100)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        release.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_silent_host_wait_ends_on_cancel() {
+        let (_tx, rx) = std::sync::mpsc::channel::<String>();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        assert_eq!(recv_line(&rx, Duration::from_secs(60), &cancel), Err("cancelled".to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn registered_install_is_cancelled_by_shutdown() {
+        let dir = std::env::temp_dir().join(format!("kira-inst-{}", std::process::id()));
+        let state = InstallState::default();
+        let registry = VoiceTaskRegistry::default();
+        // An unknown repo fails fast; the point is that the worker is registry-owned and joined.
+        assert!(start_registered(&state, "no/such".into(), dir, VoiceTaskEvents::default(), None, &registry));
+        assert!(registry.shutdown(Duration::from_secs(5)));
+        assert!(!state.running.load(Ordering::SeqCst));
     }
 }

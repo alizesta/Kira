@@ -1921,6 +1921,12 @@
       "required": [],
       "additionalProperties": false
     },
+    "voice.cancel_file_transcription": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
     "voice.transcribe_file": {
       "type": "object",
       "properties": {

@@ -769,6 +769,31 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
+    register_with_voice_tasks(
+        d, h, console, voice, device_inventory, profiles, data_dir, capture, mic_factory,
+        crash_evidence, crate::model_install::VoiceTaskRegistry::default(),
+    )
+}
+
+/// Same as above with the Host-owned registry that shutdown cancels and drains (BUG-089).
+pub fn register_with_voice_tasks<A, R, C>(
+    d: &mut Dispatcher,
+    h: SettingsHandle<A>,
+    console: std::sync::Arc<ConsoleLog>,
+    voice: VoiceHandle,
+    device_inventory: DeviceInventoryHandle,
+    profiles: CharacterProfileHandle<R, C>,
+    data_dir: PathBuf,
+    capture: CaptureHandle,
+    mic_factory: crate::mic_test::MicSessionFactory,
+    crash_evidence: Option<CrashEvidenceHandle>,
+    voice_tasks: crate::model_install::VoiceTaskRegistry,
+) -> Result<(), String>
+where
+    A: SettingsAuthorizer + 'static,
+    R: CharacterProfileRepository + 'static,
+    C: ProfileDataCleaner + 'static,
+{
     let task_events = crate::model_install::VoiceTaskEvents::default();
     let mic_test = crate::mic_test::MicTestService::new(mic_factory, task_events.clone())
         .with_crash_evidence(crash_evidence.clone());
@@ -1345,6 +1370,11 @@ where
     let file_dir = data_dir.clone();
     let file_crash_evidence = crash_evidence.clone();
     let file_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let file_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let file_tasks = voice_tasks.clone();
+    let install_tasks = voice_tasks.clone();
+    let cancel_file = file_cancel.clone();
+    let cancel_file_busy = file_busy.clone();
     d.register(
         "voice.transcribe_file",
         Box::new(move |r| {
@@ -1376,20 +1406,22 @@ where
             let name = filename.clone();
             let worker_evidence = file_crash_evidence.clone();
             let process_observer = crash_evidence_process_observer(worker_evidence.clone());
-            let spawned = std::thread::Builder::new().name("kira-voice-file-asr".into()).spawn(move || {
+            file_cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+            let task_cancel = file_cancel.clone();
+            let spawned = file_tasks.spawn("kira-voice-file-asr", file_cancel.clone(), move || {
                 let _exit_guard = DeviceWorkerExitGuard {
                     evidence: worker_evidence,
                     worker_name: "voice_file_asr",
                 };
                 let _busy_reset = AtomicBusyReset(busy.clone());
-                match crate::model_install::transcribe_with_host_and_exit_observer(
-                    &host, &model, &tokens, &samples, 60, process_observer,
+                match crate::model_install::transcribe_cancellable(
+                    &host, &model, &tokens, &samples, 60, process_observer, &task_cancel,
                 ) {
                     Ok(text) => events.push("FileTranscriptionCompleted", json!({"filename": name, "transcript": text.chars().take(12000).collect::<String>()})),
                     Err(code) => events.push("FileTranscriptionFailed", json!({"filename": name, "error_code": code, "message": "WAV transcription failed."})),
                 }
             });
-            if spawned.is_err() {
+            if !spawned {
                 file_busy.store(false, std::sync::atomic::Ordering::SeqCst);
                 return Err(IpcError::new("internal_error", "could not start transcription", true));
             }
@@ -1406,16 +1438,27 @@ where
             let cache = std::env::var_os("HF_HUB_CACHE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| start_dir.join("huggingface").join("hub"));
-            if !crate::model_install::start_with_crash_evidence(
+            if !crate::model_install::start_registered(
                 &start_install,
                 model.clone(),
                 cache,
                 start_events.clone(),
                 install_crash_evidence.clone(),
+                &install_tasks,
             ) {
                 return Err(IpcError::new("voice_task_busy", "a model install is already running", true));
             }
             Ok(json!({"accepted": true, "engine_id": "shenava", "model_id": model}))
+        }),
+    )?;
+    d.register(
+        "voice.cancel_file_transcription",
+        Box::new(move |_| {
+            let running = cancel_file_busy.load(std::sync::atomic::Ordering::SeqCst);
+            if running {
+                cancel_file.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(json!({"cancelled": running}))
         }),
     )?;
     let cancel_install = install_state.clone();
