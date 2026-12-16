@@ -69,8 +69,9 @@ fn canaries_never_reach_responses_export_or_disk() {
 #[test]
 fn the_schema_exposes_no_secret_read_command() {
     let registry = Registry::load().unwrap();
-    let sensitive: Vec<&str> = registry
+    let sensitive: Vec<String> = registry
         .command_names()
+        .map(|name| name.to_string())
         .filter(|name| {
             ["secret", "credential", "vault", "password", "api_key"]
                 .iter()
