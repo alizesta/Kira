@@ -1344,6 +1344,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kira_app::credentials::CredentialVault as _;
 
     #[test]
     fn immutable_backup_publication_is_complete_and_never_overwrites() {
@@ -1742,6 +1743,44 @@ mod tests {
             !handle.remove_provider("custom-provider").expect("idempotent removal"),
             "repeated deletion should keep its existing false/no-op result"
         );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn tavily_key_uses_the_same_vault_path_as_provider_keys() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::NotConfigured);
+        assert!(handle.set_secret("tavily_api_key", b"canary-tavily", None).expect("store").configured);
+        let target = kira_app::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(target.as_str(), "kira:tavily");
+        assert_eq!(credential_vault.read(&target).expect("vault copy").as_bytes(), b"canary-tavily");
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::Readable);
+        let lease = handle.read_secret_lease_for_provider("tavily_api_key").unwrap().expect("lease");
+        assert_eq!(lease.as_bytes(), b"canary-tavily");
+        drop(lease);
+        let persisted = state.lock().expect("state").clone().expect("settings state");
+        assert!(!persisted.settings.to_string().contains("canary-tavily"));
+
+        assert!(!handle.set_secret("tavily_api_key", b"", None).expect("clear").configured);
+        assert!(!handle.set_secret("tavily_api_key", b"", None).expect("idempotent clear").configured);
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound
+        );
+        assert_eq!(handle.secret_state("tavily_api_key").unwrap(), SecretState::NotConfigured);
         runtime.shutdown();
     }
 

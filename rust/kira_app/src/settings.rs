@@ -7,7 +7,7 @@
 
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
-use crate::credentials::{SecretBufferError, SecretLease};
+use crate::credentials::{SecretBufferError, SecretBytes, SecretLease};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -2384,6 +2384,7 @@ fn redact_export(settings: &mut Value, prefix: &str, schema: &SettingsSchema) {
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use crate::credentials::CredentialVault as _;
     use std::sync::atomic::Ordering;
 
     #[derive(Default)]
@@ -3098,7 +3099,7 @@ mod tests {
         let mut service = SettingsService::open(
             repository, TestSecrets, AllowAll, schema(), None,
         ).expect("legacy settings should migrate");
-        assert_eq!(
+        assert!(
             stored_secret_matches(&service, "tavily_api_key", b"legacy-secret")
         );
         service.set_secret("tavily_api_key", b"", None).expect("clear secret");
@@ -3693,10 +3694,10 @@ mod tests {
         let result = service.import(&document).expect("safe import");
         assert!(result.imported_keys.contains(&"enabled".to_owned()));
         assert_eq!(service.get("enabled", None).expect("setting"), Value::Bool(false));
-        assert_eq!(
+        assert!(
             stored_secret_matches(&service, "tavily_api_key", b"keep-this-secret")
         );
-        assert_eq!(
+        assert!(
             stored_secret_matches(&service, "providers.custom-demo.api_key", b"keep-provider-secret")
         );
         assert!(!service.export().to_string().contains("attacker-secret"));

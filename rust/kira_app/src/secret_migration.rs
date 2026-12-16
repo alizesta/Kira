@@ -254,13 +254,6 @@ fn with_journal(
     next
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Runs (or resumes) the migration. Idempotent: a finished entry is a no-op, an interrupted one
 /// resumes at the first unfinished boundary. Per-entry boundary failures are counted in
 /// `failed` and leave that entry's legacy data intact; a settings commit failure stops the run.

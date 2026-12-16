@@ -459,10 +459,10 @@ where
     }
     let secret_key = format!("providers.{provider}.api_key");
     let api_key = settings
-        .with_secret_for_provider(&secret_key, copy_usable_secret)
+        .read_secret_lease_for_provider(&secret_key)
         .ok()
         .and_then(|state| state.ok())
-        .flatten()?;
+        .and_then(|lease| copy_usable_secret(lease.as_bytes()))?;
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
