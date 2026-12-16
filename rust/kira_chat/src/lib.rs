@@ -3,6 +3,7 @@
 //! No UI, no provider SDK, no persistence: those are ports/adapters.
 
 pub mod context;
+pub mod fastpath;
 pub mod gateway;
 pub mod queue;
 pub mod retry;

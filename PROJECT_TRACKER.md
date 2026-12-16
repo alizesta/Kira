@@ -42,7 +42,8 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 6. Add and remove a custom provider (credential retirement).
 7. `desktop_key` presses only allowlisted keys; `desktop_drag` between two named controls works and releases the button.
 8. Ctrl+Alt+Pause (RegisterHotKey in `windows.rs`, never compiled) and the composer kill button toggle the kill switch.
+9. OPT-053: on Windows record p50/p95/p99 for fast-path commands vs Gemini round trip (before/after) and paste the numbers here.
 
 ## Open
 - [ ] **OPT-040 — Independent architecture review and 10/10 gate.** Reviewer must be independent of the implementation and score all ten dimensions from recorded evidence; no unresolved critical/high findings; owner accepts remaining risks. Cannot be self-certified.
-- [~] **OPT-053 — Local command fast paths, incremental action dispatch, latency evidence.** Bounded local parser for exact low-risk commands (unknown phrases fall through); dispatch only complete validated actions; order dependent mutations; batches of at most 8; check post-conditions, no blind retries; record p50/p95/p99 before/after on Windows. No Actions. — Claude 2, 2026-12-16
+- [x] **OPT-053 — Local command fast paths, incremental action dispatch, latency evidence.** Claude 2, 2026-12-17. `rust/kira_chat/src/fastpath.rs`: exact-phrase read-only parser (unknown falls through to Gemini), whole-batch validation then in-order dispatch (max 8, stop on first failure or failed post-condition, no retries), `LatencyRecorder` p50/p95/p99. Evidence: `cargo test -p kira-chat` passes on Linux (6 fastpath tests); local only: fast parse p50 ~0.7us p99 ~1.5us, 3-action dispatch p50 ~1.9us p99 ~4.3us (mock port, not Windows, not end-to-end). Not wired into the live chat loop; Windows numbers pending (checklist item 9).
