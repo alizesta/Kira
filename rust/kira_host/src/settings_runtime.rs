@@ -2133,6 +2133,14 @@ mod tests {
         );
         assert!(marker.exists(), "an invalid schema version must not retire rollback state");
 
+        fs::write(&path, br#"{"value": "missing-version"}"#)
+            .expect("write document with missing schema version");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "a missing non-zero source version must not retire rollback state");
+
         fs::write(&path, serde_json::to_vec(&migrated).expect("serialize migrated document"))
             .expect("write forward-migrated document");
         let loaded = JsonFileSettingsRepository::new(&path)
