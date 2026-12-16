@@ -715,6 +715,61 @@ where
 }
 
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProviderReconciliationReport {
+    pub settings_records_repaired: usize,
+    pub orphan_settings_records_retired: usize,
+    pub failures: usize,
+    pub skipped_invalid_registry: bool,
+}
+
+/// Reconcile the Settings credential index with the authoritative persisted custom Provider
+/// registry. Missing registry records retire their Settings/Vault credentials; missing Settings
+/// mirrors are recreated so a live route can accept a new key. A corrupt/poisoned registry is
+/// never interpreted as empty, and all failures remain retryable on the next startup.
+pub fn reconcile_provider_settings<A>(
+    registry: &RouteRegistry,
+    settings: &SettingsHandle<A>,
+) -> ProviderReconciliationReport
+where
+    A: SettingsAuthorizer + 'static,
+{
+    let mut report = ProviderReconciliationReport::default();
+    if !registry.is_valid() {
+        report.skipped_invalid_registry = true;
+        return report;
+    }
+    let route_ids = match registry.user_provider_ids() {
+        Ok(ids) => ids,
+        Err(_) => {
+            report.failures += 1;
+            return report;
+        }
+    };
+    let settings_ids = match settings.registered_provider_ids() {
+        Ok(ids) => ids,
+        Err(_) => {
+            report.failures += 1;
+            return report;
+        }
+    };
+
+    for id in settings_ids.iter().filter(|id| !route_ids.contains(id)) {
+        match settings.remove_provider(id) {
+            Ok(true) => report.orphan_settings_records_retired += 1,
+            Ok(false) => {}
+            Err(_) => report.failures += 1,
+        }
+    }
+    for id in route_ids.iter().filter(|id| !settings_ids.contains(id)) {
+        match settings.register_provider(id) {
+            Ok(()) => report.settings_records_repaired += 1,
+            Err(_) => report.failures += 1,
+        }
+    }
+    report
+}
+
 #[cfg(test)]
 mod provider_secret_retirement_tests {
     use super::*;
