@@ -12,7 +12,7 @@
 **Status:** KSE is a capability profile inside the unified Kira Harness; this document specifies its domain responsibilities, not a separate agent loop or orchestration platform.  
 **Canonical architecture:** [Current architecture](ARCHITECTURE_REFERENCE.md) · [Platform boundaries](PLATFORM_ARCHITECTURE_REFERENCE.md)  
 **Active task tracker:** [`../PROJECT_TRACKER.md`](../PROJECT_TRACKER.md) — one ordered Harness plan.  
-**Historical workstreams:** completed UI and voice tracker snapshots are retained separately for traceability; they are not active plans.
+**Related references:** [UI architecture](UI_REFERENCE.md) · [Voice architecture](../rust/VOICE_ARCHITECTURE_REFERENCE.md). Current implementation status belongs only in the active root tracker.
 
 **Integration rule:** the Harness exclusively owns Run lifecycle, model/tool loop, context, authorization, approvals, task/checkpoint state and orchestration. KSE reuses those owners for self-introspection, health, diagnosis, coding, repair, update, evaluation and recovery. The independent Rust Recovery Supervisor remains the only separate trusted recovery process. Any older wording below that suggests a KSE-owned run loop, scheduler, task store or approval workflow is subordinate to the Harness architecture.
 
