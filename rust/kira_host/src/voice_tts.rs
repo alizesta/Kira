@@ -155,7 +155,7 @@ impl WavSynthesisBackend for GoogleCloudGeminiTtsBackend {
                 "Gemini Cloud TTS text must contain 1–4000 UTF-8 bytes",
             ));
         }
-        let project_id = self.project_id.as_deref().ok_or(AudioError::InvalidConfiguration(
+        let project_id = self.project_id.clone().ok_or(AudioError::InvalidConfiguration(
             "Gemini Cloud TTS requires GOOGLE_CLOUD_PROJECT and Google Cloud Text-to-Speech billing",
         ))?;
         let model = resolve_model(profile.model_id.as_deref(), &self.default_model)?;
@@ -179,7 +179,7 @@ impl WavSynthesisBackend for GoogleCloudGeminiTtsBackend {
         let endpoint = self.endpoint();
         let response = self.agent.post(&endpoint)
             .set("Authorization", &format!("Bearer {}", token.as_str()))
-            .set("x-goog-user-project", project_id)
+            .set("x-goog-user-project", &project_id)
             .set("Content-Type", "application/json")
             .send_string(&body);
         let response = match response {
