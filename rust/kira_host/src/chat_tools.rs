@@ -24,7 +24,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone)]
-#[derive(Clone)]
 pub struct CachedObservationResult {
     pub text: String,
     pub is_error: bool,
@@ -32,6 +31,7 @@ pub struct CachedObservationResult {
 
 pub type ObservationCache = Arc<Mutex<HashMap<String, CachedObservationResult>>>;
 
+#[derive(Clone)]
 pub struct ToolContext {
     pub character: String,
     pub session: String,
@@ -875,6 +875,7 @@ mod runtime_diagnostics_tool_tests {
             run_id: "run-diagnostics-test".to_owned(),
             user_text: user_text.to_owned(),
             cancel: Arc::new(AtomicBool::new(false)),
+            observation_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
