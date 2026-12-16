@@ -50,6 +50,7 @@ const RETIRED_GROQ_MODELS: &[(&str, &str)] = &[
 
 const RUNTIME_ONLY_KEYS: &[&str] = &[
     "settings_generation",
+    crate::secret_migration::JOURNAL_KEY,
     "api_registry",
     "ollama_models",
     "model_catalog_refreshed_at",
@@ -1325,6 +1326,7 @@ where
             .ok_or(SettingsError::InvalidImport)?;
         if let Some(object) = imported.as_object_mut() {
             object.remove(SETTINGS_GENERATION_KEY);
+            object.remove(crate::secret_migration::JOURNAL_KEY);
         }
         let source_version = read_schema_version(&imported)?;
         if source_version != envelope_version {
@@ -1339,6 +1341,11 @@ where
         merge_defaults(&mut imported, &self.schema.defaults);
         strip_imported_secrets(&mut imported, "", &self.schema);
         restore_existing_secrets(&self.settings, &mut imported, "", &self.schema)?;
+        // Credential migration state is runtime-owned security metadata, not importable
+        // settings. Preserve the active journal (especially delete tombstones) verbatim.
+        if let Some(journal) = self.settings.get(crate::secret_migration::JOURNAL_KEY).cloned() {
+            write_path(&mut imported, crate::secret_migration::JOURNAL_KEY, journal)?;
+        }
         // Re-merge after restoring secrets because a malformed imported parent object may
         // have been replaced with a safe object while preserving existing credentials.
         merge_defaults(&mut imported, &self.schema.defaults);
