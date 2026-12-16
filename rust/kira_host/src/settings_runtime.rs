@@ -117,6 +117,16 @@ fn migration_marker_path(settings_path: &Path) -> PathBuf {
     settings_path.with_file_name(format!(".{name}.migration.in-progress"))
 }
 
+/// Treat every directory entry at the marker path as active, including dangling symlinks.
+/// A metadata error other than NotFound fails closed and suspends cleanup.
+fn migration_marker_blocks_pruning(settings_path: &Path) -> bool {
+    match fs::symlink_metadata(migration_marker_path(settings_path)) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
 /// Prunes only verified rolling backups. A migration marker suspends all cleanup; the
 /// immutable pre-migration backup stays available until the schema-version boundary is crossed.
 fn prune_settings_backups(settings_path: &Path) {
@@ -136,7 +146,7 @@ fn prune_settings_backups_with_limits(
     max_age: Duration,
     now: SystemTime,
 ) {
-    if migration_marker_path(settings_path).exists() {
+    if migration_marker_blocks_pruning(settings_path) {
         return;
     }
     let parent = settings_path.parent().unwrap_or_else(|| Path::new("."));
@@ -328,8 +338,20 @@ impl JsonFileSettingsRepository {
             return Err(SettingsError::BackupVerification);
         }
 
-        let current_version = version_of(settings).unwrap_or(0);
-        if current_version != from_version {
+        // Retire the marker only after a valid, explicit schema version proves that
+        // the live document moved forward. A downgrade, malformed version or missing version
+        // on a non-zero source schema must keep the rollback journal and fail closed.
+        let current_version = match settings.get("settings_version") {
+            Some(Value::Number(_)) | Some(Value::String(_)) => {
+                version_of(settings).ok_or(SettingsError::BackupVerification)?
+            }
+            None if from_version == 0 => 0,
+            None | Some(_) => return Err(SettingsError::BackupVerification),
+        };
+        if current_version < from_version {
+            return Err(SettingsError::BackupVerification);
+        }
+        if current_version > from_version {
             // The commit crossed the schema-version boundary. Retry this cleanup on startup
             // if marker deletion itself was interrupted.
             if fs::remove_file(&marker).is_ok() {
@@ -2073,6 +2095,94 @@ mod tests {
         assert_eq!(paths.iter().filter(|path| path.exists()).count(), 3);
         assert!(paths[11].exists(), "newest verified backup must remain");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn migration_marker_is_not_retired_by_downgraded_or_invalid_schema_versions() {
+        let directory = durable_dir("migration-marker-version");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let old = serde_json::json!({"settings_version": 11, "value": "before"});
+        let old_revision = repository.commit(0, &old).expect("write source version");
+        let migrated = serde_json::json!({"settings_version": 12, "value": "after"});
+
+        assert_eq!(
+            repository.commit_with_hook(old_revision, &migrated, |_| Err(SettingsError::Persistence)),
+            Err(SettingsError::Persistence)
+        );
+        let marker = migration_marker_path(&path);
+        let rollback = path.with_file_name(format!(
+            "settings.json.pre-migration-v11-{old_revision:016x}"
+        ));
+        assert!(marker.exists());
+        assert!(rollback.exists());
+
+        fs::write(&path, br#"{"settings_version": 10, "value": "downgraded"}"#)
+            .expect("write downgraded document");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "a downgrade is not proof of successful migration");
+
+        fs::write(&path, br#"{"settings_version": "invalid", "value": "malformed"}"#)
+            .expect("write invalid schema version");
+        assert_eq!(
+            JsonFileSettingsRepository::new(&path).load().err(),
+            Some(SettingsError::BackupVerification)
+        );
+        assert!(marker.exists(), "an invalid schema version must not retire rollback state");
+
+        fs::write(&path, serde_json::to_vec(&migrated).expect("serialize migrated document"))
+            .expect("write forward-migrated document");
+        let loaded = JsonFileSettingsRepository::new(&path)
+            .load()
+            .expect("valid forward schema reconciles marker")
+            .expect("live settings document");
+        assert_eq!(loaded.settings, migrated);
+        assert!(!marker.exists(), "only a valid forward version retires the marker");
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_migration_marker_symlink_still_suspends_backup_pruning() {
+        use std::os::unix::fs::symlink;
+
+        let directory = durable_dir("dangling-migration-marker");
+        let settings = directory.join("settings.json");
+        let older = serde_json::to_vec(&serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "sequence": 1
+        })).expect("older backup");
+        let newer = serde_json::to_vec(&serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "sequence": 2
+        })).expect("newer backup");
+        let older_path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&older)));
+        let newer_path = directory.join(format!("settings.json.backup-{:016x}", revision_of(&newer)));
+        fs::write(&older_path, older).expect("write older backup");
+        fs::write(&newer_path, newer).expect("write newer backup");
+        set_mtime(&older_path, 120);
+        set_mtime(&newer_path, 1);
+
+        let marker = migration_marker_path(&settings);
+        symlink(directory.join("missing-marker-target"), &marker)
+            .expect("create dangling migration marker symlink");
+        assert!(!marker.exists(), "fixture must be a dangling symlink");
+        assert!(fs::symlink_metadata(&marker).is_ok());
+
+        prune_settings_backups_with_limits(
+            &settings,
+            1,
+            1,
+            Duration::ZERO,
+            SystemTime::now(),
+        );
+
+        assert!(older_path.exists(), "dangling marker must protect old rollback candidates");
+        assert!(newer_path.exists(), "dangling marker must suspend pruning entirely");
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
