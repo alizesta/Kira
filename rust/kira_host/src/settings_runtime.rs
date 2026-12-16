@@ -376,7 +376,7 @@ impl JsonFileSettingsRepository {
                 write_new_synced(&backup, bytes)?;
             }
             let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
-                .map_err(|_| SettingsError::Persistence)?;
+            .map_err(|_| SettingsError::Persistence)?;
             if verified != bytes {
                 return Err(SettingsError::BackupVerification);
             }
@@ -499,7 +499,11 @@ impl SettingsRepository for JsonFileSettingsRepository {
         // Newest first; the name breaks timestamp ties deterministically.
         candidates.sort_by(|a, b| b.cmp(a));
         for (_, path) in candidates {
-            let Ok(bytes) = read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES) else { continue };
+            let Ok(bytes) =
+                read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES)
+            else {
+                continue;
+            };
             // Both JSON shape and the immutable revision suffix must agree before recovery.
             if !backup_bytes_are_verified(&path, &name, &bytes) {
                 continue;
