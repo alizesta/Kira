@@ -24,10 +24,10 @@ Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass exce
 - [a] SEC-018 — unverified: Windows
 - [a] SEC-021 — unverified: benchmark, Windows
 - [a] SEC-022 — unverified: Windows
-- [a] SEC-006 — **unfinished:** remaining secret sinks
-- [a] SEC-007 — **unfinished:** component lifecycle/schema/canary coverage
-- [a] SEC-011 — **unfinished:** parity check
-- [a] SEC-024 — **unfinished:** live settings temp still uses the old atomic-replace path; Windows revalidation
+- [~] SEC-006 — Claude 3, 2026-12-16: sink canary tests
+- [~] SEC-007 — Claude 3, 2026-12-16: schema/capability/lifecycle tests
+- [~] SEC-011 — Claude 3, 2026-12-16: parity check
+- [~] SEC-024 — Claude 3, 2026-12-16: confirm acceptance
 - [a] OPT-050 — unverified: WebView visual check
 - [a] OPT-051 — **unfinished:** production capture/transport wiring (FrameGate/VisionService unused by capture), Windows smoke test
 - [a] OPT-052 — **unfinished:** kill-switch hotkey/UI button, key/drag input, Windows integration tests
