@@ -618,6 +618,11 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
     // SECURITY_ATTRIBUTES protects newly created files atomically. Existing files
     // retain their old ACL until this handle-based owner check and DACL replacement.
     harden_dacl(&file)?;
+    // CreateFileW does not move the file pointer for FILE_APPEND_DATA; std::fs::File
+    // writes through the handle position, so seek to EOF to append instead of overwriting.
+    use std::io::{Seek, SeekFrom};
+    let mut file = file;
+    file.seek(SeekFrom::End(0))?;
     Ok(file)
 }
 
