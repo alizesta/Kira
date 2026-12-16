@@ -434,6 +434,12 @@ fn build_gemini_live_setup_payload(
 /// Copies borrowed secret bytes exactly once into a `String`. Invalid UTF-8
 /// and blank values are rejected, and a rejected copy is zeroized before it
 /// is dropped so no key material lingers in freed heap memory.
+/// A route change or device selection must cancel a session that is already active
+/// or still opening, otherwise the open worker finishes with the old configuration.
+fn voice_session_in_progress(active: bool, opening: bool) -> bool {
+    active || opening
+}
+
 fn copy_usable_secret(bytes: &[u8]) -> Option<String> {
     use zeroize::Zeroize;
     let mut copy = std::str::from_utf8(bytes).ok()?.to_owned();
@@ -1101,7 +1107,7 @@ where
                     let current = command_voice.status().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    if current.active_route.is_some() || current.opening {
+                    if voice_session_in_progress(current.active_route.is_some(), current.opening) {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -1143,7 +1149,7 @@ where
                     let current = command_voice.status().map_err(|error| {
                         IpcError::new(error.code(), error.safe_message(), false)
                     })?;
-                    if current.active_route.is_some() {
+                    if voice_session_in_progress(current.active_route.is_some(), current.opening) {
                         command_voice.close_active().map_err(|error| {
                             IpcError::new(error.code(), error.safe_message(), false)
                         })?;
@@ -1536,6 +1542,13 @@ mod game_mode_policy_tests {
 #[cfg(test)]
 mod secret_copy_tests {
     use super::copy_usable_secret;
+
+    #[test]
+    fn device_or_route_change_stops_an_opening_session_too() {
+        assert!(super::voice_session_in_progress(false, true));
+        assert!(super::voice_session_in_progress(true, false));
+        assert!(!super::voice_session_in_progress(false, false));
+    }
 
     #[test]
     fn usable_secret_is_copied_verbatim() {
