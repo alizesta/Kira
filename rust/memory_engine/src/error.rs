@@ -82,18 +82,20 @@ impl From<kira_core::CoreError> for MemoryError {
             kira_core::CoreError::InvalidCharacterId(id) => Self::InvalidCharacterId(id),
             kira_core::CoreError::InvalidTimestamp(message) => Self::InvalidInput(message),
             kira_core::CoreError::InvalidContract(message) => Self::InvalidInput(message),
-            kira_core::CoreError::Sqlite(error) => Self::Sqlite(error),
-            kira_core::CoreError::Io(error) => Self::Io(error),
-            kira_core::CoreError::Integrity(message) => Self::CorruptDatabase(message),
-            kira_core::CoreError::SchemaVersion { found, supported } => {
-                Self::SchemaVersion { found, supported }
-            }
-            kira_core::CoreError::CharacterMismatch { expected, actual } => {
-                Self::CharacterMismatch { expected, actual }
-            }
-            kira_core::CoreError::JournalMode { expected, actual } => {
-                Self::JournalMode { expected, actual }
-            }
+        }
+    }
+}
+
+impl From<kira_sqlite::SqliteError> for MemoryError {
+    fn from(value: kira_sqlite::SqliteError) -> Self {
+        use kira_sqlite::SqliteError as E;
+        match value {
+            E::Sqlite(error) => Self::Sqlite(error),
+            E::Io(error) => Self::Io(error),
+            E::Integrity(message) => Self::CorruptDatabase(message),
+            E::SchemaVersion { found, supported } => Self::SchemaVersion { found, supported },
+            E::CharacterMismatch { expected, actual } => Self::CharacterMismatch { expected, actual },
+            E::JournalMode { expected, actual } => Self::JournalMode { expected, actual },
         }
     }
 }

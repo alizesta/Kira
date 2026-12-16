@@ -1,5 +1,54 @@
 //! Shared SQLite connection, integrity, and online-backup primitives.
-use crate::{CharacterId, CoreError};
+use kira_core::CharacterId;
+use std::fmt;
+
+/// Storage failures of the SQLite primitives (moved out of `kira_core::SqliteError`).
+#[derive(Debug)]
+pub enum SqliteError {
+    Sqlite(rusqlite::Error),
+    Io(std::io::Error),
+    Integrity(String),
+    SchemaVersion { found: i64, supported: i64 },
+    JournalMode { expected: String, actual: String },
+    CharacterMismatch { expected: String, actual: String },
+}
+
+
+impl fmt::Display for SqliteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sqlite(error) => write!(f, "SQLite error: {error}"),
+            Self::Io(error) => write!(f, "filesystem error: {error}"),
+            Self::Integrity(message) => write!(f, "SQLite integrity check failed: {message}"),
+            Self::SchemaVersion { found, supported } => write!(
+                f,
+                "database schema version {found} is newer than supported version {supported}"
+            ),
+            Self::JournalMode { expected, actual } => write!(
+                f,
+                "SQLite journal mode mismatch: expected {expected}, found {actual}"
+            ),
+            Self::CharacterMismatch { expected, actual } => write!(
+                f,
+                "database character mismatch: expected {expected}, found {actual}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SqliteError {}
+
+impl From<rusqlite::Error> for SqliteError {
+    fn from(value: rusqlite::Error) -> Self {
+        Self::Sqlite(value)
+    }
+}
+
+impl From<std::io::Error> for SqliteError {
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
+}
 use rusqlite::{backup::Backup, params, Connection, OpenFlags, OptionalExtension};
 use std::{fs::OpenOptions, path::Path, time::Duration};
 
@@ -7,7 +56,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Flush a completed database file using a handle with write access.
 /// Windows requires GENERIC_WRITE for FlushFileBuffers, which backs sync_all.
-fn sync_file(path: &Path) -> Result<(), CoreError> {
+fn sync_file(path: &Path) -> Result<(), SqliteError> {
     OpenOptions::new()
         .read(true)
         .write(true)
@@ -16,7 +65,7 @@ fn sync_file(path: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
-pub fn open_read_only(path: &Path) -> Result<Connection, CoreError> {
+pub fn open_read_only(path: &Path) -> Result<Connection, SqliteError> {
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -25,7 +74,7 @@ pub fn open_read_only(path: &Path) -> Result<Connection, CoreError> {
     Ok(connection)
 }
 
-pub fn open_read_write_create(path: &Path) -> Result<Connection, CoreError> {
+pub fn open_read_write_create(path: &Path) -> Result<Connection, SqliteError> {
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -36,15 +85,15 @@ pub fn open_read_write_create(path: &Path) -> Result<Connection, CoreError> {
     Ok(connection)
 }
 
-pub fn verify_integrity(connection: &Connection) -> Result<(), CoreError> {
+pub fn verify_integrity(connection: &Connection) -> Result<(), SqliteError> {
     let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     if result != "ok" {
-        return Err(CoreError::Integrity(result));
+        return Err(SqliteError::Integrity(result));
     }
     let mut statement = connection.prepare("PRAGMA foreign_key_check")?;
     let mut violations = statement.query([])?;
     if violations.next()?.is_some() {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "foreign-key integrity check failed".to_owned(),
         ));
     }
@@ -53,7 +102,7 @@ pub fn verify_integrity(connection: &Connection) -> Result<(), CoreError> {
 
 /// Create a consistent SQLite online backup, verify it, and flush it to disk.
 /// Domain-specific character/schema checks remain caller-owned.
-pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(), CoreError> {
+pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(), SqliteError> {
     let mut target = Connection::open(destination)?;
     target.busy_timeout(BUSY_TIMEOUT)?;
     {
@@ -63,7 +112,7 @@ pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(
     target.execute_batch("PRAGMA journal_mode=DELETE;")?;
     let journal_mode: String = target.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("delete") {
-        return Err(CoreError::Integrity(format!(
+        return Err(SqliteError::Integrity(format!(
             "backup journal mode must be delete, found {journal_mode}"
         )));
     }
@@ -77,14 +126,14 @@ pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(
 pub fn verify_character_scope(
     connection: &Connection,
     character_id: &CharacterId,
-) -> Result<(), CoreError> {
+) -> Result<(), SqliteError> {
     let required_tables: i64 = connection.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('meta','characters')",
         [],
         |row| row.get(0),
     )?;
     if required_tables != 2 {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "required identity tables are missing".to_owned(),
         ));
     }
@@ -96,9 +145,9 @@ pub fn verify_character_scope(
         )
         .optional()?;
     let actual = actual
-        .ok_or_else(|| CoreError::Integrity("database character identity is missing".to_owned()))?;
+        .ok_or_else(|| SqliteError::Integrity("database character identity is missing".to_owned()))?;
     if actual != character_id.as_str() {
-        return Err(CoreError::CharacterMismatch {
+        return Err(SqliteError::CharacterMismatch {
             expected: character_id.to_string(),
             actual,
         });
@@ -109,7 +158,7 @@ pub fn verify_character_scope(
         |row| row.get(0),
     )?;
     if !character_row {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "character identity row is missing".to_owned(),
         ));
     }
@@ -121,7 +170,7 @@ pub fn verify_character_scope(
 pub fn restore_online_backup(
     source: &Connection,
     destination: &mut Connection,
-) -> Result<(), CoreError> {
+) -> Result<(), SqliteError> {
     {
         let backup = Backup::new(source, destination)?;
         backup.run_to_completion(16, Duration::from_millis(10), None)?;
@@ -131,33 +180,33 @@ pub fn restore_online_backup(
 }
 
 /// Enable the shared WAL/foreign-key settings used by character databases.
-pub fn configure_wal(connection: &Connection) -> Result<(), CoreError> {
+pub fn configure_wal(connection: &Connection) -> Result<(), SqliteError> {
     connection.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;",
     )?;
     let journal_mode: String = connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
-        return Err(CoreError::JournalMode {
+        return Err(SqliteError::JournalMode {
             expected: "wal".to_owned(),
             actual: journal_mode,
         });
     }
     let foreign_keys: i64 = connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
     if foreign_keys != 1 {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "SQLite foreign-key enforcement is unavailable".to_owned(),
         ));
     }
     Ok(())
 }
 
-pub fn checkpoint_truncate(connection: &Connection) -> Result<(), CoreError> {
+pub fn checkpoint_truncate(connection: &Connection) -> Result<(), SqliteError> {
     connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(())
 }
 
 /// Preserve a damaged database and its WAL sidecars without deleting any bytes.
-pub fn preserve_corrupt_file(path: &Path) -> Result<(), CoreError> {
+pub fn preserve_corrupt_file(path: &Path) -> Result<(), SqliteError> {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -171,7 +220,7 @@ pub fn preserve_corrupt_file(path: &Path) -> Result<(), CoreError> {
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| CoreError::Integrity("database filename is invalid".to_owned()))?;
+        .ok_or_else(|| SqliteError::Integrity("database filename is invalid".to_owned()))?;
     let damaged = path.with_file_name(format!("{file_name}.corrupt.{stamp}"));
     fs::rename(path, damaged)?;
     for suffix in ["-wal", "-shm"] {
@@ -190,7 +239,7 @@ pub fn backup_candidates(
     directory: &Path,
     prefix: &str,
     suffix: &str,
-) -> Result<Vec<std::path::PathBuf>, CoreError> {
+) -> Result<Vec<std::path::PathBuf>, SqliteError> {
     let mut candidates = Vec::new();
     for entry in std::fs::read_dir(directory)? {
         let entry = entry?;
@@ -233,10 +282,10 @@ pub struct SchemaContract<'a> {
 pub fn verify_schema_contract(
     connection: &Connection,
     contract: &SchemaContract<'_>,
-) -> Result<i64, CoreError> {
+) -> Result<i64, SqliteError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > contract.supported_version {
-        return Err(CoreError::SchemaVersion {
+        return Err(SqliteError::SchemaVersion {
             found: version,
             supported: contract.supported_version,
         });
@@ -250,7 +299,7 @@ pub fn verify_schema_contract(
         .optional()?;
     let expected_metadata_version = version.to_string();
     if metadata_version.as_deref() != Some(expected_metadata_version.as_str()) {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "schema metadata does not match SQLite user_version".to_owned(),
         ));
     }
@@ -262,7 +311,7 @@ pub fn verify_schema_contract(
                 |row| row.get(0),
             )?;
             if !exists {
-                return Err(CoreError::Integrity(format!(
+                return Err(SqliteError::Integrity(format!(
                     "required schema table '{table}' is missing"
                 )));
             }
@@ -274,13 +323,13 @@ pub fn verify_schema_contract(
                 })
                 .optional()?
                 .ok_or_else(|| {
-                    CoreError::Integrity(format!("required metadata key '{key}' is missing"))
+                    SqliteError::Integrity(format!("required metadata key '{key}' is missing"))
                 })?;
             let value = raw.parse::<i64>().map_err(|_| {
-                CoreError::Integrity(format!("metadata key '{key}' is not an integer"))
+                SqliteError::Integrity(format!("metadata key '{key}' is not an integer"))
             })?;
             if value < 0 {
-                return Err(CoreError::Integrity(format!(
+                return Err(SqliteError::Integrity(format!(
                     "metadata key '{key}' is negative"
                 )));
             }
@@ -298,12 +347,12 @@ pub fn create_rotating_backup<F>(
     suffix: &str,
     retention: usize,
     validate: F,
-) -> Result<std::path::PathBuf, CoreError>
+) -> Result<std::path::PathBuf, SqliteError>
 where
-    F: Fn(&Connection) -> Result<(), CoreError>,
+    F: Fn(&Connection) -> Result<(), SqliteError>,
 {
     if retention == 0 {
-        return Err(CoreError::Integrity(
+        return Err(SqliteError::Integrity(
             "backup retention must be at least one".to_owned(),
         ));
     }
@@ -327,7 +376,7 @@ where
         })();
         match result {
             Ok(()) => verified.push(candidate),
-            Err(CoreError::Integrity(_)) | Err(CoreError::Sqlite(_)) => continue,
+            Err(SqliteError::Integrity(_)) | Err(SqliteError::Sqlite(_)) => continue,
             Err(error) => return Err(error),
         }
     }
@@ -347,9 +396,9 @@ pub fn restore_latest_backup<F>(
     prefix: &str,
     suffix: &str,
     validate: F,
-) -> Result<std::path::PathBuf, CoreError>
+) -> Result<std::path::PathBuf, SqliteError>
 where
-    F: Fn(&Connection) -> Result<(), CoreError>,
+    F: Fn(&Connection) -> Result<(), SqliteError>,
 {
     let parent = database_path
         .parent()
@@ -359,7 +408,7 @@ where
     let file_name = database_path
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| CoreError::Integrity("database filename is invalid".to_owned()))?;
+        .ok_or_else(|| SqliteError::Integrity("database filename is invalid".to_owned()))?;
 
     for backup in backup_candidates(directory, prefix, suffix)? {
         let validation = (|| {
@@ -398,7 +447,7 @@ where
                                 let _ = std::fs::rename(saved, original);
                             }
                             let _ = std::fs::remove_file(&temporary);
-                            return Err(CoreError::Io(error));
+                            return Err(SqliteError::Io(error));
                         }
                         preserved_sidecars.push((sidecar, preserved));
                     }
@@ -409,15 +458,15 @@ where
                         let _ = std::fs::rename(saved, original);
                     }
                     let _ = std::fs::remove_file(&temporary);
-                    return Err(CoreError::Io(error));
+                    return Err(SqliteError::Io(error));
                 }
                 return Ok(backup);
             }
-            Err(CoreError::Integrity(_)) | Err(CoreError::Sqlite(_)) => continue,
+            Err(SqliteError::Integrity(_)) | Err(SqliteError::Sqlite(_)) => continue,
             Err(error) => return Err(error),
         }
     }
-    Err(CoreError::Integrity(
+    Err(SqliteError::Integrity(
         "no verified backup is available".to_owned(),
     ))
 }

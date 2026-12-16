@@ -95,8 +95,6 @@ impl IntoEnvelope for CoreError {
             Self::InvalidCharacterId(_) => "invalid_character_id",
             Self::InvalidTimestamp(_) => "invalid_timestamp",
             Self::InvalidContract(_) => "invalid_contract",
-            #[cfg(feature = "sqlite")]
-            _ => "storage",
         }
     }
     fn safe_message(&self) -> &'static str {
@@ -104,15 +102,9 @@ impl IntoEnvelope for CoreError {
             Self::InvalidCharacterId(_) => "The character identifier is not valid.",
             Self::InvalidTimestamp(_) => "The timestamp is not valid.",
             Self::InvalidContract(_) => "The request does not satisfy the contract.",
-            #[cfg(feature = "sqlite")]
-            _ => "A storage operation failed.",
         }
     }
     fn retryable(&self) -> bool {
-        #[cfg(feature = "sqlite")]
-        if matches!(self, Self::Sqlite(_) | Self::Io(_)) {
-            return true;
-        }
         false
     }
 }
