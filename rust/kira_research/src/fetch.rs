@@ -5,7 +5,7 @@
 //! Nothing is written to disk or executed: a body is only collected in memory, bounded by size and
 //! by a total deadline that a slowly trickling server cannot extend.
 use crate::error::{sanitize_content_type, GuardError};
-use crate::resolver::{check_destination, check_peer, HostResolver, PeerEvidence};
+use crate::resolver::{check_destination_bounded, check_peer, HostResolver, PeerEvidence};
 use crate::url_policy::clean_url;
 use kira_core::kernel::{Deadline, MonotonicClock};
 use std::collections::HashSet;
@@ -292,7 +292,21 @@ impl SafeFetcher<'_> {
             if deadline.expired(self.clock) {
                 return Err(GuardError::DeadlineExceeded);
             }
-            let destination = check_destination(&current, self.resolver, self.proxy_enabled)?;
+            let destination = match check_destination_bounded(
+                &current,
+                self.resolver,
+                self.proxy_enabled,
+                deadline.remaining(self.clock),
+                cancel,
+            ) {
+                Err(GuardError::NameNotFound(_)) if cancel.load(Ordering::SeqCst) => {
+                    return Err(GuardError::Cancelled)
+                }
+                Err(GuardError::NameNotFound(_)) if deadline.expired(self.clock) => {
+                    return Err(GuardError::DeadlineExceeded)
+                }
+                other => other?,
+            };
             let remaining = deadline.remaining(self.clock);
             let request = HopRequest {
                 url: current.clone(),
