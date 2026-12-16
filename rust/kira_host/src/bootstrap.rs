@@ -217,6 +217,7 @@ impl Host {
             cfg.data_dir.join("settings.json"),
             HostSettingsAuthorizer::default(),
         )
+        .with_credential_vault(Arc::clone(&credential_vault))
         .with_events(settings_events);
         let settings_handle = setsvc.handle();
         // SEC-004: copy legacy DPAPI secrets into the vault and verify by read-back. The default
