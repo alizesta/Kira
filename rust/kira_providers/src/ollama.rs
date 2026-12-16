@@ -104,7 +104,7 @@ impl ModelProvider for OllamaProvider {
                 if let Some(name) = c["function"]["name"].as_str() {
                     let args = &c["function"]["arguments"];
                     calls.push(ToolCall {
-                        id: format!("call_{}", calls.len()),
+                        id: crate::common::synthetic_call_id(),
                         name: name.to_string(),
                         arguments: if args.is_null() {
                             json!({})

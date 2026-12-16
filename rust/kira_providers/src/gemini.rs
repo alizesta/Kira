@@ -164,7 +164,7 @@ impl ModelProvider for GeminiProvider {
                 if let Some(name) = part["functionCall"]["name"].as_str() {
                     let args = &part["functionCall"]["args"];
                     calls.push(ToolCall {
-                        id: format!("call_{}", calls.len()),
+                        id: crate::common::synthetic_call_id(),
                         name: name.to_string(),
                         arguments: if args.is_null() {
                             json!({})

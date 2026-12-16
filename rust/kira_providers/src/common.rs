@@ -8,6 +8,15 @@ use url::{Host, Url};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
+static SYNTHETIC_CALL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Process-unique id for providers that do not send tool-call ids (Gemini,
+/// Ollama). Ids must not repeat across rounds of one turn (BUG-052).
+pub fn synthetic_call_id() -> String {
+    let n = SYNTHETIC_CALL_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("call_{n}")
+}
+
 pub fn map_status(code: u16) -> ProviderError {
     match code {
         401 | 403 => ProviderError::new(crate::credential::KIND_REJECTED, "provider rejected the credentials", false),
@@ -313,7 +322,7 @@ impl ToolAcc {
         self.slots
             .into_iter()
             .filter(|s| !s.2.is_empty())
-            .map(|(i, id, name, args)| {
+            .map(|(_i, id, name, args)| {
                 let arguments = if args.trim().is_empty() {
                     serde_json::json!({})
                 } else {
@@ -326,7 +335,7 @@ impl ToolAcc {
                     })?
                 };
                 let id = if id.is_empty() {
-                    format!("call_{i}")
+                    synthetic_call_id()
                 } else {
                     id
                 };
@@ -354,5 +363,30 @@ mod status_detail_tests {
         let e = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#);
         assert_eq!(e.kind.as_str(), "credential_rejected");
         assert_eq!(map_status_with_detail(500, b"junk").kind.as_str(), "server_error");
+    }
+}
+
+#[cfg(test)]
+mod synthetic_id_tests {
+    use super::*;
+
+    fn round() -> Vec<ToolCall> {
+        let mut acc = ToolAcc::default();
+        acc.push(0, None, Some("read_file"), "{}");
+        acc.finish().unwrap()
+    }
+
+    #[test]
+    fn fallback_ids_do_not_repeat_across_rounds() {
+        let (a, b) = (round(), round());
+        assert_ne!(a[0].id, b[0].id);
+        assert_ne!(synthetic_call_id(), synthetic_call_id());
+    }
+
+    #[test]
+    fn provider_ids_are_preserved() {
+        let mut acc = ToolAcc::default();
+        acc.push(0, Some("abc"), Some("t"), "{}");
+        assert_eq!(acc.finish().unwrap()[0].id, "abc");
     }
 }
