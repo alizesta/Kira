@@ -3692,6 +3692,19 @@ mod secret_normalization_tests {
     }
 
     #[test]
+    fn secret_material_transfers_the_same_allocation_into_a_request_lease() {
+        let material = SecretMaterial::new(b"request-scoped-secret".to_vec());
+        let allocation = material.bytes.as_ptr();
+        let lease = material.into_lease().expect("bounded request lease");
+        assert_eq!(lease.as_bytes(), b"request-scoped-secret");
+        assert_eq!(
+            lease.as_bytes().as_ptr(),
+            allocation,
+            "moving into a request lease must not allocate or copy plaintext"
+        );
+    }
+
+    #[test]
     fn secret_material_debug_is_redacted_and_clear_zeroizes() {
         let mut material = SecretMaterial::new(b"canary-secret".to_vec());
         assert!(!format!("{material:?}").contains("canary"));
