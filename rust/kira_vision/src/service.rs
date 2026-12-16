@@ -206,3 +206,94 @@ impl VisionService {
         Ok(text.chars().take(MAX_OCR_CHARS).collect())
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_window() -> WindowInfo {
+        WindowInfo {
+            hwnd: 1,
+            pid: 2,
+            rect: Some((0, 0, 640, 480)),
+            exe: "game.exe".to_owned(),
+            title: "Game".to_owned(),
+            path: r"C:\Games\game.exe".to_owned(),
+        }
+    }
+
+    #[test]
+    fn live_admission_requires_separate_continuous_cloud_and_stream_consent() {
+        let session = "kira";
+        let mut service = VisionService::new(
+            WindowPolicy::new(&[]),
+            Duration::from_secs(5),
+            Budget {
+                per_minute: 12,
+                min_interval: Duration::ZERO,
+            },
+        );
+
+        assert_eq!(
+            service.set_mode(session, Mode::Eye),
+            Err("capture_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::ContinuousDesktop);
+        service.set_mode(session, Mode::Eye).expect("continuous consent permits Eye mode");
+
+        let frame = vec![0x42; 64];
+        let sample = [0x10, 0x20, 0x30, 0x40];
+        let window = test_window();
+
+        assert_eq!(
+            service.submit(session, Some(&window), frame.clone(), &sample, true, true, Duration::ZERO),
+            Admission::Dropped("cloud_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::CloudUpload);
+        assert_eq!(
+            service.submit(session, Some(&window), frame.clone(), &sample, true, true, Duration::ZERO),
+            Admission::Dropped("live_consent_missing".to_owned())
+        );
+
+        service.consent_mut().grant(session, Purpose::LiveStream);
+        assert!(matches!(
+            service.submit(session, Some(&window), frame, &sample, true, true, Duration::ZERO),
+            Admission::Accepted { route: Route::Live, .. }
+        ));
+    }
+
+    #[test]
+    fn revoking_live_vision_consent_cancels_queued_frames() {
+        let session = "kira";
+        let mut service = VisionService::new(
+            WindowPolicy::new(&[]),
+            Duration::from_secs(5),
+            Budget {
+                per_minute: 12,
+                min_interval: Duration::ZERO,
+            },
+        );
+        for purpose in [Purpose::ContinuousDesktop, Purpose::CloudUpload, Purpose::LiveStream] {
+            service.consent_mut().grant(session, purpose);
+        }
+        service.set_mode(session, Mode::Eye).expect("all required consent was granted");
+
+        let admission = service.submit(
+            session,
+            Some(&test_window()),
+            vec![0x42; 64],
+            &[0x10, 0x20, 0x30, 0x40],
+            true,
+            true,
+            Duration::ZERO,
+        );
+        assert!(matches!(admission, Admission::Accepted { route: Route::Live, .. }));
+
+        service.revoke(session);
+        assert_eq!(service.mode(session), Mode::Off);
+        assert!(service.take().is_none());
+    }
+}
