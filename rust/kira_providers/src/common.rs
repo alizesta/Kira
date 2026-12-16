@@ -60,6 +60,7 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
                     } else {
                         ![
                             "APIKEY",
+                            "API_KEY",
                             "TOKEN",
                             "SECRET",
                             "PASSWORD",
@@ -70,7 +71,7 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
                         ]
                         .iter()
                         .any(|marker| value.contains(marker))
-                            && !["AIZA", "GHP_", "GHO_", "XOXB_", "XOXP_"]
+                            && !["AIZA", "GHP_", "GHO_", "XOXB_", "XOXP_", "SK_"]
                                 .iter()
                                 .any(|prefix| value.starts_with(prefix))
                     })
