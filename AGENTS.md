@@ -2,6 +2,7 @@
 
 ## Active claims (small tasks with no tracker line; do not take these)
 - `[x]` UI dependency check: declare `@kira/tokens` in `ui/package.json` — Claude 3, 2026-12-16 (`npm ci` and dependency check pass locally).
+- [~] Bugsbunny BUG-053,054,057..059,077..092,094 — Claude 4, 2026-12-16
 
 ## GitHub Actions (owner rule)
 - Run Actions **only after all tracker tasks are finished**. Never use them to apply, commit or test a single task.
