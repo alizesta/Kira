@@ -1634,6 +1634,57 @@ mod tests {
         runtime.shutdown();
     }
 
+    #[test]
+    fn provider_removal_retires_the_os_credential_before_deleting_metadata() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let credential_vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(credential_vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        handle.register_provider("custom-provider").expect("register provider");
+        let written = handle
+            .set_secret("provider_api_key", b"provider-owned-secret", Some("custom-provider"))
+            .expect("store provider credential");
+        assert!(written.configured);
+        let target = kira_app::credentials::CredentialTarget::for_settings_field(
+            "providers.custom-provider.api_key",
+        ).expect("custom Provider target");
+        assert_eq!(
+            credential_vault.read(&target).expect("vault credential").as_bytes(),
+            b"provider-owned-secret"
+        );
+
+        assert!(handle.remove_provider("custom-provider").expect("remove provider"));
+        assert_eq!(
+            credential_vault.read(&target).unwrap_err(),
+            kira_app::credentials::CredentialVaultError::NotFound,
+            "provider deletion must not leave an orphan OS credential"
+        );
+        let persisted = state.lock().expect("state").clone().expect("settings state");
+        assert!(
+            persisted.settings.get("providers")
+                .and_then(Value::as_object)
+                .is_some_and(|providers| !providers.contains_key("custom-provider")),
+            "provider metadata is removed only after credential retirement succeeds"
+        );
+        assert!(
+            !handle.remove_provider("custom-provider").expect("idempotent removal"),
+            "repeated deletion should keep its existing false/no-op result"
+        );
+        runtime.shutdown();
+    }
+
     struct BlockingAuthorizer {
         entered: std::sync::mpsc::Sender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
