@@ -386,6 +386,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
 
     let mut options = OpenOptions::new();
     options
+        .read(true)
         .append(true)
         .create(true)
         .mode(0o600)
