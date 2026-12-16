@@ -946,8 +946,8 @@ mod video_frame_validation_tests {
         let mut jpeg = vec![0xff, 0xd8, 1, 2, 0xff, 0xd9];
         assert_eq!(video_mime_type(&jpeg), Some("image/jpeg"));
 
-        let mut png = b"\\x89PNG\\r\\n\\x1a\\n".to_vec();
-        png.extend_from_slice(b"IEND\\xaeB\\x60\\x82");
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        png.extend_from_slice(&[b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82]);
         assert_eq!(video_mime_type(&png), Some("image/png"));
 
         jpeg.pop();

@@ -123,6 +123,7 @@ pub struct Host {
     diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
     kode: Arc<crate::kode::KodeService>,
     voice_tasks: crate::model_install::VoiceTaskRegistry,
+    vision_live: crate::vision_live::VisionLiveController,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
 }
@@ -242,6 +243,10 @@ impl Host {
         let capture_service =
             CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
         let capture = capture_service.handle();
+        let vision_live = crate::vision_live::VisionLiveController::new(
+            capture.clone(),
+            voice.clone(),
+        );
         let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
         let brain_handle = brain_service.handle();
         // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
@@ -625,6 +630,12 @@ impl Host {
             Some(crash_evidence.clone()),
             voice_tasks.clone(),
         )?;
+        crate::vision_live::register_commands(
+            &mut dispatcher,
+            settings_handle.clone(),
+            vision_live.clone(),
+            cfg.data_dir.clone(),
+        )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone())?;
         crate::news::register(&mut dispatcher, news)?;
         crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
@@ -661,6 +672,7 @@ impl Host {
                 diagnostics_files,
                 kode,
                 voice_tasks,
+                vision_live,
                 research,
                 credential_vault,
             },
@@ -818,6 +830,8 @@ impl Host {
     }
 
     pub fn close(&self) {
+        // Stop consented screen sharing before its Voice transport and IPC bridge are closed.
+        let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR) before the bridge closes.
         self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
         self.dispatcher.close();

@@ -55,6 +55,7 @@ struct VisionLiveConfig {
     cadence: String,
     frames_per_minute: usize,
     min_interval: Duration,
+    eye_enabled: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 #[derive(Clone, Debug)]
@@ -86,7 +87,7 @@ impl VisionLiveController {
         }
     }
 
-    pub fn start(&self, config: VisionLiveConfig) -> Result<(), String> {
+    fn start(&self, config: VisionLiveConfig) -> Result<(), String> {
         if !self.inner.capture.available() {
             return Err("screen_capture_unavailable".into());
         }
@@ -231,6 +232,7 @@ fn run_live_worker(
         let voice_status = voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
         if voice_status.phase != VoicePhase::Ready
             || voice_status.active_route != Some(VoiceRoute::GeminiLive)
+            || !(config.eye_enabled)()
         {
             break;
         }
@@ -248,16 +250,16 @@ fn run_live_worker(
             Err(CaptureError::Unavailable) if stop.load(Ordering::Acquire) => break,
             Err(CaptureError::Unavailable) => return Err("screen_capture_unavailable".into()),
             Err(CaptureError::PrivacyDenied) => {
-                wait_or_stop(stop, cadence.min(Duration::from_millis(100)));
+                wait_or_stop(stop, cadence);
                 continue;
             }
             Err(CaptureError::Busy | CaptureError::Timeout | CaptureError::FrameBudget
                 | CaptureError::CaptureFailed | CaptureError::InvalidFrame) => {
-                wait_or_stop(stop, cadence.min(Duration::from_millis(100)));
+                wait_or_stop(stop, cadence);
                 continue;
             }
         };
-        if stop.load(Ordering::Acquire) {
+        if stop.load(Ordering::Acquire) || !(config.eye_enabled)() {
             break;
         }
         let window = frame.window.as_ref()
@@ -279,6 +281,15 @@ fn run_live_worker(
                 if !vision.route_for(&frame_id).is_some_and(|route| *route == Route::Live) {
                     vision.finish(&job.context.frame_id);
                     continue;
+                }
+                let latest_voice = voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+                if stop.load(Ordering::Acquire)
+                    || !(config.eye_enabled)()
+                    || latest_voice.phase != VoicePhase::Ready
+                    || latest_voice.active_route != Some(VoiceRoute::GeminiLive)
+                {
+                    vision.finish(&job.context.frame_id);
+                    break;
                 }
                 if !voice.send_live_video_frame(&job.payload)
                     .map_err(|_| "gemini_live_video_send_failed".to_owned())?
@@ -302,7 +313,7 @@ fn run_live_worker(
                 }
             }
         }
-        wait_or_stop(stop, cadence.min(Duration::from_millis(100)));
+        wait_or_stop(stop, cadence);
     }
     vision.revoke(&config.session_id);
     Ok(())
@@ -391,6 +402,11 @@ fn register<A: SettingsAuthorizer + 'static>(
         );
         let session_id = request.character_id.clone().unwrap_or_else(|| "kira".to_owned());
         let cadence = read_cadence(&start_dir);
+        let eye_settings = start_settings.clone();
+        let eye_enabled: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            eye_settings.get("desktop_vision_enabled", None)
+                .ok().and_then(|value| value.as_bool()).unwrap_or(false)
+        });
         let config = VisionLiveConfig {
             session_id,
             capture_profile: cadence.clone(),
@@ -400,6 +416,7 @@ fn register<A: SettingsAuthorizer + 'static>(
             cadence,
             frames_per_minute,
             min_interval: Duration::from_secs_f64(interval_seconds),
+            eye_enabled,
         };
         start_controller.start(config).map_err(|code| {
             let message = match code.as_str() {

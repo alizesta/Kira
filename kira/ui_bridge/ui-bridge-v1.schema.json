@@ -2077,6 +2077,34 @@
         "character_id"
       ],
       "additionalProperties": false
+    },
+    "vision.live_status": {
+      "description": "Read whether consented continuous Eye frames are currently being sent to the active Gemini Live session.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "vision.start_live": {
+      "description": "Start consented continuous Eye capture and send bounded foreground frames to the active Gemini Live session.",
+      "type": "object",
+      "properties": {
+        "user_confirmed": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "user_confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "vision.stop_live": {
+      "description": "Stop continuous Eye capture and clear any queued Gemini Live frame.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
