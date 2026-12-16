@@ -81,3 +81,7 @@ A KSE capability is not complete because a design or test file exists. Acceptanc
 6. Audit trail, rollback path and owner sign-off for privileged changes.
 
 The detailed procedures and acceptance matrix are in [KSE Operations Reference](KSE_OPERATIONS_REFERENCE.md).
+
+## 8. خلاصهٔ فارسی
+
+KSE قابلیت نگه‌داری و بهبود کنترل‌شده درون Runtime واحد کیراست، نه یک برنامه یا حلقهٔ مستقل و بدون محدودیت. مدل فقط پیشنهاد می‌دهد؛ Policy قطعی و لایهٔ مجوزدهی تصمیم می‌گیرند. هر ابزار باید قرارداد نسخه‌دار، محدودهٔ دسترسی، سقف منابع، Timeout، Cancellation و ثبت ممیزی داشته باشد. تغییر کد باید با Diff دقیق، اعتبارسنجی، تأیید لازم و مسیر Rollback انجام شود. نمونهٔ Recovery Supervisor در اسناد قدیمی به معنی اتصال آن به Launcher فعلی نیست. وضعیت پیاده‌سازی فقط از ترکر ریشه و کد فعلی تعیین می‌شود.

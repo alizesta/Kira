@@ -112,3 +112,7 @@ Adversarial drills require explicit evidence and disposition for each scenario. 
 ## 10. Current-status rule
 
 This reference consolidates former KSE acceptance, diagnostics and repair/release documents. Their embedded statuses were recorded at different dates and may conflict. Use the root PROJECT_TRACKER.md, current source and actual test output for present status. The historical release disposition was not accepted until the required owner and Windows evidence was recorded.
+
+## 11. خلاصهٔ فارسی
+
+عملیات KSE از پایش و تشخیص شروع می‌شود و از مسیر طرح تغییر، Diff، تأیید، اجرای محدود، ارزیابی و در صورت نیاز Rollback ادامه می‌یابد. یافته‌ها باید مدرک و میزان اطمینان داشته باشند. Repair فقط از Handlerهای مجاز و با پیش‌شرط، سقف منابع و Probe دقیق اجرا می‌شود. انتشار باید امضا، Journal پایدار، Backup معتبر، Health Check و Rollback داشته باشد. تست نوشته‌شده یا بررسی سورس به‌تنهایی پذیرش نیست؛ برای قابلیت‌های وابسته به ویندوز، مدرک واقعی Windows لازم است.
