@@ -1,103 +1,59 @@
-[فارسی](README.fa.md) — [Documentation index](docs/README.md)
+[فارسی](README.fa.md) · [Documentation index](docs/README.md)
 
 # Project Kira
 
-Kira is a Windows 11 desktop companion and AI assistant. The application combines a character-driven chat interface with local and cloud model routing, persistent conversations, voice interaction, file and image input, desktop awareness, and a task-oriented coding agent.
+Kira is a Windows 11 desktop companion built around a React/TypeScript interface, Tauri 2 and a Rust Host/Application Runtime. It provides character-aware chat, model routing, persistent domain state, voice, News/AIWU, bounded research, MCP tools and a workspace-scoped coding agent.
 
-The repository's primary documentation language is **English**. Persian translations are stored alongside their English source with the `_FA` suffix, or with `.fa.md` for the root README.
+## Install and launch
 
-## Installation and first launch
+1. Run install.bat and select the permanent data directory.
+2. The installer builds the Rust desktop application and Web UI. Optional local Piper voice assets are installed separately.
+3. Start with start_kira.bat (or the supported VBS launcher).
+4. Update with update_kira.bat. Updates require the new-main branch and preserve the selected data directory.
 
-1. Run **install.bat**. On the first installation, choose the data directory or use the suggested default.
-2. The installer prepares Kira's application dependencies and local speech components. OCR Python packages are optional. The installer offers a consent-based Tesseract installation and separate consent before downloading Persian/English language data; declining leaves the rest of Vision available. Ollama is a separate optional stage: Setup Manager reports installation, service, connection, version, model-catalog, selected-model, and inference states independently. It detects an existing engine or asks before installing it, then confirms the exact model's registry size, free disk space, and hardware fit before downloading.
-3. A downloaded model is not automatically selected. Setup Manager asks separately before changing Kira's local chat route. Rerun `install.bat` to repair the installation. Kira now runs on Tauri + Rust; Python is only used for optional local voice.
-4. Start the application with **start_kira.bat**.
-5. To configure a cloud model, open the Route settings, choose **Add API**, and enter the provider's API key. Kira validates the key and discovers models through the provider API. See the [API Manager guide](docs/CHARACTER_INTELLIGENCE_REFERENCE.md) for the current provider workflow.
+Do not move databases or credential files while Kira is running. An installer or update completing is not proof that owner-machine runtime acceptance passed.
 
-The updater is **update_kira.bat**. It updates code and dependencies and runs the configured focused checks.
+## Architecture
 
-## AI routing
+React/TypeScript → Tauri 2 → Rust Host → Rust Application Runtime → domain crates.
 
-Kira uses explicit routing boundaries rather than sending every request to whichever provider happens to be available.
+- The Host owns concrete OS, process, network and persistence adapters.
+- Application/domain crates own typed use cases, contracts and domain state.
+- The UI communicates through the versioned schema at kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript contracts.
+- Chat, Memory, Emotion, Settings, Research and provider routing keep separate state ownership.
 
-- Ordinary conversation and requests that explicitly require an uncensored local path use the configured local Qwen model.
-- Deep reasoning, demanding analysis, and complex coding tasks use the designated Google Gemini routes. They do not silently spill over to an unrelated provider when that route is unavailable.
-- Image understanding uses the configured Google vision route. The installed local GGUF chat model is text-only.
-- Provider priorities, route roles, model allowlists, and failover behavior are managed in Route settings.
+See [Architecture Reference](docs/ARCHITECTURE_REFERENCE.md) and [Rust workspace](rust/README.md).
 
-Available cloud integrations include Google Gemini, Groq, Mistral, OpenRouter, Cloudflare, and APInex where configured. A provider is not active merely because it is listed: the user must configure and enable it.
+## Models and routes
+
+Local and cloud routes are selected through explicit policy. Local-only is the safe default; cloud use requires the configured permission. A provider record is not automatically an executable route: a compatible driver must be registered. Credentials are stored through the protected Settings flow and are not part of ordinary settings export.
+
+See [Provider and Route Manager](docs/ROUTE_MANAGER_GUIDE.md), [Character and Intelligence](docs/CHARACTER_INTELLIGENCE_REFERENCE.md) and [Settings and Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md).
 
 ## Main capabilities
 
-### Chat, memory, and characters
+- **Chat and characters:** character-scoped conversations and separate Kira/Ren/Mika state.
+- **Memory and Emotion:** domain-owned persistence and typed character-aware state.
+- **Voice:** local speech components when installed; Gemini Live is a separate cloud-connected session.
+- **News and AIWU:** source-aware collection, editorial generation, provenance and character-specific presentation.
+- **Research:** bounded URL fetching, evidence extraction, ranking, provenance and resumable session state. Search-provider availability depends on the registered integration.
+- **MCP:** configured stdio or Streamable HTTP servers; tool calls pass through the shared Capability Broker and owner-approval path.
+- **Kira Code:** bounded project workspace, explicit approvals and supported validation commands.
 
-- Independent conversation history for the available character profiles.
-- Persistent chat storage and explicit history-management actions.
-- Evidence-oriented memory that can retain a fact together with its source context.
-- Character-specific presentation and behavior, while sharing the application's routing and safety boundaries.
+Vision capture is permission-gated and bounded. The current documented product path is one-shot capture attached to an explicit request; do not assume continuous screen recording or a background Eye stream. General Desktop Automation and File Agent guides from the retired Python path are no longer maintained as current product capabilities.
 
-### Web search and research
+See [Runtime Reference](docs/RUNTIME_REFERENCE.md), [Web Research](docs/WEB_RESEARCH.md), [MCP Server Integration](docs/MCP_AGENTS.md) and [KSE Operations](docs/KSE_OPERATIONS_REFERENCE.md).
 
-- Quick web search can be invoked from the chat composer.
-- Multi-source research can search and read independent pages, compare evidence, and produce a cited report with confidence and evidence limitations.
-- Research is separate from ordinary quick search and can be stopped or continued.
+## Language and character behavior
 
-See [Web Research](docs/WEB_RESEARCH.md).
+UI language, response language, speech-recognition language and TTS voice are independent. Changing the UI language does not automatically change the spoken voice or conversation language.
 
-### Files, images, and desktop tools
+See [Operations Guide](docs/OPERATIONS_GUIDE.md) and [Character and Intelligence Reference](docs/CHARACTER_INTELLIGENCE_REFERENCE.md).
 
-- Attach files through the attachment button, drag and drop, or supported clipboard image input.
-- Supported text and document formats can be read; image understanding requires a compatible vision route.
-- The Tool System can inspect permitted information about the Windows computer and perform supported actions. Sensitive file operations require explicit confirmation; it is not an unrestricted shell.
+## Development checks
 
-See [Tools and computer access](docs/RUNTIME_REFERENCE.md).
+The current UI scripts are defined in ui/package.json. From ui/ run npm test, npm run contracts:check, npm run typecheck and npm run build.
 
-### Voice
+Rust format/check/test/Clippy commands are documented in [rust/README.md](rust/README.md). Windows-only installer, Credential Manager, audio-device, capture, WebView and migration checks must run on the supported Windows environment. A test definition or source review is not a test pass.
 
-Kira supports a Gemini Live conversation path and local speech components. Local speech recognition uses the configured offline ASR engine with its supported fallback; local speech generation uses Piper. The local path does not send microphone audio to cloud speech services. Cloud Live interaction is a separate, explicitly configured mode.
-
-See [Local Voice](docs/RUNTIME_REFERENCE.md), [Voice Routing](docs/RUNTIME_REFERENCE.md), and [Gemini Live](docs/RUNTIME_REFERENCE.md).
-
-### Eye Mode
-
-Eye Mode is an explicit opt-in desktop perception feature. It samples the selected monitor, applies foreground-window and privacy checks, and maintains a bounded text context. It is not a high-frame-rate screen recorder. Raw frames are not retained as ordinary application history.
-
-See [Live Desktop Vision](docs/RUNTIME_REFERENCE.md).
-
-### Kira Code
-
-Kira Code is the task-oriented coding agent available from the normal Kira chat. It can inspect a selected project, plan a bounded task, edit a working copy, run supported checks, review the resulting changes, and package its output. The original project is kept separate from the working copy. Commands that can affect the host require the applicable confirmation; the runner is not a general-purpose security sandbox.
-
-## Interface language
-
-The first-run interface language is **English**. To use Persian, open the General/Preferences settings, choose **فارسی** in the Interface language field, and save the settings. The layout switches to right-to-left for Persian.
-
-This preference affects the application interface only. Speech-recognition language, spoken voice, model language, and the language of conversation content are separate settings or model behaviors. A previously saved Persian preference is preserved when the application is updated.
-
-See [Language Settings](docs/OPERATIONS_GUIDE.md) for the implementation and persistence contract.
-
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [User Guide](docs/OPERATIONS_GUIDE.md)
-- [Language Settings](docs/OPERATIONS_GUIDE.md)
-- [Architecture entry point](ARCHITECTURE.md)
-- [Architecture Master](docs/ARCHITECTURE_REFERENCE.md)
-- [Module Ownership](docs/ARCHITECTURE_REFERENCE.md)
-- [Architecture Roadmap](docs/ARCHITECTURE_REFERENCE.md)
-
-Feature-specific English sources and Persian translations are paired in the documentation index. The index also identifies legacy English-only engineering references whose Persian translations remain outstanding.
-
-## Tests
-
-Run the repository test suite from the project root:
-
-```text
-python -m unittest discover -s tests -t .
-```
-
-On Windows, **run_tests.bat** is also provided. Tests that require Windows-only APIs, installed speech models, hardware, or an interactive desktop must be validated in their corresponding environment.
-
-## Platform and scope
-
-The desktop application targets Windows 11. A passing source-level test does not by itself establish that audio devices, GPU inference, desktop capture, or the full interactive GUI work on every Windows machine. Those capabilities require runtime validation on the target system.
+The root [PROJECT_TRACKER.md](PROJECT_TRACKER.md) is the only active task-status source.
