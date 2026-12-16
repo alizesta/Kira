@@ -144,7 +144,7 @@ mod tests {
         assert!(is_secret_key("token_masked"));
         assert!(is_secret_key("credential_configured"));
         assert!(is_secret_key("api_key_set"));
-        assert!(is_secret_key("OPENAI\\u{200B}_API\\u{200B}_KEY"));
+        assert!(is_secret_key("OPENAI​_API​_KEY"));
         assert!(!is_secret_key("theme_configured"));
         assert!(looks_like_local_path("C:\\Users\\someone\\file.txt"));
         assert!(!looks_like_local_path("https://example.com/path"));
