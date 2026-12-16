@@ -960,7 +960,7 @@ where
                 Ok(Err(SecretState::NotConfigured))
             }
             Ok(Err(kira_app::credentials::SecretBufferError::TooLarge)) => {
-                Err(SettingsError::SecretTooLong)
+                Ok(Err(SecretState::Unreadable))
             }
             Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
                 Ok(Err(SecretState::Unreadable))
@@ -1646,8 +1646,13 @@ mod tests {
         assert_eq!(handle.secret_state("tavily_api_key"), Ok(SecretState::Readable));
         let read = handle
             .with_secret_for_provider("tavily_api_key", |bytes| bytes.to_vec())
-            .expect("lease");
+            .expect("legacy borrowed read");
         assert_eq!(read, Ok(b"canary-key".to_vec()));
+        let request_lease = handle
+            .read_secret_lease_for_provider("tavily_api_key")
+            .expect("request lease")
+            .expect("configured secret");
+        assert_eq!(request_lease.as_bytes(), b"canary-key");
         assert!(commits.load(Ordering::SeqCst) >= 1);
         // the persisted document never contains the plaintext
         let persisted = state.lock().expect("state").clone().expect("document").settings.to_string();
