@@ -17,6 +17,7 @@ import {
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
 import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
+import { parseStoredTimestamp } from "./timestamps.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -151,7 +152,7 @@ function normalizeMessage(item, index) {
 
 function formatTime(value, locale) {
   if (!value) return "";
-  const date = new Date(value);
+  const date = parseStoredTimestamp(value);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", {
     hour: "2-digit", minute: "2-digit"
