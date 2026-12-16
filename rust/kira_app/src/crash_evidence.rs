@@ -135,7 +135,8 @@ fn sanitize_thread_name(value: &str) -> String {
     ].iter().any(|marker| lower.contains(marker))
         || [
             "token", "secret", "password", "credential", "apikey", "privatekey",
-            "accesstoken", "refreshtoken", "githubpat",
+            "accesstoken", "refreshtoken", "githubpat", "authorization", "bearer",
+            "cookie", "signature", "jwt",
         ]
         .iter()
         .any(|marker| normalized.contains(marker));
@@ -1019,6 +1020,8 @@ mod tests {
         assert_eq!(sanitize_thread_name("thread-secret-token"), "worker");
         assert_eq!(sanitize_thread_name("worker-api​_key-value"), "worker");
         assert_eq!(sanitize_thread_name("worker-se​cret-value"), "worker");
+        assert_eq!(sanitize_thread_name("worker-auth​orization-value"), "worker");
+        assert_eq!(sanitize_thread_name("worker-bearer-value"), "worker");
         assert_eq!(sanitize_thread_name("KiraCrashEvidence"), "KiraCrashEvidence");
         assert_eq!(sanitize_thread_name(&"x".repeat(100)).len(), 64);
         assert_eq!(sanitize_thread_name(&format!("token{}", "x".repeat(100_000))), "worker");
