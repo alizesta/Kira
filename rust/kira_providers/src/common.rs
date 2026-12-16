@@ -36,9 +36,45 @@ pub fn map_status(code: u16) -> ProviderError {
 /// (upper-case identifiers); free-text messages and bodies are dropped because they can echo keys.
 pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
     let mut e = map_status(code);
+    const SAFE_API_KEY_REASONS: &[&str] = &[
+        "API_KEY_INVALID",
+        "API_KEY_SERVICE_BLOCKED",
+        "API_KEY_HTTP_REFERRER_BLOCKED",
+        "API_KEY_IP_ADDRESS_BLOCKED",
+        "API_KEY_ANDROID_APP_BLOCKED",
+        "API_KEY_IOS_APP_BLOCKED",
+        "API_KEY_EXPIRED",
+        "API_KEY_DISABLED",
+        "API_KEY_NOT_FOUND",
+    ];
     let token = |v: &serde_json::Value| {
         v.as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'))
+            .filter(|value| {
+                !value.is_empty()
+                    && value.len() <= 64
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+                    && (if value.starts_with("API_KEY") {
+                        SAFE_API_KEY_REASONS.contains(value)
+                    } else {
+                        ![
+                            "APIKEY",
+                            "TOKEN",
+                            "SECRET",
+                            "PASSWORD",
+                            "CREDENTIAL",
+                            "AUTHORIZATION",
+                            "PRIVATE_KEY",
+                            "CANARY",
+                        ]
+                        .iter()
+                        .any(|marker| value.contains(marker))
+                            && !["AIZA", "GHP_", "GHO_", "XOXB_", "XOXP_"]
+                                .iter()
+                                .any(|prefix| value.starts_with(prefix))
+                    })
+            })
             .map(str::to_owned)
     };
     let parsed: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
@@ -362,6 +398,14 @@ mod status_detail_tests {
         assert!(!e.message.contains("SECRET"));
         let e = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#);
         assert_eq!(e.kind.as_str(), "credential_rejected");
+        let hostile = map_status_with_detail(
+            400,
+            br#"{"error":{"status":"CANARY_SECRET_TOKEN","details":[{"reason":"OPENAI_API_KEY_CANARY_VALUE"}]}}"#,
+        );
+        assert!(!hostile.message.contains("CANARY"));
+        assert!(!hostile.message.contains("OPENAI_API_KEY"));
+        assert!(!hostile.message.contains("SECRET"));
+        assert!(hostile.message.contains("HTTP 400"));
         assert_eq!(map_status_with_detail(500, b"junk").kind.as_str(), "server_error");
     }
 }
