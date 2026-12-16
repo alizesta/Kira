@@ -177,6 +177,12 @@ impl VisionService {
         self.orchestrator.take()
     }
 
+    /// Route chosen at admission time; consumers use it to dispatch the frame
+    /// to Live transport or the analysis worker without re-running policy.
+    pub fn route_for(&self, frame_id: &str) -> Option<&Route> {
+        self.orchestrator.route_for(frame_id)
+    }
+
     pub fn finish(&mut self, frame_id: &str) {
         self.orchestrator.finish(frame_id);
     }
