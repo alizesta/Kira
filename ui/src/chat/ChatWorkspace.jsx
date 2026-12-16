@@ -19,6 +19,7 @@ import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
+import { createMessageLoadGuard } from "./message-load-guard.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -508,6 +509,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const activityWasActiveRef = useRef(false);
   const activeSessionRef = useRef("");
   const activeConversationRef = useRef("");
+  const messageLoadGuardRef = useRef(createMessageLoadGuard());
   const requestIdRef = useRef("");
   const nextLocalIdRef = useRef(null);
   if (nextLocalIdRef.current === null) nextLocalIdRef.current = createLocalIdGenerator();
@@ -549,6 +551,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [callShell, fa]);
 
   const loadMessages = useCallback(async (characterId, conversationId) => {
+    const token = messageLoadGuardRef.current.beginLoad(characterId || "", conversationId || "");
     if (!characterId || !conversationId) {
       setMessages([]);
       setHasMoreMessages(false);
@@ -558,6 +561,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     const result = await call("chat.get_messages", {
       character_id: characterId, conversation_id: conversationId, limit: CHAT_MESSAGE_PAGE_SIZE
     }, characterId);
+    if (!messageLoadGuardRef.current.isCurrent(token)) return;
     const loaded = listOf(result).map(normalizeMessage);
     setMessages(loaded);
     setHasMoreMessages(loaded.length === CHAT_MESSAGE_PAGE_SIZE);
@@ -572,6 +576,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       return;
     }
     setLoadingOlderMessages(true);
+    const token = messageLoadGuardRef.current.beginOlder();
     try {
       const result = await call("chat.get_messages", {
         character_id: activeCharacterRef.current,
@@ -579,13 +584,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         limit: CHAT_MESSAGE_PAGE_SIZE,
         before_id: beforeId
       }, activeCharacterRef.current);
+      if (!messageLoadGuardRef.current.isCurrent(token)) return;
       const older = listOf(result).map(normalizeMessage);
       setMessages(current => [...older, ...current]);
       setHasMoreMessages(older.length === CHAT_MESSAGE_PAGE_SIZE);
     } catch (cause) {
+      if (!messageLoadGuardRef.current.isCurrent(token)) return;
       setError(cause instanceof Error ? cause.message : (fa ? "بارگذاری پیام‌های قدیمی‌تر ناموفق بود." : "Could not load older messages."));
     } finally {
-      setLoadingOlderMessages(false);
+      if (messageLoadGuardRef.current.isCurrent(token)) setLoadingOlderMessages(false);
     }
   }, [call, hasMoreMessages, loadingOlderMessages, messages]);
 
