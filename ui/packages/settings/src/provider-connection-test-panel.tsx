@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { GlassButton, GlassPanel } from "@kira/glass";
 import type { SettingsDomainClient } from "./domain-client";
-import { connectionTestMessage, connectionTestSucceeded } from "./connection-test.js";
+import {
+  connectionTestMessage,
+  connectionTestSucceeded,
+  credentialAvailabilityMessage,
+  needsCredentialReentry,
+  providerValidationMessage
+} from "./connection-test.js";
 
 type Dict = Record<string, unknown>;
 
@@ -22,7 +28,13 @@ function errorMessage(error: unknown, fa: boolean): string {
 /** Lets the owner check a saved provider key on demand. The Core reads the key and returns a status only. */
 export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [providers, setProviders] = useState<TestableProvider[]>([]);
-  const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [results, setResults] = useState<Record<string, {
+    ok: boolean;
+    credential: string;
+    validation: string;
+    needsReentry: boolean;
+    message: string;
+  }>>({});
   const [testing, setTesting] = useState("");
   const [loadError, setLoadError] = useState("");
 
@@ -47,13 +59,32 @@ export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDo
   const test = async (provider: TestableProvider) => {
     setTesting(provider.providerId);
     try {
-      const reply = await client.call("providers.test_connection", { provider_id: provider.providerId });
+      const reply = asRecord(await client.call("providers.test_connection", { provider_id: provider.providerId }));
+      const availability = text(reply.availability, "unknown");
+      const validation = text(reply.validation, "unknown");
+      const httpStatus = Number.isInteger(reply.http_status) ? reply.http_status as number : undefined;
+      const hasStructuredState = typeof reply.availability === "string" && typeof reply.validation === "string";
       setResults(current => ({
         ...current,
-        [provider.providerId]: { ok: connectionTestSucceeded(reply), message: connectionTestMessage(reply, provider.label, fa) }
+        [provider.providerId]: {
+          ok: connectionTestSucceeded(reply),
+          credential: credentialAvailabilityMessage(availability, provider.label, fa),
+          validation: providerValidationMessage(validation, provider.label, httpStatus, fa),
+          needsReentry: needsCredentialReentry(availability),
+          message: hasStructuredState ? "" : connectionTestMessage(reply, provider.label, fa)
+        }
       }));
     } catch (error) {
-      setResults(current => ({ ...current, [provider.providerId]: { ok: false, message: errorMessage(error, fa) } }));
+      setResults(current => ({
+        ...current,
+        [provider.providerId]: {
+          ok: false,
+          credential: credentialAvailabilityMessage("unknown", provider.label, fa),
+          validation: errorMessage(error, fa),
+          needsReentry: false,
+          message: ""
+        }
+      }));
     } finally {
       setTesting("");
     }
@@ -75,7 +106,14 @@ export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDo
       <GlassButton disabled={testing !== ""} onClick={() => void test(provider)}>
         {testing === provider.providerId ? (fa ? "در حال تست..." : "Testing...") : (fa ? "تست اتصال" : "Test connection")}
       </GlassButton>
-      {results[provider.providerId] && <span role="status" data-ok={results[provider.providerId].ok}>{results[provider.providerId].message}</span>}
+      {results[provider.providerId] && <div role="status" data-ok={results[provider.providerId].ok}>
+        <p><strong>{fa ? "وضعیت مخزن امن:" : "Local credential store:"}</strong> {results[provider.providerId].credential}</p>
+        <p><strong>{fa ? "اعتبارسنجی Provider:" : "Provider validation:"}</strong> {results[provider.providerId].validation}</p>
+        {results[provider.providerId].needsReentry && <p className="kira-domain-status" role="alert">
+          {fa ? "نیاز به ورود دوباره کلید API؛ از فرم Provider استفاده کن." : "API key needs re-entry; use the Provider editor below."}
+        </p>}
+        {results[provider.providerId].message && <p>{results[provider.providerId].message}</p>}
+      </div>}
     </div>)}
   </GlassPanel>;
 }
