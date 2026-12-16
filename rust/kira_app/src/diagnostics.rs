@@ -74,6 +74,7 @@ fn valid_identifier(value: &str) -> bool {
 fn valid_reason(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
+        && !contains_secret_canary_marker(value)
         && value.as_bytes()[0].is_ascii_uppercase()
         && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
 }
@@ -1241,6 +1242,10 @@ mod tests {
 
         assert!(matches!(
             ProbeResult::new(HealthStatus::Healthy, "lowercase", 1000, None),
+            Err(DiagnosticsError::InvalidProbeResult)
+        ));
+        assert!(matches!(
+            ProbeResult::new(HealthStatus::Healthy, "API_KEY_CANARY", 1000, None),
             Err(DiagnosticsError::InvalidProbeResult)
         ));
         assert!(matches!(
