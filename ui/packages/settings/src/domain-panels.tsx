@@ -119,12 +119,6 @@ function CharacterProfilesPanel({
     return () => { active = false; };
   }, [load, fa]);
 
-  useLayoutEffect(() => () => {
-    providerSecretsContainer.current
-      ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
-      .forEach(input => { input.value = ""; });
-  }, []);
-
   useEffect(() => {
     if (!current) return;
     setDraft({
@@ -407,6 +401,12 @@ function ConnectionsPanel({
     void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
     return () => { active = false; };
   }, [load, fa]);
+
+  useLayoutEffect(() => () => {
+    providerSecretsContainer.current
+      ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
+      .forEach((input: HTMLInputElement) => { input.value = ""; });
+  }, []);
 
   const update = async (routeId: string, changes: Record<string, unknown>) => {
     setBusy(true);
