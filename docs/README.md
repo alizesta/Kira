@@ -19,9 +19,9 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 
 ## Other maintained references
 
-- [Desktop Interaction](DESKTOP.md) · [File Agent](FILE_AGENT.md) · [MCP Agents](MCP_AGENTS.md)
-- [Route Manager](ROUTE_MANAGER_GUIDE.md) · [Web Research](WEB_RESEARCH.md)
-- [Shared Skills](SHARED_SKILLS.md) · [Version Metadata](VERSION_METADATA.md) · [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
+- [MCP Server Integration](MCP_AGENTS.md)
+- [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md) · [Web Research](WEB_RESEARCH.md)
+- [Shared Skills](SHARED_SKILLS.md) · [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md)
 
 ## Historical and evidence rules
 

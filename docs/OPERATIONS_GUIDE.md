@@ -44,7 +44,7 @@ Use the attachment control or supported drag/drop/paste path. Respect file type 
 - Desktop actions and file operations are capability-based. Sensitive actions require confirmation.
 - Kira Code operates within an approved workspace and bounded execution policy. Review the diff and test results; it is not an unrestricted administrator shell.
 
-See [Runtime Reference](RUNTIME_REFERENCE.md), [Desktop Interaction](DESKTOP.md), [File Agent](FILE_AGENT.md), [MCP Agents](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md).
+See [Runtime Reference](RUNTIME_REFERENCE.md), [MCP Server Integration](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md).
 
 ## 7. Troubleshooting
 

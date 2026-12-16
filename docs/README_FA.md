@@ -19,9 +19,9 @@
 
 ## سایر مراجع نگه‌داری‌شده
 
-- [تعامل دسکتاپ](DESKTOP_FA.md) · [File Agent](FILE_AGENT_FA.md) · [MCP Agents](MCP_AGENTS_FA.md)
-- [Route Manager](ROUTE_MANAGER_GUIDE_FA.md) · [تحقیق وب](WEB_RESEARCH_FA.md)
-- [Shared Skills](SHARED_SKILLS.md) · [فرادادهٔ نسخه](VERSION_METADATA_FA.md) · [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
+- [یکپارچه‌سازی MCP](MCP_AGENTS.md)
+- [Provider و Route Manager](ROUTE_MANAGER_GUIDE.md) · [تحقیق وب](WEB_RESEARCH.md)
+- [Shared Skills](SHARED_SKILLS.md) · [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
 
 ## قواعد شواهد و تاریخچه
 

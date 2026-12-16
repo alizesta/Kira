@@ -78,7 +78,7 @@ Tools are registered capabilities, not free-form model instructions.
 - Host owns process, window, audio, Bluetooth and filesystem adapters. Use argument arrays, allowlisted child environments, bounded output and cancellation; never build a shell command from model text.
 - A successful request submission is not proof that the OS action occurred. Verify the resulting process/window/device state before reporting success.
 
-See [Desktop Interaction](DESKTOP.md), [File Agent](FILE_AGENT.md), [MCP Agents](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md) for capability-specific procedures.
+See [MCP Server Integration](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md) for capability-specific procedures.
 
 ## 8. Verification
 
