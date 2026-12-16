@@ -18,6 +18,8 @@ use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BA
 use kira_kode::workspace::Workspace;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -319,6 +321,7 @@ impl ToolPort for CompositeToolPort {
 
 
 const DIAGNOSTICS_BACKEND: &str = "runtime_diagnostics";
+const MAX_STARTUP_ERROR_BYTES: u64 = 16 * 1024;
 const DIAGNOSTIC_INTENT: &[&str] = &[
     "log", "logs", "diagnostic", "diagnostics", "crash", "panic", "worker",
     "worker exit", "error", "errors", "health", "debug", "freeze", "hang",
@@ -340,6 +343,7 @@ enum ObservationSource {
     Telemetry,
     CrashEvidence,
     Health,
+    StartupError,
 }
 
 impl ObservationSource {
@@ -350,6 +354,7 @@ impl ObservationSource {
             Self::Telemetry => ("self_observation_telemetry_logs", "kira_telemetry_logs", json!({"limit": 50})),
             Self::CrashEvidence => ("self_observation_crash_evidence", "kira_crash_evidence", json!({"limit": 30})),
             Self::Health => ("self_observation_health", "kira_diagnostics_health", json!({})),
+            Self::StartupError => ("self_observation_startup_error", "kira_startup_error", json!({})),
         };
         ToolCall { id: id.to_owned(), name: name.to_owned(), arguments }
     }
@@ -361,6 +366,7 @@ impl ObservationSource {
             Self::Telemetry => "kira.telemetry.logs",
             Self::CrashEvidence => "kira.crash.evidence",
             Self::Health => "kira.diagnostics.health",
+            Self::StartupError => "kira.startup.error",
         }
     }
 
@@ -371,6 +377,7 @@ impl ObservationSource {
             Self::Telemetry => "telemetry",
             Self::CrashEvidence => "crash_evidence",
             Self::Health => "health",
+            Self::StartupError => "startup_error",
         }
     }
 
@@ -381,6 +388,7 @@ impl ObservationSource {
             Self::Telemetry => vec!["bounded Kira telemetry JSONL source", "not operating-system event logs"],
             Self::CrashEvidence => vec!["metadata-only Kira crash and worker-exit evidence", "not full crash dumps"],
             Self::Health => vec!["registered live Rust health probes and metrics", "unknown probes remain unknown"],
+            Self::StartupError => vec!["Tauri startup-error.log under the configured local diagnostics owner directory", "last 16 KiB only; no arbitrary file access"],
         }
     }
 }
@@ -533,12 +541,17 @@ impl ObservationPlan {
             "health", "health status", "status", "latency", "slow", "delay", "hang", "freeze",
             "سلامت", "وضعیت", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ",
         ]);
+        let startup_error_question = contains(&["startup-error.log", "startup error log"])
+            || (self_reference && contains(&[
+                "startup error", "startup failure", "startup log",
+                "خطای راه اندازی", "خطای راه‌اندازی", "خطای استارتاپ", "خطای شروع",
+            ]));
 
         let mut sources = Vec::new();
         if capability_question {
             sources.push(ObservationSource::CapabilityInventory);
         }
-        if log_question {
+        if log_question && !startup_error_question {
             if explicit_console {
                 sources.push(ObservationSource::ConsoleLogs);
             }
@@ -548,7 +561,11 @@ impl ObservationPlan {
             if !explicit_console && !explicit_telemetry {
                 sources.push(ObservationSource::ConsoleLogs);
                 sources.push(ObservationSource::Telemetry);
+                sources.push(ObservationSource::StartupError);
             }
+        }
+        if startup_error_question {
+            sources.push(ObservationSource::StartupError);
         }
         if crash_question {
             sources.push(ObservationSource::CrashEvidence);
@@ -570,6 +587,7 @@ fn observation_time_unix_ms() -> u64 {
 struct DiagnosticsReaders {
     crash: Option<Arc<JsonlCrashEvidenceFileSink>>,
     telemetry: Option<Arc<JsonlTelemetryFileSink>>,
+    startup_error: Option<Arc<Mutex<File>>>,
 }
 
 /// Shared, read-only handles for the two bounded diagnostic files opened by the Tauri host.
@@ -584,12 +602,38 @@ impl DiagnosticsFileAccess {
         &self,
         crash: Arc<JsonlCrashEvidenceFileSink>,
         telemetry: Arc<JsonlTelemetryFileSink>,
+        startup_error: Option<File>,
     ) -> Result<(), String> {
         let mut readers = self.readers.write()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?;
         readers.crash = Some(crash);
         readers.telemetry = Some(telemetry);
+        readers.startup_error = startup_error.map(|file| Arc::new(Mutex::new(file)));
         Ok(())
+    }
+
+    fn startup_error_recent(&self) -> Result<Option<(String, bool)>, String> {
+        let reader = self.readers.read()
+            .map_err(|_| "diagnostics file access is unavailable".to_owned())?
+            .startup_error
+            .clone();
+        let Some(reader) = reader else {
+            return Ok(None);
+        };
+        let mut file = reader.lock()
+            .map_err(|_| "startup diagnostics file is busy".to_owned())?;
+        let length = file.metadata()
+            .map_err(|_| "startup diagnostics file is unavailable".to_owned())?
+            .len();
+        let start = length.saturating_sub(MAX_STARTUP_ERROR_BYTES);
+        file.seek(SeekFrom::Start(start))
+            .map_err(|_| "startup diagnostics file is unavailable".to_owned())?;
+        let mut bytes = Vec::with_capacity(length.saturating_sub(start) as usize);
+        (&mut *file).take(MAX_STARTUP_ERROR_BYTES).read_to_end(&mut bytes)
+            .map_err(|_| "startup diagnostics file could not be read".to_owned())?;
+        file.seek(SeekFrom::End(0))
+            .map_err(|_| "startup diagnostics file could not be repositioned".to_owned())?;
+        Ok(Some((String::from_utf8_lossy(&bytes).into_owned(), start > 0)))
     }
 
     fn crash_recent(&self, limit: usize) -> Result<Option<Vec<CrashEvidence>>, String> {
@@ -608,10 +652,14 @@ impl DiagnosticsFileAccess {
         reader.map(|sink| sink.recent(limit)).transpose()
     }
 
-    fn availability(&self) -> Result<(bool, bool), String> {
+    fn availability(&self) -> Result<(bool, bool, bool), String> {
         let readers = self.readers.read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?;
-        Ok((readers.crash.is_some(), readers.telemetry.is_some()))
+        Ok((
+            readers.crash.is_some(),
+            readers.telemetry.is_some(),
+            readers.startup_error.is_some(),
+        ))
     }
 }
 
@@ -704,7 +752,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
         ensure_not_cancelled(cancel)?;
         let payload = match capability {
             "kira.runtime.capabilities" => {
-                let (crash_available, telemetry_available) = self.files.availability()
+                let (crash_available, telemetry_available, startup_error_available) = self.files.availability()
                     .map_err(AdapterError::Failed)?;
                 json!({
                     "scope": "This running Kira desktop process and its own app-data diagnostics only.",
@@ -712,7 +760,8 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                         {"tool": "kira_console_logs", "source": "bounded in-memory command-failure console", "available": true},
                         {"tool": "kira_diagnostics_health", "source": "live Rust health probes and metrics", "available": true},
                         {"tool": "kira_telemetry_logs", "source": "diagnostics/telemetry.jsonl", "available": telemetry_available},
-                        {"tool": "kira_crash_evidence", "source": "diagnostics/crash-evidence.jsonl", "available": crash_available}
+                        {"tool": "kira_crash_evidence", "source": "diagnostics/crash-evidence.jsonl", "available": crash_available},
+                        {"tool": "kira_startup_error", "source": "diagnostics/startup-error.log", "available": startup_error_available}
                     ],
                     "not_available": [
                         "Windows Event Viewer and operating-system event logs",
@@ -760,6 +809,17 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                     "entries": entries.unwrap_or_default()
                 })
             }
+            "kira.startup.error" => {
+                let entry = self.files.startup_error_recent()
+                    .map_err(AdapterError::Failed)?;
+                ensure_not_cancelled(cancel)?;
+                json!({
+                    "source": "diagnostics/startup-error.log",
+                    "available": entry.is_some(),
+                    "content": entry.as_ref().map(|(content, _)| content),
+                    "truncated": entry.as_ref().is_some_and(|(_, truncated)| *truncated)
+                })
+            }
             _ => return Err(AdapterError::Unavailable),
         };
         ensure_not_cancelled(cancel)?;
@@ -789,6 +849,7 @@ impl ToolFactory for RuntimeDiagnosticsTools {
                 "kira.diagnostics.health" => "Run/read Kira's live component health probes and diagnostic metrics. Read-only.",
                 "kira.telemetry.logs" => "Read a bounded tail of Kira's sanitized local telemetry JSONL file. Read-only.",
                 "kira.crash.evidence" => "Read a bounded tail of Kira's metadata-only crash and worker-exit evidence JSONL file. Read-only.",
+                "kira.startup.error" => "Read at most 16 KiB from Tauri's fixed, owner-protected startup-error.log. Read-only.",
                 _ => "Read-only Kira runtime diagnostic capability.",
             };
             let mut spec = spec_for(capability);
@@ -1013,6 +1074,46 @@ mod runtime_diagnostics_tool_tests {
             .expect("cached result remains an evidence envelope");
         assert!(!cached.is_error);
         assert_eq!(cached_envelope["source"], "console_logs");
+
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn preflight_reads_only_the_fixed_bounded_startup_error_source() {
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+
+        let mut file = tempfile::tempfile().expect("startup diagnostics file");
+        use std::io::Write;
+        file.write_all(b"startup failure at 2026-12-15T08:57:51Z\\nerror: host failed\\n")
+            .expect("write startup fixture");
+        file.seek(SeekFrom::Start(0)).expect("rewind startup fixture");
+
+        let files = Arc::new(DiagnosticsFileAccess::default());
+        files.readers.write().expect("diagnostics readers lock").startup_error =
+            Some(Arc::new(Mutex::new(file)));
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            diagnostics,
+            files,
+        );
+
+        let context = tool_context("Read Kira startup-error.log");
+        let observations = factory.preflight_observation(&context)
+            .expect("startup log request must produce an observation");
+        let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
+        let sources = batch["observations"].as_array().expect("observation array");
+
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["source"], "startup_error");
+        assert_eq!(sources[0]["status"], "available");
+        assert!(sources[0]["payload"]["content"].as_str()
+            .is_some_and(|text| text.contains("host failed")));
 
         runtime.shutdown();
     }
