@@ -848,6 +848,7 @@ impl SettingsChangeSink for PendingSettingsEvents {
 pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = DpapiSecretStore> {
     make_repository: Box<dyn Fn() -> R + Send>,
     secret_store: S,
+    credential_vault: Option<Arc<dyn kira_app::credentials::CredentialVault>>,
     authorizer: Arc<Mutex<A>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
     pending_events: Arc<PendingSettingsEvents>,
@@ -860,6 +861,7 @@ pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = DpapiSecretStor
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
     secret_store: S,
+    credential_vault: Option<Arc<dyn kira_app::credentials::CredentialVault>>,
     events: Option<Arc<dyn SettingsChangeSink>>,
     pending_events: Arc<PendingSettingsEvents>,
     writer_order: Arc<Mutex<()>>,
@@ -871,6 +873,7 @@ impl<A, R, S: Clone> Clone for SettingsHandle<A, R, S> {
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
             secret_store: self.secret_store.clone(),
+            credential_vault: self.credential_vault.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),
@@ -934,9 +937,11 @@ where
             let mut guard = self.shared.lock().map_err(|_| SettingsError::LockPoisoned)?;
             record_settings_latency("writer_lock_wait", lock_wait_started.elapsed(), "success", "writer");
             let service = guard.as_mut().ok_or(SettingsError::NotReady)?;
+            let previous_generation = service.generation();
             let operation_started = Instant::now();
             let result = operation(service);
-            if result.is_ok() {
+            let committed_during_error = service.generation() != previous_generation;
+            if result.is_ok() || committed_during_error {
                 let next = Arc::new(service.read_snapshot());
                 let mut published = self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner());
                 *published = Some(next);
@@ -947,12 +952,13 @@ where
                 if result.is_ok() { "success" } else { "error" },
                 "writer",
             );
-            // The internal service only writes to this buffer. External event consumers are
-            // invoked after the Settings mutex has been released and the new snapshot is visible.
+            // A multi-step vault delete may durably publish a retirement tombstone and then
+            // return a vault error. Publish that committed snapshot/event even on the error.
+            // External event consumers still run after the Settings mutex is released.
             (result, self.pending_events.take())
         };
 
-        if result.is_ok() {
+        if result.is_ok() || !changes.is_empty() {
             if let Some(events) = &self.events {
                 for change in changes {
                     events.publish(change);
@@ -999,6 +1005,47 @@ where
         }
     }
 
+    fn read_credential_lease_from_snapshot(
+        &self,
+        snapshot: &SettingsReadSnapshot,
+        key: &str,
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        if snapshot.credential_is_retiring(key)? {
+            return Ok(Err(SecretState::NotConfigured));
+        }
+
+        let protected = snapshot.protected_secret(key)?;
+        if let Some(vault) = self.credential_vault.as_ref() {
+            let target = kira_app::credentials::CredentialTarget::for_settings_field(key)
+                .map_err(|_| SettingsError::InvalidProvider)?;
+            match vault.read(&target) {
+                Ok(lease) => return Ok(Ok(lease)),
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => {
+                    // Compatibility fallback is read-only. New writes always go to Credential Manager.
+                    return match protected {
+                        Some(protected) => self.read_protected_secret_lease(&protected),
+                        None => Ok(Err(SecretState::NotConfigured)),
+                    };
+                }
+                Err(
+                    kira_app::credentials::CredentialVaultError::AccessDenied
+                    | kira_app::credentials::CredentialVaultError::Unreadable
+                    | kira_app::credentials::CredentialVaultError::Unavailable
+                    | kira_app::credentials::CredentialVaultError::TooLarge
+                    | kira_app::credentials::CredentialVaultError::EmptySecret,
+                ) => return Ok(Err(SecretState::Unreadable)),
+                Err(kira_app::credentials::CredentialVaultError::InvalidTarget) => {
+                    return Err(SettingsError::InvalidProvider);
+                }
+            }
+        }
+
+        match protected {
+            Some(protected) => self.read_protected_secret_lease(&protected),
+            None => Ok(Err(SecretState::NotConfigured)),
+        }
+    }
+
     fn get_from_snapshot(
         &self,
         snapshot: &SettingsReadSnapshot,
@@ -1006,10 +1053,7 @@ where
         character_id: Option<&str>,
     ) -> Result<Value, SettingsError> {
         if snapshot.is_sensitive(key) {
-            let Some(protected) = snapshot.protected_secret(key)? else {
-                return Ok(serde_json::json!({ "configured": false }));
-            };
-            let configured = match self.read_protected_secret_lease(&protected) {
+            let configured = match self.read_credential_lease_from_snapshot(snapshot, key) {
                 Ok(Ok(_lease)) => true,
                 Ok(Err(_)) | Err(SettingsError::SecretVaultUnavailable) => false,
                 Err(error) => return Err(error),
@@ -1056,7 +1100,13 @@ where
         value: &[u8],
         provider_id: Option<&str>,
     ) -> Result<SecretWriteResult, SettingsError> {
-        self.with_mutation(|s| s.set_secret(key, value, provider_id))
+        if let Some(vault) = self.credential_vault.clone() {
+            self.with_mutation(|service| {
+                service.set_secret_with_vault(key, value, provider_id, vault.as_ref())
+            })
+        } else {
+            self.with_mutation(|service| service.set_secret(key, value, provider_id))
+        }
     }
     /// SEC-004: verified legacy-secret -> vault migration through the single writer; counts only.
     pub fn migrate_legacy_secrets(
@@ -1080,10 +1130,7 @@ where
         key: &str,
     ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
         let snapshot = self.read_snapshot()?;
-        let Some(protected) = snapshot.protected_secret(key)? else {
-            return Ok(Err(SecretState::NotConfigured));
-        };
-        self.read_protected_secret_lease(&protected)
+        self.read_credential_lease_from_snapshot(&snapshot, key)
     }
 
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
@@ -1158,6 +1205,7 @@ where
         Self {
             make_repository: Box::new(make_repository),
             secret_store,
+            credential_vault: None,
             authorizer: Arc::new(Mutex::new(authorizer)),
             events: None,
             pending_events: Arc::new(PendingSettingsEvents::default()),
@@ -1175,10 +1223,21 @@ where
             shared: Arc::clone(&self.shared),
             snapshot: Arc::clone(&self.snapshot),
             secret_store: self.secret_store.clone(),
+            credential_vault: self.credential_vault.clone(),
             events: self.events.clone(),
             pending_events: Arc::clone(&self.pending_events),
             writer_order: Arc::clone(&self.writer_order),
         }
+    }
+
+    /// Injects the one Host-owned OS credential vault used by normal Settings and Provider
+    /// reads/writes. The legacy SecretStore remains read-only compatibility during migration.
+    pub fn with_credential_vault(
+        mut self,
+        vault: Arc<dyn kira_app::credentials::CredentialVault>,
+    ) -> Self {
+        self.credential_vault = Some(vault);
+        self
     }
 
     pub fn with_events(mut self, events: Arc<dyn SettingsChangeSink>) -> Self {
