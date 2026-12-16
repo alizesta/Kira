@@ -657,6 +657,9 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
     cfg.ollama_url = "http://127.0.0.1:1".into(); // the built-in local route is unreachable
+    cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
+        kira_host::credential_vault::MemoryCredentialVault::new(),
+    )));
     let (h, mut rt) = Host::start(cfg).unwrap();
     let added = call(
         &h,

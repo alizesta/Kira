@@ -91,6 +91,8 @@ pub struct HostConfig {
     pub news_offline: bool,
     /// Test override for the microphone-test audio backend (fake devices); `None` uses CPAL.
     pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
+    /// Test/headless override for the OS credential vault; `None` uses the platform vault.
+    pub credential_vault: Option<crate::credential_vault::VaultHandle>,
 }
 
 impl HostConfig {
@@ -105,6 +107,7 @@ impl HostConfig {
             max_pending: 4,
             news_offline: false,
             mic_test_factory: None,
+            credential_vault: None,
         }
     }
 }
@@ -142,7 +145,10 @@ impl Host {
         // SEC-003: one Host-owned OS vault adapter is exposed to the migration service (SEC-017).
         // Non-Windows builds fail closed through the same adapter; there is no plaintext fallback.
         let credential_vault: Arc<dyn kira_app::credentials::CredentialVault> =
-            Arc::new(crate::credential_vault::WindowsCredentialVault);
+            match cfg.credential_vault.as_ref() {
+                Some(handle) => Arc::clone(&handle.0),
+                None => Arc::new(crate::credential_vault::WindowsCredentialVault),
+            };
         // Research persistence is Host-owned; failure disables only the optional Research store.
         let research = SqliteResearchRepository::open(cfg.data_dir.join("research.sqlite3"))
             .ok()

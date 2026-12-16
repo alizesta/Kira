@@ -168,6 +168,56 @@ impl CredentialVault for WindowsCredentialVault {
     }
 }
 
+/// In-memory vault for tests and headless runs injected through `HostConfig`; never persisted.
+#[derive(Default)]
+pub struct MemoryCredentialVault(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl MemoryCredentialVault {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl kira_app::credentials::CredentialVault for MemoryCredentialVault {
+    fn store(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+        secret: kira_core::credentials::SecretBytes,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        let mut map = self.0.lock().map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?;
+        map.insert(target.as_str().to_owned(), secret.as_bytes().to_vec());
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+    ) -> Result<kira_core::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+        use kira_app::credentials::CredentialVaultError as E;
+        let map = self.0.lock().map_err(|_| E::Unavailable)?;
+        let bytes = map.get(target.as_str()).cloned().ok_or(E::NotFound)?;
+        kira_core::credentials::SecretLease::new(bytes).map_err(|_| E::Unreadable)
+    }
+
+    fn remove(
+        &self,
+        target: &kira_app::credentials::CredentialTarget,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        let mut map = self.0.lock().map_err(|_| kira_app::credentials::CredentialVaultError::Unavailable)?;
+        map.remove(target.as_str());
+        Ok(())
+    }
+}
+
+/// Clonable, Debug-able holder so `HostConfig` can carry an injected vault.
+#[derive(Clone)]
+pub struct VaultHandle(pub std::sync::Arc<dyn kira_app::credentials::CredentialVault>);
+impl std::fmt::Debug for VaultHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VaultHandle")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
