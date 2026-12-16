@@ -1141,24 +1141,35 @@ where
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
         self.with_mutation(|s| s.register_provider(provider_id))
     }
+    pub fn retire_provider_credential(&self, provider_id: &str) -> Result<bool, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| service.retire_provider_credential(provider_id, vault.as_ref()))
+    }
+
+    pub fn finalize_provider_removal(&self, provider_id: &str) -> Result<bool, SettingsError> {
+        let vault = self
+            .credential_vault
+            .as_ref()
+            .ok_or(SettingsError::SecretVaultUnavailable)?
+            .clone();
+        self.with_mutation(|service| service.finalize_provider_removal(provider_id, vault.as_ref()))
+    }
+
+    /// Convenience path for callers without an external route-registry transaction.
+    /// The Host Provider registry uses the explicit two-phase methods above.
     pub fn remove_provider(&self, provider_id: &str) -> Result<bool, SettingsError> {
-        if let Some(vault) = self.credential_vault.clone() {
-            self.with_mutation(|service| {
-                // Remove the OS credential through the durable tombstone protocol before
-                // deleting provider metadata. Unknown providers retain the existing false result.
-                match service.set_secret_with_vault(
-                    "provider_api_key",
-                    b"",
-                    Some(provider_id),
-                    vault.as_ref(),
-                ) {
-                    Ok(_) | Err(SettingsError::UnknownProvider) => service.remove_provider(provider_id),
-                    Err(error) => Err(error),
-                }
-            })
-        } else {
-            self.with_mutation(|service| service.remove_provider(provider_id))
+        if self.credential_vault.is_some() {
+            let exists = self.retire_provider_credential(provider_id)?;
+            if !exists {
+                return Ok(false);
+            }
+            return self.finalize_provider_removal(provider_id);
         }
+        self.with_mutation(|service| service.remove_provider(provider_id))
     }
     pub fn legacy_provider_routing_settings(&self) -> Result<(Value, Value), SettingsError> {
         self.with_snapshot("snapshot_legacy_routing", |snapshot| Ok(snapshot.legacy_provider_routing_settings()))
