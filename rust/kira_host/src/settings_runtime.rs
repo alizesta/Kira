@@ -372,6 +372,13 @@ impl JsonFileSettingsRepository {
         if !settings.is_object() {
             return Err(SettingsError::CorruptDocument);
         }
+        // Every live document read is capped at SETTINGS_FILE_MAX_BYTES. Reject an oversized
+        // next document before creating backups, migration markers or a temporary replacement.
+        let serialized =
+            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
+        if serialized.len() as u64 > SETTINGS_FILE_MAX_BYTES {
+            return Err(SettingsError::Persistence);
+        }
         let current_bytes = self.read_bytes()?;
         let current_revision = current_bytes.as_deref().map(revision_of).unwrap_or(0);
         if current_revision != expected_revision {
@@ -408,8 +415,6 @@ impl JsonFileSettingsRepository {
             }
         }
 
-        let serialized =
-            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
         let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp = self.path.with_file_name(format!(
             ".{}.{}.{}.tmp",
@@ -2025,6 +2030,41 @@ mod tests {
             "settings.json.backup-{first_revision:016x}"
         ));
         assert_eq!(fs::read(&backup).expect("backup"), serde_json::to_vec_pretty(&first).expect("serialize"));
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn commit_rejects_oversized_document_before_creating_recovery_artifacts() {
+        let directory = durable_dir("oversized-commit");
+        let path = directory.join("settings.json");
+        let mut repository = JsonFileSettingsRepository::new(&path);
+        let initial = serde_json::json!({"settings_version": CURRENT_SETTINGS_SCHEMA_VERSION, "value": 1});
+        let revision = repository.commit(0, &initial).expect("initial commit");
+        let original = fs::read(&path).expect("original settings document");
+        let oversized = serde_json::json!({
+            "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "payload": "x".repeat(SETTINGS_FILE_MAX_BYTES as usize + 1),
+        });
+
+        assert_eq!(
+            repository.commit(revision, &oversized),
+            Err(SettingsError::Persistence),
+            "a document that cannot be read back must never be committed"
+        );
+        assert_eq!(fs::read(&path).expect("live settings remain intact"), original);
+        assert!(
+            names(&directory, ".backup-").is_empty(),
+            "oversized commit must not create a rolling backup"
+        );
+        assert!(
+            names(&directory, ".migration.in-progress").is_empty(),
+            "oversized commit must not create a migration marker"
+        );
+        assert!(
+            !fs::read_dir(&directory).expect("list directory").flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+            "oversized commit must not create a temporary file"
+        );
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
