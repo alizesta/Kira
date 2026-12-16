@@ -83,7 +83,7 @@ See [Language Settings](docs/OPERATIONS_GUIDE.md) for the implementation and per
 - [Language Settings](docs/OPERATIONS_GUIDE.md)
 - [Architecture entry point](ARCHITECTURE.md)
 - [Architecture Master](docs/ARCHITECTURE_REFERENCE.md)
-- [Module Ownership](docs/PLATFORM_ARCHITECTURE_REFERENCE.md)
+- [Module Ownership](docs/ARCHITECTURE_REFERENCE.md)
 - [Architecture Roadmap](docs/ARCHITECTURE_REFERENCE.md)
 
 Feature-specific English sources and Persian translations are paired in the documentation index. The index also identifies legacy English-only engineering references whose Persian translations remain outstanding.

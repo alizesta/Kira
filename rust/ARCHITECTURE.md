@@ -97,4 +97,4 @@ The target Rust Kernel may eventually own stable lifecycle contracts, module and
 
 **Migration rule:** do not duplicate or remove the current Python ModuleManager, DependencyContainer or EventBus as a preliminary step. Introduce typed Rust contracts, adapt one boundary at a time, preserve existing startup/shutdown semantics, and require owner-run build/import/tests and Windows runtime acceptance before cutover.
 
-The current implementation work is tracked in [Kira Platform Rebuild Tracker](PROJECT_TRACKER.md). See the target architecture for the final Rust Core, Tauri and Qt-free product boundaries.
+The current implementation work is tracked in [Kira Platform Rebuild Tracker](../PROJECT_TRACKER.md). See the target architecture for the final Rust Core, Tauri and Qt-free product boundaries.

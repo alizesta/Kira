@@ -683,7 +683,7 @@ Specific risks: current Python runtime creates per-turn HarnessRuntime objects; 
 
 ---
 
-# Source: `rust/docs/KRP-014_CUSTOM_LOOP_MIGRATION_AUDIT_2026-12-09.md`
+# Source: `rust/docs/MIGRATION_KRP_010_016.md`
 
 # KRP-014 Custom Loop Migration Audit — 2026-12-09
 
@@ -892,7 +892,7 @@ Current Python test source counts after these additions: 30 adapter/Agent tests,
 
 ## Addendum — Plan/Kode caller audit and adapter context
 
-Source audit: [KRP-014 Custom Loop Migration Audit](KRP-014_CUSTOM_LOOP_MIGRATION_AUDIT_2026-12-09.md).
+Source audit: [KRP-014 Custom Loop Migration Audit](MIGRATION_KRP_010_016.md).
 
 The Chat/Background adapter also propagates the active cancellation event through the existing cancellation_scope for ModelGateway and capability handlers. During submit/resume it installs the Run ID in request_trace only when no outer request ID exists, then resets the context on exit.
 
