@@ -770,12 +770,19 @@ impl Adapter for RuntimeDiagnosticsAdapter {
 
 impl ToolFactory for RuntimeDiagnosticsTools {
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
+        let plan = ctx.observation_plan()?;
+        let selected_tools = plan.sources.iter()
+            .map(|source| source.tool_name())
+            .collect::<Vec<_>>();
         let mut catalogue = Catalogue::new();
         register_diagnostics_capabilities(&mut catalogue).ok()?;
 
         let mut specs = Vec::new();
         let mut names = HashMap::new();
         for capability in catalogue.list() {
+            if !selected_tools.contains(&capability.id.as_str()) {
+                continue;
+            }
             let description = match capability.id.as_str() {
                 "kira.runtime.capabilities" => "Inspect Kira's actual runtime diagnostic capabilities and which local sources are available.",
                 "kira.console.logs" => "Read a bounded, filtered tail of Kira's in-memory command-failure console. Read-only.",
@@ -1089,15 +1096,15 @@ mod runtime_diagnostics_tool_tests {
         let files = Arc::new(DiagnosticsFileAccess::default());
         let factory = RuntimeDiagnosticsTools::new(console, diagnostics, files);
         let port = factory.open(
-            tool_context("Please inspect the Kira logs and diagnostics"),
+            tool_context("Please inspect the Kira logs and health"),
             Arc::new(|_| false),
-        ).expect("open diagnostics tool port");
+        ).expect("open selected diagnostics tool port");
 
         let exposed: Vec<String> = port.specs().into_iter().map(|spec| spec.name).collect();
         assert!(exposed.contains(&"kira_console_logs".to_owned()));
         assert!(exposed.contains(&"kira_diagnostics_health".to_owned()));
         assert!(exposed.contains(&"kira_telemetry_logs".to_owned()));
-        assert!(exposed.contains(&"kira_crash_evidence".to_owned()));
+        assert!(!exposed.contains(&"kira_crash_evidence".to_owned()));
 
         let console_result = port.execute(
             &ToolCall {
@@ -1139,18 +1146,8 @@ mod runtime_diagnostics_tool_tests {
             diagnostics,
             Arc::new(DiagnosticsFileAccess::default()),
         );
-        let port = factory.open(tool_context("Hello there"), Arc::new(|_| false))
-            .expect("open diagnostics tool port");
-        let denied = port.execute(
-            &ToolCall {
-                id: "denied-test".to_owned(),
-                name: "kira_console_logs".to_owned(),
-                arguments: json!({}),
-            },
-            &AtomicBool::new(false),
-        );
-        assert!(denied.is_error);
-        assert!(denied.text.contains("IntentRequired"));
+        assert!(factory.open(tool_context("Hello there"), Arc::new(|_| false)).is_none(),
+            "ordinary turns must not expose diagnostic tools");
 
         runtime.shutdown();
     }
