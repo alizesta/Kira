@@ -450,7 +450,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
         let backup = self.corrupt_backup_path();
         write_new_synced(&backup, &bytes)?;
         let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
-                .map_err(|_| SettingsError::Persistence)?;
+            .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
@@ -467,7 +467,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
             write_new_synced(&backup, &bytes)?;
         }
         let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
-                .map_err(|_| SettingsError::Persistence)?;
+            .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
