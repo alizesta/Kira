@@ -1179,6 +1179,67 @@ where
         self.persist(next)
     }
 
+    /// Persist the credential retirement tombstone and remove the OS-vault entry, but
+    /// retain provider metadata until the route registry has durably removed its routes.
+    pub fn retire_provider_credential(
+        &mut self,
+        provider_id: &str,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<bool, SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let provider_path = format!("providers.{provider_id}");
+        if !read_path(&self.settings, &provider_path).is_some_and(Value::is_object) {
+            return Ok(false);
+        }
+        self.set_secret_with_vault("provider_api_key", b"", Some(provider_id), vault)?;
+        Ok(true)
+    }
+
+    /// Finalize a provider removal only after the external route registry committed its removal
+    /// and the corresponding Credential Manager target is confirmed absent.
+    pub fn finalize_provider_removal(
+        &mut self,
+        provider_id: &str,
+        vault: &dyn crate::credentials::CredentialVault,
+    ) -> Result<bool, SettingsError> {
+        if !valid_provider_id(provider_id) {
+            return Err(SettingsError::InvalidProvider);
+        }
+        let provider_path = format!("providers.{provider_id}");
+        if !read_path(&self.settings, &provider_path).is_some_and(Value::is_object) {
+            return Ok(false);
+        }
+        let field = format!("{provider_path}.api_key");
+        if read_path(&self.settings, &field)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+        {
+            return Err(SettingsError::SecretProtection);
+        }
+        let target = crate::credentials::CredentialTarget::for_settings_field(&field)
+            .map_err(|_| SettingsError::InvalidProvider)?;
+        match vault.read(&target) {
+            Err(crate::credentials::CredentialVaultError::NotFound) => {}
+            Ok(_lease) => return Err(SettingsError::SecretProtection),
+            Err(error) => return Err(map_credential_vault_error(error)),
+        }
+        if crate::secret_migration::credential_entry_state(&self.settings, &field)
+            .map_err(|_| SettingsError::CorruptDocument)?
+            == Some(crate::secret_migration::EntryState::Retiring)
+        {
+            return Err(SettingsError::SecretProtection);
+        }
+
+        let mut next = self.settings.clone();
+        let removed = remove_path(&mut next, &provider_path)?;
+        if removed {
+            self.persist(next)?;
+        }
+        Ok(removed)
+    }
+
     /// Retires a custom provider and its encrypted credentials from persistent settings.
     /// Built-in/invalid provider IDs are never accepted.
     pub fn remove_provider(&mut self, provider_id: &str) -> Result<bool, SettingsError> {
