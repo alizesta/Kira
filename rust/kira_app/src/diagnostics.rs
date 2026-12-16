@@ -39,9 +39,32 @@ fn next_id(prefix: &str) -> String {
     format!("{prefix}-{}-{sequence}", unix_millis())
 }
 
+fn contains_secret_canary_marker(value: &str) -> bool {
+    let normalized = value.to_ascii_lowercase();
+    [
+        "canary",
+        "api_key",
+        "api-key",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "private_key",
+        "password",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker))
+        || normalized.starts_with("sk-")
+        || normalized.starts_with("ghp_")
+        || normalized.starts_with("gho_")
+        || normalized.starts_with("xoxb-")
+        || normalized.starts_with("xoxp-")
+        || normalized.starts_with("aiza")
+}
+
 fn valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
+        && !contains_secret_canary_marker(value)
         && value.bytes().enumerate().all(|(index, byte)| {
             byte.is_ascii_alphanumeric()
                 || (index > 0 && matches!(byte, b'_' | b'-' | b'.' | b':'))
@@ -574,7 +597,10 @@ impl DiagnosticsHandle {
 
     pub fn check_health(&self, correlation: Option<&str>) -> Result<HealthRun, DiagnosticsError> {
         let correlation_id = match correlation {
-            Some(value) => CorrelationId::new(value.to_owned()).map_err(|_| DiagnosticsError::InvalidCorrelation)?,
+            Some(value) if !contains_secret_canary_marker(value) => {
+                CorrelationId::new(value.to_owned()).map_err(|_| DiagnosticsError::InvalidCorrelation)?
+            }
+            Some(_) => return Err(DiagnosticsError::InvalidCorrelation),
             None => CorrelationId::new(next_id("health")).map_err(|_| DiagnosticsError::InvalidCorrelation)?,
         };
 
@@ -748,6 +774,7 @@ impl DiagnosticsHandle {
     ) -> Result<(), DiagnosticsError> {
         if !valid_identifier(name)
             || unit.is_empty()
+            || contains_secret_canary_marker(unit)
             || unit.len() > 32
             || !unit.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"%/_-".contains(&byte))
         {
@@ -1256,7 +1283,27 @@ mod tests {
     #[test]
     fn diagnostic_probe_rejects_secret_canary_reason_text_and_emits_only_safe_codes() {
         const CANARY: &str = "OPENAI_API_KEY_CANARY_SECRET-private";
+        assert!(matches!(
+            HealthProbe::new(CANARY, Duration::from_secs(1), false, ProbeResult::healthy),
+            Err(DiagnosticsError::InvalidProbe)
+        ));
         let (handle, mut runtime) = ready_service();
+        assert_eq!(
+            handle.set_external_metric(CANARY, 1, "items"),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.set_external_metric("memory_usage", 1, CANARY),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.set_queue_depth(CANARY, 1),
+            Err(DiagnosticsError::InvalidIdentifier)
+        );
+        assert_eq!(
+            handle.check_health(Some(CANARY)).err(),
+            Some(DiagnosticsError::InvalidCorrelation)
+        );
         handle.register_probe("provider", Duration::from_secs(1), true, || ProbeResult {
             status: HealthStatus::Unhealthy,
             reason_code: CANARY.to_owned(),
