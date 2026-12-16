@@ -327,6 +327,17 @@ where
     }
 
     pub fn create(&mut self, name: &str, description: &str) -> Result<CharacterProfile, ProfileError> {
+        self.create_with_prompt(name, description, None)
+    }
+
+    /// Creates a profile with its initial system prompt in a single repository commit, so a
+    /// failed prompt save can never leave an orphan profile behind.
+    pub fn create_with_prompt(
+        &mut self,
+        name: &str,
+        description: &str,
+        system_prompt: Option<&str>,
+    ) -> Result<CharacterProfile, ProfileError> {
         let name = truncate_chars(name.trim(), 80);
         if name.is_empty() {
             return Err(ProfileError::InvalidProfile);
@@ -337,7 +348,7 @@ where
             name,
             description: truncate_chars(description.trim(), 4000),
             notes: String::new(),
-            system_prompt: String::new(),
+            system_prompt: system_prompt.map(str::to_owned).unwrap_or_default(),
             traits: self.default_traits.clone(),
             built_in: false,
             extra: BTreeMap::new(),
@@ -1072,6 +1083,60 @@ pub(crate) mod tests {
         assert_eq!(refreshed.traits.get("warmth"), Some(&0.9));
         assert_eq!(refreshed.traits.get("playfulness"), Some(&0.8));
         assert_eq!(refreshed.traits.get("curiosity"), Some(&0.42));
+    }
+
+    #[test]
+    fn create_with_prompt_is_one_commit_and_leaves_no_orphan_on_failure() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        struct FlakyRepository {
+            inner: MemoryRepository,
+            fail_next: Arc<AtomicBool>,
+        }
+        impl CharacterProfileRepository for FlakyRepository {
+            fn load(&mut self) -> Result<Option<ProfileRegistrySnapshot>, ProfileError> {
+                self.inner.load()
+            }
+            fn commit(
+                &mut self,
+                expected_revision: u64,
+                profiles: &[CharacterProfile],
+                active_id: &str,
+            ) -> Result<u64, ProfileError> {
+                if self.fail_next.swap(false, Ordering::SeqCst) {
+                    return Err(ProfileError::Persistence);
+                }
+                self.inner.commit(expected_revision, profiles, active_id)
+            }
+            fn preserve_corrupt(&mut self) -> Result<(), ProfileError> {
+                self.inner.preserve_corrupt()
+            }
+        }
+
+        let fail_next = Arc::new(AtomicBool::new(false));
+        let mut store = CharacterProfileStore::open(
+            FlakyRepository { inner: MemoryRepository::default(), fail_next: Arc::clone(&fail_next) },
+            MemoryCleaner::default(),
+            default_kira(),
+            None,
+        ).expect("open store");
+
+        fail_next.store(true, Ordering::SeqCst);
+        let error = store
+            .create_with_prompt("Orphan", "desc", Some("should roll back"))
+            .expect_err("commit must fail");
+        assert_eq!(error, ProfileError::Persistence);
+        assert!(store.get("orphan").is_none(), "failed create must not leave a profile");
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.active_id(), "kira");
+
+        let created = store
+            .create_with_prompt("Orphan", "desc", Some("initial prompt"))
+            .expect("retry succeeds with one commit");
+        assert_eq!(created.system_prompt, "initial prompt");
+        assert_eq!(created.description, "desc");
+        assert_eq!(store.list().len(), 2);
     }
 
     #[test]

@@ -332,8 +332,17 @@ where
         name: &str,
         description: &str,
     ) -> Result<crate::character_profiles::CharacterProfile, CharacterSessionError> {
+        self.create_profile_with_prompt(name, description, None)
+    }
+
+    pub fn create_profile_with_prompt(
+        &self,
+        name: &str,
+        description: &str,
+        system_prompt: Option<&str>,
+    ) -> Result<crate::character_profiles::CharacterProfile, CharacterSessionError> {
         let profile = self.profiles
-            .with(|store| store.create(name, description))
+            .with(|store| store.create_with_prompt(name, description, system_prompt))
             .map_err(CharacterSessionError::Profile)?;
         let character = profile.character_id().map_err(CharacterSessionError::Profile)?;
         if let Err(error) = self.sessions.register_character(character) {

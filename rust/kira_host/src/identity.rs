@@ -225,7 +225,6 @@ where
         profiles.clone(),
         sessions.clone(),
     ));
-    let pr2 = profiles.clone();
     d.register(
         "character.create",
         Box::new(move |r| {
@@ -242,25 +241,11 @@ where
                 .and_then(Value::as_str)
                 .map(String::from);
             let created = coordinator
-                .create_profile(&name, &desc)
+                .create_profile_with_prompt(&name, &desc, prompt.as_deref())
                 .map_err(|error| match error {
                     CharacterSessionError::Profile(error) => profile(error),
                     CharacterSessionError::Identity(error) => identity(error),
                 })?;
-            let created = match prompt {
-                Some(value) => pr2
-                    .with(|st| {
-                        st.update(
-                            &created.id,
-                            CharacterProfilePatch {
-                                system_prompt: Some(value),
-                                ..Default::default()
-                            },
-                        )
-                    })
-                    .map_err(profile)?,
-                None => created,
-            };
             Ok(profile_json(&created, false))
         }),
     )?;
