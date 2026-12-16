@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRequestGuard } from "./request-guard.js";
 import { call } from "../bridge/call.js";
 import { createNewsClient } from "../news/news-client.js";
 import { Icon } from "../components/Icon.jsx";
@@ -52,6 +53,7 @@ export default function AIWUPage() {
   const fa = locale === "fa";
   const [characters, setCharacters] = useState([]);
   const [characterId, setCharacterId] = useState("kira");
+  const feedGuard = useRef(createRequestGuard());
   const [posts, setPosts] = useState([]);
   const [newsOffset, setNewsOffset] = useState(0);
   const [hasMorePosts, setHasMorePosts] = useState(false);
@@ -109,7 +111,9 @@ export default function AIWUPage() {
   useEffect(() => {
     if (!characterId) return;
     let active = true;
+    const token = feedGuard.current.begin(characterId);
     setLoading(true);
+    setLoadingMorePosts(false);
     setError("");
     setPosts([]);
     setFeedHealth(null);
@@ -117,7 +121,7 @@ export default function AIWUPage() {
     setHasMorePosts(false);
     newsClient.list(characterId, 50, 0)
       .then(result => {
-        if (!active) return;
+        if (!active || !feedGuard.current.isCurrent(token)) return;
         const page = asRecord(result);
         const items = listOf(page, "posts");
         setFeedHealth(getNewsHealth(page));
@@ -140,8 +144,10 @@ export default function AIWUPage() {
     if (!characterId || loading) return;
     setLoading(true);
     setError("");
+    const token = feedGuard.current.begin(characterId);
     try {
       const result = asRecord(await newsClient.list(characterId, 50, 0));
+      if (!feedGuard.current.isCurrent(token)) return;
       const items = listOf(result, "posts");
       setFeedHealth(getNewsHealth(result));
       setPosts(items);
@@ -164,13 +170,16 @@ export default function AIWUPage() {
     if (!characterId || loadingMorePosts || !hasMorePosts) return;
     setLoadingMorePosts(true);
     setError("");
+    const token = feedGuard.current.current();
     try {
       const result = asRecord(await newsClient.list(characterId, 50, newsOffset));
+      if (!feedGuard.current.isCurrent(token)) return;
       const items = listOf(result, "posts");
       setPosts(current => [...current, ...items]);
       setNewsOffset(Number(result.next_offset) || (newsOffset + items.length));
       setHasMorePosts(result.has_more === true);
     } catch (cause) {
+      if (!feedGuard.current.isCurrent(token)) return;
       setError(cause instanceof Error ? cause.message : (fa ? "خبرهای قدیمی‌تر بارگذاری نشدند." : "Older news could not be loaded."));
     } finally {
       setLoadingMorePosts(false);
