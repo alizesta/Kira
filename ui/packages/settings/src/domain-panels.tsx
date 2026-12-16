@@ -7,6 +7,7 @@ import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
 import { secretTooLong } from "./secret-limits.js";
+import { clearProviderSecretDraft } from "./provider-secret-drafts.js";
 
 type Dict = Record<string, unknown>;
 
@@ -493,10 +494,9 @@ function ConnectionsPanel({
     let newApiKey = draft.apiKey.trim();
     setProviderDrafts(current => ({
       ...current,
-      [provider.provider_id]: {
-        ...(current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }),
-        apiKey: ""
-      }
+      [provider.provider_id]: clearProviderSecretDraft(
+        current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
+      )
     }));
     if (Object.keys(changes).length === 0 && !newApiKey) return;
     if (secretTooLong(newApiKey)) {
@@ -566,7 +566,7 @@ function ConnectionsPanel({
     const baseUrl = providerCreate.baseUrl.trim();
     const local = providerCreate.local;
     let newApiKey = providerCreate.apiKey.trim();
-    setProviderCreate(current => ({ ...current, apiKey: "" }));
+    setProviderCreate(current => clearProviderSecretDraft(current));
     if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
       newApiKey = "";
       setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
@@ -601,7 +601,7 @@ function ConnectionsPanel({
       setStatus(fa ? "Provider جدید ساخته شد." : "Provider created.");
     } catch (error) {
       await load().catch(() => undefined);
-      setProviderCreate(current => ({ ...current, apiKey: "" }));
+      setProviderCreate(current => clearProviderSecretDraft(current));
       setStatus(errorMessage(error, fa));
     } finally {
       newApiKey = "";
