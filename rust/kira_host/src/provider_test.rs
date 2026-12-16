@@ -3,7 +3,6 @@
 //! It never contains the key, the URL, request headers or any response body.
 use crate::providers::RouteRegistry;
 use crate::settings_runtime::SettingsHandle;
-use kira_app::credentials::SecretBufferError;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
@@ -57,15 +56,13 @@ fn read_secret<A>(
 where
     A: SettingsAuthorizer + 'static,
 {
-    match settings.read_secret_for_provider(key_name, |bytes| SecretLease::new(bytes.to_vec())) {
+    match settings.read_secret_lease_for_provider(key_name) {
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
-        // `Readable` is never returned for a missing read; treat any other state as an unavailable vault.
+        // `Readable` is never returned for a missing read; fail closed if the contract is violated.
         Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
-        Ok(Ok(Err(SecretBufferError::Empty))) => Err(CredentialAvailability::NotConfigured),
-        Ok(Ok(Err(SecretBufferError::TooLarge))) => Err(CredentialAvailability::VaultUnavailable),
-        Ok(Ok(Ok(lease))) => Ok(lease),
+        Ok(Ok(lease)) => Ok(lease),
     }
 }
 
