@@ -117,6 +117,16 @@ fn gate_uses_visual_sample_threshold() {
 }
 
 #[test]
+fn unchanged_frames_are_reemitted_after_the_heartbeat() {
+    let mut gate = FrameGate::new(policy_for("smart"));
+    assert!(gate.accept(s(0), b"same", false, &[10; 100]));
+    assert!(!gate.accept(s(1), b"same", false, &[10; 100]));
+    assert!(!gate.accept(s(2), b"same", false, &[10; 100]));
+    assert!(gate.accept(s(3), b"same", false, &[10; 100]));
+    assert_eq!((gate.analyzed, gate.skipped_unchanged), (2, 2));
+}
+
+#[test]
 fn live_vision_frames_are_admitted_to_the_bounded_queue() {
     let mut service = VisionService::new(
         WindowPolicy::new(&[]),
