@@ -7,7 +7,7 @@ use kira_app::settings::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -17,6 +17,56 @@ static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 const SETTINGS_BACKUP_RETENTION: usize = 10;
 const SETTINGS_BACKUP_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const SETTINGS_BACKUP_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> std::io::Result<Vec<u8>> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "backup is not a regular file",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x0000_0400 != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "backup is a reparse point",
+            ));
+        }
+    }
+    if metadata.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "backup exceeds the configured file limit",
+        ));
+    }
+
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "backup exceeds the configured file limit",
+        ));
+    }
+    Ok(bytes)
+}
 
 fn record_settings_latency(operation: &str, duration: Duration, status: &str, lock: &str) {
     kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
@@ -110,7 +160,7 @@ fn prune_settings_backups_with_limits(
             continue;
         }
         let Ok(metadata) = entry.metadata() else { continue };
-        let bytes = fs::read(&path).ok();
+        let bytes = read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES).ok();
         let verified = bytes.as_deref()
             .is_some_and(|bytes| backup_bytes_are_verified(&path, name, bytes));
         backups.push(Candidate {
@@ -226,7 +276,8 @@ impl JsonFileSettingsRepository {
         let marker_bytes = serde_json::to_vec(&marker_value).map_err(|_| SettingsError::Serialization)?;
         let marker = migration_marker_path(&self.path);
         if marker.exists() {
-            let existing = fs::read(&marker).map_err(|_| SettingsError::Persistence)?;
+            let existing = read_regular_file_bounded(&marker, 16 * 1024)
+                .map_err(|_| SettingsError::Persistence)?;
             if existing != marker_bytes {
                 return Err(SettingsError::BackupVerification);
             }
@@ -239,7 +290,7 @@ impl JsonFileSettingsRepository {
 
     fn reconcile_migration_marker(&self, settings: &Value) -> Result<(), SettingsError> {
         let marker = migration_marker_path(&self.path);
-        let marker_bytes = match fs::read(&marker) {
+        let marker_bytes = match read_regular_file_bounded(&marker, 16 * 1024) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(_) => return Err(SettingsError::Persistence),
@@ -266,7 +317,8 @@ impl JsonFileSettingsRepository {
         if !metadata.file_type().is_file() {
             return Err(SettingsError::BackupVerification);
         }
-        let backup_bytes = fs::read(&backup_path).map_err(|_| SettingsError::BackupVerification)?;
+        let backup_bytes = read_regular_file_bounded(&backup_path, SETTINGS_FILE_MAX_BYTES)
+            .map_err(|_| SettingsError::BackupVerification)?;
         if revision_of(&backup_bytes) != backup_revision {
             return Err(SettingsError::BackupVerification);
         }
@@ -323,7 +375,8 @@ impl JsonFileSettingsRepository {
             if !backup.exists() {
                 write_new_synced(&backup, bytes)?;
             }
-            let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+            let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+                .map_err(|_| SettingsError::Persistence)?;
             if verified != bytes {
                 return Err(SettingsError::BackupVerification);
             }
@@ -396,7 +449,8 @@ impl SettingsRepository for JsonFileSettingsRepository {
         };
         let backup = self.corrupt_backup_path();
         write_new_synced(&backup, &bytes)?;
-        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+                .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
@@ -412,7 +466,8 @@ impl SettingsRepository for JsonFileSettingsRepository {
         if !backup.exists() {
             write_new_synced(&backup, &bytes)?;
         }
-        let verified = fs::read(&backup).map_err(|_| SettingsError::Persistence)?;
+        let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
+                .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
             return Err(SettingsError::BackupVerification);
         }
@@ -444,7 +499,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
         // Newest first; the name breaks timestamp ties deterministically.
         candidates.sort_by(|a, b| b.cmp(a));
         for (_, path) in candidates {
-            let Ok(bytes) = fs::read(&path) else { continue };
+            let Ok(bytes) = read_regular_file_bounded(&path, SETTINGS_FILE_MAX_BYTES) else { continue };
             // Both JSON shape and the immutable revision suffix must agree before recovery.
             if !backup_bytes_are_verified(&path, &name, &bytes) {
                 continue;
@@ -1141,6 +1196,37 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_reader_rejects_oversized_and_non_regular_files() {
+        let directory = tempfile::tempdir().expect("backup directory");
+        let oversized = directory.path().join("oversized.backup");
+        fs::write(&oversized, b"0123456789").expect("write oversized backup");
+        assert_eq!(
+            read_regular_file_bounded(&oversized, 8).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+
+        let nested = directory.path().join("nested");
+        fs::create_dir(&nested).expect("create nested directory");
+        assert_eq!(
+            read_regular_file_bounded(&nested, 8).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_reader_rejects_symlinked_files() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("backup directory");
+        let target = directory.path().join("target");
+        let link = directory.path().join("backup-link");
+        fs::write(&target, b"verified backup").expect("write target");
+        symlink(&target, &link).expect("create backup symlink");
+        assert!(read_regular_file_bounded(&link, 1024).is_err());
+    }
 
     #[test]
     fn oversized_live_settings_file_fails_closed_without_rewrite() {
