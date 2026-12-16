@@ -390,6 +390,21 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+/// Variables the Sherpa host child may inherit. Everything else (API keys, tokens) is dropped.
+const ASR_ENV_ALLOW: &[&str] = &[
+    "PATH", "PATHEXT", "SystemRoot", "SYSTEMROOT", "windir", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+    "LANG", "LC_ALL", "LD_LIBRARY_PATH",
+];
+
+fn asr_environment(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    ASR_ENV_ALLOW
+        .iter()
+        .filter_map(|key| lookup(key).map(|value| (std::ffi::OsString::from(key), value)))
+        .collect()
+}
+
 fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Result<HostProcess, String> {
     for (label, path) in [
         ("host", config.host_path.as_path()),
@@ -402,6 +417,8 @@ fn spawn_host(config: &SherpaAsrConfig, exit_observer: AsrExitObserver) -> Resul
         }
     }
     let mut child = Command::new(&config.host_path)
+        .env_clear()
+        .envs(asr_environment(|key| env::var_os(key)))
         .arg("--model").arg(&config.model_path)
         .arg("--tokens").arg(&config.tokens_path)
         .arg("--threads").arg(config.threads.to_string())
@@ -965,5 +982,30 @@ mod tests {
             RuntimeEvent::AsrError { turn_epoch: 1, code, .. } if code == "cancelled"
         ));
         assert!(events_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn asr_child_environment_is_an_allowlist_that_drops_secrets() {
+        let source = [
+            ("PATH", "/bin"),
+            ("TEMP", "/tmp"),
+            ("OPENAI_API_KEY", "sk-canary-1"),
+            ("GEMINI_API_KEY", "canary-2"),
+            ("KIRA_SECRET_TOKEN", "canary-3"),
+            ("HTTPS_PROXY", "http://proxy.invalid"),
+        ];
+        let environment = super::asr_environment(|key| {
+            source
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| std::ffi::OsString::from(*value))
+        });
+        let names: Vec<String> = environment
+            .iter()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["PATH", "TEMP"]);
+        let rendered = format!("{environment:?}");
+        assert!(!rendered.contains("canary"));
     }
 }
