@@ -602,6 +602,10 @@ export function SettingsWorkspace({
 
   const loadValues = useCallback(async (specs: SettingSpec[]) => {
     const requestId = ++latestLoadRequest.current;
+    if (!specs.some(spec => !spec.sensitive)) {
+      setValues({});
+      return true;
+    }
     const snapshot = await readSettingsInBatches(client, specs, selectedCharacterId);
     if (requestId !== latestLoadRequest.current) return false;
     if (isStaleSettingsGeneration(snapshot.generation, latestGeneration.current)) return false;
