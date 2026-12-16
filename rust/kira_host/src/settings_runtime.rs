@@ -1832,7 +1832,9 @@ mod tests {
             let start = Arc::clone(&barrier);
             workers.push(std::thread::spawn(move || {
                 start.wait();
-                writer.set(key, serde_json::json!(value), character_id)
+                writer
+                    .set(key, serde_json::json!(value), character_id)
+                    .expect("concurrent scoped write");
             }));
         }
         for (character_id, expected) in readers {
