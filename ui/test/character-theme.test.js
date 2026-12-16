@@ -65,3 +65,14 @@ test("Ren news sentiment uses semantic burgundy and chalkboard-green styling", a
   assert.ok(theme.includes("--kira-news-sentiment: oklch(40% .13 8)"));
   assert.equal(theme.split("border-inline-start: 3px solid var(--kira-news-sentiment)").length - 1, 2);
 });
+
+test("Quick People emblems use each character's canonical accent", async () => {
+  const theme = await read("src/character-theme.css");
+  const tokens = await read("packages/tokens/src/tokens.css");
+  const palettes = [["kira","oklch(84% .12 292)"],["ren","oklch(64% .09 8)"],["mika","oklch(86% .1 350)"]];
+  for (const [character, color] of palettes) {
+    assert.ok(tokens.includes(`--kira-accent-soft: ${color}`), `missing canonical ${character} accent token`);
+    assert.ok(theme.includes(`.kira-app .kira-side-people [data-character="${character}"] em .kira-icon { color: ${color}; }`), `Quick People icon is not using ${character}'s own accent`);
+  }
+  assert.doesNotMatch(theme, /\.kira-side-people \[data-character="ren"\][^\\n]*var\\(--kira-character-accent-soft\\)/);
+});
