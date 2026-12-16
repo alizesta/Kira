@@ -452,9 +452,16 @@ impl EvidenceEnvelope {
                 EvidenceStatus::Cancelled
             } else if lower.contains("deadline") || lower.contains("timeout") {
                 EvidenceStatus::TimedOut
-            } else if lower.contains("permission") || lower.contains("denied") {
+            } else if lower.contains("permission")
+                || lower.contains("denied")
+                || lower.contains("intentrequired")
+                || lower.contains("scopemissing")
+            {
                 EvidenceStatus::PermissionDenied
-            } else if lower.contains("unavailable") {
+            } else if lower.contains("unavailable")
+                || lower.contains("not ready")
+                || lower.contains("no backend available")
+            {
                 EvidenceStatus::Unavailable
             } else {
                 EvidenceStatus::Failed
@@ -537,7 +544,8 @@ impl ObservationPlan {
         };
 
         let self_reference = contains(&[
-            "kira", "kira's", "your", "your own", "yourself", "your tools",
+            "kira", "kira's", "your own", "yourself", "your tools", "your logs",
+            "your errors", "your error logs", "your runtime", "your service",
             "کیرای", "کیرات", "کیرا", "خودت", "لاگت", "خطاهات",
         ]);
         let architecture_question = contains(&[
@@ -1036,6 +1044,8 @@ mod runtime_diagnostics_tool_tests {
         assert!(ObservationPlan::resolve("سلام چه خبر").is_none());
         assert!(ObservationPlan::resolve("what is the weather status").is_none());
         assert!(ObservationPlan::resolve("please explain a compiler error").is_none());
+        assert!(ObservationPlan::resolve("your error is wrong").is_none());
+        assert!(ObservationPlan::resolve("what are your error logs?").is_some());
         assert_eq!(
             ObservationPlan::resolve("Kira health status").map(|plan| plan.sources),
             Some(vec![ObservationSource::Health])
@@ -1110,6 +1120,24 @@ mod runtime_diagnostics_tool_tests {
             },
         );
         assert_eq!(timed_out.status, EvidenceStatus::TimedOut);
+
+        let denied = EvidenceEnvelope::from_result(
+            ObservationSource::Health,
+            ToolResult {
+                text: "IntentRequired: diagnostic intent missing".to_owned(),
+                is_error: true,
+            },
+        );
+        assert_eq!(denied.status, EvidenceStatus::PermissionDenied);
+
+        let unavailable_error = EvidenceEnvelope::from_result(
+            ObservationSource::Health,
+            ToolResult {
+                text: "no backend available".to_owned(),
+                is_error: true,
+            },
+        );
+        assert_eq!(unavailable_error.status, EvidenceStatus::Unavailable);
     }
 
     #[test]
