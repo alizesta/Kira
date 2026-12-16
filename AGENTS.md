@@ -4,7 +4,7 @@
 - `[x]` UI dependency check: declare `@kira/tokens` in `ui/package.json` — Claude 3, 2026-12-16 (`npm ci` and dependency check pass locally).
 - [x] Bugsbunny BUG-053,054,057..059,080,081,083,084,090..092 — Claude 4, 2026-12-16 (rest: 077-079, 085-089, 094 open)
 - [~] Bugsbunny BUG-077..079,085..089,094 — Claude 5, 2026-12-16
-- `[~]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16.
+- `[x]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16 (`cargo test -p kira-ipc` passes locally).
 
 ## GitHub Actions (owner rule)
 - Run Actions **only after all tracker tasks are finished**. Never use them to apply, commit or test a single task.
