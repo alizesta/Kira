@@ -1,0 +1,29 @@
+name: Apply task
+on:
+  push:
+    branches: [bot/sec-016]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: new-main, fetch-depth: 0}
+      - run: |
+          python3 - <<'EOF'
+          import pathlib
+          p = pathlib.Path("PROJECT_TRACKER.md")
+          s = p.read_text(encoding="utf-8")
+          head = "## Non-negotiable engineering rules\n"
+          assert s.count(head) == 1
+          rule = ("\n- **Claim before work (all agents):** before editing any file, pull `new-main`, mark the task `[~]` with your name and date, "
+                  "and commit and push only that tracker change. Never work on a task another agent has claimed. When finished, "
+                  "tick it in this tracker under the status rules above; do not create a separate handoff file.\n")
+          p.write_text(s.replace(head, head + rule), encoding="utf-8")
+          EOF
+          git config user.name "kira-bot"
+          git config user.email "kira-bot@users.noreply.github.com"
+          git commit -am "tracker: add claim-before-work rule [applied]"
+          git pull --rebase origin new-main
+          git push origin HEAD:new-main
