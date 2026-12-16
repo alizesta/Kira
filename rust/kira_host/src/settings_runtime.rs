@@ -1600,9 +1600,11 @@ mod tests {
             handle.set_secret("tavily_api_key", b"", None).err(),
             Some(SettingsError::SecretVaultUnavailable)
         );
-        assert_eq!(
-            handle.read_secret_lease_for_provider("tavily_api_key").expect("read after failed delete"),
-            Err(SecretState::NotConfigured),
+        assert!(
+            matches!(
+                handle.read_secret_lease_for_provider("tavily_api_key"),
+                Ok(Err(SecretState::NotConfigured))
+            ),
             "durable tombstone must suppress both vault and DPAPI fallback"
         );
         assert_eq!(
@@ -1615,10 +1617,10 @@ mod tests {
 
         credential_vault.fail_remove.store(false, Ordering::SeqCst);
         handle.set_secret("tavily_api_key", b"", None).expect("retry vault deletion");
-        assert_eq!(
-            handle.read_secret_lease_for_provider("tavily_api_key").expect("final read"),
-            Err(SecretState::NotConfigured)
-        );
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("tavily_api_key"),
+            Ok(Err(SecretState::NotConfigured))
+        ));
         assert_eq!(
             credential_vault.read(&target).unwrap_err(),
             kira_app::credentials::CredentialVaultError::NotFound
