@@ -272,7 +272,7 @@ mod tests {
     }
 }
 
-/// Open a bounded-diagnostics JSONL file for append without following links.
+/// Open a bounded-diagnostics file for secure read/append without following links.
 /// Windows applies a protected owner-only DACL at creation and re-locks existing
 /// files through the opened handle. Unix uses O_NOFOLLOW and mode 0600.
 pub fn open_diagnostics_file(path: &Path) -> io::Result<std::fs::File> {
@@ -646,6 +646,15 @@ mod diagnostics_file_tests {
         let mut second = open_diagnostics_file(&path).unwrap();
         second.write_all(br#"{"event":2}"#).unwrap();
         second.write_all(b"\n").unwrap();
+
+        use std::io::{Read, Seek, SeekFrom};
+        second.seek(SeekFrom::Start(0)).unwrap();
+        let mut from_handle = String::new();
+        second.read_to_string(&mut from_handle).unwrap();
+        assert_eq!(
+            from_handle,
+            concat!(r#"{"event":1}"#, "\n", r#"{"event":2}"#, "\n")
+        );
         drop(second);
 
         assert_eq!(
