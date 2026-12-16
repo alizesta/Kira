@@ -1088,7 +1088,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
 
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا**
+**شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا**
 
 **محدوده**
 - `rust/kira_host/src/chat_tools.rs` — تشخیص Intent و اجرای Preflight ابزارهای Diagnostics
@@ -1128,6 +1128,15 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - این تسک بازنویسی سراسری Harness نیست؛ فقط مسیر Self-Observation و اتصال Evidence به Chat را اصلاح می‌کند.
 - لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
 - بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
+
+**پیشرفت پیاده‌سازی — 2026-12-17**
+- `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
+- `RuntimeDiagnosticsTools::open` فقط Capabilityهای انتخاب‌شده را در اختیار همان مسیر Authorizer/ExecutionBroker می‌گذارد؛ Preflight و Tool Call بعدی نتیجهٔ همسان را از Cache همان Turn می‌گیرند.
+- خروجی به Evidence Batch نسخه‌دار با Envelopeهای `source/observed_at/status/payload/error/coverage` تبدیل شده است. وضعیت‌های available، partial، unavailable، permission_denied، cancelled، timed_out و failed تفکیک می‌شوند.
+- `RuntimeDiagnosticsAdapter` دیگر Cancellation را نادیده نمی‌گیرد؛ `DiagnosticsHandle::check_health_cancellable` بین Probeها و حین انتظار، لغو را می‌بیند و Worker فعال را به‌زور یا با ایجاد Worker موازی جایگزین نمی‌کند.
+- `startup-error.log` ثابت Tauri از طریق Handle محافظت‌شدهٔ `data_dir::open_diagnostics_file` به Host متصل شده؛ هیچ مسیر دلخواهی از مدل پذیرفته نمی‌شود. خواندن به ۱۶ KiB محدود و پیش از Context با Redactor مشترک Capability پاک‌سازی می‌شود.
+- تست‌های Regression برای Intent عمومی/False Positive، فارسی/انگلیسی، Envelopeهای جزئی/ناموجود/لغوشده/Timeout، Cache، Startup Log، Redaction و سقف اندازه اضافه شده‌اند.
+- **باز مانده:** اجرای `cargo fmt`، تست‌های Rust و Integration ویندوز، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. این محیط Checkout قابل Build ندارد و طبق `AGENTS.md` اجرای GitHub Actions تا پایان تسک‌های ترکر ممنوع است؛ بنابراین هیچ تستی سبز اعلام نشده است.
 
 ### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
 **شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
