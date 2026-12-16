@@ -804,11 +804,34 @@ where
         self.schema.search(query, limit)
     }
 
+    fn read_protected_secret_lease(
+        &self,
+        protected: &str,
+    ) -> Result<Result<SecretLease, SecretState>, SettingsError> {
+        match self.secret_store.with_secret_material(protected, |material| material.into_lease()) {
+            Ok(Ok(lease)) => Ok(Ok(lease)),
+            Ok(Err(SecretBufferError::Empty)) => Ok(Err(SecretState::NotConfigured)),
+            Ok(Err(SecretBufferError::TooLarge)) => Ok(Err(SecretState::Unreadable)),
+            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn get(&self, key: &str, character_id: Option<&str>) -> Result<Value, SettingsError> {
         let spec = self.schema.resolve(key).ok_or_else(|| SettingsError::UnknownKey(key.into()))?;
         if spec.sensitive {
             let stored = read_path(&self.settings, key).and_then(Value::as_str).unwrap_or("");
-            return Ok(serde_json::json!({"configured": self.secret_store.is_configured(stored)}));
+            if stored.is_empty() {
+                return Ok(serde_json::json!({"configured": false}));
+            }
+            let configured = match self.read_protected_secret_lease(stored) {
+                Ok(Ok(_lease)) => true,
+                Ok(Err(_)) | Err(SettingsError::SecretVaultUnavailable) => false,
+                Err(error) => return Err(error),
+            };
+            return Ok(serde_json::json!({"configured": configured}));
         }
         if spec.scope == SettingScope::Character {
             let character = validate_character_id(character_id)?;
@@ -1086,9 +1109,10 @@ where
         if stored.is_empty() {
             return SecretState::NotConfigured;
         }
-        match self.secret_store.with_secret(stored, |bytes| !bytes.is_empty()) {
-            Ok(true) => SecretState::Readable,
-            _ => SecretState::Unreadable,
+        match self.read_protected_secret_lease(stored) {
+            Ok(Ok(_lease)) => SecretState::Readable,
+            Ok(Err(state)) => state,
+            Err(_) => SecretState::Unreadable,
         }
     }
 
@@ -2333,6 +2357,17 @@ mod tests {
         // a ciphertext written under another Windows user is present but not decryptable here
         service.settings["tavily_api_key"] = Value::String("dpapi:AAAA".into());
         assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+
+        // A legacy ciphertext may decrypt but exceed the bounded request-lease contract.
+        let oversized = vec![b'x'; crate::credentials::MAX_CREDENTIAL_BYTES + 1];
+        let protected_oversized = TestSecrets.protect(&oversized).expect("protect oversized legacy value");
+        service.settings["tavily_api_key"] = Value::String(protected_oversized);
+        assert_eq!(service.secret_state("tavily_api_key"), SecretState::Unreadable);
+        assert_eq!(
+            service.get("tavily_api_key", None).expect("bounded secret status"),
+            serde_json::json!({"configured": false})
+        );
+
         service.set_secret("tavily_api_key", b"", None).expect("clear");
         assert_eq!(service.secret_state("tavily_api_key"), SecretState::NotConfigured);
         assert_eq!(service.secret_state("no.such.key"), SecretState::NotConfigured);
