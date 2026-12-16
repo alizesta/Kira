@@ -401,7 +401,7 @@ mod status_detail_tests {
         assert_eq!(e.kind.as_str(), "credential_rejected");
         let hostile = map_status_with_detail(
             400,
-            br#"{"error":{"status":"CANARY_SECRET_TOKEN","details":[{"reason":"OPENAI_API_KEY_CANARY_VALUE"}]}}"#,
+            br#"{"error":{"status":"CANARY_SECRET_TOKEN","details":[{"reason":"OPENAI_API_KEY_MATERIAL"}]}}"#,
         );
         assert!(!hostile.message.contains("CANARY"));
         assert!(!hostile.message.contains("OPENAI_API_KEY"));
