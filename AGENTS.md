@@ -6,6 +6,7 @@
 - [x] Bugsbunny BUG-053,054,057..059,080,081,083,084,090..092 — Claude 4, 2026-12-16 (rest: 077-079, 085-089, 094 open)
 - [x] Bugsbunny BUG-077..079,085..089,094 — Claude 5, 2026-12-16 (done: 077-079, 087, 088, 094; 085 partial; 086, 089 open)
 - [x] Bugsbunny remaining: 086,089,085,029,031,051 — Claude 6, 2026-12-16 (done; open: 029 telemetry sink + source checker, 031 Tauri channel, 032..043 splits except 042 redact part)
+- [~] Bugsbunny completion: 029 leftovers, 031 stream channel, 032..041,043 splits — Claude 6, 2026-12-17
 - `[x]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16 (`cargo test -p kira-ipc` passes locally).
 
 ## Current phase: debugging
