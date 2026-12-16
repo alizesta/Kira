@@ -74,5 +74,5 @@ test("Quick People emblems use each character's canonical accent", async () => {
     assert.ok(tokens.includes(`--kira-accent-soft: ${color}`), `missing canonical ${character} accent token`);
     assert.ok(theme.includes(`.kira-app .kira-side-people [data-character="${character}"] em .kira-icon { color: ${color}; }`), `Quick People icon is not using ${character}'s own accent`);
   }
-  assert.doesNotMatch(theme, /\.kira-side-people \[data-character="ren"\][^\\n]*var\\(--kira-character-accent-soft\\)/);
+  assert.ok(!theme.includes('.kira-app .kira-side-people [data-character="ren"] em .kira-icon { color: var(--kira-character-accent-soft); }'), "Ren emblem must not inherit the active character accent");
 });
