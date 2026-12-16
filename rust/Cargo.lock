@@ -1207,6 +1207,7 @@ dependencies = [
  "kira-capability",
  "kira-chat",
  "kira-core",
+ "kira-desktop",
  "kira-emotional-engine",
  "kira-harness-core",
  "kira-ipc",

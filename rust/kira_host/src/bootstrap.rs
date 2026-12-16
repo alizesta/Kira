@@ -548,6 +548,11 @@ impl Host {
             diagnostics.clone(),
             diagnostics_files.clone(),
         )));
+        let desktop_kill = kira_desktop::controller::KillSwitch::default();
+        tool_factories.push(Arc::new(crate::desktop::DesktopTools::new(
+            crate::desktop::platform_backend(&desktop_kill),
+            desktop_kill.clone(),
+        )));
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
         // Settings schema does not yet expose the legacy brain_mode/role_routes
@@ -593,6 +598,7 @@ impl Host {
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         crate::project::register(&mut dispatcher, projects)?;
+        crate::desktop::register_ipc(&mut dispatcher, desktop_kill)?;
         let kode_sessions = sessions.clone();
         let kode_stop = kode.clone();
         crate::identity::register_with_stop_hook(

@@ -1779,6 +1779,15 @@
       "properties": {},
       "additionalProperties": false
     },
+    "desktop.kill": {
+      "description": "Trip (default) or clear the desktop-control kill switch. While tripped no desktop input is sent.",
+      "properties": {
+        "engaged": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "coding.stop": {
       "description": "Stop the active Kode analysis or command for the Kira session only.",
       "properties": {

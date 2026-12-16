@@ -62,13 +62,13 @@ impl WorkspaceTools {
     }
 }
 
-fn wire_name(id: &str) -> String {
+pub(crate) fn wire_name(id: &str) -> String {
     id.chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect()
 }
 
-fn spec_for(cap: &Capability) -> ToolSpec {
+pub(crate) fn spec_for(cap: &Capability) -> ToolSpec {
     let mut props = Map::new();
     let mut required = Vec::new();
     for a in &cap.args {
@@ -129,14 +129,14 @@ impl ToolFactory for WorkspaceTools {
     }
 }
 
-struct CapabilityToolPort {
-    authorizer: Authorizer,
-    broker: ExecutionBroker,
-    context: AuthContext,
-    cancel: Arc<AtomicBool>,
-    approve: Approver,
-    specs: Vec<ToolSpec>,
-    names: HashMap<String, String>,
+pub(crate) struct CapabilityToolPort {
+    pub(crate) authorizer: Authorizer,
+    pub(crate) broker: ExecutionBroker,
+    pub(crate) context: AuthContext,
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) approve: Approver,
+    pub(crate) specs: Vec<ToolSpec>,
+    pub(crate) names: HashMap<String, String>,
 }
 
 fn err(text: &str) -> ToolResult {
