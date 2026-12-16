@@ -1101,8 +1101,8 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - انتخاب ابزار، اجرای Preflight و راهنمایی مدل در چند نقطه پخش شده‌اند و یک قرارداد واحد برای Intent/Plan/Result ندارند.
 - نتیجه ابزارها به‌صورت متن به Context اضافه می‌شود؛ وضعیت منبع، زمان مشاهده، محدودیت پوشش و خطا ساختاریافته و قابل‌ردیابی نیست.
 - رفتار خطای جزئی، Deadline، Cancellation، سقف خروجی و حفظ شواهد موفق هنگام شکست یک منبع باید صریح و قابل‌آزمون باشد.
-- در پیاده‌سازی فعلی `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation با نام `_cancel` عمداً نادیده گرفته می‌شود؛ به‌ویژه `kira.diagnostics.health` و خواندن فایل‌های تشخیصی پس از Cancel هم می‌توانند ادامه پیدا کنند.
-- آخرین Windows CI در commit زمان ثبت این تسک، در تست قدیمی `a_user_added_local_route_serves_the_turn_through_the_openai_driver` از `bootstrap.rs` شکست خورده و با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خاتمه یافته است؛ پیش از نسبت‌دادن آن به این تغییرات، علت مستقل آن بررسی شود.
+- در نسخهٔ مبنای ثبت BUG، `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation را با نام `_cancel` نادیده می‌گرفت؛ این مسیر اکنون در کد اصلاح شده و باید با تست‌های اجراشده تأیید شود.
+- گزارش تاریخی Windows CI از شکست تست `a_user_added_local_route_serves_the_turn_through_the_openai_driver` با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خبر می‌دهد؛ این تست در `bootstrap.rs` روی HEAD فعلی پیدا نشد و Run/Commit مرجع شکست هنوز مشخص نیست. برای Root-Cause قطعی به SHA و لاگ Job تاریخی نیاز است.
 
 **تسک اصلاح**
 1. یک Intent Resolver قطعی و واحد بسازید که درخواست فارسی/انگلیسی را به Intentهای محدود و تایپ‌شده مانند ConsoleLogs، Telemetry، CrashEvidence، Health و CapabilityInventory نگاشت کند؛ واژه عمومی به‌تنهایی نباید همه منابع را فعال کند.
