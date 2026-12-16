@@ -16,6 +16,7 @@ import {
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
 import { mergeSupplementalMessages } from "./message-threading.js";
+import { createLocalIdGenerator } from "./local-id.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -506,6 +507,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const activeSessionRef = useRef("");
   const activeConversationRef = useRef("");
   const requestIdRef = useRef("");
+  const nextLocalIdRef = useRef(null);
+  if (nextLocalIdRef.current === null) nextLocalIdRef.current = createLocalIdGenerator();
+  const nextLocalId = (prefix) => nextLocalIdRef.current(prefix);
 
   const call = useCallback((command, payload = {}, characterId) =>
     callCore(command, payload, characterId), []);
@@ -1064,7 +1068,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const b64 = kind === "image" ? await readFileAsBase64(file) : "";
         const text = kind === "file" ? await readFileAsText(file) : "";
         const attachment = {
-          id: "attachment-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+          id: nextLocalId("attachment"),
           name: file.name,
           kind,
           b64,
@@ -1131,7 +1135,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
       }
       setAttachments(current => [...current, {
-        id: "capture-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+        id: nextLocalId("capture"),
         name: String(captured.name || "screen-capture.png"),
         kind: "image",
         b64,
