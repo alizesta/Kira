@@ -109,7 +109,7 @@ fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
 }
 
-fn parse_vision_rules(value: Value) -> Vec<String> {
+pub(crate) fn parse_vision_rules(value: Value) -> Vec<String> {
     fn add_entry(entry: Value, output: &mut Vec<String>) {
         match entry {
             Value::String(value) if !value.trim().is_empty() => output.push(value),

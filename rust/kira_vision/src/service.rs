@@ -74,6 +74,11 @@ impl VisionService {
         }
     }
 
+    /// Update the bounded frame budget for subsequent admissions.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.orchestrator.set_budget(budget);
+    }
+
     /// Enabling a mode needs per-session consent; turning it off is always allowed and
     /// cancels in-flight work for that session.
     pub fn set_mode(&mut self, session: &str, mode: Mode) -> Result<(), String> {

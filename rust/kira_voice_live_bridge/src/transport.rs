@@ -47,7 +47,7 @@ impl Drop for SecretString {
 
 const INPUT_PACKET_BYTES: usize = 640 * 2;
 const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
-const MAX_VIDEO_BYTES: usize = 128 * 1024;
+const MAX_VIDEO_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SERVER_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const EVENT_CAPACITY: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -58,6 +58,21 @@ const TURN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(45);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn video_mime_type(image: &[u8]) -> Option<&'static str> {
+    if image.len() < 8 || image.len() > MAX_VIDEO_BYTES {
+        return None;
+    }
+    if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
+        Some("image/jpeg")
+    } else if image.starts_with(b"\\x89PNG\\r\\n\\x1a\\n")
+        && image.ends_with(b"IEND\\xaeB\\x60\\x82")
+    {
+        Some("image/png")
+    } else {
+        None
+    }
 }
 
 struct VideoFrame {
@@ -100,18 +115,12 @@ impl TransportControl {
     }
 
     fn queue_video(&self, image: &[u8]) -> bool {
-        if image.len() < 8 || image.len() > MAX_VIDEO_BYTES
-            || self.stopped.load(Ordering::Acquire)
-        {
-            return false;
-        }
-        let mime_type = if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
-            "image/jpeg"
-        } else if image.starts_with(b"\x89PNG\r\n\x1a\n") && image.ends_with(b"IEND\xaeB\x60\x82") {
-            "image/png"
-        } else {
+        let Some(mime_type) = video_mime_type(image) else {
             return false;
         };
+        if self.stopped.load(Ordering::Acquire) {
+            return false;
+        }
         *lock(&self.video) = Some(VideoFrame { mime_type, bytes: image.to_vec() });
         true
     }
@@ -924,5 +933,37 @@ mod tests {
         assert!(is_fatal_api_error(&json!({"code": 400, "status": "INVALID_ARGUMENT"})));
         assert!(!is_fatal_api_error(&json!({"code": 429, "status": "RESOURCE_EXHAUSTED"})));
         assert!(!is_fatal_api_error(&json!({"code": 503, "status": "UNAVAILABLE"})));
+    }
+}
+
+
+#[cfg(test)]
+mod video_frame_validation_tests {
+    use super::{video_mime_type, MAX_VIDEO_BYTES};
+
+    #[test]
+    fn validates_jpeg_and_native_png_frames_and_returns_the_exact_mime_type() {
+        let mut jpeg = vec![0xff, 0xd8, 1, 2, 0xff, 0xd9];
+        assert_eq!(video_mime_type(&jpeg), Some("image/jpeg"));
+
+        let mut png = b"\\x89PNG\\r\\n\\x1a\\n".to_vec();
+        png.extend_from_slice(b"IEND\\xaeB\\x60\\x82");
+        assert_eq!(video_mime_type(&png), Some("image/png"));
+
+        jpeg.pop();
+        assert_eq!(video_mime_type(&jpeg), None);
+        png.pop();
+        assert_eq!(video_mime_type(&png), None);
+    }
+
+    #[test]
+    fn rejects_empty_unknown_and_oversized_video_payloads() {
+        assert_eq!(video_mime_type(&[]), None);
+        assert_eq!(video_mime_type(b"not-an-image"), None);
+        let mut oversized = vec![0u8; MAX_VIDEO_BYTES + 1];
+        oversized[..2].copy_from_slice(&[0xff, 0xd8]);
+        let len = oversized.len();
+        oversized[len - 2..].copy_from_slice(&[0xff, 0xd9]);
+        assert_eq!(video_mime_type(&oversized), None);
     }
 }
