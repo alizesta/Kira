@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
@@ -118,7 +118,7 @@ function CharacterProfilesPanel({
     return () => { active = false; };
   }, [load, fa]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     providerSecretsContainer.current
       ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
       .forEach(input => { input.value = ""; });
