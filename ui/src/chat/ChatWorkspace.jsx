@@ -18,6 +18,7 @@ import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js
 import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
+import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -1518,7 +1519,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: id,
         title
       }, activeCharacterRef.current);
-      if (updated !== true) throw new Error(fa ? "هسته تغییر نام را تأیید نکرد." : "Core did not confirm the title update.");
+      if (!isConversationUpdateAck(updated, id)) throw new Error(fa ? "هسته تغییر نام را تأیید نکرد." : "Core did not confirm the title update.");
       setConversations(current => current.map(item =>
         conversationIdOf(item) === id ? { ...item, title } : item
       ));
@@ -1539,7 +1540,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         conversation_id: id,
         pinned: !pinned
       }, activeCharacterRef.current);
-      if (updated !== true) throw new Error(fa ? "هسته وضعیت سنجاق را تأیید نکرد." : "Core did not confirm the pin update.");
+      if (!isConversationUpdateAck(updated, id)) throw new Error(fa ? "هسته وضعیت سنجاق را تأیید نکرد." : "Core did not confirm the pin update.");
       setConversations(current => current.map(row => conversationIdOf(row) === id
         ? { ...row, metadata: { ...(row.metadata || {}), _ui_pinned: !pinned } }
         : row
@@ -1558,22 +1559,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         character_id: activeCharacterRef.current,
         conversation_id: id
       }, activeCharacterRef.current);
-      if (exported === false || !Array.isArray(exported?.messages)) {
+      const parsed = transcriptFromExport(exported);
+      if (!parsed) {
         throw new Error(fa ? "خروجی گفتگو از هسته دریافت نشد." : "Core did not return a conversation transcript.");
       }
-      const conversation = selectedConversation(id);
-      const title = String(exported.title || conversation?.title || (fa ? "گفتگو" : "Conversation")).trim();
-      const lines = ["# " + title];
-      for (const message of exported.messages) {
-        const role = String(message?.role || "").toLowerCase();
-        if (role !== "user" && role !== "assistant") continue;
-        const body = String(message?.content || "").trim();
-        if (!body) continue;
-        const speaker = role === "user" ? (fa ? "شما" : "You") : (fa ? "دستیار" : "Assistant");
-        lines.push(speaker + ":\n" + body);
-      }
-      await copyToClipboard(lines.join("\n\n"));
-      setStatusMessage(text.conversationCopied);
+      await copyToClipboard(parsed.transcript);
+      setStatusMessage(parsed.truncated
+        ? (fa ? "متن گفتگو کپی شد؛ بخشی از آن به‌دلیل حجم کوتاه شده است." : "Conversation transcript copied; it was truncated because of its size.")
+        : text.conversationCopied);
       closeConversationMenu();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : text.shareFailed);
