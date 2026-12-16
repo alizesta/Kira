@@ -7,6 +7,7 @@
 
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
+use crate::credentials::{SecretBufferError, SecretLease};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -443,6 +444,16 @@ pub trait SecretStore: Send + Sync {
         protected: &str,
         consume: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, SettingsError>;
+
+    /// Transfers decrypted material to a request-owned wrapper. Adapters with an owned
+    /// zeroizing buffer should override this to avoid copying plaintext into a second buffer.
+    fn with_secret_material<T>(
+        &self,
+        protected: &str,
+        consume: impl FnOnce(SecretMaterial) -> T,
+    ) -> Result<T, SettingsError> {
+        self.with_secret(protected, |bytes| consume(SecretMaterial::new(bytes.to_vec())))
+    }
 }
 
 /// Local (pre-network) state of a stored secret.
@@ -465,6 +476,11 @@ impl SecretMaterial {
 
     pub fn expose_to_provider(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// Moves the existing zeroizing allocation into a request-scoped lease without copying it.
+    pub fn into_lease(mut self) -> Result<SecretLease, SecretBufferError> {
+        SecretLease::new(std::mem::take(&mut *self.bytes))
     }
 
     /// Clears the buffer immediately (also happens on drop).
