@@ -436,6 +436,13 @@ impl EvidenceEnvelope {
         let payload = serde_json::from_str::<Value>(&result.text)
             .unwrap_or_else(|_| Value::String(result.text.clone()));
         let unavailable = payload.get("available").and_then(Value::as_bool) == Some(false);
+        let components = payload.pointer("/snapshot/components").and_then(Value::as_array);
+        let has_cancelled_probe = components.is_some_and(|items| items.iter().any(|item| {
+            item.get("reason_code").and_then(Value::as_str) == Some("PROBE_CANCELLED")
+        }));
+        let has_timed_out_probe = components.is_some_and(|items| items.iter().any(|item| {
+            item.get("reason_code").and_then(Value::as_str) == Some("PROBE_TIMEOUT")
+        }));
         let partial = payload.get("snapshot")
             .and_then(|snapshot| snapshot.get("complete"))
             .and_then(Value::as_bool) == Some(false);
@@ -447,11 +454,17 @@ impl EvidenceEnvelope {
                 EvidenceStatus::TimedOut
             } else if lower.contains("permission") || lower.contains("denied") {
                 EvidenceStatus::PermissionDenied
+            } else if lower.contains("unavailable") {
+                EvidenceStatus::Unavailable
             } else {
                 EvidenceStatus::Failed
             }
         } else if unavailable {
             EvidenceStatus::Unavailable
+        } else if has_cancelled_probe {
+            EvidenceStatus::Cancelled
+        } else if has_timed_out_probe {
+            EvidenceStatus::TimedOut
         } else if partial {
             EvidenceStatus::Partial
         } else {
@@ -1002,6 +1015,18 @@ mod runtime_diagnostics_tool_tests {
             ObservationPlan::resolve("Kira health status").map(|plan| plan.sources),
             Some(vec![ObservationSource::Health])
         );
+        assert_eq!(
+            ObservationPlan::resolve("Read Kira startup-error.log").map(|plan| plan.sources),
+            Some(vec![ObservationSource::StartupError])
+        );
+        assert_eq!(
+            ObservationPlan::resolve("Kira logs").map(|plan| plan.sources),
+            Some(vec![
+                ObservationSource::ConsoleLogs,
+                ObservationSource::Telemetry,
+                ObservationSource::StartupError,
+            ])
+        );
     }
 
     #[test]
@@ -1026,6 +1051,44 @@ mod runtime_diagnostics_tool_tests {
             },
         );
         assert_eq!(partial.status, EvidenceStatus::Partial);
+
+        let cancelled = EvidenceEnvelope::from_result(
+            ObservationSource::Health,
+            ToolResult {
+                text: r#"{"snapshot":{"complete":false,"components":[{"reason_code":"PROBE_CANCELLED"}]}}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(cancelled.status, EvidenceStatus::Cancelled);
+
+        let timed_out = EvidenceEnvelope::from_result(
+            ObservationSource::Health,
+            ToolResult {
+                text: r#"{"snapshot":{"complete":false,"components":[{"reason_code":"PROBE_TIMEOUT"}]}}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(timed_out.status, EvidenceStatus::TimedOut);
+    }
+
+    #[test]
+    fn startup_error_reader_returns_only_the_bounded_tail_and_marks_truncation() {
+        let mut file = tempfile::tempfile().expect("temporary startup diagnostics file");
+        use std::io::Write;
+        let contents = vec![b'x'; (MAX_STARTUP_ERROR_BYTES as usize) + 512];
+        file.write_all(&contents).expect("write bounded startup diagnostics");
+        file.seek(SeekFrom::Start(0)).expect("rewind startup diagnostics");
+
+        let files = DiagnosticsFileAccess::default();
+        files.readers.write().expect("diagnostics readers lock").startup_error =
+            Some(Arc::new(Mutex::new(file)));
+        let (tail, truncated) = files.startup_error_recent()
+            .expect("read startup diagnostics")
+            .expect("startup file is attached");
+
+        assert!(truncated);
+        assert_eq!(tail.len(), MAX_STARTUP_ERROR_BYTES as usize);
+        assert!(tail.bytes().all(|byte| byte == b'x'));
     }
 
     #[test]
