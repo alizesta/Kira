@@ -909,6 +909,25 @@ where
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Value>, SettingsError> {
         self.with_snapshot("snapshot_search", |snapshot| snapshot.search(query, limit))
     }
+    fn read_protected_secret_lease(
+        &self,
+        protected: &str,
+    ) -> Result<Result<kira_app::credentials::SecretLease, SecretState>, SettingsError> {
+        match self.secret_store.with_secret_material(protected, |material| material.into_lease()) {
+            Ok(Ok(lease)) => Ok(Ok(lease)),
+            Ok(Err(kira_app::credentials::SecretBufferError::Empty)) => {
+                Ok(Err(SecretState::NotConfigured))
+            }
+            Ok(Err(kira_app::credentials::SecretBufferError::TooLarge)) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
+                Ok(Err(SecretState::Unreadable))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     fn get_from_snapshot(
         &self,
         snapshot: &SettingsReadSnapshot,
@@ -919,10 +938,11 @@ where
             let Some(protected) = snapshot.protected_secret(key)? else {
                 return Ok(serde_json::json!({ "configured": false }));
             };
-            let configured = self
-                .secret_store
-                .with_secret(&protected, |bytes| !bytes.is_empty())
-                .unwrap_or(false);
+            let configured = match self.read_protected_secret_lease(&protected) {
+                Ok(Ok(_lease)) => true,
+                Ok(Err(_)) | Err(SettingsError::SecretVaultUnavailable) => false,
+                Err(error) => return Err(error),
+            };
             return Ok(serde_json::json!({ "configured": configured }));
         }
         snapshot.get(key, character_id)
@@ -992,19 +1012,7 @@ where
         let Some(protected) = snapshot.protected_secret(key)? else {
             return Ok(Err(SecretState::NotConfigured));
         };
-        match self.secret_store.with_secret_material(&protected, |material| material.into_lease()) {
-            Ok(Ok(lease)) => Ok(Ok(lease)),
-            Ok(Err(kira_app::credentials::SecretBufferError::Empty)) => {
-                Ok(Err(SecretState::NotConfigured))
-            }
-            Ok(Err(kira_app::credentials::SecretBufferError::TooLarge)) => {
-                Ok(Err(SecretState::Unreadable))
-            }
-            Err(SettingsError::SecretUnavailable | SettingsError::SecretProtection) => {
-                Ok(Err(SecretState::Unreadable))
-            }
-            Err(error) => Err(error),
-        }
+        self.read_protected_secret_lease(&protected)
     }
 
     pub fn register_provider(&self, provider_id: &str) -> Result<(), SettingsError> {
@@ -1705,6 +1713,30 @@ mod tests {
             original_allocation,
             "the production DPAPI adapter must transfer, not copy, plaintext"
         );
+    }
+
+    #[test]
+    fn provider_secret_status_uses_the_bounded_request_lease_contract() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("start");
+
+        let protected = format!("fake:{}", "61".repeat(kira_app::credentials::MAX_CREDENTIAL_BYTES + 1));
+        assert!(matches!(
+            handle.read_protected_secret_lease(&protected),
+            Ok(Err(SecretState::Unreadable))
+        ), "oversized legacy material must not be reported as a usable configured credential");
+        runtime.shutdown();
     }
 
     #[test]
