@@ -666,13 +666,22 @@ impl DiagnosticsFileAccess {
             .map_err(|_| "startup diagnostics file could not be repositioned".to_owned())?;
         let decoded = String::from_utf8_lossy(&bytes);
         let redacted = kira_capability::broker::redact(&decoded);
-        let redacted_truncated = redacted.len() > MAX_STARTUP_ERROR_BYTES as usize;
-        let mut end = redacted.len().min(MAX_STARTUP_ERROR_BYTES as usize);
-        while !redacted.is_char_boundary(end) {
+        let sanitized: String = redacted.chars()
+            .map(|character| {
+                if character.is_control() && !matches!(character, '\\n' | '\\r' | '\\t') {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect();
+        let redacted_truncated = sanitized.len() > MAX_STARTUP_ERROR_BYTES as usize;
+        let mut end = sanitized.len().min(MAX_STARTUP_ERROR_BYTES as usize);
+        while !sanitized.is_char_boundary(end) {
             end = end.saturating_sub(1);
         }
         Ok(Some((
-            redacted[..end].to_owned(),
+            sanitized[..end].to_owned(),
             start > 0 || redacted_truncated,
         )))
     }
@@ -758,6 +767,9 @@ fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Result<(), St
     catalogue.register(read_capability(
         "kira.crash.evidence", vec![optional_int("limit")], DIAGNOSTIC_INTENT, 12_000
     )).map_err(|error| format!("could not register crash evidence: {error:?}"))?;
+    catalogue.register(read_capability(
+        "kira.startup.error", Vec::new(), DIAGNOSTIC_INTENT, 40_000
+    )).map_err(|error| format!("could not register startup error diagnostics: {error:?}"))?;
     Ok(())
 }
 
