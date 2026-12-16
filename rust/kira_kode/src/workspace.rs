@@ -99,9 +99,7 @@ fn windows_file_identity(handle: &fs::File) -> Result<(u32, u64), WsError> {
     use std::os::windows::io::AsRawHandle;
 
     let mut information = ByHandleFileInformation::default();
-    let succeeded = unsafe {
-        GetFileInformationByHandle(handle.as_raw_handle(), &mut information)
-    };
+    let succeeded = unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut information) };
     if succeeded == 0 {
         return Err(WsError::Io("could not verify workspace directory identity".to_owned()));
     }
