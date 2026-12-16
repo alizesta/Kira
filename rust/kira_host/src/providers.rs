@@ -797,8 +797,14 @@ mod provider_secret_retirement_tests {
             retired_by_callback.lock().unwrap().push(id.to_owned());
             Ok(())
         });
+        let finalized = Arc::new(Mutex::new(Vec::<String>::new()));
+        let finalized_by_callback = Arc::clone(&finalized);
+        let finalizer: ProviderFinalizer = Arc::new(move |id| {
+            finalized_by_callback.lock().unwrap().push(id.to_owned());
+            Ok(())
+        });
         let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
-        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer, finalizer)
             .expect("register provider CRUD");
 
         let added: Value = serde_json::from_str(&dispatcher.dispatch(&request(
@@ -820,7 +826,8 @@ mod provider_secret_retirement_tests {
             json!({"provider_id": provider_id.clone()}),
         ))).unwrap();
         assert_eq!(removed["ok"], true);
-        assert_eq!(retired.lock().unwrap().clone(), vec![provider_id]);
+        assert_eq!(retired.lock().unwrap().clone(), vec![provider_id.clone()]);
+        assert_eq!(finalized.lock().unwrap().clone(), vec![provider_id]);
         let snapshot = registry.snapshot();
         assert_eq!(snapshot["providers"].as_array().unwrap().len(), 0);
         assert_eq!(snapshot["routes"].as_array().unwrap().len(), 0);
@@ -832,8 +839,9 @@ mod provider_secret_retirement_tests {
         let registry = Arc::new(RouteRegistry::open(Vec::new(), directory.path().join("providers_user.json")));
         let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
         let retirer: ProviderRetirer = Arc::new(|_| Err(IpcError::new("internal_error", "credential retirement failed", true)));
+        let finalizer: ProviderFinalizer = Arc::new(|_| Ok(()));
         let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
-        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer).unwrap();
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer, finalizer).unwrap();
 
         let added: Value = serde_json::from_str(&dispatcher.dispatch(&request(
             "add-2", "providers.add_provider",
@@ -845,6 +853,7 @@ mod provider_secret_retirement_tests {
         ))).unwrap();
         assert_eq!(failed["ok"], false);
         assert_eq!(registry.snapshot()["providers"].as_array().unwrap().len(), 1);
+        assert_eq!(registry.snapshot()["routes"].as_array().unwrap().len(), 1);
     }
 }
 
@@ -1031,8 +1040,9 @@ mod route_limits_tests {
         ));
         let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
         let retirer: ProviderRetirer = Arc::new(|_| Ok(()));
+        let finalizer: ProviderFinalizer = Arc::new(|_| Ok(()));
         let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
-        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer, finalizer)
             .expect("register provider commands");
 
         let add: Value = serde_json::from_str(&dispatcher.dispatch(&json!({
@@ -1089,8 +1099,9 @@ mod route_limits_tests {
         }).expect("seed custom route");
         let registrar: ProviderRegistrar = Arc::new(|_| Ok(()));
         let retirer: ProviderRetirer = Arc::new(|_| Ok(()));
+        let finalizer: ProviderFinalizer = Arc::new(|_| Ok(()));
         let mut dispatcher = Dispatcher::new(Registry::load().expect("canonical IPC schema"));
-        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer)
+        register_crud(&mut dispatcher, Arc::clone(&registry), registrar, retirer, finalizer)
             .expect("register provider commands");
 
         let response: Value = serde_json::from_str(&dispatcher.dispatch(&json!({
