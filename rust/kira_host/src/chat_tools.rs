@@ -1000,7 +1000,11 @@ mod runtime_diagnostics_tool_tests {
             .expect("Persian possessive log request");
         assert_eq!(
             plan.sources,
-            vec![ObservationSource::ConsoleLogs, ObservationSource::Telemetry]
+            vec![
+                ObservationSource::ConsoleLogs,
+                ObservationSource::Telemetry,
+                ObservationSource::StartupError,
+            ]
         );
 
         let plan = ObservationPlan::resolve("Please show me Kira's crash logs")
