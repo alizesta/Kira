@@ -105,17 +105,15 @@ pub struct SecretStoreLegacyReader<'a, S: SecretStore>(pub &'a S);
 
 impl<S: SecretStore> LegacySecretReader for SecretStoreLegacyReader<'_, S> {
     fn decrypt(&self, ciphertext: &str) -> Result<SecretBytes, LegacyReadError> {
-        let bytes = self
-            .0
-            .with_secret(ciphertext, |plain| plain.to_vec())
+        self.0
+            .with_secret_material(ciphertext, |material| material.into_secret_bytes())
             .map_err(|error| match error {
                 SettingsError::SecretVaultUnavailable | SettingsError::LockPoisoned => {
                     LegacyReadError::Unavailable
                 }
                 _ => LegacyReadError::Undecryptable,
-            })?;
-        let bytes = zeroize::Zeroizing::new(bytes);
-        SecretBytes::new(bytes.to_vec()).map_err(|_| LegacyReadError::Undecryptable)
+            })?
+            .map_err(|_| LegacyReadError::Undecryptable)
     }
 }
 
