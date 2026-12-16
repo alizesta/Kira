@@ -2497,7 +2497,10 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct MapVault(std::sync::Mutex<BTreeMap<String, Vec<u8>>>);
+    struct MapVault(
+        std::sync::Mutex<BTreeMap<String, Vec<u8>>>,
+        std::sync::atomic::AtomicBool,
+    );
     impl crate::credentials::CredentialVault for MapVault {
         fn store(
             &self,
@@ -2520,9 +2523,75 @@ mod tests {
             &self,
             target: &crate::credentials::CredentialTarget,
         ) -> Result<(), crate::credentials::CredentialVaultError> {
+            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::credentials::CredentialVaultError::Unavailable);
+            }
             self.0.lock().expect("vault").remove(target.as_str());
             Ok(())
         }
+    }
+
+    #[test]
+    fn vault_secret_writes_do_not_persist_new_ciphertext() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        let result = service
+            .set_secret_with_vault("tavily_api_key", b"vault-owned-canary", None, &vault)
+            .expect("write credential to OS vault");
+
+        assert!(result.configured);
+        assert_eq!(service.settings["tavily_api_key"], "");
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("journal state"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(vault.read(&target).expect("vault read").as_bytes(), b"vault-owned-canary");
+        assert!(
+            !service.settings.to_string().contains("vault-owned-canary"),
+            "new credential material must never enter settings.json"
+        );
+    }
+
+    #[test]
+    fn vault_secret_clear_uses_a_durable_retirement_tombstone() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        service
+            .set_secret_with_vault("tavily_api_key", b"delete-me", None, &vault)
+            .expect("store initial credential");
+
+        vault.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.set_secret_with_vault("tavily_api_key", b"", None, &vault).err(),
+            Some(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("retirement journal"),
+            Some(crate::secret_migration::EntryState::Retiring)
+        );
+        assert_eq!(service.settings["tavily_api_key"], "");
+
+        // Startup migration retries the idempotent delete and completes the tombstone.
+        vault.1.store(false, std::sync::atomic::Ordering::SeqCst);
+        let report = service
+            .migrate_legacy_secrets(&vault, crate::secret_migration::MigrationPolicy::default())
+            .expect("resume retirement");
+        assert_eq!(report.migrated, 1);
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "tavily_api_key")
+                .expect("completed journal"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("tavily_api_key")
+            .expect("Tavily target");
+        assert_eq!(
+            vault.read(&target).unwrap_err(),
+            crate::credentials::CredentialVaultError::NotFound
+        );
     }
 
     #[test]
