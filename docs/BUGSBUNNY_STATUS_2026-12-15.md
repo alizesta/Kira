@@ -42,4 +42,15 @@ BUG-001، 002 (Pending-Forget Marker)، 003 (env فقط نام متغیر)، 004
 | BUG-046 | اصلاح شد: تست‌های `kira-chat` کامپایل و سبز شدند (تست سقف بافر کهنه بود) و `kira-chat` به CI اضافه شد. |
 | BUG-051 | اصلاح شد: Job قبل از ثبت در Queue در Map قرار می‌گیرد؛ تست Stress اضافه شد (غیرقطعی، Hook قطعی انجام نشد). |
 | BUG-032..043 | عمداً در این دور انجام نشد. |
+| BUG-048 | اصلاح شد (`1b0b5ba`): Busy درخواست نصب مستقل از Busy ذخیره تنظیمات؛ لغو موفق (`cancelled: true`) خطا نمایش داده نمی‌شود (`voice-install-events.js` + تست). |
+| BUG-049 | اصلاح شد (`f699975`): `request-guard.js`؛ پاسخ دیررس Memories/AIWU پس از تعویض شخصیت رد می‌شود و Load اولیه Memories تا تعیین شخصیت فعال به تعویق می‌افتد (تست deferred-promise). |
+| BUG-050 | اصلاح شد (`4a04606`): متن پنل MCP از وضعیت واقعی Runtime ساخته می‌شود (`mcp-state.js` + تست). |
+| BUG-052 | اصلاح شد (`6994caf`): `synthetic_call_id()` شناسه یکتا در کل پروسه برای Gemini/Ollama/ToolAcc؛ شناسه واقعی Provider حفظ می‌شود. |
+| BUG-055 | اصلاح شد (`cf64c5d`): `timestamps.js` زمان بدون Zone در SQLite را UTC تفسیر می‌کند (تست در سه TZ). |
+| BUG-056 | اصلاح شد (`bc6e51e`): Limit در IPC و Store به 1..=2000 Clamp می‌شود (تست با `usize::MAX`). |
+| BUG-075/076 | اصلاح شد (`b48e8ee`): Rename/Pin ack شیء Host را می‌پذیرد؛ کپی Transcript از فیلد `transcript` و گزارش `truncated` (`conversation-contract.js` + تست). |
+| BUG-082 | قبلاً در HEAD اصلاح شده بود (تست `character-theme` سبز). |
+| BUG-093 | اصلاح شد (`6d32961`): `read_settings_file_bounded` (سقف 8 MiB، Fail-closed) برای Repository و Bootstrap پروفایل. |
+| تست قدیمی | `domain_parity.rs:410` (`5ac2274`): Event از SEC-018 به بعد `generation` دارد نه `revision`؛ تست به‌روز شد. |
+| باقی‌مانده | BUG-053/054/057..059، 077..081، 083..092، 094 و ادامه (SQLite/Telemetry adapters در BUG-029، Channel اختصاصی BUG-031، Hook قطعی BUG-051، BUG-032..043) در این دور انجام نشد. |
 | غیر مربوط | `collect.rs:172` E0382 اصلاح شد؛ `cargo test -p kira-news` هنوز 9 تست lib ناموفق دارد و تست `service` به‌خاطر امضای `generate` کامپایل نمی‌شود (کار سشن دیگر). |
