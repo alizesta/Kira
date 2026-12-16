@@ -1023,6 +1023,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [liveConsent, setLiveConsent] = useState(false);
   const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
   const audioPollInFlight = useRef(false);
+  const livePollInFlight = useRef(false);
 
   // Poll only while loopback runs. A slow IPC response must never overlap
   // the next tick, and a response after deactivation must not mutate view state.
@@ -1086,6 +1087,33 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
 
+  useEffect(() => {
+    if (state?.live_streaming !== true) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      if (livePollInFlight.current) return;
+      livePollInFlight.current = true;
+      void Promise.resolve()
+        .then(() => client.call("vision.live_status"))
+        .then(value => {
+          if (!active) return;
+          const live = asRecord(value);
+          setState(current => ({
+            ...(current || {}),
+            live_streaming: live.running === true,
+            live_error: typeof live.last_error === "string" ? live.last_error : ""
+          }));
+          if (live.running !== true) setLiveConsent(false);
+        })
+        .catch(error => { if (active) setStatus(errorMessage(error, fa)); })
+        .finally(() => { livePollInFlight.current = false; });
+    }, 750);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [client, state?.live_streaming, fa]);
+
   const apply = async (command: Parameters<SettingsDomainClient["call"]>[0], payload: Dict, success: string) => {
     setBusy(true);
     setStatus("");
@@ -1113,7 +1141,9 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       if (command === "vision.set_eye_enabled" && result.enabled === false) {
         const stopped = asRecord(await client.call("vision.stop_live"));
         setState(current => ({ ...(current || {}), live_streaming: stopped.running === true }));
+        setLiveConsent(false);
       }
+      if (command === "vision.stop_live") setLiveConsent(false);
       setStatus(success);
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -1224,7 +1254,8 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         <GlassButton disabled={busy || state.live_streaming !== true}
           onClick={stopLiveVision}>{fa ? "توقف اشتراک" : "Stop sharing"}</GlassButton>
       </div>
-      {state.live_error && <p className="kira-domain-hint" role="status">{String(state.live_error)}</p>}
+      {typeof state.live_error === "string" && state.live_error.length > 0 &&
+        <p className="kira-domain-hint" role="status">{state.live_error}</p>}
     </div>
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">

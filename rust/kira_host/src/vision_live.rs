@@ -98,24 +98,24 @@ impl VisionLiveController {
         if config.session_id.is_empty() || config.session_id.len() > 80 {
             return Err("invalid_vision_session".into());
         }
+        // Serialize start and stop under the lifecycle lock. This prevents a concurrent
+        // stop from racing between worker creation and publication of its stop handle.
+        let mut lifecycle = self.inner.lifecycle.lock()
+            .map_err(|_| "vision_live_state_unavailable".to_owned())?;
         if self.inner.running.load(Ordering::Acquire) {
             return Err("vision_live_already_running".into());
         }
 
-        // A previous worker sets running=false only after leaving the capture and send path.
-        // Reap that completed worker before publishing a new one.
-        let (old_worker, old_done) = {
-            let mut lifecycle = self.inner.lifecycle.lock()
-                .map_err(|_| "vision_live_state_unavailable".to_owned())?;
-            lifecycle.stop.take();
-            (lifecycle.worker.take(), lifecycle.done.take())
-        };
-        if let Some(worker) = old_worker {
-            if let Some(done) = old_done {
+        // A previous worker sets running=false only after leaving capture and transport.
+        if let Some(worker) = lifecycle.worker.take() {
+            if let Some(done) = lifecycle.done.take() {
                 let _ = done.recv_timeout(Duration::from_millis(100));
             }
             let _ = worker.join();
+        } else {
+            lifecycle.done.take();
         }
+        lifecycle.stop.take();
 
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
@@ -145,8 +145,6 @@ impl VisionLiveController {
                 return Err("vision_live_worker_start_failed".into());
             }
         };
-        let mut lifecycle = self.inner.lifecycle.lock()
-            .map_err(|_| "vision_live_state_unavailable".to_owned())?;
         lifecycle.stop = Some(stop);
         lifecycle.worker = Some(worker);
         lifecycle.done = Some(done_rx);

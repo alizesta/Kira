@@ -66,8 +66,8 @@ fn video_mime_type(image: &[u8]) -> Option<&'static str> {
     }
     if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
         Some("image/jpeg")
-    } else if image.starts_with(b"\\x89PNG\\r\\n\\x1a\\n")
-        && image.ends_with(b"IEND\\xaeB\\x60\\x82")
+    } else if image.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+        && image.ends_with(&[b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82])
     {
         Some("image/png")
     } else {

@@ -830,11 +830,12 @@ impl Host {
     }
 
     pub fn close(&self) {
-        // Stop consented screen sharing before its Voice transport and IPC bridge are closed.
-        let _ = self.vision_live.stop();
-        // Cancel and drain voice workers (model download, file ASR) before the bridge closes.
-        self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
+        // Close command admission first so no new stream can start during shutdown.
         self.dispatcher.close();
+        // Stop consented screen sharing before Voice runtime teardown.
+        let _ = self.vision_live.stop();
+        // Cancel and drain voice workers (model download, file ASR).
+        self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
         let _ = crate::game_audio::reap_timed_out_workers();
     }
 }
