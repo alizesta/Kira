@@ -5,7 +5,10 @@
 ## از اینجا شروع کنید
 
 - [راهنمای کاربر و راهبری](OPERATIONS_GUIDE.md) — نصب، اجرا، تنظیمات، وابستگی‌ها، عملکرد، لاگ و عملیات ویندوز.
-- [مرجع معماری](ARCHITECTURE_REFERENCE.md) — معماری پیاده‌سازی‌شده، معماری هدف، مرزهای پلتفرم و تصمیم‌های تاریخی.
+- [مرجع معماری](ARCHITECTURE_REFERENCE.md) — معماری پیاده‌سازی‌شده، معماری هدف و مرزهای پلتفرم.
+- [مرجع معماری پلتفرم](PLATFORM_ARCHITECTURE_REFERENCE.md) — مرزهای سیستم، مالکیت، چرخهٔ عمر و تصمیم‌های پلتفرم.
+- [آرشیو شواهد بهینه‌سازی](OPTIMIZATION_EVIDENCE_ARCHIVE.md) — ممیزی‌ها، baselineها، موانع، traceها و شواهد SLO.
+- [تاریخچهٔ ممیزی و رگرسیون مهندسی](ENGINEERING_AUDIT_HISTORY.md) — ممیزی وابستگی، baselineهای رگرسیون، گزارش QA و هندآف‌ها.
 - [مرجع مهندسی KSE](KSE_ENGINEERING_REFERENCE.md) — معماری، قراردادها، امنیت و چرخهٔ اجرای موتور خودتکاملی.
 - [عملیات KSE: پذیرش و برنامه‌ریزی](KSE_OPERATIONS_ACCEPTANCE.md)
 - [عملیات KSE: عیب‌یابی و نگه‌داری](KSE_OPERATIONS_DIAGNOSTICS.md)

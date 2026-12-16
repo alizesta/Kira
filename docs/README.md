@@ -5,7 +5,10 @@ This directory is the documentation hub. The active project plan remains in the 
 ## Start here
 
 - [User and Operations Guide](OPERATIONS_GUIDE.md) — installation, launch, settings, dependencies, performance, logging and Windows operations.
-- [Architecture Reference](ARCHITECTURE_REFERENCE.md) — as-built architecture, target architecture, platform boundaries and historical architecture decisions.
+- [Architecture Reference](ARCHITECTURE_REFERENCE.md) — as-built architecture, target architecture and platform boundaries.
+- [Platform Architecture Reference](PLATFORM_ARCHITECTURE_REFERENCE.md) — system boundaries, ownership, lifecycle and platform decisions.
+- [Optimization Evidence Archive](OPTIMIZATION_EVIDENCE_ARCHIVE.md) — dated optimization reviews, baselines, blockers, traces and SLO evidence.
+- [Engineering Audit and Regression History](ENGINEERING_AUDIT_HISTORY.md) — dependency audits, regression baselines, QA reports and implementation handoffs.
 - [KSE Engineering Reference](KSE_ENGINEERING_REFERENCE.md) — Kira Self-Evolving Engine architecture, contracts, safety and lifecycle.
 - [KSE Operations: Acceptance and Planning](KSE_OPERATIONS_ACCEPTANCE.md)
 - [KSE Operations: Diagnostics and Maintenance](KSE_OPERATIONS_DIAGNOSTICS.md)
