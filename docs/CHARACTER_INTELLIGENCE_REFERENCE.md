@@ -61,7 +61,7 @@ Provider metadata, endpoints, model catalogs and routes have one owner: the prov
 - API keys are entered through the protected Settings flow. They must not be echoed, exported with ordinary settings or placed in logs.
 - Chat model routes and Voice engine/provider settings are separate concerns.
 
-See [Route Manager](ROUTE_MANAGER_GUIDE.md) and [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md).
+See [Route Manager](ROUTE_MANAGER_GUIDE.md) and [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md).
 
 ## 7. Character consistency and language
 

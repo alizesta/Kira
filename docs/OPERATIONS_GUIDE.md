@@ -17,7 +17,7 @@ This is the concise bilingual guide for installing, configuring and using the pr
 4. Select an available model, enable a route and configure priority/fallback.
 5. Save and verify the active route.
 
-A provider entry or model catalog item does not automatically mean that the route is enabled or reachable. Do not paste credentials into Chat, logs or ordinary settings exports. See [Character and Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md), [Route Manager](ROUTE_MANAGER_GUIDE.md) and [Provider Compatibility](PROVIDER_COMPATIBILITY_MATRIX.md).
+A provider entry or model catalog item does not automatically mean that the route is enabled or reachable. Do not paste credentials into Chat, logs or ordinary settings exports. See [Character and Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md), [Route Manager](ROUTE_MANAGER_GUIDE.md) and [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md).
 
 ## 3. Local models and optional components
 

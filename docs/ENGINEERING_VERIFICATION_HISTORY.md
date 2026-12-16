@@ -115,3 +115,19 @@ This archive combines source audits and executed evidence from different dates a
 ## 11. خلاصهٔ فارسی
 
 این سند ممیزی‌های معماری، گراف وابستگی، مالکیت State، مسیرهای اجرای حیاتی، تست‌های Harness و بررسی بهینه‌سازی را یک‌جا نگه می‌دارد. گزارش‌های قدیمی وضعیت زنده نیستند. بررسی سورس، تست نوشته‌شده، تست اجراشده و پذیرش روی ویندوز چهار نوع مدرک متفاوت‌اند و نباید با هم اشتباه شوند. برای وضعیت امروز، ترکر ریشه و شواهد اجرای جدید ملاک است.
+
+## 12. Historical focused audits
+
+### Emotional-engine backward-time correction (2026-12-12)
+
+The recorded KRP-082 correction addressed two restore defects:
+- Snapshot capture had clamped expiry fields such as expires_at to capture time, causing valid reflection hints to expire and the restored self-model to reset. Expiry fields were excluded from the future-timestamp clamp.
+- Aggregate restore decoded against the raw caller clock and could move learning timestamps backward. Restore now decodes against max(now, progression_reference).
+
+The archived record reports 10 stale test functions updated to the repaired contract; invalid, non-finite and negative timestamps still return InvalidTimestamp. Recorded test results: kse-supervisor 66 passed; emotional-engine integration tests changed from 11 failures to all passing. These are historical results from the recorded toolchain/commit, not a fresh run on current HEAD.
+
+### UI/Core contract audit (2026-12-13)
+
+The dated audit recorded fixes for provider route response shape, keyboard shortcut input guards, attachment size parity, credential retirement on provider removal and fail-closed corrupt registry handling. It also recorded then-open mismatches in Chat edit/regenerate metadata, attachment response shape, route timeout/cooldown wiring, history-read fallback, pagination and JSX type coverage.
+
+The audit ran cargo check -p kira-host --tests for the provider response change, but its integration suite was not fully green at that historical HEAD because chat.cancel_request was registered twice. The listed gaps and failure must be rechecked against current source; do not treat them as current defects or current passes.

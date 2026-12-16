@@ -21,7 +21,7 @@
 
 - [یکپارچه‌سازی MCP](MCP_AGENTS.md)
 - [Provider و Route Manager](ROUTE_MANAGER_GUIDE.md) · [تحقیق وب](WEB_RESEARCH.md)
-- [Shared Skills](SHARED_SKILLS.md) · [سازگاری Providerها](PROVIDER_COMPATIBILITY_MATRIX.md)
+- [Shared Skills](SHARED_SKILLS.md)
 
 ## قواعد شواهد و تاریخچه
 
