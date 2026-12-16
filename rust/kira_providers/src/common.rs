@@ -254,16 +254,35 @@ mod guarded_agent_tests {
 }
 
 
-/// Read line by line; stop quietly as soon as the turn is cancelled.
+/// Read line by line; stop quietly as soon as the turn is cancelled. Reading happens on a
+/// helper thread so a cancel is honoured even while a socket read is blocked (the helper then
+/// ends on its next line, EOF or the socket read timeout; nothing waits for it).
 pub fn for_each_line(
-    reader: impl BufRead,
+    reader: impl BufRead + Send + 'static,
     cancel: &AtomicBool,
     mut f: impl FnMut(&str) -> Result<bool, ProviderError>,
 ) -> Result<(), ProviderError> {
-    for line in reader.lines() {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<String>>(16);
+    std::thread::Builder::new()
+        .name("kira-provider-stream-read".into())
+        .spawn(move || {
+            for line in reader.lines() {
+                let failed = line.is_err();
+                if tx.send(line).is_err() || failed {
+                    break;
+                }
+            }
+        })
+        .map_err(|_| ProviderError::new("stream_broken", "provider stream could not start", true))?;
+    loop {
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
+        let line = match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+        };
         let line = line.map_err(|_| {
             ProviderError::new("stream_broken", "provider stream was interrupted", true)
         })?;
@@ -271,10 +290,50 @@ pub fn for_each_line(
             continue;
         }
         if f(&line)? {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod for_each_line_tests {
+    use super::*;
+    use std::io::{BufReader, Read};
+    use std::sync::Arc;
+
+    struct ChunkThenSilence(bool);
+    impl Read for ChunkThenSilence {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.0 {
+                self.0 = true;
+                let line = b"data: one\n";
+                buf[..line.len()].copy_from_slice(line);
+                return Ok(line.len());
+            }
+            std::thread::sleep(Duration::from_secs(5));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn cancel_ends_the_stream_while_the_socket_read_is_blocked() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let mut seen = 0;
+        let started = std::time::Instant::now();
+        let result = for_each_line(BufReader::new(ChunkThenSilence(false)), &cancel, |_| {
+            seen += 1;
+            let flag = flag.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                flag.store(true, Ordering::SeqCst);
+            });
+            Ok(false)
+        });
+        assert!(result.is_ok());
+        assert_eq!(seen, 1);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 }
 
 pub fn role_for(role: &str, assistant: &'static str) -> &'static str {
