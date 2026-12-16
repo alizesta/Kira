@@ -404,6 +404,9 @@ fn live_audio_worker(
         let mut did_work = false;
         let epoch = shared.turn_epoch.load(Ordering::Acquire);
         if epoch != active_epoch {
+            // BUG-059: half-built input from before the reconnect/barge-in must not reach the new session.
+            input_resampler.reset();
+            input_framer.clear();
             output_resampler.reset();
             output_input_index = 0;
             output_frame_index = 0;
