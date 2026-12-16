@@ -538,7 +538,7 @@ impl ObservationPlan {
 
         let self_reference = contains(&[
             "kira", "kira's", "your", "your own", "yourself", "your tools",
-            "کیرای", "کیرات", "خودت", "لاگت", "خطاهات",
+            "کیرای", "کیرات", "کیرا", "خودت", "لاگت", "خطاهات",
         ]);
         let architecture_question = contains(&[
             "self awareness", "self-awareness", "harness", "introspection",
@@ -1010,6 +1010,7 @@ mod runtime_diagnostics_tool_tests {
             vec![
                 ObservationSource::ConsoleLogs,
                 ObservationSource::Telemetry,
+                ObservationSource::StartupError,
                 ObservationSource::CrashEvidence,
             ]
         );
@@ -1140,13 +1141,16 @@ mod runtime_diagnostics_tool_tests {
         let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
         let sources = batch["observations"].as_array().expect("observation array");
 
-        assert_eq!(sources.len(), 2);
+        assert_eq!(sources.len(), 3);
         assert_eq!(sources[0]["source"], "console_logs");
         assert_eq!(sources[0]["status"], "available");
         assert!(sources[0]["payload"].to_string().contains("internal_error"));
         assert_eq!(sources[1]["source"], "telemetry");
         assert_eq!(sources[1]["status"], "unavailable");
         assert_eq!(sources[1]["payload"]["available"], false);
+        assert_eq!(sources[2]["source"], "startup_error");
+        assert_eq!(sources[2]["status"], "unavailable");
+        assert_eq!(sources[2]["payload"]["available"], false);
 
         // A subsequent model tool call with identical arguments reuses the preflight evidence.
         let port = factory.open(context.clone(), Arc::new(|_| false))
