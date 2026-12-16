@@ -268,14 +268,18 @@ fn find<'a>(v: &'a mut Value, list: &str, key: &str, id: &str) -> Option<&'a mut
 
 type ProviderRegistrar = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
 type ProviderRetirer = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
+type ProviderFinalizer = Arc<dyn Fn(&str) -> Result<(), IpcError> + Send + Sync>;
 
 fn register_crud(
     d: &mut Dispatcher,
     reg: Arc<RouteRegistry>,
     registrar: ProviderRegistrar,
     retirer: ProviderRetirer,
+    finalizer: ProviderFinalizer,
 ) -> Result<(), String> {
     let g = reg.clone();
+    let rollback_retire = retirer.clone();
+    let rollback_finalize = finalizer.clone();
     d.register(
         "providers.add_provider",
         Box::new(move |r| {
@@ -283,7 +287,9 @@ fn register_crud(
             let url = clean_url(s(r, "base_url")).ok_or_else(|| bad("base_url must be an http(s) URL without credentials"))?;
             let local = r.payload.get("local").and_then(Value::as_bool).unwrap_or(false);
             let model = s(r, "first_model").trim().to_owned();
-            g.with(|v| {
+            let registered_id = Arc::new(Mutex::new(None::<String>));
+            let registered_id_for_commit = Arc::clone(&registered_id);
+            let result = g.with(|v| {
                 let n = v["providers"].as_array().map_or(0, Vec::len);
                 let slug: String = label.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
                 let mut id = format!("custom-{slug}");
@@ -292,8 +298,11 @@ fn register_crud(
                 {
                     id = format!("custom-{slug}-{}", n + 1);
                 }
-                // the Settings owner needs the provider so its API key can be stored securely
                 registrar(&id)?;
+                *registered_id_for_commit
+                    .lock()
+                    .map_err(|_| IpcError::new("internal_error", "provider registration rollback unavailable", true))? =
+                    Some(id.clone());
                 v["providers"].as_array_mut().map(|a| {
                     a.push(json!({"provider_id": id, "label": label, "base_url": url, "local": local, "enabled": true}))
                 });
@@ -302,7 +311,17 @@ fn register_crud(
                     v["routes"].as_array_mut().map(|a| a.push(json!({"route_id": rid, "provider_id": id, "model": model, "label": model, "enabled": true})));
                 }
                 Ok(json!({"provider_id": id}))
-            })
+            });
+
+            if result.is_err() {
+                let id = registered_id.lock().ok().and_then(|mut value| value.take());
+                if let Some(id) = id {
+                    if rollback_retire(&id).is_ok() {
+                        let _ = rollback_finalize(&id);
+                    }
+                }
+            }
+            result
         }),
     )?;
     let g = reg.clone();
@@ -328,20 +347,34 @@ fn register_crud(
     )?;
     let g = reg.clone();
     let remove_secret = retirer.clone();
+    let finalize_secret = finalizer.clone();
     d.register(
         "providers.remove_provider",
         Box::new(move |r| {
             let id = s(r, "provider_id").to_owned();
+            let exists = g.snapshot()["providers"]
+                .as_array()
+                .is_some_and(|providers| providers.iter().any(|p| p["provider_id"] == id.as_str()));
+
+            if !exists {
+                // A previous attempt may have committed route removal but failed while
+                // finalizing Settings metadata. Retry that second saga phase idempotently.
+                finalize_secret(&id)?;
+                return Ok(json!({"removed": false}));
+            }
+
+            // Phase 1: a durable Settings tombstone is persisted and the Vault credential is
+            // removed. Provider metadata remains available until the route registry commits.
+            remove_secret(&id)?;
+
+            // Phase 2: atomically persist provider/route removal in providers_user.json.
             g.with(|v| {
                 let providers = v["providers"]
                     .as_array()
                     .ok_or_else(|| bad("registry unavailable"))?;
                 if !providers.iter().any(|p| p["provider_id"] == id.as_str()) {
-                    return Err(bad("unknown or built-in provider"));
+                    return Ok(false);
                 }
-                // Retire the encrypted credential before committing registry removal. If
-                // Settings persistence fails, the provider remains registered and retryable.
-                remove_secret(&id)?;
                 let a = v["providers"]
                     .as_array_mut()
                     .ok_or_else(|| bad("registry unavailable"))?;
@@ -349,8 +382,13 @@ fn register_crud(
                 if let Some(rs) = v["routes"].as_array_mut() {
                     rs.retain(|x| x["provider_id"] != id.as_str());
                 }
-                Ok(json!({"removed": true}))
-            })
+                Ok(true)
+            })?;
+
+            // Phase 3: only after the external registry commit succeeded may Settings metadata
+            // be removed. If this fails, a retry/startup reconciliation finishes the saga.
+            finalize_secret(&id)?;
+            Ok(json!({"removed": true}))
         }),
     )?;
     let g = reg.clone();
@@ -566,11 +604,17 @@ where
     });
     let hs_remove = h.clone();
     let retirer: ProviderRetirer = Arc::new(move |id| {
-        hs_remove.remove_provider(id)
+        hs_remove.retire_provider_credential(id)
             .map(|_| ())
             .map_err(|_| IpcError::new("internal_error", "could not retire provider credentials", true))
     });
-    register_crud(d, reg.clone(), registrar, retirer)?;
+    let hs_finalize = h.clone();
+    let finalizer: ProviderFinalizer = Arc::new(move |id| {
+        hs_finalize.finalize_provider_removal(id)
+            .map(|_| ())
+            .map_err(|_| IpcError::new("internal_error", "could not finalize provider removal", true))
+    });
+    register_crud(d, reg.clone(), registrar, retirer, finalizer)?;
     let table = reg;
     let get = {
         let h = h.clone();
