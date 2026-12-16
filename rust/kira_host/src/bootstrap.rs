@@ -123,6 +123,7 @@ pub struct Host {
     diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
     kode: Arc<crate::kode::KodeService>,
     voice_tasks: crate::model_install::VoiceTaskRegistry,
+    event_lag_markers: std::sync::atomic::AtomicU64,
     vision_live: crate::vision_live::VisionLiveController,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
@@ -677,6 +678,7 @@ impl Host {
                 diagnostics_files,
                 kode,
                 voice_tasks,
+                event_lag_markers: std::sync::atomic::AtomicU64::new(0),
                 vision_live,
                 research,
                 credential_vault,
@@ -777,6 +779,17 @@ impl Host {
                     }
                 }
                 Delivery::Lagged { missed_from } => {
+                    // Explicit lag policy (BUG-031): the subscriber was cut off, the UI is told
+                    // to resync, and the occurrence is counted and recorded.
+                    self.event_lag_markers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                        component: "host".to_owned(),
+                        operation: "event_forwarder".to_owned(),
+                        status: "lagged".to_owned(),
+                        duration_ms: None,
+                        trace_id: None,
+                        details: vec![("missed_from".to_owned(), missed_from.to_string())],
+                    });
                     let payload = serde_json::json!({"missed_from": missed_from});
                     if let Ok(env) = event_envelope(
                         self.dispatcher.registry(),
@@ -792,6 +805,11 @@ impl Host {
             }
         }
         out
+    }
+
+    /// Number of times the event subscriber lagged (queue overflow) since start.
+    pub fn event_lag_count(&self) -> u64 {
+        self.event_lag_markers.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn hub(&self) -> &Arc<EventHub<HostEvent>> {

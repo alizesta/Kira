@@ -415,3 +415,21 @@ fn eye_stream_is_removed_and_game_audio_requires_explicit_consent() {
     h.close();
     rt.shutdown();
 }
+
+#[test]
+fn event_queue_overflow_is_counted_and_reported_as_a_lag_marker() {
+    let (_d, h, mut rt) = host();
+    assert_eq!(h.event_lag_count(), 0);
+    for _ in 0..4096 {
+        h.hub().publish(kira_host::chat::HostEvent {
+            event_type: "request_failed",
+            scope: Default::default(),
+            payload: json!({}),
+        });
+    }
+    let out = h.drain_events("2026-12-16T00:00:00Z");
+    assert!(out.iter().any(|e| e.contains("evt-lagged")), "lag marker is delivered");
+    assert_eq!(h.event_lag_count(), 1);
+    h.close();
+    rt.shutdown();
+}
