@@ -6,6 +6,15 @@
 - [x] Bugsbunny BUG-077..079,085..089,094 — Claude 5, 2026-12-16 (done: 077-079, 087, 088, 094; 085 partial; 086, 089 open)
 - `[x]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16 (`cargo test -p kira-ipc` passes locally).
 
+## Owner approval and verification, 2026-12-16
+The owner approves the pending Windows and owner sign-offs for the `[~]` tasks. This is a waiver, **not** a Windows test: where only Windows/owner checks remain, mark `[a]`, not `[x]`. It does not waive unfinished code or failing tests.
+
+Linux run by Claude 3 (ONNX and Sherpa crates excluded): the only failure still open is the Linux-only one below; the vision and research failures seen in the full run pass after later commits (rechecked: vision, research, providers). UI tests 143/143, typecheck (no new errors), contracts check and build pass.
+
+- Ready for `[x]` (pending test runs are now done): SEC-002, SEC-013, SEC-019, SEC-023.
+- Ready for `[a]` (only Windows/benchmark left): OPT-033, SEC-003, SEC-018, SEC-021, SEC-022.
+- Still `[~]`, work left: SEC-006 (remaining sinks), SEC-007 (lifecycle/canary coverage), SEC-011 (parity check), SEC-024 (live settings temp write), OPT-050 (visual check), OPT-051 (Windows runtime smoke and source audit), OPT-052 (kill-switch UI, key/drag, tests).
+
 ## Known Linux-only test failure (do not chase)
 - `kira-host` `--test memory` `provider_registry_crud_persists_and_protects_built_ins`: `remove_provider` fails closed ("could not retire provider credentials") because there is no Windows vault on Linux. Verify on Windows.
 
