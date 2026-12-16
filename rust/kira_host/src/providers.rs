@@ -256,6 +256,24 @@ impl RouteRegistry {
         }
         ids
     }
+
+    /// Return user Provider identities from the live registry. Unlike snapshot(), this fails
+    /// closed on a poisoned lock so startup reconciliation never mistakes a lock failure for
+    /// an empty registry and deletes valid credentials.
+    pub fn user_provider_ids(&self) -> Result<Vec<String>, IpcError> {
+        if self.load_error.is_some() {
+            return Err(IpcError::new("registry_corrupt", "Provider registry is invalid.", false));
+        }
+        let guard = self.user
+            .lock()
+            .map_err(|_| IpcError::new("internal_error", "providers unavailable", true))?;
+        Ok(guard["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|provider| provider["provider_id"].as_str().map(str::to_owned))
+            .collect())
+    }
 }
 
 fn s<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> &'a str {
