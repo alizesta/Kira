@@ -209,7 +209,7 @@ KSE is complete only when:
 **وضعیت:** KSE یک پروفایل قابلیت در هارنس یکپارچهٔ کیراست؛ این سند مسئولیت‌های دامنهٔ KSE را تعریف می‌کند، نه یک حلقهٔ مستقل ایجنت یا سامانهٔ ارکستریشن جداگانه.  
 **معماری مرجع:** [معماری هارنس کیرا](ARCHITECTURE_REFERENCE.md) · [نسخهٔ فارسی](ARCHITECTURE_REFERENCE.md)  
 **ترکر فعال:** [`../PROJECT_TRACKER.md`](../PROJECT_TRACKER.md) — تنها برنامهٔ اجرایی فعال هارنس.  
-**سوابق کارهای قبلی:** [آرشیو ترکر صوت](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [آرشیو ترکر رابط کاربری](UI_TRACKER_ARCHIVE_2026-12-03.md)
+**مراجع مرتبط:** [معماری صوت](../rust/VOICE_ARCHITECTURE_REFERENCE.md) · [معماری UI](UI_REFERENCE.md). وضعیت اجرای فعلی فقط در ترکر فعال ثبت می‌شود.
 
 **قاعدهٔ یکپارچه‌سازی:** مالکیت چرخهٔ اجرا، حلقهٔ مدل و ابزار، ساخت Context، مجوزدهی، تأیید کاربر، وضعیت Task/Checkpoint و Orchestration فقط با Harness است. KSE این مالکیت‌ها را برای خودشناسی فنی، سلامت، تشخیص، کدنویسی، تعمیر، به‌روزرسانی، ارزیابی و بازیابی استفاده می‌کند. تنها پردازش مستقلِ موردنیاز، Recovery Supervisor قابل‌اعتماد Rust است. هر بخش قدیمی این سند که یک Run Loop، Scheduler، Task Store یا Approval Flow مستقل برای KSE تعریف کند، تابع معماری Harness است.
 
