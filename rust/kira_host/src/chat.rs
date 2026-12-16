@@ -1043,6 +1043,7 @@ impl ChatService {
             run_id: rid.clone(),
             user_text: user_text.clone(),
             cancel: Arc::clone(&flag),
+            observation_cache: Arc::new(Mutex::new(HashMap::new())),
         };
         let tool_factory = lock(&self.tools).clone();
         let mut system_prompt = match (brain_config.as_ref(), brain_decision.as_ref()) {
