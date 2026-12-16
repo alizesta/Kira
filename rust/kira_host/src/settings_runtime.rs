@@ -292,7 +292,7 @@ impl JsonFileSettingsRepository {
                 return Err(SettingsError::BackupVerification);
             }
         } else {
-            write_new_synced(&marker, &marker_bytes)?;
+            write_backup_synced(&marker, &self.path, &marker_bytes)?;
         }
         sync_settings_directory(self.path.parent().unwrap_or_else(|| Path::new(".")))?;
         Ok(())
@@ -403,7 +403,7 @@ impl JsonFileSettingsRepository {
                 ))
             };
             if !backup.exists() {
-                write_new_synced(&backup, bytes)?;
+                write_backup_synced(&backup, &self.path, bytes)?;
             }
             let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
             .map_err(|_| SettingsError::Persistence)?;
@@ -476,7 +476,7 @@ impl SettingsRepository for JsonFileSettingsRepository {
             return Ok(());
         };
         let backup = self.corrupt_backup_path();
-        write_new_synced(&backup, &bytes)?;
+        write_backup_synced(&backup, &self.path, &bytes)?;
         let verified = read_regular_file_bounded(&backup, SETTINGS_FILE_MAX_BYTES)
             .map_err(|_| SettingsError::Persistence)?;
         if verified != bytes {
@@ -592,6 +592,49 @@ fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
     file.write_all(bytes).map_err(|_| SettingsError::Persistence)?;
     file.sync_all().map_err(|_| SettingsError::Persistence)?;
     Ok(())
+}
+
+/// Publishes immutable backups and migration markers without exposing a partially written
+/// final pathname. The staged file is flushed first; hard_link atomically creates the final
+/// name only if it does not already exist. The staging name matches startup temp cleanup.
+fn write_backup_synced(
+    path: &Path,
+    settings_path: &Path,
+    bytes: &[u8],
+) -> Result<(), SettingsError> {
+    let settings_name = settings_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("settings.json");
+    let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp = settings_path.with_file_name(format!(
+        ".{settings_name}.{}.{}.tmp",
+        std::process::id(),
+        sequence
+    ));
+    let parent = settings_path.parent().unwrap_or_else(|| Path::new("."));
+
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|_| SettingsError::Persistence)?;
+        file.write_all(bytes).map_err(|_| SettingsError::Persistence)?;
+        file.sync_all().map_err(|_| SettingsError::Persistence)?;
+        drop(file);
+
+        // Hard-link creation is atomic and fails rather than replacing an existing backup or
+        // marker. The source and destination live in the same directory/filesystem.
+        fs::hard_link(&temp, path).map_err(|_| SettingsError::Persistence)?;
+        fs::remove_file(&temp).map_err(|_| SettingsError::Persistence)?;
+        sync_settings_directory(parent)
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 /// Opaque content ETag for compare-and-swap only: the first 64 bits of the SHA-256 of the document.
@@ -1206,6 +1249,35 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn immutable_backup_publication_is_complete_and_never_overwrites() {
+        let directory = tempfile::tempdir().expect("backup directory");
+        let settings_path = directory.path().join("settings.json");
+        let backup_path = directory.path().join("settings.json.backup-0000000000000001");
+
+        write_backup_synced(&backup_path, &settings_path, b"complete rollback copy")
+            .expect("publish immutable rollback copy");
+        assert_eq!(
+            read_regular_file_bounded(&backup_path, 1024).expect("read rollback copy"),
+            b"complete rollback copy"
+        );
+        assert!(
+            !fs::read_dir(directory.path()).expect("list staging").flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")),
+            "the staging file must be removed after publication"
+        );
+
+        assert!(
+            write_backup_synced(&backup_path, &settings_path, b"replacement")
+                .is_err(),
+            "a deterministic backup target must never be replaced"
+        );
+        assert_eq!(
+            read_regular_file_bounded(&backup_path, 1024).expect("original remains"),
+            b"complete rollback copy"
+        );
+    }
 
     #[test]
     fn backup_reader_rejects_oversized_and_non_regular_files() {
