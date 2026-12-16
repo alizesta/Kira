@@ -89,7 +89,7 @@ MainWindow no longer imports or invokes ChatCoordinator, ContextBuilder, Respons
 
 ## Search boundary
 
-Chat-history search is implemented by `ChatSearchService` in `kira/chat/search.py`, not by this orchestration service or MainWindow. Consumers inject the `ChatPersistence` facade as its repository reader; the search service owns matching and result shaping while persistence retains durable reads. See [CHAT_SEARCH_RETRIEVAL.md](CHAT_SEARCH_RETRIEVAL.md) for the request/result contract and usage.
+Chat-history search is implemented by `ChatSearchService` in `kira/chat/search.py`, not by this orchestration service or MainWindow. Consumers inject the `ChatPersistence` facade as its repository reader; the search service owns matching and result shaping while persistence retains durable reads. See [CHAT_ARCHITECTURE_REFERENCE.md](CHAT_ARCHITECTURE_REFERENCE.md) for the request/result contract and usage.
 
 ## EventBus policy
 
@@ -528,7 +528,7 @@ SQLite's online backup API, including committed WAL content.
 
 ---
 
-# Source: `docs/CHAT_SEARCH_RETRIEVAL.md`
+# Source: `docs/CHAT_ARCHITECTURE_REFERENCE.md`
 
 # Chat Search & Retrieval (TASK 011)
 
