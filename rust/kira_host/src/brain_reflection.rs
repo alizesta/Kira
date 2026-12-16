@@ -141,8 +141,10 @@ struct ReflectionWorkerExitGuard {
 
 impl Drop for ReflectionWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.evidence {
-            let _ = evidence.try_record_worker_exit("brain_model_reflection", self.exit_code);
+        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code) {
+            if let Some(evidence) = &self.evidence {
+                let _ = evidence.try_record_worker_exit("brain_model_reflection", Some(exit_code));
+            }
         }
     }
 }

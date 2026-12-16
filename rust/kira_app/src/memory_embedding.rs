@@ -96,7 +96,7 @@ fn resolve_provider_outcome(
         Ok(result) => result,
         Err(_) => {
             if let Some(handle) = crash_evidence {
-                let _ = handle.try_record_worker_exit("memory_embedding", None);
+                let _ = handle.try_record_worker_exit("memory_embedding", Some(1));
             }
             Err("Memory embedding provider terminated unexpectedly".to_owned())
         }

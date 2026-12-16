@@ -153,8 +153,10 @@ struct MicTestExitGuard(Option<CrashEvidenceHandle>);
 
 impl Drop for MicTestExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("microphone_test_worker", None);
+        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None) {
+            if let Some(evidence) = &self.0 {
+                let _ = evidence.try_record_worker_exit("microphone_test_worker", Some(exit_code));
+            }
         }
     }
 }

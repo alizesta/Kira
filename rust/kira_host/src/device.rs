@@ -679,8 +679,10 @@ struct DeviceWorkerExitGuard {
 
 impl Drop for DeviceWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.evidence {
-            let _ = evidence.record_worker_exit_bounded(self.worker_name, None);
+        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None) {
+            if let Some(evidence) = &self.evidence {
+                let _ = evidence.record_worker_exit_bounded(self.worker_name, Some(exit_code));
+            }
         }
     }
 }

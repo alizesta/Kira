@@ -41,12 +41,14 @@ struct AsrWorkerExitGuard {
 
 impl Drop for AsrWorkerExitGuard {
     fn drop(&mut self) {
-        report_exit(
-            &self.observer,
-            AsrExitKind::NativeWorker,
-            self.worker_name,
-            None,
-        );
+        if std::thread::panicking() {
+            report_exit(
+                &self.observer,
+                AsrExitKind::NativeWorker,
+                self.worker_name,
+                Some(1),
+            );
+        }
     }
 }
 
@@ -857,7 +859,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asr_worker_shutdown_is_reported_as_a_native_worker_exit() {
+    fn asr_worker_normal_shutdown_is_not_crash_evidence() {
         let (command_tx, command_rx) = mpsc::sync_channel(1);
         command_tx.send(WorkerCommand::Shutdown).unwrap();
         let (_cancel_tx, cancel_rx) = mpsc::sync_channel(1);
@@ -885,9 +887,27 @@ mod tests {
             observer,
         );
 
+        assert!(
+            records.lock().unwrap().is_empty(),
+            "normal ASR worker shutdown must not be reported as a crash"
+        );
+    }
+
+    #[test]
+    fn asr_worker_unwind_is_reported_as_an_abnormal_exit() {
+        let records = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&records);
+        let observer: AsrExitObserver = Arc::new(move |kind, name, code| {
+            observed.lock().unwrap().push((kind, name.to_owned(), code));
+        });
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = AsrWorkerExitGuard { observer, worker_name: "sherpa_asr_worker" };
+            panic!("simulated ASR worker panic");
+        }));
+        assert!(result.is_err());
         assert_eq!(
             records.lock().unwrap().as_slice(),
-            &[(AsrExitKind::NativeWorker, "sherpa_asr_worker".to_owned(), None)]
+            &[(AsrExitKind::NativeWorker, "sherpa_asr_worker".to_owned(), Some(1))]
         );
     }
 

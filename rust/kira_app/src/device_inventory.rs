@@ -98,8 +98,10 @@ struct DeviceInventoryExitGuard {
 
 impl Drop for DeviceInventoryExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.evidence {
-            let _ = evidence.record_worker_exit_bounded("audio_device_inventory", self.exit_code);
+        if let Some(exit_code) = crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code) {
+            if let Some(evidence) = &self.evidence {
+                let _ = evidence.record_worker_exit_bounded("audio_device_inventory", Some(exit_code));
+            }
         }
     }
 }

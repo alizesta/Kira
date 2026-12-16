@@ -342,8 +342,10 @@ impl CaptureWorkerExitGuard {
 
 impl Drop for CaptureWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.evidence {
-            let _ = evidence.try_record_worker_exit("screen_capture_worker", self.exit_code);
+        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code) {
+            if let Some(evidence) = &self.evidence {
+                let _ = evidence.try_record_worker_exit("screen_capture_worker", Some(exit_code));
+            }
         }
     }
 }

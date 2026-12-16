@@ -215,10 +215,12 @@ struct ProbeWorkerExitGuard {
 impl Drop for ProbeWorkerExitGuard {
     fn drop(&mut self) {
         self.busy.store(false, Ordering::Release);
-        if let Some(crash_evidence) = &self.crash_evidence {
-            let _ = crash_evidence.try_record_worker_exit(&self.worker_name, None);
+        if let Some(exit_code) = crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None) {
+            if let Some(crash_evidence) = &self.crash_evidence {
+                let _ = crash_evidence.try_record_worker_exit(&self.worker_name, Some(exit_code));
+            }
         }
-        // A waiter observing !alive is guaranteed the exit record was already offered.
+        // A waiter observing !alive is guaranteed any exit record was already offered.
         self.alive.store(false, Ordering::Release);
     }
 }
@@ -1190,14 +1192,14 @@ mod tests {
         ).expect("register probe");
         assert!(handle.unregister_probe("storage").expect("unregister probe"));
 
-        let evidence = evidence_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("health worker exit evidence");
-        assert_eq!(evidence.kind, crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit);
-        assert_eq!(evidence.worker_name.as_deref(), Some("storage"));
-        assert_eq!(evidence.thread_name, "KiraHealth-storage");
-        assert_eq!(evidence.process_name, None);
-        assert_eq!(evidence.exit_code, None);
+        // Normal unregister is managed lifecycle, not crash evidence.
+        assert!(
+            matches!(
+                evidence_rx.recv_timeout(Duration::from_millis(100)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ),
+            "normal worker stop must not emit crash evidence"
+        );
 
         handle.register_probe(
             "shutdown_probe",
@@ -1206,13 +1208,60 @@ mod tests {
             ProbeResult::healthy,
         ).expect("register shutdown probe");
         runtime.shutdown();
-        let shutdown_evidence = evidence_rx
+        assert!(
+            matches!(
+                evidence_rx.recv_timeout(Duration::from_millis(100)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ),
+            "runtime shutdown must not emit crash evidence"
+        );
+    }
+
+    #[test]
+    fn worker_exit_guard_records_unwinding_as_abnormal_but_not_normal_drop() {
+        let (evidence_tx, evidence_rx) = sync_channel(4);
+        let crash_service = crate::crash_evidence::CrashEvidenceRuntimeService::new_without_panic_hook(
+            4,
+            Arc::new(CrashEvidenceCollector { sender: evidence_tx }),
+        );
+        let evidence = crash_service.handle();
+        let mut runtime = RuntimeBuilder::new().register(crash_service).build().unwrap();
+        runtime.start().unwrap();
+
+        {
+            let _guard = ProbeWorkerExitGuard {
+                busy: Arc::new(AtomicBool::new(false)),
+                alive: Arc::new(AtomicBool::new(true)),
+                crash_evidence: Some(evidence.clone()),
+                worker_name: "normal_worker".to_owned(),
+            };
+        }
+        assert!(
+            matches!(
+                evidence_rx.recv_timeout(Duration::from_millis(100)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ),
+            "normal drop must not emit crash evidence"
+        );
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = ProbeWorkerExitGuard {
+                busy: Arc::new(AtomicBool::new(false)),
+                alive: Arc::new(AtomicBool::new(true)),
+                crash_evidence: Some(evidence.clone()),
+                worker_name: "panic_worker".to_owned(),
+            };
+            panic!("simulated worker panic");
+        }));
+        assert!(result.is_err());
+        let record = evidence_rx
             .recv_timeout(Duration::from_secs(1))
-            .expect("shutdown worker exit evidence");
-        assert_eq!(shutdown_evidence.kind, crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit);
-        assert_eq!(shutdown_evidence.worker_name.as_deref(), Some("shutdown_probe"));
-        assert_eq!(shutdown_evidence.thread_name, "KiraHealth-shutdown_probe");
-        assert_eq!(shutdown_evidence.process_name, None);
+            .expect("unwinding worker crash evidence");
+        assert_eq!(record.kind, crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit);
+        assert_eq!(record.worker_name.as_deref(), Some("panic_worker"));
+        assert_eq!(record.process_name, None);
+        assert_eq!(record.exit_code, Some(1));
+        runtime.shutdown();
     }
 
     #[test]

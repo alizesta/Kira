@@ -346,8 +346,10 @@ struct ModelInstallExitGuard(Option<kira_app::crash_evidence::CrashEvidenceHandl
 
 impl Drop for ModelInstallExitGuard {
     fn drop(&mut self) {
-        if let Some(evidence) = &self.0 {
-            let _ = evidence.try_record_worker_exit("model_install_worker", None);
+        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None) {
+            if let Some(evidence) = &self.0 {
+                let _ = evidence.try_record_worker_exit("model_install_worker", Some(exit_code));
+            }
         }
     }
 }

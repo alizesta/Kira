@@ -47,12 +47,14 @@ struct ProcessWorkerExitGuard {
 
 impl Drop for ProcessWorkerExitGuard {
     fn drop(&mut self) {
-        report_exit(
-            &self.observer,
-            ProcessExitKind::NativeWorker,
-            self.worker_name,
-            None,
-        );
+        if std::thread::panicking() {
+            report_exit(
+                &self.observer,
+                ProcessExitKind::NativeWorker,
+                self.worker_name,
+                Some(1),
+            );
+        }
     }
 }
 
@@ -322,11 +324,37 @@ mod tests {
                 && record.1 == "kode_command"
                 && record.2 == Some(23)
         }));
+        // Reader threads exiting on normal EOF are lifecycle, not crash evidence.
+        assert!(!records.iter().any(|record| record.0 == ProcessExitKind::NativeWorker));
+    }
+
+    #[test]
+    fn panicking_pipe_reader_is_reported_with_abnormal_exit_code() {
+        struct PanickingReader;
+        impl Read for PanickingReader {
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                panic!("simulated reader panic");
+            }
+        }
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let observed = Arc::clone(&records);
+        let observer: ProcessExitObserver = Arc::new(move |kind, name, code| {
+            observed.lock().unwrap().push((kind, name.to_owned(), code));
+        });
+        let handle = drain(
+            PanickingReader,
+            Arc::new(Mutex::new(Ring::default())),
+            64,
+            observer,
+            "kode_stdout_reader",
+        )
+        .expect("spawn reader");
+        assert!(handle.join().is_err());
+        let records = records.lock().unwrap();
         assert!(records.iter().any(|record| {
-            record.0 == ProcessExitKind::NativeWorker && record.1 == "kode_stdout_reader"
-        }));
-        assert!(records.iter().any(|record| {
-            record.0 == ProcessExitKind::NativeWorker && record.1 == "kode_stderr_reader"
+            record.0 == ProcessExitKind::NativeWorker
+                && record.1 == "kode_stdout_reader"
+                && record.2 == Some(1)
         }));
     }
 }

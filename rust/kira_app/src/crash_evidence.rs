@@ -157,6 +157,18 @@ fn sanitize_thread_name(value: &str) -> String {
     if sanitized.is_empty() { "worker".to_owned() } else { sanitized }
 }
 
+/// Decides whether a worker guard should emit crash evidence.
+///
+/// Normal managed shutdown (not unwinding and exit code 0/unknown) stays out of crash evidence;
+/// unwinding workers or explicit non-zero exits are abnormal and reported with a concrete code.
+pub fn abnormal_worker_exit(panicking: bool, exit_code: Option<i32>) -> Option<i32> {
+    if panicking {
+        Some(exit_code.filter(|code| *code != 0).unwrap_or(1))
+    } else {
+        exit_code.filter(|code| *code != 0)
+    }
+}
+
 pub fn sanitize_crash_evidence(mut evidence: CrashEvidence) -> CrashEvidence {
     evidence.thread_name = sanitize_thread_name(&evidence.thread_name);
     evidence.process_name = evidence.process_name.map(|name| sanitize_thread_name(&name));
@@ -853,6 +865,16 @@ mod tests {
         );
 
         drop(guard);
+    }
+
+    #[test]
+    fn worker_exit_policy_ignores_normal_shutdown_and_marks_unwinding_abnormal() {
+        assert_eq!(abnormal_worker_exit(false, None), None);
+        assert_eq!(abnormal_worker_exit(false, Some(0)), None);
+        assert_eq!(abnormal_worker_exit(false, Some(23)), Some(23));
+        assert_eq!(abnormal_worker_exit(true, None), Some(1));
+        assert_eq!(abnormal_worker_exit(true, Some(0)), Some(1));
+        assert_eq!(abnormal_worker_exit(true, Some(7)), Some(7));
     }
 
     #[test]

@@ -1929,7 +1929,7 @@ fn record_memory_worker_join(
         return false;
     }
     if let Some(handle) = crash_evidence {
-        let _ = handle.try_record_worker_exit("memory_worker", None);
+        let _ = handle.try_record_worker_exit("memory_worker", Some(1));
     }
     true
 }
