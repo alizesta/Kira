@@ -705,10 +705,14 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     let crash_file =
         data_dir::open_diagnostics_file(&diagnostics_dir.join("crash-evidence.jsonl"))?;
     let telemetry_file = data_dir::open_diagnostics_file(&diagnostics_dir.join("telemetry.jsonl"))?;
+    // This fixed, owner-protected file records failures from earlier desktop launches.
+    // It is optional so an unavailable historical log never prevents the app from starting.
+    let startup_error_file = data_dir::open_diagnostics_file(&startup_diagnostics_path()).ok();
     let (host, mut runtime) = Host::start_with_file_sinks(
         HostConfig::new(data_dir),
         crash_file,
         telemetry_file,
+        startup_error_file,
         16 * 1024 * 1024,
     )
     .map_err(io::Error::other)?;
