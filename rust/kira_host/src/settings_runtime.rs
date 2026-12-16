@@ -372,17 +372,18 @@ impl JsonFileSettingsRepository {
         if !settings.is_object() {
             return Err(SettingsError::CorruptDocument);
         }
-        // Every live document read is capped at SETTINGS_FILE_MAX_BYTES. Reject an oversized
-        // next document before creating backups, migration markers or a temporary replacement.
-        let serialized =
-            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
-        if serialized.len() as u64 > SETTINGS_FILE_MAX_BYTES {
-            return Err(SettingsError::Persistence);
-        }
         let current_bytes = self.read_bytes()?;
         let current_revision = current_bytes.as_deref().map(revision_of).unwrap_or(0);
         if current_revision != expected_revision {
             return Err(SettingsError::ConcurrentUpdate);
+        }
+        // Every live document read is capped at SETTINGS_FILE_MAX_BYTES. Reject an oversized
+        // next document before creating backups, migration markers or a temporary replacement.
+        // Do this after the revision check so stale writers do not serialize large documents.
+        let serialized =
+            serde_json::to_vec_pretty(settings).map_err(|_| SettingsError::Serialization)?;
+        if serialized.len() as u64 > SETTINGS_FILE_MAX_BYTES {
+            return Err(SettingsError::Persistence);
         }
 
         let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
