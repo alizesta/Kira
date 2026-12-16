@@ -128,7 +128,7 @@ Every dimension must independently score **10/10** at final review:
 
 ## Execution phases
 
-The Optimization program contains OPT-001–OPT-059 across phases 0–10. Settings/Secrets is a dedicated Rust-native program (SEC-001–SEC-024). Execute the canonical dependency queues below; phase numbering is organizational, not permission to bypass prerequisites.
+The Optimization program contains OPT-001–OPT-050 across phases 0–10. Settings/Secrets is a dedicated Rust-native program (SEC-001–SEC-024). Execute the canonical dependency queues below; phase numbering is organizational, not permission to bypass prerequisites.
 
 ---
 
@@ -1005,7 +1005,3 @@ Do not fill this section until OPT-040 passes.
 - **OPT-050 Ren news sentiment colors (2026-12-15):** the Rust news generator persists sentiment as a Persian `حس خبر: مثبت/منفی/خنثی` footer in each post summary. Added a UI normalizer that reads that persisted marker (and a future explicit `sentiment` field), and applies character-scoped sentiment attributes only while Ren is active. Positive market news now uses Ren's deep chalkboard green; negative news uses the same deep wine burgundy as Ren's identity palette. Neutral/unknown posts remain on the neutral glass surface, and Kira/Mika news styling is unchanged. Added sentiment parsing and palette regression tests. Local isolated normalization check: 9/9 cases passed; full UI suite/build and WebView visual inspection remain pending.
 
 
-## AIWU News implementation status
-
-- **OPT-051–OPT-059: implementation complete and archived (2026-12-16).** Their implementation scope, code-level changes, tests, CI evidence and remaining owner-runtime checks are recorded in [AIWU News Implementation Archive](docs/AIWU_NEWS_IMPLEMENTATION_ARCHIVE_2026-12-16.md).
-- These nine coding tasks are removed from the active Optimization queue. Remaining WebView/audio, real-database restore and target-hardware benchmark checks are environment-validation follow-ups, not unfinished implementation tasks.
