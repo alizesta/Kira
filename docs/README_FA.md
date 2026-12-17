@@ -14,7 +14,6 @@
 - [معماری Settings و Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [تاریخچهٔ مهاجرت پلتفرم](PLATFORM_MIGRATION_HISTORY.md)
 - [تاریخچهٔ ممیزی و راستی‌آزمایی](ENGINEERING_VERIFICATION_HISTORY.md)
-- [خلاصهٔ پیاده‌سازی‌های تکمیل‌شده](PROJECT_TRACKER_COMPLETED_2026-12-16.md)
 - [فضای کاری Rust](../rust/README.md)
 
 ## سایر مراجع نگه‌داری‌شده
