@@ -6,7 +6,7 @@
       "kernel": ["kira-core", "kira-harness-core", "kira-ipc", "kira-voice-asr-protocol", "kira-voice-text"],
       "domain": ["kira-chat", "kira-emotional-engine", "kira-memory-engine", "kira-capability", "kira-vision"],
       "application": ["kira-app"],
-      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-sqlite", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor", "kira-dev-checks"],
+      "adapter": ["kira-providers", "kira-news", "kira-research", "kira-sqlite", "kira-kode", "kira-voice-runtime", "kira-voice-live-bridge", "kira-voice-asr-host", "kira-voice-ezafe-host", "kse-supervisor", "kira-dev-checks", "kira-desktop"],
       "composition": ["kira-host"]
     },
     "allowed_dependency_layers": {
