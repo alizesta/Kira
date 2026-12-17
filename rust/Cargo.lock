@@ -1171,6 +1171,9 @@ dependencies = [
 name = "kira-dev-checks"
 version = "0.1.0"
 dependencies = [
+ "kira-chat",
+ "kira-core",
+ "kira-host",
  "regex",
  "serde_json",
 ]

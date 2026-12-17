@@ -1255,13 +1255,24 @@ impl ChatService {
             });
             factory.open(tool_context.clone(), approve)
         });
+        let clocks = std::cell::RefCell::new(kira_chat::fastpath::RequestClocks::from_submit(
+            job.submitted_at,
+        ));
+        let mut emit_chunk = |chunk: &str| {
+            if !chunk.is_empty() {
+                clocks.borrow_mut().feedback(std::time::Instant::now());
+            }
+            emit_chunk(chunk)
+        };
         struct Progress<'a> {
             svc: &'a ChatService,
             job: &'a Job,
             rid: &'a str,
+            clocks: &'a std::cell::RefCell<kira_chat::fastpath::RequestClocks>,
         }
         impl ToolObserver for Progress<'_> {
             fn call_started(&mut self, call: &ToolCall) {
+                self.clocks.borrow_mut().action_started(std::time::Instant::now());
                 self.svc.emit(
                     "chat.code_output",
                     self.job,
@@ -1269,6 +1280,7 @@ impl ChatService {
                 );
             }
             fn call_finished(&mut self, call: &ToolCall, result: &ToolResult) {
+                self.clocks.borrow_mut().action_finished(std::time::Instant::now());
                 let kind = if result.is_error { "tool_error" } else { "tool_result" };
                 self.svc.emit(
                     "chat.code_output",
@@ -1282,7 +1294,7 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let mut progress = Progress { svc: self, job, rid: &rid };
+                let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
                 let (outcome, exchanges) = run_tool_loop(
                     &self.gateway,
                     &plan,
@@ -1307,6 +1319,14 @@ impl ChatService {
                 (outcome, 0, summary.chars().take(200).collect())
             }
         };
+        telemetry::record(RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: "request_latency".to_owned(),
+            status: "measured".to_owned(),
+            duration_ms: None,
+            trace_id: Some(rid.clone()),
+            details: clocks.borrow().details(std::time::Instant::now()),
+        });
         telemetry::record(RuntimeEvent {
             component: "chat".to_owned(),
             operation: "turn_timing".to_owned(),

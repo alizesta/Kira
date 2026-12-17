@@ -874,6 +874,46 @@ impl VoiceHandle {
     }
 }
 
+/// OPT-064: end-of-speech -> final-transcript clock. Sees event kinds and epochs only, never text.
+#[derive(Default)]
+struct TurnEndpointClock {
+    ended: Option<(u64, std::time::Instant)>,
+}
+
+impl TurnEndpointClock {
+    fn observe(&mut self, kind: &str, epoch: u64, now: std::time::Instant) -> Option<f64> {
+        match (kind, self.ended) {
+            ("speech_ended", _) => self.ended = Some((epoch, now)),
+            ("transcript_final", Some((ended_epoch, at))) if ended_epoch == epoch => {
+                self.ended = None;
+                return Some(now.saturating_duration_since(at).as_secs_f64() * 1_000.0);
+            }
+            ("speech_started" | "asr_error", _) => self.ended = None,
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod turn_endpoint_clock_tests {
+    use super::TurnEndpointClock;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn measures_only_a_final_of_the_same_uninterrupted_turn() {
+        let t = Instant::now();
+        let later = t + Duration::from_millis(250);
+        let mut c = TurnEndpointClock::default();
+        assert_eq!(c.observe("speech_ended", 1, t), None);
+        assert_eq!(c.observe("transcript_final", 1, later), Some(250.0));
+        assert_eq!(c.observe("transcript_final", 1, later), None);
+        c.observe("speech_ended", 2, t);
+        c.observe("speech_started", 3, t);
+        assert_eq!(c.observe("transcript_final", 2, later), None);
+    }
+}
+
 struct VoicePollerExitGuard {
     evidence: Option<CrashEvidenceHandle>,
     exit_code: Option<i32>,
@@ -1011,6 +1051,7 @@ impl VoiceRuntimeService {
             .name("kira-voice-event-poller".to_owned())
             .spawn(move || {
                 let mut exit_guard = VoicePollerExitGuard { evidence: crash_evidence, exit_code: None };
+                let mut endpoint_clock = TurnEndpointClock::default();
                 let outcome = catch_unwind(AssertUnwindSafe(|| loop {
                     let stopped = match stop.0.lock() {
                         Ok(stopped) => *stopped,
@@ -1028,6 +1069,20 @@ impl VoiceRuntimeService {
                                     match handle.poll_local() {
                                     Ok(items) => {
                                         for event in items {
+                                            if let Some(ms) = endpoint_clock.observe(event.kind, event.turn_epoch, std::time::Instant::now()) {
+                                                kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                                                    component: "voice".to_owned(),
+                                                    operation: "request_latency".to_owned(),
+                                                    status: "measured".to_owned(),
+                                                    duration_ms: None,
+                                                    trace_id: None,
+                                                    details: vec![
+                                                        ("schema".to_owned(), "1".to_owned()),
+                                                        ("origin".to_owned(), "end_of_speech".to_owned()),
+                                                        ("turn_endpoint_ms".to_owned(), format!("{ms:.3}")),
+                                                    ],
+                                                });
+                                            }
                                             enqueue_voice_event(&events, json!({
                                                 "kind": event.kind,
                                                 "turn_epoch": event.turn_epoch,
