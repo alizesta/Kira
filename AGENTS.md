@@ -38,7 +38,8 @@
 ## Current project context
 
 - Phase: debugging.
-- Completed tracker work is archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md`; completed Bugsbunny findings are in `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`. Do not re-claim archived work.
+- `PROJECT_TRACKER.md` is the **only** task tracker. Do not create parallel trackers or separate `COMPLETED`/`ARCHIVE` editions. Remove completed entries from the active queue; keep only unfinished/claimed/unverified work there.
+- `Bugsbunny.md` is the active defect ledger. Do not maintain separate completed/status archive files. Remove resolved findings from its active list once completion is actually verified.
 - Active claims — do not take:
   - `[~]` Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
   - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
