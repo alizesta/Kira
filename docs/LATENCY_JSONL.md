@@ -27,8 +27,8 @@ Select records with `"operation": "request_latency"`.
 
 ## Producers
 
-- `chat`: one record per turn, origin `submit`. It cannot split transport or dispatch out, so it writes `inference` (includes transport) and `app_response` (includes dispatch and any approval wait).
-- `voice` (local route): origin `end_of_speech` (the VAD `speech_ended` event), `turn_endpoint_ms` only. It is not joined to the later chat request.
+- `chat`: one record per turn, origin `submit`. A `chat.submit_message` with `"voice": true` that arrives within 30 s of a local final transcript claims that turn once and uses origin `end_of_speech` with `turn_endpoint_ms`, so all its clocks start at end of speech. It cannot split transport or dispatch out, so it writes `inference` (includes transport) and `app_response` (includes dispatch and any approval wait).
+- `voice` (local route): origin `end_of_speech` (the VAD `speech_ended` event), `turn_endpoint_ms` only. Written for every final transcript, whether or not a chat request follows.
 - `latency_bench`: all keys, from fakes with fixed delays.
 
 ## Offline benchmark

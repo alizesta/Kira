@@ -609,6 +609,10 @@ impl Host {
         })?;
 
         chat.attach_emotion(emotion.clone())?;
+        let voice_clock = voice.clone();
+        chat.set_voice_turn_clock(Arc::new(move || {
+            voice_clock.take_turn_clock(std::time::Duration::from_secs(30))
+        }));
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;

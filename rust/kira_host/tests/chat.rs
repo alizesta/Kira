@@ -791,3 +791,28 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
     assert!(seen.contains("\"ask\""), "tool outcome missing from the Self-Model: {seen}");
     emotion_runtime.shutdown();
 }
+
+#[test]
+fn only_voice_submissions_claim_the_voice_turn_clock() {
+    let r = rig(2);
+    let sid = open(&r);
+    let claims = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&claims);
+    r.chat.set_voice_turn_clock(Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        let now = Instant::now();
+        Some((now, now))
+    }));
+    submit(&r, &sid, "typed");
+    events_until(&r, 1);
+    assert_eq!(claims.load(Ordering::SeqCst), 0);
+    let response = call(
+        &r,
+        "chat.submit_message",
+        None,
+        json!({"session_id": sid, "character_id": "kira", "text": "spoken", "voice": true}),
+    );
+    assert_eq!(response["ok"], json!(true), "{response}");
+    events_until(&r, 1);
+    assert_eq!(claims.load(Ordering::SeqCst), 1);
+}

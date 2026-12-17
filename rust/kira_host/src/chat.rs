@@ -347,7 +347,13 @@ struct Job {
     token: CancelToken,
     request_id: RequestId,
     submitted_at: std::time::Instant,
+    /// (end of speech, final transcript) when this request came from a local voice turn.
+    voice_turn: Option<(std::time::Instant, std::time::Instant)>,
 }
+
+/// Claims the clocks of the voice turn behind a `voice: true` submission (OPT-064).
+pub type VoiceTurnClock =
+    Arc<dyn Fn() -> Option<(std::time::Instant, std::time::Instant)> + Send + Sync>;
 
 /// (turn id, character, session, raw attachments)
 type TurnAttachments = (String, String, String, Vec<Value>);
@@ -378,6 +384,7 @@ pub struct ChatService {
     brain: Mutex<Option<BrainChatConfig>>,
     /// Self-Model evidence sink for tool outcomes (SELF-13); None until the host attaches it.
     emotion: Mutex<Option<kira_app::memory_emotion::EmotionHandle>>,
+    voice_clock: Mutex<Option<VoiceTurnClock>>,
     /// Budgeted, one-at-a-time model review of completed replies (KRP-027).
     reflector: ModelReflector,
     crash_evidence: Mutex<Option<CrashEvidenceHandle>>,
@@ -514,6 +521,7 @@ impl ChatService {
             planner,
             brain: Mutex::new(None),
             emotion: Mutex::new(None),
+            voice_clock: Mutex::new(None),
             reflector,
             crash_evidence: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
@@ -593,6 +601,11 @@ impl ChatService {
         self.reflector.attach_emotion(handle.clone());
         *current = Some(handle);
         Ok(())
+    }
+
+    /// Let `voice: true` requests start their latency clocks at end of speech.
+    pub fn set_voice_turn_clock(&self, clock: VoiceTurnClock) {
+        *lock(&self.voice_clock) = Some(clock);
     }
 
     /// Stop background Brain reviews. Call before the Runtime stops Emotion and Brain (SELF-12).
@@ -849,6 +862,12 @@ impl ChatService {
             token,
             request_id: request_id.clone(),
             submitted_at: std::time::Instant::now(),
+            voice_turn: if r.payload.get("voice").and_then(Value::as_bool) == Some(true) {
+                let clock = lock(&self.voice_clock).clone();
+                clock.and_then(|claim| claim())
+            } else {
+                None
+            },
         };
         let chat_req = ChatRequest {
             request_id: rid_text.clone(),
@@ -1255,9 +1274,14 @@ impl ChatService {
             });
             factory.open(tool_context.clone(), approve)
         });
-        let clocks = std::cell::RefCell::new(kira_chat::fastpath::RequestClocks::from_submit(
-            job.submitted_at,
-        ));
+        let clocks = std::cell::RefCell::new(match job.voice_turn {
+            Some((ended, transcribed)) => {
+                let mut clocks = kira_chat::fastpath::RequestClocks::from_end_of_speech(ended);
+                clocks.turn_endpoint(transcribed);
+                clocks
+            }
+            None => kira_chat::fastpath::RequestClocks::from_submit(job.submitted_at),
+        });
         let mut emit_chunk = |chunk: &str| {
             if !chunk.is_empty() {
                 clocks.borrow_mut().feedback(std::time::Instant::now());
