@@ -25,6 +25,18 @@ if not exist "%KIRA_EXE%" (
   echo [ERROR] Kira is not built. Run install.bat first.
   exit /b 1
 )
+
+rem BUG-063: warn instead of silently treating an old binary as matching updated source.
+set "KIRA_HEAD="
+for /f %%i in ('git rev-parse HEAD 2^>nul') do set "KIRA_HEAD=%%i"
+set "KIRA_BUILT="
+if exist "rust\target\built_revision.txt" (
+  for /f "usebackq tokens=1 delims= " %%i in ("rust\target\built_revision.txt") do if not defined KIRA_BUILT set "KIRA_BUILT=%%i"
+)
+if defined KIRA_HEAD if /i not "%KIRA_BUILT%"=="%KIRA_HEAD%" (
+  echo [WARNING] source updated / build pending. Run update_kira.bat to rebuild the current source.
+  >>"%KIRA_LAUNCH_LOG%" echo [%date% %time%] WARNING: source updated / build pending (built=%KIRA_BUILT% head=%KIRA_HEAD%)
+)
 >>"%KIRA_LAUNCH_LOG%" echo ===== Kira started %date% %time% =====
 start "" "%KIRA_EXE%"
 exit /b 0

@@ -144,45 +144,111 @@ if defined STASH_CREATED (
 :build
 echo [5/6] Verifying the updated branch...
 for /f %%i in ('git rev-parse HEAD') do set "FINAL_REV=%%i"
+if not defined FINAL_REV (
+  echo [ERROR] Could not determine HEAD after the update. Build cancelled.
+  exit /b 1
+)
 if not "%FINAL_REV%"=="%REMOTE_REV%" if not "%OLD_REV%"=="%REMOTE_REV%" (
   echo [ERROR] HEAD does not match the fetched GitHub revision. Build cancelled.
   exit /b 1
 )
 git status --short
 
+rem BUG-063: the build manifest records the last fully successful build revision.
+rem It lives under the ignored target directory so checking it never dirties the worktree.
+set "BUILT_REVISION_FILE=rust\target\built_revision.txt"
+set "BUILT_REV="
+if exist "%BUILT_REVISION_FILE%" (
+  for /f "usebackq tokens=1 delims= " %%i in ("%BUILT_REVISION_FILE%") do if not defined BUILT_REV set "BUILT_REV=%%i"
+)
+
 rem Do not invoke the full build pipeline for documentation-only updates or an already-current install.
 rem Cargo and Vite still perform their own fine-grained checks whenever a build is required.
 set "BUILD_REQUIRED="
-if not exist "rust\target\release\kira-desktop.exe" set "BUILD_REQUIRED=1"
-if not exist "rust\target\release\kira_voice_asr_host.exe" set "BUILD_REQUIRED=1"
-if not exist "ui\dist\index.html" set "BUILD_REQUIRED=1"
+set "BUILD_REASON="
+if not defined BUILT_REV (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=no successful build recorded for this source revision"
+) else if /i not "%BUILT_REV%"=="%FINAL_REV%" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=built revision %BUILT_REV% does not match HEAD %FINAL_REV%"
+)
+if not exist "rust\target\release\kira-desktop.exe" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=desktop binary is missing"
+)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=speech recognition host binary is missing"
+)
+if not exist "ui\dist\index.html" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=frontend output is missing"
+)
 if not "%OLD_REV%"=="%REMOTE_REV%" (
-  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do set "BUILD_REQUIRED=1"
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do (
+    set "BUILD_REQUIRED=1"
+    set "BUILD_REASON=build inputs changed"
+  )
 )
 rem Local Vite env files are ignored by Git; conservatively rebuild when present.
-if exist "ui\.env" set "BUILD_REQUIRED=1"
-for %%f in (ui\.env.*) do if exist "%%~f" set "BUILD_REQUIRED=1"
+if exist "ui\.env" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=local environment file changed"
+)
+for %%f in (ui\.env.*) do if exist "%%~f" (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=local environment file changed"
+)
 rem Restored local edits are conservatively treated as build inputs.
 set "LOCAL_CHANGES="
 for /f "delims=" %%f in ('git status --porcelain --untracked-files^=normal') do set "LOCAL_CHANGES=1"
-if defined LOCAL_CHANGES set "BUILD_REQUIRED=1"
+if defined LOCAL_CHANGES (
+  set "BUILD_REQUIRED=1"
+  set "BUILD_REASON=worktree has local changes"
+)
 
 if not defined BUILD_REQUIRED (
-  echo [OK] No build inputs changed and the existing desktop, ASR and frontend outputs are present.
+  echo [OK] Built revision %FINAL_REV% matches HEAD, all required outputs exist and no build inputs changed.
   echo [OK] Reusing the existing compiled application. No compiler was started.
   goto :success
 )
 
-echo [6/6] Building Kira (Cargo and Vite reuse unchanged artifacts)...
+echo [6/6] Building Kira (%BUILD_REASON%; Cargo and Vite reuse unchanged artifacts)...
 call build_kira.bat
-if errorlevel 1 (
-  echo [ERROR] Build failed. The source update remains applied.
-  echo [ACTION] Review the build output. rollback.bat can create a safe revert commit if needed.
-  exit /b 1
+if errorlevel 1 goto :build_failed
+if not exist "rust\target\release\kira-desktop.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
+  goto :build_failed
+)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira_voice_asr_host.exe.
+  goto :build_failed
+)
+if not exist "ui\dist\index.html" (
+  echo [ERROR] Build finished without producing ui\dist\index.html.
+  goto :build_failed
 )
 
+rem Record the revision only after the complete build and its outputs succeeded.
+if not exist "rust\target" mkdir "rust\target"
+set "BUILT_REVISION_TMP=rust\target\built_revision.txt.tmp"
+> "%BUILT_REVISION_TMP%" echo %FINAL_REV%
+if errorlevel 1 goto :build_failed
+move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
+if errorlevel 1 goto :build_failed
+set "BUILT_REV=%FINAL_REV%"
+
 :success
-echo [SUCCESS] Kira is updated. Existing build artifacts were reused where inputs were unchanged.
+if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
+echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
 echo Start Kira with start_kira.vbs.
 pause
 exit /b 0
+
+:build_failed
+rem BUG-063: never update built_revision.txt on failure; the old binary is stale and must be reported as pending.
+echo [ERROR] Build failed. The source update remains applied.
+echo [WARNING] source updated / build pending. The existing compiled application was NOT rebuilt for revision %FINAL_REV%.
+echo [ACTION] Review the build output and run update_kira.bat again to retry the build. rollback.bat can create a safe revert commit if needed.
+exit /b 1
