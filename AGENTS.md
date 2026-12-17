@@ -1,33 +1,49 @@
-# Agent playbook (read this first, keep it short)
+# Kira Agent Instructions
 
-## Active claims (small tasks with no tracker line; do not take these)
-- Completed tracker tasks and Bugsbunny findings are archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md` and `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`; do not re-claim them.
-- [~] Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
-- [x] Deep self-awareness wiring findings SELF-01..15 + integration tests (see PROJECT_TRACKER.md; exclude BUG-044-owned orchestration) — completed by DeepSeek V4.1 Flash (OpenCode), 2026-12-17; verified on Windows
-- [~] Bugsbunny completion: 029 leftovers, 031 stream channel, 032..041,043 splits — Claude 6, 2026-12-17
+**MANDATORY: Read this entire file before doing anything. These rules apply to every agent, every tool, and every session.**
 
-## Current phase: debugging
-Former `[~]` tracker tasks were closed on 2026-12-16 by owner instruction. `[a]` items are **not verified**; their gaps are listed in `PROJECT_TRACKER.md`.
+## 1. GitHub-only development — absolute prohibition on local work
 
-## Known Linux-only test failure (do not chase)
-- `kira-host` `--test memory` `provider_registry_crud_persists_and_protects_built_ins`: `remove_provider` fails closed ("could not retire provider credentials") because there is no Windows vault on Linux. Verify on Windows.
+- The only writable project source is `alizesta/Kira` on branch `new-main`. Make every code, tracker, Bugsbunny, and documentation change through GitHub-native tools.
+- The local repository is **READ-ONLY**. It may be inspected for diagnosis or comparison only.
+- **NEVER** create, edit, patch, format, generate, delete, rename, or move any local project file.
+- **NEVER** run local builds, tests, scripts, migrations, installers, code generators, formatters, or commands that create/modify project artifacts.
+- **NEVER** stage, commit, push, pull, fetch, stash, reset, clean, checkout, switch, merge, rebase, cherry-pick, or create branches in the local repository. Read-only file inspection and diagnostics such as `git status`, `git log`, and `git diff` are allowed.
+- Never download/copy GitHub files into the local checkout for editing. If GitHub-native tools cannot safely perform an operation, **STOP and report the blocker**. Never fall back to local development.
+- Target `new-main` only. Before each GitHub write, re-fetch the exact target file and verify the current branch HEAD. Preserve concurrent and unrelated work; on a conflict, refresh and reconcile. **Never force-overwrite or force-push.**
+- Until all tracker tasks are complete, end every commit message with `[skip ci]`. Run existing GitHub Actions only after all tracker tasks are finished. Never add temporary workflows or run Actions for an individual task.
 
-## GitHub Actions (owner rule)
-- Run Actions **only after all tracker tasks are finished**. Never use them to apply, commit or test a single task.
-- Until then, end every commit message with `[skip ci]` (pushes to `new-main` otherwise start workflows).
-- Commit directly to `new-main` (git push or the GitHub file tools). Do not add temporary workflows.
-- Test locally; record anything you could not run in the task's tracker entry.
+## 2. Task ownership and scope
 
-## Rules
-1. Claim first: see the claim-before-work rule in `PROJECT_TRACKER.md`. One task per session.
-2. Never read the whole tracker or large files. Use `grep -n` / `sed -n` for the needed part.
-3. Run `git log --oneline -10 origin/new-main` before starting and again before committing.
-4. Split big tasks; commit each working step and note what is left in the task's tracker entry.
-5. Cap command output (`| tail -30`, `cargo test -q`). Do not paste logs or code into chat.
-6. Stay inside the claimed task. Note other defects in the tracker instead of fixing them.
-7. Reply to the owner briefly: result, what is unverified, next step.
+- Work on **one claimed task per session**. Inspect only the relevant tracker section and source files; do not read the entire tracker or unnecessarily large files.
+- Claim before implementation: mark the task `[~]` with agent identity and date directly on GitHub. Never take another agent's `[~]` task or any completed/archived task.
+- Stay within the claimed task. Record unrelated defects in the appropriate audit/tracker; do not fix out-of-scope issues.
+- Re-check the current GitHub `new-main` HEAD and relevant source before acting on an older finding or editing a file.
+- Status meanings: `[ ]` open · `[~]` claimed · `[a]` owner-waived but **unverified** · `[x]` completed with relevant tests actually run.
 
-## Skills (recipes)
-- **Find work:** `grep -nE '^- \[ \]' PROJECT_TRACKER.md | cut -c1-160`
-- **Rust check:** `cd rust && cargo test -q -p <crate> 2>&1 | tail -30`
-- **UI check:** `cd ui && npm test && npm run typecheck && npm run contracts:check`
+## 3. Engineering and evidence
+
+- No destructive migration without a backup and rollback path.
+- No production `unwrap()`, `expect()`, or silent fallbacks.
+- Respect architecture ownership, security boundaries, consent rules, and task-specific placement constraints. Do not create parallel runtimes, stores, schedulers, or event buses without owner approval.
+- Bugsbunny findings must have affected paths, root cause, impact, and verifiable acceptance criteria. Check current source before duplicating or changing a finding.
+- **Implemented does not mean verified.** Never mark work complete or claim a test passed without an actual relevant execution result.
+
+## 4. Verification and reporting
+
+- Local builds and tests are prohibited. Use existing remote verification evidence where available; otherwise mark checks **UNVERIFIED** and state exactly what was not run.
+- Record platform-specific gaps, especially Windows-only behavior, in the relevant tracker entry. Static inspection is not a substitute for an executed test.
+- Report briefly: task/result, GitHub files changed, commit reference, actual verification, and remaining blockers.
+
+## Current project context
+
+- Phase: debugging.
+- Completed tracker work is archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md` and `docs/PROJECT_TRACKER_COMPLETED_2026-12-17.md`; completed Bugsbunny findings are in `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`. Do not re-claim archived work.
+- Active claims — do not take:
+  - `[~]` Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
+  - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
+- The former `[~]` tracker items closed by owner instruction on 2026-12-16 are not active claims. `[a]` items remain unverified; see `PROJECT_TRACKER.md`.
+
+## Known Linux-only test limitation
+
+Do not chase this on Linux: `kira-host --test memory`, test `provider_registry_crud_persists_and_protects_built_ins`; `remove_provider` fails closed because Linux has no Windows vault. Verify on Windows.
