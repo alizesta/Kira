@@ -9,11 +9,21 @@ set "KIRA_UPDATER_COPY=%TEMP%\KiraUpdater-%RANDOM%-%RANDOM%.bat"
 copy /y "%~f0" "%KIRA_UPDATER_COPY%" >nul
 if errorlevel 1 (
   echo [ERROR] Could not stage a temporary updater copy.
+  echo [INFO] Press any key to close this window.
+  pause >nul
   exit /b 1
 )
 call "%KIRA_UPDATER_COPY%"
 set "UPDATER_RESULT=%ERRORLEVEL%"
 del "%KIRA_UPDATER_COPY%" >nul 2>nul
+echo.
+if "%UPDATER_RESULT%"=="0" (
+  echo [RESULT] Updater finished successfully.
+) else (
+  echo [RESULT] Updater failed with exit code %UPDATER_RESULT%. Read the error above.
+)
+echo [INFO] Press any key to close this window.
+pause >nul
 exit /b %UPDATER_RESULT%
 
 :main
@@ -243,7 +253,6 @@ set "BUILT_REV=%FINAL_REV%"
 if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
 echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
 echo Start Kira with start_kira.vbs.
-pause
 exit /b 0
 
 :build_failed
