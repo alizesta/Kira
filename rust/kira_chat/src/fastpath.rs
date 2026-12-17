@@ -19,16 +19,76 @@ const MAX_ARGS_BYTES: usize = 8_192;
 /// Exact normalized phrase -> (tool, arguments). Read-only tools only.
 fn table(phrase: &str) -> Option<(&'static str, Value)> {
     match phrase {
-        "health" | "status" | "system status" | "health check" => {
+        "health" | "status" | "system status" | "health check" | "سلامت" | "وضعیت" | "وضعیت سیستم" => {
             Some(("kira_diagnostics_health", json!({})))
         }
-        "capabilities" | "what can you do" | "list capabilities" => {
+        "capabilities" | "what can you do" | "list capabilities" | "قابلیت ها" | "توانایی ها" => {
             Some(("kira_runtime_capabilities", json!({})))
         }
-        "show logs" | "console logs" | "show console logs" => {
+        "show logs" | "console logs" | "show console logs" | "لاگ ها" | "نمایش لاگ ها" | "لاگ کنسول" => {
             Some(("kira_console_logs", json!({"limit": 50})))
         }
         _ => None,
+    }
+}
+
+/// Words that join or sequence instructions. A phrase containing one is a task for the model,
+/// never a fast-path command, even if the rest looks like a known phrase (OPT-061).
+const TASK_WORDS: &[&str] = &[
+    "and", "then", "after", "before", "while", "but", "or", "also", "if", "when", "until",
+    "و", "بعد", "بعدش", "سپس", "ولی", "اما", "یا", "همچنین", "همزمان", "اگه", "اگر", "وقتی", "تا",
+];
+
+/// Politeness wrappers removed before matching, longest first. Only whole leading/trailing words.
+const POLITE_PREFIXES: &[&str] = &[
+    "could you please", "can you please", "would you please", "could you", "can you", "would you",
+    "please", "kira", "hey kira", "میشه لطفا", "میتونی لطفا", "لطفا", "میشه", "میتونی", "ممکنه", "خواهشا", "کیرا",
+];
+const POLITE_SUFFIXES: &[&str] = &[
+    "please", "thanks", "thank you", "لطفا", "ممنون", "مرسی", "خواهشا",
+];
+
+/// Persian/Arabic variants folded to one form so the same phrase matches however it was typed:
+/// Arabic yeh/kaf, ZWNJ and tatweel become spaces, diacritics are dropped, digits become ASCII.
+fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\u{200c}' | '\u{200d}' | '\u{0640}' => out.push(' '),
+            'ي' | 'ى' | 'ئ' => out.push('ی'),
+            'ك' => out.push('ک'),
+            'ۀ' | 'ة' => out.push('ه'),
+            '\u{064B}'..='\u{065F}' | '\u{0670}' => {}
+            '٠'..='٩' => out.push(char::from(b'0' + (ch as u32 - '٠' as u32) as u8)),
+            '۰'..='۹' => out.push(char::from(b'0' + (ch as u32 - '۰' as u32) as u8)),
+            _ => out.extend(ch.to_lowercase()),
+        }
+    }
+    out
+}
+
+fn strip_polite(mut phrase: String) -> String {
+    loop {
+        let before = phrase.clone();
+        for prefix in POLITE_PREFIXES {
+            if let Some(rest) = phrase.strip_prefix(prefix) {
+                if rest.starts_with(' ') {
+                    phrase = rest.trim_start().to_owned();
+                    break;
+                }
+            }
+        }
+        for suffix in POLITE_SUFFIXES {
+            if let Some(rest) = phrase.strip_suffix(suffix) {
+                if rest.ends_with(' ') {
+                    phrase = rest.trim_end().to_owned();
+                    break;
+                }
+            }
+        }
+        if phrase == before {
+            return phrase;
+        }
     }
 }
 
@@ -37,8 +97,16 @@ fn normalize(text: &str) -> Option<String> {
     if t.is_empty() || t.chars().count() > MAX_PHRASE_CHARS {
         return None;
     }
-    let t = t.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?'));
-    Some(t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+    let folded = fold(t);
+    let cleaned: String = folded
+        .chars()
+        .map(|c| if matches!(c, '.' | '!' | '?' | '؟' | '،' | ',' | '؛' | ';' | ':' | '"' | '\'') { ' ' } else { c })
+        .collect();
+    let phrase = strip_polite(cleaned.split_whitespace().collect::<Vec<_>>().join(" "));
+    if phrase.is_empty() || phrase.split(' ').any(|word| TASK_WORDS.contains(&word)) {
+        return None;
+    }
+    Some(phrase)
 }
 
 /// `Some` only for an exact known phrase; never guesses.
@@ -394,6 +462,32 @@ mod tests {
         assert!(parse_fast_command("how is my health today").is_none());
         assert!(parse_fast_command("").is_none());
         assert!(parse_fast_command(&"status ".repeat(20)).is_none());
+    }
+
+    #[test]
+    fn persian_variants_polite_wrappers_and_task_words() {
+        let name = |s: &str| parse_fast_command(s).map(|c| c.name);
+        let health = Some("kira_diagnostics_health".to_owned());
+        let logs = Some("kira_console_logs".to_owned());
+        let caps = Some("kira_runtime_capabilities".to_owned());
+        // Persian, Arabic letter variants, ZWNJ, punctuation and polite wrappers all match.
+        assert_eq!(name("وضعیت سیستم"), health);
+        assert_eq!(name("لطفاً وضعیت"), health);
+        assert_eq!(name("میشه وضعیت سیستم رو نشون بدی"), None);
+        assert_eq!(name("لطفا لاگ\u{200c}ها"), logs);
+        assert_eq!(name("لاگ‌ها؟"), logs);
+        assert_eq!(name("قابلیت‌ها ممنون"), caps);
+        assert_eq!(name("ك"), None);
+        assert_eq!(name("Could you please show logs, thanks!"), logs);
+        assert_eq!(name("hey kira health"), health);
+        assert_eq!(name("please status please"), health);
+        // Task words, extra words and wrappers around unknown phrases never match.
+        for text in ["health and show logs", "status then capabilities", "وضعیت و لاگ ها", "وضعیت بعد قابلیت ها",
+            "show logs if there are errors", "please", "لطفا", "can you do my taxes", "اگه وضعیت خوب بود"] {
+            assert_eq!(name(text), None, "{text}");
+        }
+        // The fold itself: Arabic yeh/kaf and digits.
+        assert_eq!(fold("ي ك ٣ ۴"), "ی ک 3 4");
     }
 
     #[test]
