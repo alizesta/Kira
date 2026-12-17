@@ -160,6 +160,41 @@ pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
             Ok(json!({"signals": signals(&s)}))
         }),
     )?;
+    let hh = h.clone();
+    d.register(
+        "introspection.self_model",
+        Box::new(move |r| {
+            let v = hh.view(&who(r)?).map_err(fail)?;
+            Ok(json!({
+                "character_id": v.character_id.as_str(),
+                "verified_capabilities": v.verified_capabilities,
+                "inferred_capabilities": v.inferred_capabilities,
+                "unknown_capabilities": v.unknown_capabilities,
+                "limits": v.limits,
+                "active_reflection": v.active_reflection,
+            }))
+        }),
+    )?;
+    // Explicit user action only; model output must never be routed here.
+    let hh = h.clone();
+    d.register(
+        "introspection.user_confirmed_capability",
+        Box::new(move |r| {
+            let out = hh
+                .record_user_confirmed_capability(
+                    &who(r)?,
+                    text(r, "capability"),
+                    &r.request_id,
+                    r.payload.get("confidence").and_then(Value::as_f64).unwrap_or(1.0),
+                    r.payload.get("limit").and_then(Value::as_str),
+                    r.payload.get("correction").and_then(Value::as_bool).unwrap_or(false),
+                )
+                .map_err(fail)?;
+            serde_json::from_str(&out).map_err(|_| {
+                IpcError::new("internal_error", "invalid introspection result", false)
+            })
+        }),
+    )?;
     d.register(
         "emotion.activate_character",
         Box::new(move |r| {
