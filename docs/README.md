@@ -14,7 +14,6 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 - [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [Platform Migration History](PLATFORM_MIGRATION_HISTORY.md)
 - [Engineering Verification History](ENGINEERING_VERIFICATION_HISTORY.md)
-- [Completed Implementation Summary](PROJECT_TRACKER_COMPLETED_2026-12-16.md)
 - [Rust workspace](../rust/README.md)
 
 ## Other maintained references
