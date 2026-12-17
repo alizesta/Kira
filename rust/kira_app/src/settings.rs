@@ -3048,6 +3048,8 @@ mod tests {
             .expect("Google vault target");
         assert_eq!(vault.read(&target).expect("Google credential read-back").as_bytes(), b"google-canary-key");
         assert!(!service.settings.to_string().contains("google-canary-key"));
+        assert!(service.orphaned_provider_credentials().is_empty(),
+            "the built-in Google credential is not an orphan without custom-provider metadata");
 
         service.set_secret_with_vault("provider_api_key", b"", Some("google"), &vault)
             .expect("retire built-in Google credential");
