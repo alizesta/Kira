@@ -100,7 +100,17 @@ pub(crate) fn credential_entry_state(
     let Some(id) = credential_journal_id(field) else {
         return Ok(None);
     };
-    journal_state(document, &id)
+    let state = journal_state(document, &id)?;
+    // The built-in Google field may still have its ciphertext only under the old provider
+    // alias, before `run_migration` has journaled it. Any journal entry takes precedence.
+    if state.is_none()
+        && field == "google_api_key"
+        && legacy_field(document, "providers.google.api_key")
+            .is_some_and(|value| value.starts_with("dpapi:"))
+    {
+        return Ok(Some(EntryState::NeedsReentry));
+    }
+    Ok(state)
 }
 
 pub(crate) fn with_credential_entry_state(
@@ -388,6 +398,26 @@ mod tests {
 
     fn doc(faults: &Faults) -> Doc {
         Doc { faults: faults.clone(), value: document(), commits: 0 }
+    }
+
+    #[test]
+    fn unjournaled_legacy_google_alias_needs_reentry_and_any_journal_entry_wins() {
+        let document = json!({
+            "google_api_key": "",
+            "providers": { "google": { "api_key": "dpapi:LEGACY-GOOGLE" } }
+        });
+        assert_eq!(
+            credential_entry_state(&document, "google_api_key").expect("no journal yet"),
+            Some(EntryState::NeedsReentry)
+        );
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Google);
+        let journaled = with_journal(&document, "provider:google", &target, EntryState::Migrated);
+        assert_eq!(
+            credential_entry_state(&journaled, "google_api_key").expect("journal"),
+            Some(EntryState::Migrated)
+        );
+        let empty = json!({ "providers": { "google": { "api_key": "" } } });
+        assert_eq!(credential_entry_state(&empty, "google_api_key").expect("empty alias"), None);
     }
 
     #[test]
