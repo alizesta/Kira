@@ -1104,14 +1104,22 @@ where
             .map_err(|_| SettingsError::CorruptDocument)?;
         let has_legacy = read_path(&self.settings, &field)
             .and_then(Value::as_str)
-            .is_some_and(|stored| !stored.is_empty());
+            .is_some_and(|stored| !stored.is_empty())
+            || (field == "google_api_key"
+                && read_path(&self.settings, "providers.google.api_key")
+                    .and_then(Value::as_str)
+                    .is_some_and(|stored| !stored.is_empty()));
         let has_vault_value = match vault.read(&target) {
             Ok(_lease) => true,
             Err(crate::credentials::CredentialVaultError::NotFound) => false,
             Err(error) => return Err(map_credential_vault_error(error)),
         };
 
-        if !has_legacy && !has_vault_value && state != Some(crate::secret_migration::EntryState::Retiring) {
+        if !has_legacy
+            && !has_vault_value
+            && state != Some(crate::secret_migration::EntryState::Retiring)
+            && state != Some(crate::secret_migration::EntryState::NeedsReentry)
+        {
             return Ok(SecretWriteResult {
                 key: field,
                 configured: false,
@@ -1132,6 +1140,11 @@ where
             if read_path(&retiring, &field).is_none() {
                 write_path(&mut retiring, &field, Value::String(String::new()))?;
             }
+            if field == "google_api_key"
+                && read_path(&retiring, "providers.google.api_key").is_some()
+            {
+                write_path(&mut retiring, "providers.google.api_key", Value::String(String::new()))?;
+            }
             self.persist(retiring)?;
             self.publish_change(&field, None, apply_mode);
         }
@@ -1144,6 +1157,11 @@ where
             crate::secret_migration::EntryState::Migrated,
         ).map_err(|_| SettingsError::CorruptDocument)?;
         write_path(&mut completed, &field, Value::String(String::new()))?;
+        if field == "google_api_key"
+            && read_path(&completed, "providers.google.api_key").is_some()
+        {
+            write_path(&mut completed, "providers.google.api_key", Value::String(String::new()))?;
+        }
         if completed != self.settings {
             self.persist(completed)?;
             self.publish_change(&field, None, apply_mode);
@@ -3056,6 +3074,49 @@ mod tests {
         assert_eq!(vault.read(&target).unwrap_err(), crate::credentials::CredentialVaultError::NotFound);
         assert!(service.orphaned_provider_credentials().is_empty(),
             "the built-in Google target must never be classified as a custom-provider orphan");
+    }
+
+    #[test]
+    fn clearing_legacy_google_credential_retires_both_fields_and_never_requeues_it() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        service.settings["providers"]["google"] = serde_json::json!({
+            "api_key": "dpapi:legacy-google-key"
+        });
+        let vault = MapVault::default();
+
+        let migration = service.migrate_legacy_secrets(&vault).expect("mark legacy Google key");
+        assert_eq!(migration.needs_reentry, 1);
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "google_api_key")
+                .expect("Google journal"),
+            Some(crate::secret_migration::EntryState::NeedsReentry)
+        );
+
+        let cleared = service
+            .set_secret_with_vault("provider_api_key", b"", Some("google"), &vault)
+            .expect("clear legacy Google key");
+        assert!(!cleared.configured);
+        assert_eq!(service.settings["google_api_key"], "");
+        assert_eq!(service.settings["providers"]["google"]["api_key"], "");
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "google_api_key")
+                .expect("completed Google journal"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("google_api_key")
+            .expect("Google target");
+        assert_eq!(
+            vault.read(&target).unwrap_err(),
+            crate::credentials::CredentialVaultError::NotFound
+        );
+
+        let second_migration = service.migrate_legacy_secrets(&vault).expect("idempotent migration");
+        assert_eq!(second_migration.needs_reentry, 0);
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "google_api_key")
+                .expect("Google journal remains complete"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
     }
 
     #[test]
