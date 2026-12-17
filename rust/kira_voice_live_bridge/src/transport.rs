@@ -1038,3 +1038,43 @@ mod video_frame_validation_tests {
         assert_eq!(video_mime_type(&oversized), None);
     }
 }
+
+#[cfg(test)]
+mod backlog_guard_tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct Stalled;
+    impl futures_util::Sink<Message> for Stalled {
+        type Error = String;
+        fn poll_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), String>> {
+            Poll::Pending
+        }
+        fn start_send(self: Pin<&mut Self>, _: Message) -> Result<(), String> {
+            Ok(())
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), String>> {
+            Poll::Pending
+        }
+        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), String>> {
+            Poll::Pending
+        }
+    }
+
+    #[test]
+    fn video_backlog_keeps_only_the_latest_frame() {
+        let audio = super::super::Shared::new(Arc::new(AtomicU64::new(0)));
+        let control = TransportControl::new(Arc::new(audio));
+        assert!(control.queue_video(&[0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]));
+        assert!(control.queue_video(&[0xff, 0xd8, 9, 2, 3, 4, 0xff, 0xd9]));
+        assert_eq!(control.take_video().map(|f| f.bytes[2]), Some(9));
+        assert!(control.take_video().is_none());
+    }
+
+    #[tokio::test]
+    async fn stalled_upload_fails_instead_of_waiting() {
+        let sent = send_message(&mut Stalled, Message::Text("x".into())).await;
+        assert_eq!(sent, Err("WebSocket send timed out".to_owned()));
+    }
+}
