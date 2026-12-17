@@ -738,3 +738,56 @@ fn bug_051_job_is_findable_the_instant_the_queue_registers_a_request() {
         .count();
     assert_eq!(terms, 3, "{ev:?}");
 }
+
+#[test]
+fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
+    use kira_app::memory_emotion::MemoryEmotionServices;
+    use kira_emotional_engine::CharacterProfile as EmotionProfile;
+    let r = rig(4);
+    let root = tempfile::tempdir().unwrap();
+    let kira = kira_core::CharacterId::new("kira").unwrap();
+    let services = MemoryEmotionServices::new(
+        root.path().join("emotion"),
+        root.path().join("memory"),
+        vec![EmotionProfile {
+            id: kira.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), *value))
+                .collect(),
+        }],
+        Arc::new(kira_core::kernel::ManualClock::new(1_800_000_000)),
+    )
+    .unwrap();
+    let (builder, emotion, _memory) = services.register_into(kira_app::RuntimeBuilder::new());
+    let mut emotion_runtime = builder.build().unwrap();
+    emotion_runtime.start().unwrap();
+    r.chat.attach_emotion(emotion.clone()).unwrap();
+    assert!(r.chat.attach_emotion(emotion.clone()).is_err(), "attached once");
+
+    let before = emotion.view(&kira).unwrap();
+    let before_seen = format!(
+        "{:?}{:?}{:?}",
+        before.verified_capabilities, before.inferred_capabilities, before.unknown_capabilities
+    );
+    assert!(!before_seen.contains("\"ask\""), "{before_seen}");
+    r.chat.set_tools(Arc::new(AskFactory));
+    let sid = open(&r);
+    let sub = submit(&r, &sid, "usetool please");
+    let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    wait_for_event(&r, |event| {
+        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+    });
+    assert!(r.chat.approvals().answer(&sid, &rid, true));
+    events_until(&r, 1);
+
+    let view = emotion.view(&kira).unwrap();
+    let seen = format!(
+        "{:?}{:?}{:?}",
+        view.verified_capabilities, view.inferred_capabilities, view.unknown_capabilities
+    );
+    assert!(seen.contains("\"ask\""), "tool outcome missing from the Self-Model: {seen}");
+    emotion_runtime.shutdown();
+}
