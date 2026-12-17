@@ -65,6 +65,11 @@ try {
         exit 0
     }
 
+    $runningKira = Get-Process -Name 'kira-desktop', 'kira_host', 'kira-host' -ErrorAction SilentlyContinue
+    if ($runningKira) {
+        throw 'Kira is running; close the application before applying the one-shot route reset.'
+    }
+
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $providersPath = Join-Path $dataDir 'providers_user.json'
     $settingsPath = Join-Path $dataDir 'settings.json'
@@ -134,7 +139,8 @@ try {
                 Write-Utf8NoBom -Path $settingsPath -Content $jsonOut
                 $updatedItems.Add('settings.json')
             } else {
-                Write-Warning '[reset-routes-once] settings.json is empty; leaving untouched.'
+                $hadError = $true
+                Write-Warning '[reset-routes-once] settings.json is empty; leaving untouched and refusing to mark reset complete.'
             }
         } catch {
             $hadError = $true
