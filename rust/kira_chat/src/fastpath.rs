@@ -189,6 +189,169 @@ impl LatencyRecorder {
     }
 }
 
+/// OPT-064: per-request latency clocks. Holds timings and counts only; there is deliberately no
+/// field that could carry a transcript, frame, tool name or element text.
+/// The record format is documented in `docs/LATENCY_JSONL.md`.
+pub struct RequestClocks {
+    origin: Instant,
+    origin_kind: &'static str,
+    turn_endpoint: Option<Duration>,
+    first_feedback: Option<Duration>,
+    first_action_ack: Option<Duration>,
+    boundary: Instant,
+    open_action: Option<(Instant, Duration)>,
+    actions: Vec<ActionClock>,
+    dropped_actions: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ActionClock {
+    pub transport: Option<Duration>,
+    pub inference: Option<Duration>,
+    pub dispatch: Option<Duration>,
+    pub app_response: Option<Duration>,
+}
+
+/// Actions reported per request; keeps the record under the sink's 32-detail limit.
+pub const MAX_CLOCKED_ACTIONS: usize = 5;
+
+impl RequestClocks {
+    fn new(origin: Instant, origin_kind: &'static str) -> Self {
+        Self {
+            origin,
+            origin_kind,
+            turn_endpoint: None,
+            first_feedback: None,
+            first_action_ack: None,
+            boundary: origin,
+            open_action: None,
+            actions: Vec::new(),
+            dropped_actions: 0,
+        }
+    }
+
+    pub fn from_end_of_speech(at: Instant) -> Self {
+        Self::new(at, "end_of_speech")
+    }
+
+    pub fn from_submit(at: Instant) -> Self {
+        Self::new(at, "submit")
+    }
+
+    pub fn turn_endpoint(&mut self, now: Instant) {
+        let d = now.saturating_duration_since(self.origin);
+        self.turn_endpoint.get_or_insert(d);
+        self.boundary = now;
+    }
+
+    pub fn feedback(&mut self, now: Instant) {
+        let d = now.saturating_duration_since(self.origin);
+        self.first_feedback.get_or_insert(d);
+    }
+
+    /// The model produced a tool call: time since the previous boundary is inference.
+    pub fn action_started(&mut self, now: Instant) {
+        self.open_action = Some((now, now.saturating_duration_since(self.boundary)));
+    }
+
+    /// The tool returned. Without finer marks the whole call is `app_response`.
+    pub fn action_finished(&mut self, now: Instant) {
+        if let Some((started, inference)) = self.open_action.take() {
+            self.action(
+                now,
+                ActionClock {
+                    inference: Some(inference),
+                    app_response: Some(now.saturating_duration_since(started)),
+                    ..ActionClock::default()
+                },
+            );
+        }
+    }
+
+    /// Record one acknowledged action whose phases were measured by the caller.
+    pub fn action(&mut self, now: Instant, clock: ActionClock) {
+        let d = now.saturating_duration_since(self.origin);
+        self.first_action_ack.get_or_insert(d);
+        self.boundary = now;
+        if self.actions.len() < MAX_CLOCKED_ACTIONS {
+            self.actions.push(clock);
+        } else {
+            self.dropped_actions += 1;
+        }
+    }
+
+    /// Key/value details for a `request_latency` telemetry event. Unmeasured clocks are omitted.
+    pub fn details(&self, now: Instant) -> Vec<(String, String)> {
+        fn put(out: &mut Vec<(String, String)>, key: String, value: Option<Duration>) {
+            if let Some(v) = value {
+                out.push((key, format!("{:.3}", v.as_secs_f64() * 1_000.0)));
+            }
+        }
+        let mut out = vec![
+            ("schema".to_owned(), "1".to_owned()),
+            ("origin".to_owned(), self.origin_kind.to_owned()),
+        ];
+        put(&mut out, "turn_endpoint_ms".into(), self.turn_endpoint);
+        put(&mut out, "first_feedback_ms".into(), self.first_feedback);
+        put(&mut out, "first_action_ack_ms".into(), self.first_action_ack);
+        put(&mut out, "done_ms".into(), Some(now.saturating_duration_since(self.origin)));
+        out.push(("actions".into(), (self.actions.len() + self.dropped_actions).to_string()));
+        for (i, a) in self.actions.iter().enumerate() {
+            put(&mut out, format!("a{i}_transport_ms"), a.transport);
+            put(&mut out, format!("a{i}_inference_ms"), a.inference);
+            put(&mut out, format!("a{i}_dispatch_ms"), a.dispatch);
+            put(&mut out, format!("a{i}_app_response_ms"), a.app_response);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+
+    #[test]
+    fn clocks_are_relative_to_the_origin_and_omit_what_was_not_measured() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut c = RequestClocks::from_end_of_speech(t0);
+        c.turn_endpoint(at(100));
+        c.action_started(at(400));
+        c.action_finished(at(450));
+        c.feedback(at(500));
+        c.feedback(at(900));
+        let d: std::collections::HashMap<_, _> = c.details(at(1000)).into_iter().collect();
+        assert_eq!(d["origin"], "end_of_speech");
+        assert_eq!(d["turn_endpoint_ms"], "100.000");
+        assert_eq!(d["first_feedback_ms"], "500.000");
+        assert_eq!(d["first_action_ack_ms"], "450.000");
+        assert_eq!(d["a0_inference_ms"], "300.000");
+        assert_eq!(d["a0_app_response_ms"], "50.000");
+        assert_eq!(d["done_ms"], "1000.000");
+        assert!(!d.contains_key("a0_transport_ms"));
+    }
+
+    #[test]
+    fn many_actions_stay_under_the_sink_detail_limit() {
+        let t0 = Instant::now();
+        let mut c = RequestClocks::from_submit(t0);
+        let full = ActionClock {
+            transport: Some(Duration::ZERO),
+            inference: Some(Duration::ZERO),
+            dispatch: Some(Duration::ZERO),
+            app_response: Some(Duration::ZERO),
+        };
+        for _ in 0..40 {
+            c.action(t0, full);
+        }
+        c.turn_endpoint(t0);
+        c.feedback(t0);
+        let d = c.details(t0);
+        assert!(d.len() < 32);
+        assert!(d.contains(&("actions".to_owned(), "40".to_owned())));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

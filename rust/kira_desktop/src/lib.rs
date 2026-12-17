@@ -6,5 +6,6 @@ pub mod capabilities;
 pub mod controller;
 pub mod dpi;
 pub mod fake;
+pub mod resolve;
 #[cfg(windows)]
 pub mod windows;

@@ -347,7 +347,13 @@ struct Job {
     token: CancelToken,
     request_id: RequestId,
     submitted_at: std::time::Instant,
+    /// (end of speech, final transcript) when this request came from a local voice turn.
+    voice_turn: Option<(std::time::Instant, std::time::Instant)>,
 }
+
+/// Claims the clocks of the voice turn behind a `voice: true` submission (OPT-064).
+pub type VoiceTurnClock =
+    Arc<dyn Fn() -> Option<(std::time::Instant, std::time::Instant)> + Send + Sync>;
 
 /// (turn id, character, session, raw attachments)
 type TurnAttachments = (String, String, String, Vec<Value>);
@@ -378,6 +384,7 @@ pub struct ChatService {
     brain: Mutex<Option<BrainChatConfig>>,
     /// Self-Model evidence sink for tool outcomes (SELF-13); None until the host attaches it.
     emotion: Mutex<Option<kira_app::memory_emotion::EmotionHandle>>,
+    voice_clock: Mutex<Option<VoiceTurnClock>>,
     /// Budgeted, one-at-a-time model review of completed replies (KRP-027).
     reflector: ModelReflector,
     crash_evidence: Mutex<Option<CrashEvidenceHandle>>,
@@ -514,6 +521,7 @@ impl ChatService {
             planner,
             brain: Mutex::new(None),
             emotion: Mutex::new(None),
+            voice_clock: Mutex::new(None),
             reflector,
             crash_evidence: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
@@ -590,8 +598,26 @@ impl ChatService {
         if current.is_some() {
             return Err("Emotion is already attached to this ChatService");
         }
+        self.reflector.attach_emotion(handle.clone());
         *current = Some(handle);
         Ok(())
+    }
+
+    /// Let `voice: true` requests start their latency clocks at end of speech.
+    pub fn set_voice_turn_clock(&self, clock: VoiceTurnClock) {
+        *lock(&self.voice_clock) = Some(clock);
+    }
+
+    /// Stop background Brain reviews. Call before the Runtime stops Emotion and Brain (SELF-12).
+    pub fn shutdown_reflection(&self) {
+        self.reflector.shutdown();
+    }
+
+    /// Wall time for Brain work in a turn: the Emotion clock when attached (SELF-09).
+    fn turn_now(&self) -> f64 {
+        lock(&self.emotion)
+            .as_ref()
+            .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
     }
 
     /// Record this turn's tool outcomes as Self-Model evidence. Best effort: a refused or
@@ -836,6 +862,12 @@ impl ChatService {
             token,
             request_id: request_id.clone(),
             submitted_at: std::time::Instant::now(),
+            voice_turn: if r.payload.get("voice").and_then(Value::as_bool) == Some(true) {
+                let clock = lock(&self.voice_clock).clone();
+                clock.and_then(|claim| claim())
+            } else {
+                None
+            },
         };
         let chat_req = ChatRequest {
             request_id: rid_text.clone(),
@@ -1134,7 +1166,7 @@ impl ChatService {
                     // is suppressed conservatively by the Brain policy.
                     context_size: None,
                 });
-                let now = unix_now();
+                let now = self.turn_now();
                 config
                     .handle
                     .extend_prompt(
@@ -1242,13 +1274,29 @@ impl ChatService {
             });
             factory.open(tool_context.clone(), approve)
         });
+        let clocks = std::cell::RefCell::new(match job.voice_turn {
+            Some((ended, transcribed)) => {
+                let mut clocks = kira_chat::fastpath::RequestClocks::from_end_of_speech(ended);
+                clocks.turn_endpoint(transcribed);
+                clocks
+            }
+            None => kira_chat::fastpath::RequestClocks::from_submit(job.submitted_at),
+        });
+        let mut emit_chunk = |chunk: &str| {
+            if !chunk.is_empty() {
+                clocks.borrow_mut().feedback(std::time::Instant::now());
+            }
+            emit_chunk(chunk)
+        };
         struct Progress<'a> {
             svc: &'a ChatService,
             job: &'a Job,
             rid: &'a str,
+            clocks: &'a std::cell::RefCell<kira_chat::fastpath::RequestClocks>,
         }
         impl ToolObserver for Progress<'_> {
             fn call_started(&mut self, call: &ToolCall) {
+                self.clocks.borrow_mut().action_started(std::time::Instant::now());
                 self.svc.emit(
                     "chat.code_output",
                     self.job,
@@ -1256,6 +1304,7 @@ impl ChatService {
                 );
             }
             fn call_finished(&mut self, call: &ToolCall, result: &ToolResult) {
+                self.clocks.borrow_mut().action_finished(std::time::Instant::now());
                 let kind = if result.is_error { "tool_error" } else { "tool_result" };
                 self.svc.emit(
                     "chat.code_output",
@@ -1269,7 +1318,7 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let mut progress = Progress { svc: self, job, rid: &rid };
+                let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
                 let (outcome, exchanges) = run_tool_loop(
                     &self.gateway,
                     &plan,
@@ -1294,6 +1343,14 @@ impl ChatService {
                 (outcome, 0, summary.chars().take(200).collect())
             }
         };
+        telemetry::record(RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: "request_latency".to_owned(),
+            status: "measured".to_owned(),
+            duration_ms: None,
+            trace_id: Some(rid.clone()),
+            details: clocks.borrow().details(std::time::Instant::now()),
+        });
         telemetry::record(RuntimeEvent {
             component: "chat".to_owned(),
             operation: "turn_timing".to_owned(),
@@ -1337,7 +1394,7 @@ impl ChatService {
                             Some("chat"),
                             false,
                             config.memory.as_ref(),
-                            unix_now(),
+                            self.turn_now(),
                         );
                         // Optional model review: only when the rules found nothing, the Brain
                         // policy asks for it, and the durable per-character budget allows it.

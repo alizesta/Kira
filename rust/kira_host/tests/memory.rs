@@ -75,6 +75,20 @@ fn emotion_current_message_and_replay() {
         json!({"character_id":"kira","states":["bogus"]}),
     );
     assert_eq!(s["ok"], true, "{s}");
+    let f = call(
+        &host,
+        "emotion.feedback",
+        json!({"character_id":"kira","category":"liked_support","confidence":0.8}),
+    );
+    assert_eq!(f["ok"], true, "{f}");
+    assert_eq!(
+        call(
+            &host,
+            "emotion.feedback",
+            json!({"character_id":"kira","category":"bogus"})
+        )["ok"],
+        false
+    );
     assert_eq!(
         call(&host, "emotion.current", json!({"character_id":"nobody"}))["ok"],
         false
@@ -555,3 +569,21 @@ fn chat_history_backfill_resumes_by_memory_watermark_and_is_character_scoped() {
     rt.shutdown();
 }
 
+
+#[test]
+fn introspection_confirm_capability_is_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let w = call(
+        &host,
+        "introspection.user_confirmed_capability",
+        json!({"character_id":"kira","capability":"singing"}),
+    );
+    assert_eq!(w["ok"], true, "{w}");
+    let k = call(&host, "introspection.self_model", json!({"character_id":"kira"}));
+    assert!(k["payload"]["verified_capabilities"].to_string().contains("singing"), "{k}");
+    let r = call(&host, "introspection.self_model", json!({"character_id":"ren"}));
+    assert!(!r["payload"]["verified_capabilities"].to_string().contains("singing"), "{r}");
+    host.close();
+    rt.shutdown();
+}

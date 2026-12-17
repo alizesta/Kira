@@ -198,6 +198,40 @@ impl EmotionHandle {
         })
     }
 
+    /// The injected clock: the single wall-time authority for work tied to this domain (SELF-09).
+    pub fn now_seconds(&self) -> f64 {
+        self.clock.unix_seconds().max(0) as f64
+    }
+
+    /// Publish an accepted Brain model review as the Self-Model reflection hint (SELF-02/15).
+    /// `cancel` belongs to the originating chat request and is re-checked under the character
+    /// lock, so a cancelled request cannot commit Emotion state (SELF-06).
+    pub fn publish_reflection_hint(
+        &self,
+        character_id: &CharacterId,
+        text: &str,
+        cancel: &crate::cancel::CancelToken,
+    ) -> Result<bool, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let requested = self.timestamp()?;
+        let mut candidate = current.as_ref().clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let published = candidate
+            .publish_reflection_from_evidence(character_id, text, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        if published {
+            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            *current = Arc::new(candidate);
+        }
+        Ok(published)
+    }
+
     fn timestamp(&self) -> Result<f64, MemoryEmotionError> {
         let now = self.clock.unix_seconds();
         if now < 0 {
@@ -2610,6 +2644,70 @@ mod tests {
         assert!(handle
             .record_user_confirmed_capability(&ren, "desktop_snapshot", " ", 0.9, None, false)
             .is_err());
+
+        service.stop();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reflection_hint_needs_evidence_and_a_live_request() {
+        let root = test_root("self-model-hint");
+        let mut service = EmotionService::new(
+            root.clone(),
+            profiles(),
+            HashMap::new(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        );
+        service.recover().unwrap();
+        service.start().unwrap();
+        let handle = service.handle();
+        let kira = CharacterId::new("kira").unwrap();
+        let live = crate::cancel::CancelToken::new();
+
+        assert!(!handle.publish_reflection_hint(&kira, "check dates", &live).unwrap());
+        let tools = r#"[{"status":"ok","tool":"calendar","capability":"calendar","confidence":0.9}]"#;
+        handle.observe_tool_evidence(&kira, tools, None).unwrap();
+        assert!(handle.view(&kira).unwrap().inferred_capabilities.contains(&"calendar".to_owned()));
+
+        let cancelled = crate::cancel::CancelToken::new();
+        let child = cancelled.child();
+        cancelled.cancel();
+        assert!(!handle.publish_reflection_hint(&kira, "check dates", &child).unwrap());
+        assert!(handle.view(&kira).unwrap().active_reflection.is_none());
+
+        assert!(handle.publish_reflection_hint(&kira, "check dates", &live).unwrap());
+        assert_eq!(handle.view(&kira).unwrap().active_reflection.unwrap().text, "check dates");
+        // Cooldown: a second review right away does not replace the hint.
+        assert!(!handle.publish_reflection_hint(&kira, "another", &live).unwrap());
+        assert_eq!(handle.view(&kira).unwrap().active_reflection.unwrap().text, "check dates");
+
+        service.stop();
+        assert!(handle.publish_reflection_hint(&kira, "late", &live).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    // SELF-11: derived ids are deterministic, so a replayed turn must be a no-op.
+    #[test]
+    fn replaying_a_turn_with_the_same_event_id_does_not_duplicate_derived_events() {
+        let root = test_root("emotion-event-replay");
+        let mut service = EmotionService::new(
+            root.clone(),
+            profiles(),
+            HashMap::new(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        );
+        service.recover().unwrap();
+        service.start().unwrap();
+        let handle = service.handle();
+        let kira = CharacterId::new("kira").unwrap();
+        let text = "thank you so much, that was perfect and really helpful";
+
+        assert!(!handle.observe_user_message(&kira, text, "turn-1").unwrap().is_empty());
+        let memories = handle.memories_json(&kira).unwrap();
+        let state = handle.view(&kira).unwrap();
+        handle.observe_user_message(&kira, text, "turn-1").unwrap();
+        assert_eq!(handle.memories_json(&kira).unwrap(), memories);
+        assert_eq!(handle.view(&kira).unwrap(), state);
 
         service.stop();
         fs::remove_dir_all(root).unwrap();

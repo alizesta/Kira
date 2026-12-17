@@ -125,6 +125,7 @@ pub struct Host {
     voice_tasks: crate::model_install::VoiceTaskRegistry,
     event_lag_markers: std::sync::atomic::AtomicU64,
     vision_live: crate::vision_live::VisionLiveController,
+    chat: Arc<ChatService>,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
 }
@@ -559,7 +560,7 @@ impl Host {
             console.clone(),
             diagnostics.clone(),
             diagnostics_files.clone(),
-        )));
+        ).with_emotion(emotion.clone())));
         let desktop_kill = kira_desktop::controller::KillSwitch::default();
         tool_factories.push(Arc::new(crate::desktop::DesktopTools::new(
             crate::desktop::platform_backend(&desktop_kill),
@@ -608,6 +609,10 @@ impl Host {
         })?;
 
         chat.attach_emotion(emotion.clone())?;
+        let voice_clock = voice.clone();
+        chat.set_voice_turn_clock(Arc::new(move || {
+            voice_clock.take_turn_clock(std::time::Duration::from_secs(30))
+        }));
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
@@ -682,6 +687,7 @@ impl Host {
                 voice_tasks,
                 event_lag_markers: std::sync::atomic::AtomicU64::new(0),
                 vision_live,
+                chat,
                 research,
                 credential_vault,
             },
@@ -861,6 +867,8 @@ impl Host {
         let kode_cancelled = self.kode.begin_shutdown();
         // Close command admission first so no new stream can start during shutdown.
         self.dispatcher.close();
+        // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
+        self.chat.shutdown_reflection();
         // Stop consented screen sharing before Voice runtime teardown.
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).

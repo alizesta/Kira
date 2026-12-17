@@ -1,16 +1,10 @@
 # Agent playbook (read this first, keep it short)
 
 ## Active claims (small tasks with no tracker line; do not take these)
+- Completed tracker tasks and Bugsbunny findings are archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md` and `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`; do not re-claim them.
 - [~] Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
-- [x] Bugsbunny completion: 060..064, 066..074 — assistant, 2026-12-17 (done; BUG-047/065 do not exist in source)
-- [x] Independent scan findings SCAN-01..08 (see PROJECT_TRACKER.md) — assistant, 2026-12-17 (done)
 - [~] Deep self-awareness wiring findings SELF-01..15 + integration tests (see PROJECT_TRACKER.md; exclude BUG-044-owned orchestration) — assistant, 2026-12-17
-- `[x]` UI dependency check: declare `@kira/tokens` in `ui/package.json` — Claude 3, 2026-12-16 (`npm ci` and dependency check pass locally).
-- [x] Bugsbunny BUG-053,054,057..059,080,081,083,084,090..092 — Claude 4, 2026-12-16 (rest: 077-079, 085-089, 094 open)
-- [x] Bugsbunny BUG-077..079,085..089,094 — Claude 5, 2026-12-16 (done: 077-079, 087, 088, 094; 085 partial; 086, 089 open)
-- [x] Bugsbunny remaining: 086,089,085,029,031,051 — Claude 6, 2026-12-16 (done; open: 029 telemetry sink + source checker, 031 Tauri channel, 032..043 splits except 042 redact part)
 - [~] Bugsbunny completion: 029 leftovers, 031 stream channel, 032..041,043 splits — Claude 6, 2026-12-17
-- `[x]` Stale `kira-ipc` tests (`rust/kira_ipc/tests/ipc.rs`) — Claude 3, 2026-12-16 (`cargo test -p kira-ipc` passes locally).
 
 ## Current phase: debugging
 Former `[~]` tracker tasks were closed on 2026-12-16 by owner instruction. `[a]` items are **not verified**; their gaps are listed in `PROJECT_TRACKER.md`.

@@ -19,6 +19,7 @@ use kira_app::character_profiles::{
     CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
 };
 use kira_app::cancel::CancelToken;
+use kira_app::memory_emotion::EmotionHandle;
 use kira_chat::context::Message;
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome};
 use kira_chat::route::Route;
@@ -132,6 +133,8 @@ pub struct ModelReflector {
     crash_evidence: Arc<Mutex<Option<CrashEvidenceHandle>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     worker_done: Mutex<Option<Receiver<()>>>,
+    emotion: Mutex<Option<EmotionHandle>>,
+    closed: AtomicBool,
 }
 
 struct ReflectionWorkerExitGuard {
@@ -211,6 +214,37 @@ impl ModelReflector {
             crash_evidence: Arc::new(Mutex::new(None)),
             worker: Mutex::new(None),
             worker_done: Mutex::new(None),
+            emotion: Mutex::new(None),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    /// Accepted reviews are also offered to the Self-Model through this handle (SELF-02/15).
+    pub fn attach_emotion(&self, handle: EmotionHandle) {
+        *self.emotion.lock().unwrap_or_else(|error| error.into_inner()) = Some(handle);
+    }
+
+    /// Refuse new reviews, cancel the active one and wait for it within a fixed budget. The Host
+    /// calls this before the Runtime stops Emotion and Brain (SELF-12). Idempotent.
+    pub fn shutdown(&self) {
+        const STOP_TIMEOUT: Duration = Duration::from_millis(500);
+        self.closed.store(true, Ordering::SeqCst);
+        let active = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if let Some(active) = active {
+            active.cancel();
+        }
+        let worker = self.worker.lock().unwrap_or_else(|error| error.into_inner()).take();
+        let done = self.worker_done.lock().unwrap_or_else(|error| error.into_inner()).take();
+        if let Some(worker) = worker {
+            if done.is_some_and(|done| done.recv_timeout(STOP_TIMEOUT).is_ok()) {
+                let _ = worker.join();
+            }
+            // Otherwise detach: provider adapters are cooperative and the worker's token is
+            // cancelled, so it can no longer commit Emotion state.
         }
     }
 
@@ -227,7 +261,8 @@ impl ModelReflector {
         turn: ReflectionTurn,
         request_cancel: CancelToken,
     ) -> bool {
-        if turn.plan.is_empty()
+        if self.closed.load(Ordering::SeqCst)
+            || turn.plan.is_empty()
             || looks_secret_bearing(&turn.user_text)
             || looks_secret_bearing(&turn.reply)
         {
@@ -244,6 +279,15 @@ impl ModelReflector {
         let worker_flag = worker_cancel.flag();
         *self.active_cancel.lock().unwrap_or_else(|error| error.into_inner()) =
             Some(worker_cancel.clone());
+        // shutdown() sets `closed` before it reads `active_cancel`; re-check after publishing ours.
+        if self.closed.load(Ordering::SeqCst) {
+            worker_cancel.cancel();
+        }
+        let emotion = self.emotion.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        // One wall-time authority: the Emotion clock when attached (SELF-09).
+        let clock_source = emotion.clone();
+        let now = move || clock_source.as_ref().map_or_else(unix_now, EmotionHandle::now_seconds);
+        let worker_now = now.clone();
         let guard = BusyGuard {
             busy: Arc::clone(&self.busy),
             active_cancel: Arc::clone(&self.active_cancel),
@@ -305,12 +349,26 @@ impl ModelReflector {
                     );
                     if let Outcome::Completed { text, .. } = outcome {
                         if let Some(result) = parse_model_reflection_response(&text) {
-                            let _ = worker_handle.store_model_reflection_result(
+                            if worker_cancel_for_thread.is_cancelled() {
+                                return;
+                            }
+                            let stored = worker_handle.store_model_reflection_result(
                                 turn.character.clone(),
                                 &turn.decision,
                                 &result,
-                                unix_now(),
+                                worker_now(),
                             );
+                            // The Brain accepted it; merge the same hint into the Self-Model.
+                            // Model output is checked like outgoing text before it is persisted.
+                            if matches!(stored, Ok(true)) && !looks_secret_bearing(&result.hint) {
+                                if let Some(emotion) = &emotion {
+                                    let _ = emotion.publish_reflection_hint(
+                                        &turn.character,
+                                        &result.hint,
+                                        &worker_cancel_for_thread,
+                                    );
+                                }
+                            }
                         }
                     }
                 }));
@@ -333,7 +391,7 @@ impl ModelReflector {
                     &reserve_decision,
                     &reserve_reply,
                     false,
-                    unix_now(),
+                    now(),
                 ),
                 Ok(true)
             );
@@ -346,33 +404,200 @@ impl ModelReflector {
 
 impl Drop for ModelReflector {
     fn drop(&mut self) {
-        // ChatService/Host teardown cancels the active child of its originating request.
-        let active = self
-            .active_cancel
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
-        if let Some(active) = active {
-            active.cancel();
-        }
-        const STOP_TIMEOUT: Duration = Duration::from_millis(500);
-        let worker = self.worker.get_mut().unwrap_or_else(|error| error.into_inner()).take();
-        let done = self.worker_done.get_mut().unwrap_or_else(|error| error.into_inner()).take();
-        if let Some(worker) = worker {
-            let finished = done.is_some_and(|done| done.recv_timeout(STOP_TIMEOUT).is_ok());
-            if finished {
-                let _ = worker.join();
-            } else {
-                // Provider adapters are cooperative; never let Host teardown wait indefinitely.
-                drop(worker);
-            }
-        }
+        self.shutdown();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use kira_app::brain::{BrainStage, ReflectionMode, UserNameLookupUnavailable};
+    use kira_app::brain_runtime::BrainRuntimeService;
+    use kira_app::memory_emotion::MemoryEmotionServices;
+    use kira_chat::gateway::{GatewayConfig, ModelProvider};
+    use kira_chat::retry::ProviderError;
+    use kira_chat::state::ProviderRuntimeState;
+    use std::sync::atomic::AtomicBool;
+
+    struct NoName;
+    impl UserNameReader for NoName {
+        fn current_user_name(
+            &self,
+            _: &CharacterId,
+        ) -> Result<Option<String>, UserNameLookupUnavailable> {
+            Ok(None)
+        }
+    }
+
+    /// Answers with a review, or (when `block`) waits until it is cancelled and then answers anyway.
+    struct Reviewer {
+        block: bool,
+        started: Arc<AtomicBool>,
+    }
+    impl ModelProvider for Reviewer {
+        fn stream(
+            &self,
+            _: &Route,
+            _: &ModelRequest,
+            cancel: &AtomicBool,
+            emit: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            self.started.store(true, Ordering::SeqCst);
+            while self.block && !cancel.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let text = r#"{"issue":true,"hint":"Confirm the calendar date before answering."}"#;
+            emit(text);
+            Ok(text.to_owned())
+        }
+    }
+
+    struct Rig {
+        dir: tempfile::TempDir,
+        runtime: kira_app::Runtime,
+        brain: BrainHandle,
+        emotion: EmotionHandle,
+        reflector: ModelReflector,
+        started: Arc<AtomicBool>,
+        kira: CharacterId,
+    }
+
+    fn rig(block: bool) -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let profiles = ["kira", "ren", "mika"]
+            .into_iter()
+            .map(|name| kira_emotional_engine::CharacterProfile {
+                id: kira_emotional_engine::CharacterId::new(name).unwrap(),
+                display_name: name.to_owned(),
+                identity_version: 1,
+                baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), *value))
+                    .collect(),
+            })
+            .collect();
+        let services = MemoryEmotionServices::new(
+            dir.path().join("emotion"),
+            dir.path().join("memory"),
+            profiles,
+            Arc::new(kira_core::kernel::SystemClock),
+        )
+        .unwrap();
+        let brain_service = BrainRuntimeService::new(dir.path());
+        let brain = brain_service.handle();
+        let (builder, emotion, _) =
+            services.register_into(kira_app::RuntimeBuilder::new().register(brain_service));
+        let mut runtime = builder.build().unwrap();
+        runtime.start().unwrap();
+        let started = Arc::new(AtomicBool::new(false));
+        let reflector = ModelReflector::new(Arc::new(ModelGateway::new(
+            Arc::new(Reviewer { block, started: Arc::clone(&started) }),
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(kira_core::kernel::SystemMonotonic::default()),
+            GatewayConfig::default(),
+        )));
+        reflector.attach_emotion(emotion.clone());
+        Rig {
+            dir,
+            runtime,
+            brain,
+            emotion,
+            reflector,
+            started,
+            kira: CharacterId::new("kira".to_owned()).unwrap(),
+        }
+    }
+
+    fn spawn_review(rig: &Rig, cancel: CancelToken) -> bool {
+        let mut decision = BrainDecision::default();
+        decision.stage = BrainStage::Deep;
+        decision.reflection = ReflectionMode::Model;
+        rig.reflector.spawn(
+            &rig.brain,
+            Arc::new(NoName),
+            ReflectionTurn {
+                character: rig.kira.clone(),
+                decision,
+                plan: vec![Route {
+                    id: "r".into(),
+                    provider: "ollama".into(),
+                    model: "m".into(),
+                    kind: kira_chat::route::Kind::Local,
+                    is_google: false,
+                    supports_vision: false,
+                    vision_enabled: false,
+                }],
+                user_text: "When is the meeting?".into(),
+                reply: "The meeting is on your calendar. ".repeat(4),
+            },
+            cancel,
+        )
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        let t = std::time::Instant::now();
+        while !done() {
+            assert!(t.elapsed() < Duration::from_secs(10), "timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    const TOOL: &str =
+        r#"[{"status":"ok","tool":"calendar","capability":"calendar","confidence":0.9}]"#;
+
+    #[test]
+    fn tool_evidence_then_review_publishes_one_hint_to_brain_and_self_model() {
+        let mut rig = rig(false);
+        let id = kira_emotional_engine::CharacterId::new("kira").unwrap();
+        rig.emotion.observe_tool_evidence(&id, TOOL, None).unwrap();
+        assert!(rig.emotion.view(&id).unwrap().inferred_capabilities.contains(&"calendar".to_owned()));
+        assert!(spawn_review(&rig, CancelToken::new()));
+        wait_until(|| rig.emotion.view(&id).unwrap().active_reflection.is_some());
+        assert_eq!(
+            rig.emotion.view(&id).unwrap().active_reflection.unwrap().text,
+            "Confirm the calendar date before answering."
+        );
+        assert!(rig.brain.status(rig.kira.clone(), unix_now(), &[]).unwrap().hint_pending);
+        rig.emotion
+            .record_user_confirmed_capability(&id, "calendar", "user:1", 0.9, None, false)
+            .unwrap();
+        assert!(rig.emotion.view(&id).unwrap().verified_capabilities.contains(&"calendar".to_owned()));
+        rig.reflector.shutdown();
+        rig.runtime.shutdown();
+        drop(rig.dir);
+    }
+
+    #[test]
+    fn cancelling_the_chat_request_during_a_review_commits_nothing() {
+        let mut rig = rig(true);
+        let id = kira_emotional_engine::CharacterId::new("kira").unwrap();
+        rig.emotion.observe_tool_evidence(&id, TOOL, None).unwrap();
+        let request = CancelToken::new();
+        assert!(spawn_review(&rig, request.clone()));
+        wait_until(|| rig.started.load(Ordering::SeqCst));
+        request.cancel();
+        wait_until(|| !rig.reflector.busy.load(Ordering::Acquire));
+        assert!(rig.emotion.view(&id).unwrap().active_reflection.is_none());
+        assert!(!rig.brain.status(rig.kira.clone(), unix_now(), &[]).unwrap().hint_pending);
+        rig.runtime.shutdown();
+    }
+
+    #[test]
+    fn shutdown_during_an_active_review_is_bounded_and_precedes_emotion_stop() {
+        let mut rig = rig(true);
+        let id = kira_emotional_engine::CharacterId::new("kira").unwrap();
+        rig.emotion.observe_tool_evidence(&id, TOOL, None).unwrap();
+        assert!(spawn_review(&rig, CancelToken::new()));
+        wait_until(|| rig.started.load(Ordering::SeqCst));
+        let t = std::time::Instant::now();
+        rig.reflector.shutdown();
+        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(!rig.reflector.busy.load(Ordering::Acquire), "worker finished before Emotion stops");
+        assert!(rig.emotion.view(&id).unwrap().active_reflection.is_none());
+        assert!(!spawn_review(&rig, CancelToken::new()), "no new review after shutdown");
+        rig.runtime.shutdown();
+    }
 
     #[test]
     fn ordinary_text_may_be_reviewed() {

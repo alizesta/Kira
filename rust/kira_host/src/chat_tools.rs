@@ -741,6 +741,8 @@ pub struct RuntimeDiagnosticsTools {
     console: Arc<ConsoleLog>,
     diagnostics: DiagnosticsHandle,
     files: Arc<DiagnosticsFileAccess>,
+    /// Read-only Self-Model view for `kira.runtime.capabilities` (SELF-10).
+    emotion: Option<kira_app::memory_emotion::EmotionHandle>,
 }
 
 impl RuntimeDiagnosticsTools {
@@ -749,7 +751,15 @@ impl RuntimeDiagnosticsTools {
         diagnostics: DiagnosticsHandle,
         files: Arc<DiagnosticsFileAccess>,
     ) -> Self {
-        Self { console, diagnostics, files }
+        Self { console, diagnostics, files, emotion: None }
+    }
+
+    /// Let the capability inventory report the character's evidence-backed Self-Model. This
+    /// is a read path only: observations never write evidence (SELF-13 and the explicit user
+    /// confirmation command are the only writers).
+    pub fn with_emotion(mut self, handle: kira_app::memory_emotion::EmotionHandle) -> Self {
+        self.emotion = Some(handle);
+        self
     }
 
     #[cfg(test)]
@@ -800,6 +810,8 @@ struct RuntimeDiagnosticsAdapter {
     console: Arc<ConsoleLog>,
     diagnostics: DiagnosticsHandle,
     files: Arc<DiagnosticsFileAccess>,
+    emotion: Option<kira_app::memory_emotion::EmotionHandle>,
+    character: String,
 }
 
 fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), AdapterError> {
@@ -830,7 +842,23 @@ impl Adapter for RuntimeDiagnosticsAdapter {
             "kira.runtime.capabilities" => {
                 let (crash_available, telemetry_available, startup_error_available) = self.files.availability()
                     .map_err(AdapterError::Failed)?;
+                // Evidence states stay distinct: verified, inferred and unknown are never merged,
+                // and a missing Self-Model is reported as unavailable, not as "no capabilities".
+                let self_model = match (&self.emotion, kira_core::CharacterId::new(&self.character)) {
+                    (Some(handle), Ok(id)) => match handle.view(&id) {
+                        Ok(view) => json!({
+                            "available": true,
+                            "verified_capabilities": view.verified_capabilities,
+                            "inferred_capabilities": view.inferred_capabilities,
+                            "unknown_capabilities": view.unknown_capabilities,
+                            "limits": view.limits,
+                        }),
+                        Err(_) => json!({"available": false}),
+                    },
+                    _ => json!({"available": false}),
+                };
                 json!({
+                    "self_model": self_model,
                     "scope": "This running Kira desktop process and its own app-data diagnostics only.",
                     "available": [
                         {"tool": "kira_console_logs", "source": "bounded in-memory command-failure console", "available": true},
@@ -949,6 +977,8 @@ impl ToolFactory for RuntimeDiagnosticsTools {
                 console: Arc::clone(&self.console),
                 diagnostics: self.diagnostics.clone(),
                 files: Arc::clone(&self.files),
+                emotion: self.emotion.clone(),
+                character: ctx.character.clone(),
             }),
         ) {
             return None;
@@ -1358,6 +1388,82 @@ mod runtime_diagnostics_tool_tests {
         assert!(sources[0]["payload"].to_string().contains("Windows Event Viewer"));
 
         runtime.shutdown();
+    }
+
+    #[test]
+    fn capability_inventory_reports_the_self_model_only_when_attached_and_never_writes() {
+        use kira_app::memory_emotion::MemoryEmotionServices;
+        use kira_emotional_engine::CharacterProfile as EmotionProfile;
+        let service = DiagnosticsRuntimeService::new();
+        let diagnostics = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("build diagnostics runtime");
+        runtime.start().expect("start diagnostics runtime");
+        let question = "سلف آوارنس و هارنس برای چی بود؟";
+        let files = || Arc::new(DiagnosticsFileAccess::default());
+
+        // Without an Emotion handle the Self-Model is reported unavailable, not empty.
+        let bare = RuntimeDiagnosticsTools::new(Arc::new(ConsoleLog::default()), diagnostics.clone(), files());
+        let bare_out: Value = serde_json::from_str(
+            &bare.preflight_observation(&tool_context(question)).expect("preflight"),
+        )
+        .expect("json");
+        assert_eq!(bare_out["observations"][0]["payload"]["self_model"]["available"], false);
+
+        let directory = std::env::temp_dir().join(format!("kira-self10-{}", std::process::id()));
+        let kira = kira_core::CharacterId::new("kira").unwrap();
+        let services = MemoryEmotionServices::new(
+            directory.join("emotion"),
+            directory.join("memory"),
+            vec![EmotionProfile {
+                id: kira.clone(),
+                display_name: "Kira".to_owned(),
+                identity_version: 1,
+                baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), *value))
+                    .collect(),
+            }],
+            Arc::new(kira_core::kernel::ManualClock::new(1_800_000_000)),
+        )
+        .unwrap();
+        let (builder, emotion, _memory) = services.register_into(kira_app::RuntimeBuilder::new());
+        let mut emotion_runtime = builder.build().unwrap();
+        emotion_runtime.start().unwrap();
+
+        let wired = RuntimeDiagnosticsTools::new(Arc::new(ConsoleLog::default()), diagnostics, files())
+            .with_emotion(emotion.clone());
+        let read = || -> Value {
+            serde_json::from_str(
+                &wired.preflight_observation(&tool_context(question)).expect("preflight"),
+            )
+            .expect("json")
+        };
+        let before = read();
+        let model = &before["observations"][0]["payload"]["self_model"];
+        assert_eq!(model["available"], true, "{before}");
+        assert!(!model.to_string().contains("\"probe_tool\""));
+
+        emotion
+            .observe_tool_evidence(
+                &kira,
+                r#"[{"status":"ok","tool":"probe_tool","capability":"probe_tool","confidence":0.9}]"#,
+                None,
+            )
+            .unwrap();
+        let after = read();
+        assert!(
+            after["observations"][0]["payload"]["self_model"].to_string().contains("\"probe_tool\""),
+            "recorded evidence must show in the inventory: {after}"
+        );
+        // Reading the inventory twice changed nothing: it is read-only.
+        assert_eq!(after["observations"][0]["payload"]["self_model"], read()["observations"][0]["payload"]["self_model"]);
+
+        emotion_runtime.shutdown();
+        runtime.shutdown();
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

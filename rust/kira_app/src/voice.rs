@@ -438,6 +438,19 @@ pub struct VoiceHandle {
     live_transport_factory: Option<Arc<dyn LiveVoiceTransportFactory>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     events: Arc<Mutex<VecDeque<Value>>>,
+    last_turn: VoiceTurnSlot,
+}
+
+/// (end of speech, final transcript) of the newest completed local turn, not yet claimed (OPT-064).
+type VoiceTurnSlot = Arc<Mutex<Option<(std::time::Instant, std::time::Instant)>>>;
+
+fn claim_turn(
+    slot: &VoiceTurnSlot,
+    max_age: Duration,
+    now: std::time::Instant,
+) -> Option<(std::time::Instant, std::time::Instant)> {
+    let turn = slot.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    (now.saturating_duration_since(turn.1) <= max_age).then_some(turn)
 }
 
 pub fn plan_voice_route(
@@ -454,6 +467,14 @@ pub fn plan_voice_route(
 }
 
 impl VoiceHandle {
+    /// Claim the newest local turn's clocks once, so its chat request can start at end of speech.
+    pub fn take_turn_clock(
+        &self,
+        max_age: Duration,
+    ) -> Option<(std::time::Instant, std::time::Instant)> {
+        claim_turn(&self.last_turn, max_age, std::time::Instant::now())
+    }
+
     pub fn drain_events(&self, limit: usize) -> Result<Vec<Value>, VoiceError> {
         let mut events = self.events.lock().map_err(|_| VoiceError::LockPoisoned)?;
         let count = limit.clamp(1, 128).min(events.len());
@@ -874,6 +895,58 @@ impl VoiceHandle {
     }
 }
 
+/// OPT-064: end-of-speech -> final-transcript clock. Sees event kinds and epochs only, never text.
+#[derive(Default)]
+struct TurnEndpointClock {
+    ended: Option<(u64, std::time::Instant)>,
+}
+
+impl TurnEndpointClock {
+    fn observe(&mut self, kind: &str, epoch: u64, now: std::time::Instant) -> Option<f64> {
+        match (kind, self.ended) {
+            ("speech_ended", _) => self.ended = Some((epoch, now)),
+            ("transcript_final", Some((ended_epoch, at))) if ended_epoch == epoch => {
+                self.ended = None;
+                return Some(now.saturating_duration_since(at).as_secs_f64() * 1_000.0);
+            }
+            ("speech_started" | "asr_error", _) => self.ended = None,
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod turn_endpoint_clock_tests {
+    use super::{claim_turn, TurnEndpointClock, VoiceTurnSlot};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_turn_clock_is_claimed_once_and_expires() {
+        let t = Instant::now();
+        let max = Duration::from_secs(30);
+        let slot = VoiceTurnSlot::default();
+        *slot.lock().unwrap() = Some((t, t));
+        assert_eq!(claim_turn(&slot, max, t), Some((t, t)));
+        assert_eq!(claim_turn(&slot, max, t), None);
+        *slot.lock().unwrap() = Some((t, t));
+        assert_eq!(claim_turn(&slot, max, t + Duration::from_secs(31)), None);
+    }
+
+    #[test]
+    fn measures_only_a_final_of_the_same_uninterrupted_turn() {
+        let t = Instant::now();
+        let later = t + Duration::from_millis(250);
+        let mut c = TurnEndpointClock::default();
+        assert_eq!(c.observe("speech_ended", 1, t), None);
+        assert_eq!(c.observe("transcript_final", 1, later), Some(250.0));
+        assert_eq!(c.observe("transcript_final", 1, later), None);
+        c.observe("speech_ended", 2, t);
+        c.observe("speech_started", 3, t);
+        assert_eq!(c.observe("transcript_final", 2, later), None);
+    }
+}
+
 struct VoicePollerExitGuard {
     evidence: Option<CrashEvidenceHandle>,
     exit_code: Option<i32>,
@@ -897,6 +970,7 @@ pub struct VoiceRuntimeService {
     live_transport_factory: Option<Arc<dyn LiveVoiceTransportFactory>>,
     crash_evidence: Option<CrashEvidenceHandle>,
     events: Arc<Mutex<VecDeque<Value>>>,
+    last_turn: VoiceTurnSlot,
     poller_stop: Arc<(Mutex<bool>, Condvar)>,
     poller: Option<JoinHandle<()>>,
     poller_done: Option<Receiver<()>>,
@@ -922,6 +996,7 @@ impl VoiceRuntimeService {
             live_transport_factory: None,
             crash_evidence: None,
             events: Arc::new(Mutex::new(VecDeque::new())),
+            last_turn: VoiceTurnSlot::default(),
             poller_stop: Arc::new((Mutex::new(false), Condvar::new())),
             poller: None,
             poller_done: None,
@@ -992,6 +1067,7 @@ impl VoiceRuntimeService {
             live_transport_factory: self.live_transport_factory.as_ref().map(Arc::clone),
             crash_evidence: self.crash_evidence.clone(),
             events: Arc::clone(&self.events),
+            last_turn: Arc::clone(&self.last_turn),
         }
     }
 
@@ -1011,6 +1087,7 @@ impl VoiceRuntimeService {
             .name("kira-voice-event-poller".to_owned())
             .spawn(move || {
                 let mut exit_guard = VoicePollerExitGuard { evidence: crash_evidence, exit_code: None };
+                let mut endpoint_clock = TurnEndpointClock::default();
                 let outcome = catch_unwind(AssertUnwindSafe(|| loop {
                     let stopped = match stop.0.lock() {
                         Ok(stopped) => *stopped,
@@ -1028,6 +1105,24 @@ impl VoiceRuntimeService {
                                     match handle.poll_local() {
                                     Ok(items) => {
                                         for event in items {
+                                            let observed_at = std::time::Instant::now();
+                                            if let Some(ms) = endpoint_clock.observe(event.kind, event.turn_epoch, observed_at) {
+                                                if let Some(ended) = observed_at.checked_sub(Duration::from_secs_f64(ms / 1_000.0)) {
+                                                    *handle.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some((ended, observed_at));
+                                                }
+                                                kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                                                    component: "voice".to_owned(),
+                                                    operation: "request_latency".to_owned(),
+                                                    status: "measured".to_owned(),
+                                                    duration_ms: None,
+                                                    trace_id: None,
+                                                    details: vec![
+                                                        ("schema".to_owned(), "1".to_owned()),
+                                                        ("origin".to_owned(), "end_of_speech".to_owned()),
+                                                        ("turn_endpoint_ms".to_owned(), format!("{ms:.3}")),
+                                                    ],
+                                                });
+                                            }
                                             enqueue_voice_event(&events, json!({
                                                 "kind": event.kind,
                                                 "turn_epoch": event.turn_epoch,
