@@ -50,6 +50,9 @@ impl CredentialTarget {
         if field == "tavily_api_key" {
             return Ok(Self::builtin(BuiltinCredentialKind::Tavily));
         }
+        if field == "google_api_key" {
+            return Ok(Self::builtin(BuiltinCredentialKind::Google));
+        }
         let provider_id = field
             .strip_prefix("providers.")
             .and_then(|value| value.strip_suffix(".api_key"))
@@ -123,6 +126,11 @@ mod tests {
             CredentialTarget::for_settings_field("tavily_api_key")
                 .expect("Tavily target").as_str(),
             "kira:tavily"
+        );
+        assert_eq!(
+            CredentialTarget::for_settings_field("google_api_key")
+                .expect("Google target").as_str(),
+            "kira:provider:google"
         );
         assert_eq!(
             CredentialTarget::for_settings_field("providers.My-Provider.api_key")
