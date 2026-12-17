@@ -2,7 +2,7 @@
 
 # Kira Optimization Tracker
 
-> Compacted 2026-12-16 on the owner's instruction. Full task descriptions, evidence and scorecard from the earlier version: [previous tracker](https://github.com/alizesta/Kira/blob/7337a7e1b4069cfb2d77b7d40f699ee40ca6503d/PROJECT_TRACKER.md) and [docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md](docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md). Next phase: debugging.
+> Compacted 2026-12-16 on the owner's instruction. Full task descriptions, evidence and scorecard from the earlier version: [previous tracker](https://github.com/alizesta/Kira/blob/7337a7e1b4069cfb2d77b7d40f699ee40ca6503d/PROJECT_TRACKER.md) and [docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md](docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md) and [2026-12-17 completion archive](docs/PROJECT_TRACKER_COMPLETED_2026-12-17.md). Next phase: debugging.
 
 ## Status key
 `[ ]` open · `[~]` claimed · `[a]` owner-waived but **not verified** · `[x]` completed with relevant tests run.
@@ -52,7 +52,7 @@ Order: 054 → 055 → 056 → 057; 058 is independent. All need Windows verific
 - Consent unchanged: nothing sends microphone audio or frames earlier than today (OPT-051 gates). Warming may open a connection, never stream through it; prove with a fake transport.
 - New settings go through the settings schema (v12) with a default equal to today's behaviour; new IPC commands/events go through `ui-bridge-v1.schema.json` plus generated `contracts.ts` (`contracts:check`). UI uses the bridge only.
 - Metrics are local, timings and ids only (no transcripts, frames or element names), and must pass the SEC-006/SEC-013 canaries.
-- Measure first (OPT-064). Every task records before/after numbers on Windows or says plainly it could not. Unknown input still falls through to Gemini. Windows-only behaviour is verified on Windows.
+- Measure first using the archived latency baseline. Every task records before/after numbers on Windows or says plainly it could not. Unknown input still falls through to Gemini. Windows-only behaviour is verified on Windows.
 
 Order: 064 → 059 and 060 (independent) → 061 (after 057) → 062 → 063. Accuracy: 065 and 066 (after 054) → 067 (after 055).
 - [ ] **OPT-059 — Warm Gemini Live connection.** Both reviewed projects keep the provider ready before the first request (one stand-in benchmark: first action ~2.4 s to ~0.9 s). Where: policy (when to connect, idle timeout, consent) in `kira_host` (`voice_live.rs`, `vision_live.rs`); mechanism in `GeminiLiveTransport` (`kira_voice_live_bridge/src/transport.rs`): connect and finish setup without media; keep the session-resume handle across reconnects. Trigger: the user's own talk/Live start action (exact trigger after reading `voice_live.rs`). Pre-warm from app start only behind new setting `live_prewarm`, default off. Warm socket closes after an idle limit and on consent revocation. Acceptance: start-action to first model-bound audio ms p50/p95 before/after (Windows); fake-transport tests: zero audio/frame bytes before consent, closed after idle and on revocation.
