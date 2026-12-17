@@ -119,6 +119,10 @@ impl ModelProvider for GeminiProvider {
                 .collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);
         }
+        // Add thinking config for minimal thinking mode
+        if q.minimal_thinking || route.minimal_thinking {
+            body["generationConfig"] = json!({"thinkingConfig": {"thinkingBudget": 0}});
+        }
         let url = format!(
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
             self.base_url, route.model
