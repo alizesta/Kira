@@ -607,6 +607,8 @@ impl Host {
             memory: Arc::new(memory.clone()),
         })?;
 
+        chat.attach_emotion(emotion.clone())?;
+
         let mut dispatcher = Dispatcher::new(Registry::load()?);
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         crate::project::register(&mut dispatcher, projects)?;

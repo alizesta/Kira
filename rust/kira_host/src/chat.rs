@@ -13,7 +13,7 @@ use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPor
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
 use kira_chat::retry::ReplayPolicy;
 use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
-use kira_chat::gateway::ToolCall;
+use kira_chat::gateway::{ToolCall, ToolExchange};
 use kira_chat::queue::{
     ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission,
     MAX_STREAM_CHUNK_BYTES, MAX_STREAMED_RESPONSE_BYTES,
@@ -376,6 +376,8 @@ pub struct ChatService {
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
     brain: Mutex<Option<BrainChatConfig>>,
+    /// Self-Model evidence sink for tool outcomes (SELF-13); None until the host attaches it.
+    emotion: Mutex<Option<kira_app::memory_emotion::EmotionHandle>>,
     /// Budgeted, one-at-a-time model review of completed replies (KRP-027).
     reflector: ModelReflector,
     crash_evidence: Mutex<Option<CrashEvidenceHandle>>,
@@ -511,6 +513,7 @@ impl ChatService {
             gateway,
             planner,
             brain: Mutex::new(None),
+            emotion: Mutex::new(None),
             reflector,
             crash_evidence: Mutex::new(None),
             queues: Mutex::new(ChatQueues::new(max_pending)),
@@ -576,6 +579,58 @@ impl ChatService {
         }
         *current = Some(config);
         Ok(())
+    }
+
+    /// Install the Emotion facade so completed tool calls become Self-Model evidence.
+    pub fn attach_emotion(
+        &self,
+        handle: kira_app::memory_emotion::EmotionHandle,
+    ) -> Result<(), &'static str> {
+        let mut current = lock(&self.emotion);
+        if current.is_some() {
+            return Err("Emotion is already attached to this ChatService");
+        }
+        *current = Some(handle);
+        Ok(())
+    }
+
+    /// Record this turn's tool outcomes as Self-Model evidence. Best effort: a refused or
+    /// failed write is logged as telemetry and never changes or delays the reply.
+    fn record_tool_evidence(
+        &self,
+        character: &kira_emotional_engine::CharacterId,
+        rid: &str,
+        exchanges: &[ToolExchange],
+    ) {
+        if exchanges.is_empty() {
+            return;
+        }
+        let Some(handle) = lock(&self.emotion).clone() else {
+            return;
+        };
+        let tools: Vec<Value> = exchanges
+            .iter()
+            .take(32)
+            .map(|exchange| {
+                json!({
+                    "status": if exchange.is_error { "error" } else { "ok" },
+                    "tool": exchange.call.name,
+                    "capability": exchange.call.name,
+                })
+            })
+            .collect();
+        let status = match handle.observe_tool_evidence(character, &Value::Array(tools).to_string(), None) {
+            Ok(_) => "recorded",
+            Err(_) => "rejected",
+        };
+        telemetry::record(RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: "self_model_tool_evidence".to_owned(),
+            status: status.to_owned(),
+            duration_ms: None,
+            trace_id: Some(rid.to_owned()),
+            details: vec![("tools".to_owned(), exchanges.len().to_string())],
+        });
     }
 
     fn emit(&self, kind: &'static str, job: &Job, payload: Value) {
@@ -1225,7 +1280,9 @@ impl ChatService {
                     &mut progress,
                     &mut emit_chunk,
                 );
-                (outcome, exchanges.len(), String::new())
+                let count = exchanges.len();
+                self.record_tool_evidence(&job.scope.character, &rid, &exchanges);
+                (outcome, count, String::new())
             }
             None => {
                 let (outcome, attempts) = self.gateway.run(&plan, &model, &flag, &mut emit_chunk);
