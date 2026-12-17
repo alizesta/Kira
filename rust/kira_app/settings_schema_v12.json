@@ -122,6 +122,7 @@
     "brain_mode": "auto",
     "brain_reflection": "rules",
     "brain_memory_writer": "off",
+    "minimal_thinking": false,
     "role_routes": {
       "surface": "auto",
       "deep": "auto",
@@ -417,9 +418,9 @@
       "choices": [],
       "label_key": "settings.google_api_key.label",
       "help_key": "settings.google_api_key.help",
-      "group": "connections",
+      "group": "preferences",
       "requires": [],
-      "apply_mode": "next_use",
+      "apply_mode": "live",
       "sensitive": true
     },
     {
@@ -1273,6 +1274,21 @@
       "sensitive": false
     },
     {
+      "key": "character_initiative_history",
+      "type": "object",
+      "default": {},
+      "scope": "character",
+      "min": null,
+      "max": null,
+      "choices": [],
+      "label_key": "settings.character_initiative_history.label",
+      "help_key": "settings.character_initiative_history.help",
+      "group": "characters",
+      "requires": [],
+      "apply_mode": "live",
+      "sensitive": false
+    },
+    {
       "key": "whisper_model",
       "type": "string",
       "default": "small",
@@ -1422,10 +1438,10 @@
       "min": 100,
       "max": 150,
       "choices": [
-        100,
-        110,
-        125,
-        150
+        "100",
+        "110",
+        "125",
+        "150"
       ],
       "label_key": "settings.ui_font_scale.label",
       "help_key": "settings.ui_font_scale.help",
@@ -1847,6 +1863,21 @@
       ],
       "label_key": "settings.brain_memory_writer.label",
       "help_key": "settings.brain_memory_writer.help",
+      "group": "skills",
+      "requires": [],
+      "apply_mode": "live",
+      "sensitive": false
+    },
+    {
+      "key": "minimal_thinking",
+      "type": "boolean",
+      "default": false,
+      "scope": "global",
+      "min": null,
+      "max": null,
+      "choices": [],
+      "label_key": "settings.minimal_thinking.label",
+      "help_key": "settings.minimal_thinking.help",
       "group": "skills",
       "requires": [],
       "apply_mode": "live",
