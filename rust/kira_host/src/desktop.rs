@@ -39,6 +39,21 @@ pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
     }
 }
 
+fn describe(id: &str) -> String {
+    let base = format!("Desktop control {id} (acts need owner approval)");
+    let hint = match id {
+        "desktop.click" => {
+            ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal; \
+             never click by raw coordinates (x,y are only checked against the named target)"
+        }
+        "desktop.type" => {
+            ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
+        }
+        _ => "",
+    };
+    base + hint
+}
+
 impl ToolFactory for DesktopTools {
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
         let controller = self.controller.as_ref()?;
@@ -51,7 +66,7 @@ impl ToolFactory for DesktopTools {
         let mut names = HashMap::new();
         for cap in cat.list() {
             let mut spec = spec_for(cap);
-            spec.description = format!("Desktop control {} (acts need owner approval)", cap.id);
+            spec.description = describe(&cap.id);
             names.insert(wire_name(&cap.id), cap.id.clone());
             specs.push(spec);
         }
@@ -126,5 +141,11 @@ mod tests {
         let mut other = ctx();
         other.character = "ren".into();
         assert!(t.open(other, Arc::new(|_| true)).is_none());
+    }
+
+    #[test]
+    fn click_description_forbids_raw_coordinates() {
+        assert!(describe("desktop.click").contains("never click by raw coordinates"));
+        assert!(describe("desktop.type").contains("ordinal"));
     }
 }
