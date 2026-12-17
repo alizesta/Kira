@@ -122,6 +122,8 @@ impl ProcessJob {
             CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
+        // SAFETY: null security attributes and name request an unnamed Job object; the
+        // returned HANDLE is checked for null and then owned by `ProcessJob`.
         let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         if handle.is_null() {
             return None;
@@ -129,6 +131,8 @@ impl ProcessJob {
         let job = Self(handle);
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `job.0` is a live Job HANDLE; `limits` is an initialized bounds-checked
+        // structure and its exact byte size is passed for `JobObjectExtendedLimitInformation`.
         let configured = unsafe {
             SetInformationJobObject(
                 job.0,
@@ -138,6 +142,7 @@ impl ProcessJob {
             )
         };
         if configured == 0 {
+            // SAFETY: configuration failed, we still exclusively own `handle` and must release it.
             unsafe { CloseHandle(handle) };
             return None;
         }
@@ -147,11 +152,15 @@ impl ProcessJob {
     fn assign(&self, child: &Child) -> bool {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        // SAFETY: `self.0` is the owned live Job HANDLE and `child` keeps its process handle
+        // open for the duration of the call; a null/failed assignment returns 0/false.
         unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle() as _) != 0 }
     }
 
     fn terminate(&self) {
         use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        // SAFETY: `self.0` is a live Job HANDLE owned by this value; terminating all
+        // processes in the job is the intended cleanup action.
         unsafe {
             TerminateJobObject(self.0, 1);
         }
@@ -162,6 +171,8 @@ impl ProcessJob {
 impl Drop for ProcessJob {
     fn drop(&mut self) {
         // KILL_ON_JOB_CLOSE also cleans up any descendant that survived the root process.
+        // SAFETY: `self.0` is the owned HANDLE created in `ProcessJob::create`; Drop runs
+        // exactly once and no other owner closes this handle.
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
         }

@@ -183,7 +183,9 @@ pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
 
 impl DesktopBackend for WindowsBackend {
     fn foreground(&self) -> Result<WindowId, BackendError> {
-        // SAFETY: Win32 queries with valid buffers.
+        // SAFETY: `GetForegroundWindow` returns a window handle or null (checked); `pid` and
+        // the 256-element UTF-16 buffer are valid for the duration of the Win32 calls, and
+        // `GetWindowTextW`'s returned length is clamped before slicing `buf`.
         unsafe {
             let h = GetForegroundWindow();
             if h.0 == 0 {
@@ -209,7 +211,8 @@ impl DesktopBackend for WindowsBackend {
         if self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        // SAFETY: plain Win32 call.
+        // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
+        // mapped to `BackendError::Failed` without dereferencing anything.
         unsafe { SetCursorPos(x, y).map_err(fail)? };
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         send(&[mouse(MOUSEEVENTF_LEFTUP)])
@@ -238,7 +241,8 @@ impl DesktopBackend for WindowsBackend {
         if self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        // SAFETY: plain Win32 calls.
+        // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
+        // mapped to `BackendError::Failed` and button release below still runs.
         unsafe { SetCursorPos(from.0, from.1).map_err(fail)? };
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         let mut result = Ok(());
@@ -249,7 +253,8 @@ impl DesktopBackend for WindowsBackend {
             }
             let x = from.0 + (to.0 - from.0) * step / 10;
             let y = from.1 + (to.1 - from.1) * step / 10;
-            // SAFETY: plain Win32 call.
+            // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; an error
+            // records a failure and the loop still releases the pressed mouse button.
             if unsafe { SetCursorPos(x, y) }.is_err() {
                 result = Err(BackendError::Failed("cursor move failed".into()));
                 break;

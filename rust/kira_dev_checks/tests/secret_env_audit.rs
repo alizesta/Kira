@@ -5,7 +5,9 @@ use regex::Regex;
 use std::path::{Path, PathBuf};
 
 /// Environment names that look secret-like but hold no secret (a file path).
-const ENV_NAME_ALLOWLIST: &[&str] = &["KIRA_ASR_TOKENS"];
+/// `GOOGLE_APPLICATION_CREDENTIALS` and `KIRA_ASR_TOKENS` contain paths to credential/token
+/// files, not the credential value itself; the files are read by their owning libraries.
+const ENV_NAME_ALLOWLIST: &[&str] = &["KIRA_ASR_TOKENS", "GOOGLE_APPLICATION_CREDENTIALS"];
 
 fn production_part(text: &str) -> &str {
     text.split("#[cfg(test)]").next().unwrap_or(text)

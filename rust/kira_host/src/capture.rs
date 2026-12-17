@@ -575,6 +575,8 @@ fn capture_approved_foreground_window(
     let captured = capture_window_rect(rect, profile)?;
     // Abort if focus changed while the frame was being copied from the desktop DC.
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: `GetForegroundWindow` takes no arguments and returns either null or a valid
+    // window handle for comparison; no pointer is dereferenced here.
     if unsafe { GetForegroundWindow() } != hwnd {
         return Err(CaptureError::PrivacyDenied);
     }
@@ -598,6 +600,9 @@ fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundatio
         IsWindowVisible,
     };
 
+    // SAFETY: all buffers (`rect`, UTF-16 title/path vectors) are valid for the duration of
+    // the calls, the foreground/process HANDLEs are checked before use, and `CloseHandle` is
+    // called only on the process handle returned by `OpenProcess`.
     unsafe {
         let hwnd: HWND = GetForegroundWindow();
         if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
@@ -656,6 +661,8 @@ fn monitor_device_name(
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITORINFOEXW,
         MONITOR_DEFAULTTONEAREST,
     };
+    // SAFETY: `hwnd` is a live window handle; `info` is initialized with the required
+    // `cbSize` and valid for writes by `GetMonitorInfoW`, whose result is checked before reading.
     unsafe {
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if monitor.is_null() {
@@ -775,6 +782,10 @@ fn capture_window_rect(
         .filter(|pixels| *pixels <= MAX_CAPTURE_PIXELS)
         .ok_or(CaptureError::InvalidFrame)?;
     let byte_len = pixel_count.checked_mul(4).ok_or(CaptureError::InvalidFrame)?;
+    // SAFETY: all GDI objects (screen DC, memory DC, bitmap) are checked for null before
+    // use, `pixels` has exactly `width * height * 4` initialized bytes for `GetDIBits`, the
+    // selected bitmap is restored before deletion, and every owned GDI handle is released on
+    // every success/error path.
     unsafe {
         let screen_dc = GetDC(std::ptr::null_mut());
         if screen_dc.is_null() {

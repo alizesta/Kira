@@ -315,9 +315,13 @@ fn linear16_as_wav(audio: Vec<u8>) -> Result<Vec<u8>, AudioError> {
 
 /// Non-secret variables the gcloud child needs to locate its own credential store.
 /// No provider key or access token is ever forwarded; gcloud reads ADC from disk.
+/// `GOOGLE_APPLICATION_CREDENTIALS` is a file path (already checked by
+/// `google_adc_configured`), not a credential value, and is the documented override for
+/// locating the ADC file.
 const GCLOUD_ENV_ALLOWLIST: &[&str] = &[
     "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SYSTEMROOT",
     "ComSpec", "TEMP", "TMP", "CLOUDSDK_CONFIG", "CLOUDSDK_PYTHON",
+    "GOOGLE_APPLICATION_CREDENTIALS",
 ];
 
 fn gcloud_child_environment(
@@ -515,7 +519,11 @@ mod gcloud_env_tests {
         });
         assert!(!env.is_empty());
         let secretish = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"];
-        assert!(env.iter().all(|(name, _)| !secretish.iter().any(|s| name.to_ascii_uppercase().contains(s))));
+        assert!(env.iter().all(|(name, _)| {
+            // Path-only ADC locator is explicitly allowed; it never carries a secret value.
+            *name == "GOOGLE_APPLICATION_CREDENTIALS"
+                || !secretish.iter().any(|s| name.to_ascii_uppercase().contains(s))
+        }));
         let only_secrets = gcloud_child_environment(|name| {
             (name == "KIRA_GCP_ACCESS_TOKEN" || name == "GEMINI_API_KEY").then(|| "x".into())
         });

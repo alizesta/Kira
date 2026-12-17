@@ -9,8 +9,14 @@ struct QueueInner<T> {
     slots: Box<[UnsafeCell<MaybeUninit<T>>]>, capacity: usize,
     head: AtomicUsize, tail: AtomicUsize, producer_closed: AtomicBool, consumer_closed: AtomicBool, pushes: AtomicU64, pops: AtomicU64, full: AtomicU64,
 }
-// SAFETY: endpoints have unique producer/consumer access; Release/Acquire
-// publication prevents concurrent access to an initialized slot.
+// SAFETY: `SpscProducer` and `SpscConsumer` are `!Sync` (via `PhantomData<Cell<()>>`) and
+// every queue pair has exactly one producer endpoint and one consumer endpoint. The producer
+// only writes the slot at `head % capacity` before publishing `head` with `Release`; the
+// consumer only reads slots at `tail % capacity` after observing `head` with `Acquire`. The
+// consumer returns the slot with `Release` before the producer can observe `tail` with
+// `Acquire` and reuse it, so no slot is accessed concurrently. `T: Send` permits moving the
+// initialized values between the two endpoints. Capacity is validated to fit in the index
+// arithmetic (`>= 2` and `<= isize::MAX`) in `SpscQueue::new`.
 unsafe impl<T: Send> Send for QueueInner<T> {}
 unsafe impl<T: Send> Sync for QueueInner<T> {}
 impl<T> Drop for QueueInner<T> {
