@@ -2,8 +2,8 @@
 
 ## Active claims (small tasks with no tracker line; do not take these)
 - [~] Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
-- [~] Bugsbunny completion: 060..064, 066..074 — assistant, 2026-12-17 (remaining concrete Bugsbunny bugs)
-- [~] Independent scan findings SCAN-01..08 (see PROJECT_TRACKER.md) — assistant, 2026-12-17
+- [x] Bugsbunny completion: 060..064, 066..074 — assistant, 2026-12-17 (done; BUG-047/065 do not exist in source)
+- [x] Independent scan findings SCAN-01..08 (see PROJECT_TRACKER.md) — assistant, 2026-12-17 (done)
 - [~] Deep self-awareness wiring findings SELF-01..15 + integration tests (see PROJECT_TRACKER.md; exclude BUG-044-owned orchestration) — assistant, 2026-12-17
 - `[x]` UI dependency check: declare `@kira/tokens` in `ui/package.json` — Claude 3, 2026-12-16 (`npm ci` and dependency check pass locally).
 - [x] Bugsbunny BUG-053,054,057..059,080,081,083,084,090..092 — Claude 4, 2026-12-16 (rest: 077-079, 085-089, 094 open)
