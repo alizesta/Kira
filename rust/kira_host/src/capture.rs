@@ -85,11 +85,11 @@ fn capture_and_route(
     orchestrator: &mut Orchestrator,
     request: &CaptureRequest,
     adapter: &dyn CaptureAdapter,
-    shared: &SharedCapture,
+    stopped: &AtomicBool,
     clock: &std::time::Instant,
 ) -> Result<CaptureFrame, CaptureError> {
     telemetry::measure_result("vision", "capture", None, Vec::new(), || {
-        capture_and_route_inner(orchestrator, request, adapter, shared, clock)
+        capture_and_route_inner(orchestrator, request, adapter, stopped, clock)
     })
 }
 
@@ -97,7 +97,7 @@ fn capture_and_route_inner(
     orchestrator: &mut Orchestrator,
     request: &CaptureRequest,
     adapter: &dyn CaptureAdapter,
-    shared: &SharedCapture,
+    stopped: &AtomicBool,
     clock: &std::time::Instant,
 ) -> Result<CaptureFrame, CaptureError> {
     orchestrator.set_budget(Budget {
@@ -108,7 +108,7 @@ fn capture_and_route_inner(
     let context = orchestrator.context(&request.session_id, captured_at);
     match orchestrator.decide(&context, false, true, captured_at) {
         Route::Analysis => {
-            if shared.stopped.load(Ordering::Acquire) {
+            if stopped.load(Ordering::Acquire) {
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Unavailable);
             }
@@ -124,7 +124,7 @@ fn capture_and_route_inner(
                     return Err(error);
                 }
             };
-            if shared.stopped.load(Ordering::Acquire) {
+            if stopped.load(Ordering::Acquire) {
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Unavailable);
             }
@@ -355,6 +355,10 @@ pub struct CaptureWorkerService {
     adapter: Arc<dyn CaptureAdapter>,
     worker: Option<JoinHandle<()>>,
     worker_done: Option<Receiver<()>>,
+    /// Per-worker stop flag. Unlike `shared.stopped` it is never reset by a later
+    /// `start()`, so a detached worker from a timed-out stop cannot observe a restart as
+    /// "running" and keep processing after shutdown.
+    worker_stopped: Option<Arc<AtomicBool>>,
     crash_evidence: Option<CrashEvidenceHandle>,
 }
 
@@ -373,6 +377,7 @@ impl CaptureWorkerService {
             adapter,
             worker: None,
             worker_done: None,
+            worker_stopped: None,
             crash_evidence: None,
         }
     }
@@ -389,6 +394,9 @@ impl CaptureWorkerService {
     fn stop_worker(&mut self) {
         self.shared.stopped.store(true, Ordering::Release);
         self.shared.available.store(false, Ordering::Release);
+        if let Some(stopped) = self.worker_stopped.take() {
+            stopped.store(true, Ordering::Release);
+        }
         let sender = match self.shared.sender.lock() {
             Ok(mut sender) => sender.take(),
             Err(poisoned) => poisoned.into_inner().take(),
@@ -402,8 +410,10 @@ impl CaptureWorkerService {
             if finished {
                 let _ = worker.join();
             } else {
-                // Native GDI calls cannot be safely force-cancelled. The worker sees the
-                // stop flag as soon as the OS call returns and exits without another request.
+                // Native GDI calls cannot be safely force-cancelled. The worker still owns a
+                // per-worker stop flag that only this shutdown sets, so as soon as the OS call
+                // returns it answers `Unavailable` and exits without accepting another request;
+                // a later `start()` creates a fresh worker/flag and cannot revive this thread.
                 drop(worker);
             }
         }
@@ -443,6 +453,8 @@ impl Service for CaptureWorkerService {
         let (sender, receiver) = sync_channel::<CaptureMessage>(1);
         let adapter = Arc::clone(&self.adapter);
         let shared = Arc::clone(&self.shared);
+        let worker_stopped = Arc::new(AtomicBool::new(false));
+        let worker_stopped_in = Arc::clone(&worker_stopped);
         let crash_evidence = self.crash_evidence.clone();
         let (done_tx, done_rx) = sync_channel(1);
         let worker = thread::Builder::new()
@@ -459,13 +471,13 @@ impl Service for CaptureWorkerService {
                     let clock = std::time::Instant::now();
                     let mut adapter_panicked = false;
                     loop {
-                        if worker_shared.stopped.load(Ordering::Acquire) {
+                        if worker_stopped_in.load(Ordering::Acquire) {
                             break;
                         }
                         match receiver.recv_timeout(Duration::from_millis(100)) {
                             Ok(CaptureMessage::Shutdown) => break,
                             Ok(CaptureMessage::Request(request)) => {
-                                let result = if worker_shared.stopped.load(Ordering::Acquire) {
+                                let result = if worker_stopped_in.load(Ordering::Acquire) {
                                     Err(CaptureError::Unavailable)
                                 } else {
                                     let mut consent = Consent::default();
@@ -475,7 +487,7 @@ impl Service for CaptureWorkerService {
                                         // Publish "unavailable" before the caller is unblocked: a panic in the
                                         // native adapter must never leave a window where availability is true.
                                         match catch_unwind(AssertUnwindSafe(|| {
-                                            capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &worker_shared, &clock)
+                                            capture_and_route(&mut orchestrator, &request, adapter.as_ref(), &worker_stopped_in, &clock)
                                         })) {
                                             Ok(routed) => routed,
                                             Err(_) => {
@@ -504,8 +516,8 @@ impl Service for CaptureWorkerService {
                 }));
                 if outcome.is_err() || matches!(outcome, Ok(true)) {
                     exit_guard.mark_failed();
-                    shared.available.store(false, Ordering::Release);
-                    shared.stopped.store(true, Ordering::Release);
+                    worker_shared.available.store(false, Ordering::Release);
+                    worker_shared.stopped.store(true, Ordering::Release);
                 }
                 let _ = done_tx.send(());
             })
@@ -513,6 +525,7 @@ impl Service for CaptureWorkerService {
         match self.shared.sender.lock() {
             Ok(mut slot) => *slot = Some(sender),
             Err(_) => {
+                worker_stopped.store(true, Ordering::Release);
                 self.shared.stopped.store(true, Ordering::Release);
                 return Err("screen capture sender lock is poisoned".to_owned());
             }
@@ -520,6 +533,7 @@ impl Service for CaptureWorkerService {
         self.shared.available.store(true, Ordering::Release);
         self.worker = Some(worker);
         self.worker_done = Some(done_rx);
+        self.worker_stopped = Some(worker_stopped);
         Ok(())
     }
 
@@ -987,8 +1001,18 @@ mod tests {
         let began = std::time::Instant::now();
         Service::stop(&mut service);
         assert!(began.elapsed() < Duration::from_secs(3), "shutdown must remain bounded after its 2s native-worker grace");
+        // Restart before the stalled old worker returns: the old worker's own stop flag must
+        // remain set, so its in-flight capture fails Unavailable instead of being mistaken for
+        // an active worker of the new generation.
+        assert!(Service::start(&mut service).is_ok());
         let _ = release_tx.send(());
-        let _ = request.join();
+        let outcome = request.join().expect("capture caller thread");
+        assert!(
+            matches!(outcome, Err(CaptureError::Unavailable)),
+            "a worker detached from a timed-out stop must not return a frame after restart: {outcome:?}"
+        );
+        Service::stop(&mut service);
+        assert!(!handle.available());
     }
 }
 

@@ -189,6 +189,8 @@ struct ProcessTree {
 impl ProcessTree {
     #[cfg(windows)]
     fn attach(child: &Child) -> Self {
+        // `filter` drops the ProcessJob when assignment fails, and ProcessJob::drop closes the
+        // only owned HANDLE; configuration failure already closes it inside `create`.
         let job = ProcessJob::create().filter(|job| job.assign(child));
         Self { job }
     }
