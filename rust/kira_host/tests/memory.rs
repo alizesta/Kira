@@ -75,6 +75,20 @@ fn emotion_current_message_and_replay() {
         json!({"character_id":"kira","states":["bogus"]}),
     );
     assert_eq!(s["ok"], true, "{s}");
+    let f = call(
+        &host,
+        "emotion.feedback",
+        json!({"character_id":"kira","category":"liked_support","confidence":0.8}),
+    );
+    assert_eq!(f["ok"], true, "{f}");
+    assert_eq!(
+        call(
+            &host,
+            "emotion.feedback",
+            json!({"character_id":"kira","category":"bogus"})
+        )["ok"],
+        false
+    );
     assert_eq!(
         call(&host, "emotion.current", json!({"character_id":"nobody"}))["ok"],
         false

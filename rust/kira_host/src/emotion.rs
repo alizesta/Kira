@@ -195,6 +195,19 @@ pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
             })
         }),
     )?;
+    let hh = h.clone();
+    d.register(
+        "emotion.feedback",
+        Box::new(move |r| {
+            let category = kira_emotional_engine::events::FeedbackCategory::parse(text(r, "category"))
+                .ok_or_else(|| IpcError::new("invalid_payload", "unknown feedback category", false))?;
+            let confidence = r.payload.get("confidence").and_then(Value::as_f64).unwrap_or(1.0);
+            let applied = hh
+                .observe_feedback(&who(r)?, category, confidence, &r.request_id)
+                .map_err(fail)?;
+            Ok(json!({"applied": applied}))
+        }),
+    )?;
     d.register(
         "emotion.activate_character",
         Box::new(move |r| {
