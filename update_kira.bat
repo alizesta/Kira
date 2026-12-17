@@ -151,6 +151,17 @@ if not exist backup_prev mkdir backup_prev
 goto :after_sync
 
 :after_sync
+echo [4.5/6] Resetting legacy custom provider routes and credentials once...
+if exist "%KIRA_ROOT%scripts\reset-routes-once.ps1" (
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%KIRA_ROOT%scripts\reset-routes-once.ps1"
+  if errorlevel 1 (
+    echo [ERROR] The one-shot provider/route reset failed. Build and startup cancelled.
+    exit /b 1
+  )
+) else (
+  echo [ERROR] scripts\reset-routes-once.ps1 is missing; refusing to skip the requested provider reset.
+  exit /b 1
+)
 if defined STASH_CREATED (
   echo [4/6] Local edits were saved in git stash and NOT re-applied. Run "git stash list" to inspect or restore them.
 ) else (

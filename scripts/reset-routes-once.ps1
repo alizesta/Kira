@@ -94,7 +94,16 @@ try {
                 $settings = $rawSettings | ConvertFrom-Json
 
                 $settings | Add-Member -NotePropertyName 'provider_order' -NotePropertyValue @() -Force
-                $settings | Add-Member -NotePropertyName 'providers' -NotePropertyValue ([PSCustomObject]@{}) -Force
+                # Keep the legacy Google alias, if present; discard every custom provider record.
+                $googleProvider = $null
+                if ($null -ne $settings.providers -and $null -ne $settings.providers.PSObject.Properties['google']) {
+                    $googleProvider = $settings.providers.google
+                }
+                $remainingProviders = [PSCustomObject]@{}
+                if ($null -ne $googleProvider) {
+                    $remainingProviders | Add-Member -NotePropertyName 'google' -NotePropertyValue $googleProvider -Force
+                }
+                $settings | Add-Member -NotePropertyName 'providers' -NotePropertyValue $remainingProviders -Force
 
                 $allowlist = [PSCustomObject]@{
                     surface    = @()
@@ -106,11 +115,20 @@ try {
 
                 $settings | Add-Member -NotePropertyName 'gemini_live_provider' -NotePropertyValue '' -Force
 
-                $secretMigration = [PSCustomObject]@{
-                    v       = 1
-                    entries = [PSCustomObject]@{}
+                # Keep the journal intact: Host startup uses provider:* entries to retire
+                # orphaned non-Google Credential Manager entries. Clearing it would orphan secrets.
+                if ($null -eq $settings.PSObject.Properties['secret_migration']) {
+                    $settings | Add-Member -NotePropertyName 'secret_migration' -NotePropertyValue ([PSCustomObject]@{
+                        v = 1
+                        entries = [PSCustomObject]@{}
+                    }) -Force
+                } elseif ($settings.secret_migration.v -ne 1 -or $null -eq $settings.secret_migration.entries) {
+                    throw 'secret_migration journal is malformed; refusing to discard credential ownership records.'
                 }
-                $settings | Add-Member -NotePropertyName 'secret_migration' -NotePropertyValue $secretMigration -Force
+
+                $settings | Add-Member -NotePropertyName 'default_route_id' -NotePropertyValue '' -Force
+                $settings | Add-Member -NotePropertyName 'manual_route_id' -NotePropertyValue '' -Force
+                $settings | Add-Member -NotePropertyName 'failover_enabled' -NotePropertyValue $true -Force
 
                 $jsonOut = $settings | ConvertTo-Json -Depth 32
                 Write-Utf8NoBom -Path $settingsPath -Content $jsonOut
@@ -125,8 +143,8 @@ try {
     }
 
     if ($hadError) {
-        Write-Warning '[reset-routes-once] Finished with warnings; marker not created so it can retry next update.'
-        exit 0
+        Write-Error '[reset-routes-once] Finished with warnings; marker not created so it can retry next update.'
+        exit 1
     }
 
     $markerContent = "reset-routes-once completed at $(Get-Date -Format 'o')`n"
@@ -138,6 +156,6 @@ try {
         Write-Host "[OK] One-shot routes reset marker written in $dataDir (no existing provider/settings files to clear)."
     }
 } catch {
-    Write-Warning "[reset-routes-once] Unexpected error: $($_.Exception.Message)"
-    exit 0
+    Write-Error "[reset-routes-once] Unexpected error: $($_.Exception.Message)"
+    exit 1
 }

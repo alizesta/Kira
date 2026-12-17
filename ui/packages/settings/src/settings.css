@@ -516,3 +516,173 @@
 .kira-domain-console__issues summary { cursor: pointer; padding: 6px 0; }
 
 .kira-domain-console__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+
+/* Rebuilt Google-only Keys surface */
+.kira-keys-panel {
+  gap: .8rem;
+  padding: clamp(.8rem, 1.5vw, 1.15rem);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.kira-keys-heading,
+.kira-keys-actions,
+.kira-keys-filterbar,
+.kira-keys-filter,
+.kira-keys-provider__head,
+.kira-keys-provider__footer {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.kira-keys-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: .8rem;
+  border-bottom: 1px solid var(--kira-border, rgba(220, 210, 255, .14));
+}
+.kira-keys-heading h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.kira-keys-heading p {
+  margin: .25rem 0 0;
+  color: var(--kira-text-muted, #aaa);
+  font-size: .82rem;
+  max-width: 31rem;
+}
+.kira-keys-actions { flex-wrap: wrap; }
+.kira-keys-provider-count,
+.kira-keys-count {
+  color: var(--kira-text-muted, #aaa);
+  font-size: .76rem;
+}
+.kira-keys-filterbar {
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.kira-keys-filterbar > .kira-glass-field {
+  flex: 0 1 18rem;
+  min-width: 11rem;
+}
+.kira-keys-filter {
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  border-radius: .65rem;
+  padding: .16rem;
+  flex-wrap: wrap;
+}
+.kira-keys-filter button {
+  border: 0;
+  border-radius: .5rem;
+  padding: .38rem .7rem;
+  color: var(--kira-text-muted, #aaa);
+  background: transparent;
+  font: inherit;
+  font-size: .76rem;
+  cursor: pointer;
+}
+.kira-keys-filter button.is-active {
+  color: var(--kira-text, #f4f0ff);
+  background: var(--kira-surface-raised, #282333);
+}
+.kira-keys-count { margin-inline-start: auto; }
+.kira-keys-group { display: grid; gap: .5rem; }
+.kira-keys-group__label {
+  color: var(--kira-text-muted, #999);
+  font-size: .7rem;
+  letter-spacing: .06em;
+}
+.kira-keys-provider {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  border-radius: .8rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19151f) 70%, transparent);
+}
+.kira-keys-provider__head {
+  width: 100%;
+  min-width: 0;
+  padding: .7rem .8rem;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+.kira-keys-provider__identity {
+  display: grid;
+  gap: .12rem;
+  min-width: 0;
+  flex: 1;
+}
+.kira-keys-provider__identity strong { font-size: .84rem; }
+.kira-keys-provider__identity small {
+  color: var(--kira-text-muted, #999);
+  font-size: .72rem;
+}
+.kira-keys-dot {
+  width: .55rem;
+  height: .55rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--kira-text-muted, #888);
+}
+.kira-keys-dot.is-healthy { background: var(--kira-success, #16b981); }
+.kira-keys-dot.is-issue { background: var(--kira-danger, #ef4444); }
+.kira-keys-state {
+  color: var(--kira-text-muted, #aaa);
+  font-size: .72rem;
+  white-space: nowrap;
+}
+.kira-keys-state.is-healthy { color: var(--kira-success, #16b981); }
+.kira-keys-state.is-issue { color: var(--kira-danger, #ef4444); }
+.kira-keys-chevron {
+  color: var(--kira-text-muted, #aaa);
+  padding-inline-start: .35rem;
+}
+.kira-keys-provider__body {
+  display: grid;
+  gap: .55rem;
+  padding: 0 .8rem .75rem;
+}
+.kira-keys-result {
+  display: grid;
+  gap: .2rem;
+  padding: .55rem .65rem;
+  border-radius: .55rem;
+  background: rgba(0, 0, 0, .18);
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .14));
+  font-size: .76rem;
+  overflow-wrap: anywhere;
+}
+.kira-keys-result[data-ok="true"] {
+  border-color: color-mix(in srgb, var(--kira-success, #16b981) 38%, transparent);
+}
+.kira-keys-result[data-ok="false"] {
+  border-color: color-mix(in srgb, var(--kira-danger, #ef4444) 38%, transparent);
+}
+.kira-keys-result p { margin: 0; }
+.kira-keys-add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.kira-keys-add > .kira-glass-field {
+  flex: 1 1 18rem;
+  min-width: 12rem;
+}
+.kira-keys-provider__footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--kira-text-muted, #999);
+  font-size: .72rem;
+}
+@media (max-width: 680px) {
+  .kira-keys-heading { align-items: stretch; flex-direction: column; }
+  .kira-keys-filterbar { align-items: stretch; flex-direction: column; }
+  .kira-keys-filterbar > .kira-glass-field { max-width: none; }
+  .kira-keys-count { margin-inline-start: 0; }
+}

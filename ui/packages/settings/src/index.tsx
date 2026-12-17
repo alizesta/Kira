@@ -4,7 +4,6 @@ import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
 import { DomainSettingsPanel } from "./domain-panels";
 import { shouldApplySettingsSnapshot } from "./settings-generation.js";
-import { ProviderConnectionTestPanel } from "./provider-connection-test-panel";
 import type { SettingsDomainClient } from "./domain-client";
 import "./settings.css";
 
@@ -59,7 +58,7 @@ const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
   { id: "appearance", en: "Appearance", fa: "ظاهر" },
   { id: "assistant", en: "Assistant / AI", fa: "دستیار و هوش مصنوعی" },
   { id: "characters", en: "Characters", fa: "شخصیت‌ها" },
-  { id: "connections", en: "Connections", fa: "اتصال‌ها" },
+  { id: "connections", en: "Keys", fa: "کلیدها" },
   { id: "eye", en: "Eye / Vision", fa: "چشم و بینایی" },
   { id: "news", en: "News", fa: "خبرها" },
   { id: "preferences", en: "Preferences", fa: "ترجیحات" },
@@ -654,11 +653,12 @@ export function SettingsWorkspace({
     const normalized = query.trim().toLocaleLowerCase();
     return catalog.filter(spec => {
       const providerManaged = group === "connections" && /^providers\.[^.]+\.(enabled|base_url)$/.test(spec.key);
+      const googleKeyManaged = group === "connections" && spec.key === "google_api_key";
       const visionManaged = group === "eye" && new Set([
         "desktop_vision_enabled", "eye_mode_profile", "vision_mode", "desktop_vision_monitor_id",
         "eye_live_min_interval_seconds", "eye_live_max_frames_per_minute"
       ]).has(spec.key);
-      if (spec.group !== group || providerManaged || visionManaged) return false;
+      if (spec.group !== group || providerManaged || visionManaged || googleKeyManaged) return false;
       return !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized);
     });
   }, [catalog, group, query, fa]);
@@ -839,11 +839,10 @@ export function SettingsWorkspace({
       </div>
       {loadError && <p className="kira-settings__error" role="alert">{loadError}</p>}
       {busy && <p className="kira-settings__status" role="status">{fa ? "در حال پردازش..." : "Working..."}</p>}
-      {!busy && visibleSpecs.length === 0 && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
+      {!busy && visibleSpecs.length === 0 && group !== "connections" && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
       {domainClient && <DomainSettingsPanel group={group} client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa}
         onCharacterChange={setSelectedCharacterId} />}
-      {domainClient && group === "connections" && <ProviderConnectionTestPanel client={domainClient} fa={fa} />}
       <div className="kira-settings__list">
         {visibleSpecs.map(spec => <SettingEditor key={spec.key} spec={spec}
           value={spec.sensitive ? "" : values[spec.key] ?? spec.default}

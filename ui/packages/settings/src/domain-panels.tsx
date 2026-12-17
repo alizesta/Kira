@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
@@ -6,10 +6,9 @@ import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
+import { connectionTestSucceeded, credentialAvailabilityMessage, providerValidationMessage } from "./connection-test.js";
 import { activateCharacter } from "./activate-character.js";
 import { createLatestLoad } from "./latest-load.js";
-import { secretTooLong } from "./secret-limits.js";
-import { clearProviderSecretDraft } from "./provider-secret-drafts.js";
 
 type Dict = Record<string, unknown>;
 
@@ -28,27 +27,6 @@ interface CharacterProfile {
   description?: string;
   prompt?: string;
   [key: string]: unknown;
-}
-
-interface RouteEntry {
-  id: string;
-  provider: string;
-  model: string;
-  enabled?: boolean;
-  timeout?: number;
-  cooldown?: number;
-}
-
-interface ProviderEntry {
-  provider_id: string;
-  label: string;
-  kind: string;
-  type: string;
-  base_url: string;
-  enabled: boolean;
-  local: boolean;
-  is_builtin: boolean;
-  has_api_key: boolean;
 }
 
 const text = (value: unknown, fallback = ""): string =>
@@ -320,532 +298,195 @@ function CharacterProfilesPanel({
 }
 
 function ConnectionsPanel({
-  client, values, fa
-}: Pick<DomainPanelProps, "client" | "values" | "fa">) {
-  const [routes, setRoutes] = useState<RouteEntry[]>([]);
-  const [providers, setProviders] = useState<ProviderEntry[]>([]);
-  const [providerDrafts, setProviderDrafts] = useState<Record<string, { label: string; baseUrl: string; apiKey: string }>>({});
-  const [busy, setBusy] = useState(false);
+  client, fa
+}: Pick<DomainPanelProps, "client" | "fa">) {
+  const [expanded, setExpanded] = useState(true);
+  const [addingKey, setAddingKey] = useState(false);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "healthy" | "issues">("all");
+  const [checking, setChecking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<{
+    availability: string;
+    validation: string;
+    ok: boolean;
+    credentialMessage: string;
+    validationMessage: string;
+  } | null>(null);
   const [status, setStatus] = useState("");
-  const [draftModels, setDraftModels] = useState<Record<string, string>>({});
-  const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
-  const [providerCreate, setProviderCreate] = useState({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
-  const providerSecretsContainer = useRef<HTMLDivElement | null>(null);
-  const [providerRemovalPending, setProviderRemovalPending] = useState("");
-  const [routeCreate, setRouteCreate] = useState({ providerId: "", model: "" });
-  const [routeRemovalPending, setRouteRemovalPending] = useState("");
-  const [defaultId, setDefaultId] = useState(text(values.default_route_id));
-  const [manualId, setManualId] = useState(text(values.manual_route_id));
-  const [failover, setFailover] = useState(values.failover_enabled !== false);
 
-  useEffect(() => {
-    setDefaultId(text(values.default_route_id));
-    setManualId(text(values.manual_route_id));
-    setFailover(values.failover_enabled !== false);
-  }, [values.default_route_id, values.manual_route_id, values.failover_enabled]);
-
-  const load = useCallback(async () => {
-    const payload = await client.call("providers.get_routes");
-    const snapshot = asRecord(payload);
-    if (typeof snapshot.default_route_id === "string") setDefaultId(snapshot.default_route_id);
-    if (typeof snapshot.manual_route_id === "string") setManualId(snapshot.manual_route_id);
-    if (typeof snapshot.failover_enabled === "boolean") setFailover(snapshot.failover_enabled);
-    const raw = Array.isArray(payload) ? payload : Array.isArray(snapshot.routes) ? snapshot.routes : [];
-    const normalized = raw.flatMap(item => {
-      const row = asRecord(item);
-      const id = text(row.id);
-      if (!id) return [];
-      return [{
-        id, provider: text(row.provider, "unknown"), model: text(row.model),
-        enabled: row.enabled !== false,
-        timeout: typeof row.timeout === "number" ? row.timeout : undefined,
-        cooldown: typeof row.cooldown === "number" ? row.cooldown : undefined
-      }];
-    });
-    const providerRows = Array.isArray(snapshot.providers) ? snapshot.providers as unknown[] : [];
-    const normalizedProviders = providerRows.flatMap(item => {
-      const row = asRecord(item);
-      const providerId = text(row.provider_id);
-      if (!providerId) return [];
-      return [{
-        provider_id: providerId,
-        label: text(row.label, providerId),
-        kind: text(row.kind, "cloud"),
-        type: text(row.type),
-        base_url: text(row.base_url),
-        enabled: row.enabled !== false,
-        local: row.local === true,
-        is_builtin: row.is_builtin === true,
-        has_api_key: row.has_api_key === true
-      }];
-    });
-    setRoutes(normalized);
-    setRouteLimits(current => Object.fromEntries(normalized.map(route => [
-      route.id,
-      current[route.id] ?? {
-        timeout: String(route.timeout ?? 30),
-        cooldown: String(route.cooldown ?? 45)
-      }
-    ])));
-    setProviders(normalizedProviders);
-    setRouteCreate(current => ({
-      ...current,
-      providerId: normalizedProviders.some(provider => provider.provider_id === current.providerId)
-        ? current.providerId : normalizedProviders[0]?.provider_id || ""
-    }));
-    setProviderDrafts(Object.fromEntries(normalizedProviders.map(provider => [
-      provider.provider_id,
-      { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
-    ])));
-    setDraftModels(current => Object.fromEntries(normalized.map(route => [route.id, current[route.id] ?? route.model])));
-  }, [client]);
-
-  useEffect(() => {
-    let active = true;
-    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
-  }, [load, fa]);
-
-  useLayoutEffect(() => () => {
-    providerSecretsContainer.current
-      ?.querySelectorAll<HTMLInputElement>('input[type="password"]')
-      .forEach((input: HTMLInputElement) => { input.value = ""; });
-  }, []);
-
-  const update = async (routeId: string, changes: Record<string, unknown>) => {
-    setBusy(true);
+  const checkGoogle = async () => {
+    setChecking(true);
     setStatus("");
     try {
-      const result = await client.call("providers.update_route", { route_id: routeId, changes });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تغییر Route را نپذیرفت." : "Core rejected the route update.");
-      await load();
-      setStatus(fa ? "Route به‌روزرسانی شد." : "Route updated.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setDefault = async (routeId: string) => {
-    const previous = defaultId;
-    setBusy(true);
-    try {
-      const result = await client.call("providers.set_default_route", { route_id: routeId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core Route پیش‌فرض را نپذیرفت." : "Core rejected the default route.");
-      setDefaultId(routeId);
-      setStatus(fa ? "Route پیش‌فرض ذخیره شد." : "Default route saved.");
-    } catch (error) {
-      setDefaultId(previous);
-      setStatus(errorMessage(error, fa));
-    } finally { setBusy(false); }
-  };
-
-  const setManual = async (routeId: string) => {
-    const previous = manualId;
-    setBusy(true);
-    try {
-      const result = await client.call("providers.set_manual_route", { route_id: routeId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core انتخاب دستی را نپذیرفت." : "Core rejected the manual route.");
-      setManualId(routeId);
-      setStatus(fa ? "انتخاب دستی ذخیره شد." : "Manual route saved.");
-    } catch (error) {
-      setManualId(previous);
-      setStatus(errorMessage(error, fa));
-    } finally { setBusy(false); }
-  };
-
-  const setFailoverValue = async (enabled: boolean) => {
-    setFailover(enabled);
-    setBusy(true);
-    try {
-      const result = await client.call("providers.set_failover", { enabled });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تنظیم Failover را نپذیرفت." : "Core rejected the failover setting.");
-      setStatus(fa ? "تنظیم Failover ذخیره شد." : "Failover preference saved.");
-    } catch (error) {
-      setFailover(!enabled);
-      setStatus(errorMessage(error, fa));
-    } finally { setBusy(false); }
-  };
-
-  const updateProvider = async (providerId: string, changes: Record<string, unknown>) => {
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("providers.update_provider", {
-        provider_id: providerId, changes
-      });
-      if (result === false || asRecord(result).success === false) {
-        throw new Error(fa ? "Core تغییرات Provider را نپذیرفت." : "Core rejected provider changes.");
-      }
-      await load();
-      setStatus(fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveProviderDraft = async (provider: ProviderEntry) => {
-    const draft = providerDrafts[provider.provider_id];
-    if (!draft) return;
-    const changes: Record<string, unknown> = {};
-    if (!provider.is_builtin && draft.label.trim() && draft.label.trim() !== provider.label) {
-      changes.label = draft.label.trim();
-    }
-    if (draft.baseUrl.trim() !== provider.base_url) changes.base_url = draft.baseUrl.trim();
-    let newApiKey = draft.apiKey.trim();
-    setProviderDrafts(current => ({
-      ...current,
-      [provider.provider_id]: clearProviderSecretDraft(
-        current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }
-      )
-    }));
-    if (Object.keys(changes).length === 0 && !newApiKey) return;
-    if (secretTooLong(newApiKey)) {
-      newApiKey = "";
-      setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
-      return;
-    }
-    let metadataSaved = false;
-    let credentialSaved = !newApiKey;
-    setBusy(true);
-    setStatus("");
-    try {
-      if (Object.keys(changes).length > 0) {
-        const result = await client.call("providers.update_provider", {
-          provider_id: provider.provider_id, changes
-        });
-        if (result === false || asRecord(result).success === false) {
-          throw new Error(fa ? "Core تغییرات Provider را نپذیرفت." : "Core rejected provider changes.");
-        }
-        metadataSaved = true;
-      }
-      if (newApiKey) {
-        const result = await client.call("settings.set_secret", {
-          secret_key: "provider_api_key", provider_id: provider.provider_id, value: newApiKey
-        });
-        if (result === false || asRecord(result).success === false) {
-          throw new Error(fa ? "Core ذخیره امن کلید را نپذیرفت." : "Core rejected the secure credential update.");
-        }
-        credentialSaved = true;
-      }
-      await load();
-      setProviderDrafts(current => ({
-        ...current,
-        [provider.provider_id]: {
-          ...(current[provider.provider_id] ?? { label: provider.label, baseUrl: provider.base_url, apiKey: "" }),
-          apiKey: ""
-        }
+      const reply = asRecord(await client.call("providers.test_connection", {
+        provider_id: "google"
       }));
-      setStatus(newApiKey
-        ? (fa ? "اتصال و Credential به‌صورت امن ذخیره شد." : "Provider settings and credential saved securely.")
-        : (fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved."));
-    } catch (error) {
-      const savedAnything = metadataSaved || (Boolean(newApiKey) && credentialSaved);
-      if (savedAnything) {
-        await load().catch(() => undefined);
-      }
-      const message = errorMessage(error, fa);
-      if (metadataSaved && !credentialSaved) {
-        setStatus(fa
-          ? `اطلاعات Provider ذخیره شد، اما کلید API ذخیره نشد؛ ورودی کلید پاک شد، دوباره واردش کن: ${message}`
-          : `Provider details were saved, but the API key was not saved. The key field was cleared; re-enter it to retry: ${message}`);
-      } else if (savedAnything) {
-        setStatus(fa
-          ? `تغییرات ذخیره شدند، اما بازخوانی فهرست Provider ناموفق بود: ${message}`
-          : `Changes were saved, but refreshing the provider list failed: ${message}`);
-      } else {
-        setStatus(message);
-      }
-    } finally {
-      newApiKey = "";
-      setBusy(false);
-    }
-  };
-
-  const createProvider = async () => {
-    const label = providerCreate.label.trim();
-    const baseUrl = providerCreate.baseUrl.trim();
-    const local = providerCreate.local;
-    let newApiKey = providerCreate.apiKey.trim();
-    setProviderCreate(current => clearProviderSecretDraft(current));
-    if (!label || !/^https?:\/\/\S+$/i.test(baseUrl)) {
-      newApiKey = "";
-      setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
-      return;
-    }
-    if (!local && secretTooLong(newApiKey)) {
-      newApiKey = "";
-      setStatus(fa ? "API Key بیش از ۲۵۶۰ بایت است." : "The API key exceeds 2560 bytes.");
-      return;
-    }
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("providers.add_provider", {
-        label, base_url: baseUrl, local,
-        first_model: providerCreate.firstModel.trim()
+      const availability = text(reply.availability, "unknown");
+      const validation = text(reply.validation, "unknown");
+      const httpStatus = Number.isInteger(reply.http_status)
+        ? reply.http_status as number : undefined;
+      setResult({
+        availability,
+        validation,
+        ok: connectionTestSucceeded(reply),
+        credentialMessage: credentialAvailabilityMessage(availability, "Google / Gemini", fa),
+        validationMessage: providerValidationMessage(validation, "Google / Gemini", httpStatus, fa)
       });
-      const providerId = typeof result === "string" ? result : text(asRecord(result).provider_id);
-      if (!providerId) throw new Error(fa ? "هسته شناسه Provider جدید را برنگرداند." : "Core did not return the new provider ID.");
-      if (!local && newApiKey) {
-        const secretResult = await client.call("settings.set_secret", {
-          secret_key: "provider_api_key", provider_id: providerId, value: newApiKey
-        });
-        if (secretResult === false || asRecord(secretResult).success === false) {
-          throw new Error(fa
-            ? "Provider ساخته شد، اما ذخیره امن API Key ناموفق بود. کلید را از کارت Provider وارد کن."
-            : "Provider was created, but secure API-key storage failed. Add the key from its provider card.");
-        }
+    } catch (error) {
+      setResult({
+        availability: "unknown",
+        validation: "unknown",
+        ok: false,
+        credentialMessage: credentialAvailabilityMessage("unknown", "Google / Gemini", fa),
+        validationMessage: errorMessage(error, fa)
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const saveGoogleKey = async () => {
+    let secret = keyDraft.trim();
+    if (!secret) return;
+    setKeyDraft("");
+    setSaving(true);
+    setStatus("");
+    try {
+      const reply = asRecord(await client.call("settings.set_secret", {
+        secret_key: "provider_api_key",
+        provider_id: "google",
+        value: secret
+      }));
+      if (reply.success === false) {
+        throw new Error(fa ? "هسته ذخیره امن کلید Google را نپذیرفت." : "Core rejected the secure Google key update.");
       }
-      setProviderCreate({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
-      await load();
-      setStatus(fa ? "Provider جدید ساخته شد." : "Provider created.");
-    } catch (error) {
-      await load().catch(() => undefined);
-      setProviderCreate(current => clearProviderSecretDraft(current));
-      setStatus(errorMessage(error, fa));
-    } finally {
-      newApiKey = "";
-      setBusy(false);
-    }
-  };
-
-  const removeProvider = async (providerId: string) => {
-    const selected = providers.find(item => item.provider_id === providerId);
-    if (!selected || selected.is_builtin) return;
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("providers.remove_provider", { provider_id: providerId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف Provider را نپذیرفت." : "Core rejected provider removal.");
-      setProviderRemovalPending("");
-      await load();
-      setStatus(fa ? "Provider و Routeهای وابسته حذف شدند." : "Provider and its attached routes were removed.");
+      setAddingKey(false);
+      setStatus(fa ? "کلید Google به‌صورت امن ذخیره شد." : "Google key saved securely.");
+      await checkGoogle();
     } catch (error) {
       setStatus(errorMessage(error, fa));
     } finally {
-      setBusy(false);
+      secret = "";
+      setSaving(false);
     }
   };
 
-  const createRoute = async () => {
-    const providerId = routeCreate.providerId || providers[0]?.provider_id || "";
-    const model = routeCreate.model.trim();
-    if (!providerId || !model) return;
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("providers.add_route", { provider_id: providerId, model, enabled: true });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core ساخت Route را نپذیرفت." : "Core rejected the new route.");
-      setRouteCreate(current => ({ ...current, model: "" }));
-      await load();
-      setStatus(fa ? "Route جدید ساخته شد." : "Route created.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const matchesSearch = !normalizedQuery || [
+    "google", "google ai studio", "gemini", "google api key", "کلید گوگل", "جمینای"
+  ].join(" ").toLocaleLowerCase().includes(normalizedQuery);
+  const matchesFilter = filter === "all" ||
+    (filter === "healthy" && Boolean(result?.ok)) ||
+    (filter === "issues" && Boolean(result && !result.ok));
+  const visible = matchesSearch && matchesFilter;
+  const configured = result?.availability === "available";
+  const statusLabel = !result
+    ? (fa ? "بررسی‌نشده" : "Not checked")
+    : result.ok
+      ? (result.validation === "rate_limited"
+        ? (fa ? "محدودیت نرخ" : "Rate limited")
+        : (fa ? "سالم" : "Healthy"))
+      : result.availability === "not_configured"
+        ? (fa ? "بدون کلید" : "No key")
+        : (fa ? "دارای مشکل" : "Issue");
+  const keyCount = configured ? 1 : result ? 0 : null;
 
-  const removeRoute = async (routeId: string) => {
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("providers.remove_route", { route_id: routeId });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف Route را نپذیرفت." : "Core rejected route removal.");
-      setRouteRemovalPending("");
-      await load();
-      setStatus(fa ? "Route حذف شد." : "Route removed.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const routeOptions = routes.map(route => ({
-    value: route.id, label: route.provider + " · " + route.model
-  }));
-
-  return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
+  return <GlassPanel className="kira-domain-panel kira-keys-panel">
+    <div className="kira-keys-heading">
       <div>
-        <h3>{fa ? "مدیریت Routeها" : "Route management"}</h3>
-        <p>{fa ? "ترتیب و انتخاب Routeهای موجود را مدیریت کن؛ تنظیمات Provider و کلیدها در فهرست اتصال‌ها باقی می‌مانند." : "Manage existing route priority and selection. Provider settings and credentials remain in the Connections fields below."}</p>
+        <h3>{fa ? "کلیدها" : "Keys"}</h3>
+        <p>{fa
+          ? "اعتبارنامهٔ Google / Gemini که برنامه برای اتصال به مدل‌ها استفاده می‌کند."
+          : "Google / Gemini credentials used by Kira to connect to its model provider."}</p>
       </div>
-      <GlassButton disabled={busy} onClick={() => void load()}>{fa ? "بازخوانی" : "Refresh"}</GlassButton>
+      <div className="kira-keys-actions">
+        <GlassButton disabled={checking || saving} onClick={() => void checkGoogle()}>
+          {checking ? (fa ? "در حال بررسی..." : "Checking...") : (fa ? "بررسی همه" : "Check all")}
+        </GlassButton>
+        <GlassButton disabled={saving} onClick={() => {
+          setExpanded(true);
+          setAddingKey(value => !value);
+        }}>
+          {addingKey ? (fa ? "بستن" : "Close") : (fa ? "+ افزودن کلید" : "+ Add key")}
+        </GlassButton>
+      </div>
     </div>
-    <div className="kira-domain-provider-list" ref={providerSecretsContainer}>
-      <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
-      <div className="kira-domain-create">
-        <h5>{fa ? "افزودن Provider" : "Add provider"}</h5>
-        <div className="kira-domain-two-col">
-          <GlassField aria-label={fa ? "نام Provider جدید" : "New provider name"}
-            placeholder={fa ? "نام اتصال" : "Provider name"} value={providerCreate.label} disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, label: event.target.value }))} />
-          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1" dir="ltr"
-            value={providerCreate.baseUrl} disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, baseUrl: event.target.value }))} />
-        </div>
-        <GlassField aria-label={fa ? "مدل اولیه (اختیاری)" : "Initial model (optional)"}
-          placeholder={fa ? "شناسه مدل" : "Model ID"} dir="ltr" value={providerCreate.firstModel} disabled={busy}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, firstModel: event.target.value }))} />
-        <GlassSwitch checked={providerCreate.local} disabled={busy}
-          label={fa ? "Provider محلی (بدون API Key)" : "Local provider (no API key)"}
-          onChange={local => setProviderCreate(current => ({ ...current, local, apiKey: local ? "" : current.apiKey }))} />
-        {!providerCreate.local && <GlassField type="password" autoComplete="new-password" dir="ltr"
-          aria-label={fa ? "API Key اولیه" : "Initial API key"}
-          placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
-          value={providerCreate.apiKey} disabled={busy}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, apiKey: event.target.value }))} />}
-        <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\/\/\S+$/i.test(providerCreate.baseUrl.trim())}
-          onClick={() => void createProvider()}>{fa ? "ساخت اتصال" : "Create provider"}</GlassButton>
+
+    <div className="kira-keys-provider-count" aria-live="polite">
+      {fa
+        ? `۱ Provider · ${keyCount === null ? "وضعیت کلید نامشخص" : `${keyCount} کلید تنظیم‌شده`}`
+        : `1 provider · ${keyCount === null ? "key status unknown" : `${keyCount} configured key(s)`}`}
+    </div>
+
+    <div className="kira-keys-filterbar">
+      <GlassField value={query}
+        aria-label={fa ? "فیلتر Provider یا کلید" : "Filter providers or keys"}
+        placeholder={fa ? "فیلتر Provider یا کلید" : "Filter providers or keys"}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
+      <div className="kira-keys-filter" role="group" aria-label={fa ? "فیلتر وضعیت" : "Status filter"}>
+        {([
+          ["all", fa ? "همه" : "All"],
+          ["healthy", fa ? "سالم" : "Healthy"],
+          ["issues", fa ? "مشکل‌دار" : "Issues"]
+        ] as const).map(([value, label]) => (
+          <button type="button" key={value} aria-pressed={filter === value}
+            className={filter === value ? "is-active" : ""}
+            onClick={() => setFilter(value)}>{label}</button>
+        ))}
       </div>
-      {providers.map(provider => {
-        const draft = providerDrafts[provider.provider_id] ?? {
-          label: provider.label, baseUrl: provider.base_url, apiKey: ""
-        };
-        return <article className="kira-domain-provider" key={provider.provider_id}>
-          <div className="kira-domain-route__top">
-            <div>
-              <strong>{provider.label}</strong>
-              <small><bdi dir="ltr">{provider.provider_id}</bdi> · {provider.kind}{provider.is_builtin ? " · " + (fa ? "پیش‌فرض" : "Built-in") : ""}</small>
-            </div>
-            <GlassSwitch checked={provider.enabled} disabled={busy}
-              label={fa ? "اتصال فعال" : "Enabled"}
-              onChange={enabled => void updateProvider(provider.provider_id, { enabled })} />
-          </div>
-          {!provider.is_builtin && <GlassField aria-label={fa ? "نام Provider" : "Provider label"}
-            value={draft.label} disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
-              ...current, [provider.provider_id]: { ...draft, label: event.target.value }
-            }))} />}
-          {provider.type !== "cloudflare" && <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1" dir="ltr"
-            value={draft.baseUrl} disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
-              ...current, [provider.provider_id]: { ...draft, baseUrl: event.target.value }
-            }))} />}
-          {provider.kind !== "local" && <div className="kira-domain-provider__secret">
-            <GlassField type="password" autoComplete="new-password" dir="ltr"
-              aria-label={fa ? "کلید API جدید" : "New API key"}
-              placeholder={provider.has_api_key
-                ? (fa ? "کلید ذخیره‌شده موجود است؛ خالی = بدون تغییر" : "Key configured; blank keeps it unchanged")
-                : (fa ? "کلید API" : "API key")}
-              value={draft.apiKey} disabled={busy}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderDrafts(current => ({
-                ...current, [provider.provider_id]: { ...draft, apiKey: event.target.value }
-              }))} />
+      <span className="kira-keys-count">{visible ? (fa ? "۱ Provider" : "1 provider") : "0"}</span>
+    </div>
+
+    <div className="kira-keys-group">
+      <span className="kira-keys-group__label">{fa ? "مدل‌ها" : "MODELS"}</span>
+      {visible ? <article className="kira-keys-provider">
+        <button type="button" className="kira-keys-provider__head"
+          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+          <span className={result?.ok ? "kira-keys-dot is-healthy" : result ? "kira-keys-dot is-issue" : "kira-keys-dot"} />
+          <span className="kira-keys-provider__identity">
+            <strong>Google AI Studio</strong>
+            <small>Google · Gemini · {fa ? "داخلی" : "Built-in"}</small>
+          </span>
+          <span className={result?.ok ? "kira-keys-state is-healthy" : result ? "kira-keys-state is-issue" : "kira-keys-state"}>
+            {statusLabel}
+          </span>
+          <span className="kira-keys-chevron" aria-hidden="true">{expanded ? "⌄" : "›"}</span>
+        </button>
+
+        {expanded && <div className="kira-keys-provider__body">
+          {result && <div className="kira-keys-result" data-ok={result.ok}>
+            <p>{result.credentialMessage}</p>
+            <p>{result.validationMessage}</p>
           </div>}
-          <GlassButton disabled={busy || (
-            (provider.is_builtin || draft.label.trim() === provider.label) &&
-            draft.baseUrl.trim() === provider.base_url && !draft.apiKey.trim()
-          )} onClick={() => void saveProviderDraft(provider)}>
-            {fa ? "ذخیره اتصال" : "Save provider"}
-          </GlassButton>
-          {!provider.is_builtin && (providerRemovalPending === provider.provider_id
-            ? <div className="kira-domain-actions">
-                <span>{fa ? "Routeهای متصل هم حذف می‌شوند." : "Attached routes will also be removed."}</span>
-                <GlassButton disabled={busy} onClick={() => void removeProvider(provider.provider_id)}>{fa ? "تأیید حذف" : "Confirm remove"}</GlassButton>
-                <GlassButton disabled={busy} onClick={() => setProviderRemovalPending("")}>{fa ? "انصراف" : "Cancel"}</GlassButton>
-              </div>
-            : <GlassButton disabled={busy} onClick={() => setProviderRemovalPending(provider.provider_id)}>{fa ? "حذف Provider..." : "Remove provider…"}</GlassButton>)}
-
-        </article>;
-      })}
-      {providers.length === 0 && <p>{fa ? "اطلاعات Provider از هسته دریافت نشد." : "No provider details were returned by Core."}</p>}
-    </div>
-    {routeOptions.length > 0 && <>
-      <div className="kira-domain-two-col">
-        <GlassSelect label={fa ? "Route پیش‌فرض" : "Default route"}
-          value={defaultId} options={routeOptions} disabled={busy} dir="ltr"
-          onChange={next => void setDefault(next)} />
-        <GlassSelect label={fa ? "انتخاب دستی" : "Manual route"}
-          value={manualId || "__auto"} options={[{ value: "__auto", label: fa ? "خودکار" : "Automatic" }, ...routeOptions]}
-          disabled={busy} dir="ltr" onChange={next => void setManual(next === "__auto" ? "" : next)} />
-      </div>
-    </>}
-    <GlassSwitch checked={failover} disabled={busy}
-      label={fa ? "رفتن به Route بعدی هنگام خطا" : "Fail over to the next route on errors"}
-      onChange={value => void setFailoverValue(value)} />
-    <div className="kira-domain-create">
-      <h4>{fa ? "افزودن مدل به Provider" : "Add model route"}</h4>
-      <GlassSelect label="Provider"
-        value={routeCreate.providerId || providers[0]?.provider_id || ""}
-        options={providers.map(provider => ({ value: provider.provider_id, label: provider.label + " · " + provider.provider_id }))} dir="ltr"
-        disabled={busy || providers.length === 0}
-        onChange={providerId => setRouteCreate(current => ({ ...current, providerId }))} />
-      <GlassField aria-label={fa ? "شناسه مدل جدید" : "New model ID"}
-        placeholder={fa ? "شناسه دقیق مدل" : "Exact model ID"} dir="ltr"
-        value={routeCreate.model} disabled={busy || providers.length === 0}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteCreate(current => ({ ...current, model: event.target.value }))} />
-      <GlassButton disabled={busy || providers.length === 0 || !routeCreate.model.trim()}
-        onClick={() => void createRoute()}>{fa ? "افزودن Route" : "Add route"}</GlassButton>
-    </div>
-    <div className="kira-domain-route-list">
-      {routes.map(route => <article className="kira-domain-route" key={route.id}>
-        <div className="kira-domain-route__top">
-          <div><strong>{route.provider}</strong><small dir="ltr">{route.id}</small></div>
-          <GlassSwitch checked={Boolean(route.enabled)} disabled={busy}
-            label={fa ? "فعال" : "Enabled"}
-            onChange={enabled => void update(route.id, { enabled })} />
-        </div>
-        <GlassField aria-label={fa ? "شناسه مدل" : "Model ID"} dir="ltr" value={draftModels[route.id] ?? route.model}
-          disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setDraftModels(current => ({ ...current, [route.id]: event.target.value }))} />
-        <div className="kira-domain-two-col">
-          <label className="kira-setting-row__label">
-            <span>{fa ? "مهلت پاسخ (ثانیه)" : "Timeout (seconds)"}</span>
-            <GlassField type="number" min={5} max={600} step={1}
-              value={routeLimits[route.id]?.timeout ?? String(route.timeout ?? 30)}
-              disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteLimits(current => ({
-                ...current, [route.id]: { ...(current[route.id] ?? { timeout: "30", cooldown: "45" }), timeout: event.target.value }
-              }))} />
-          </label>
-          <label className="kira-setting-row__label">
-            <span>{fa ? "زمان بازیابی (ثانیه)" : "Cooldown (seconds)"}</span>
-            <GlassField type="number" min={0} max={3600} step={1}
-              value={routeLimits[route.id]?.cooldown ?? String(route.cooldown ?? 45)}
-              disabled={busy} onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteLimits(current => ({
-                ...current, [route.id]: { ...(current[route.id] ?? { timeout: "30", cooldown: "45" }), cooldown: event.target.value }
-              }))} />
-          </label>
-        </div>
-        <div className="kira-domain-actions">
-          <GlassButton disabled={busy || !String(draftModels[route.id] || "").trim() || draftModels[route.id] === route.model}
-            onClick={() => void update(route.id, { model: String(draftModels[route.id] || "").trim() })}>
-            {fa ? "ذخیره مدل" : "Save model"}
-          </GlassButton>
-          <GlassButton disabled={busy} onClick={() => void setDefault(route.id)}>
-            {fa ? "پیش‌فرض" : "Make default"}
-          </GlassButton>
-          <GlassButton disabled={busy ||
-            !Number.isFinite(Number(routeLimits[route.id]?.timeout)) ||
-            Number(routeLimits[route.id]?.timeout) < 5 || Number(routeLimits[route.id]?.timeout) > 600 ||
-            !Number.isInteger(Number(routeLimits[route.id]?.cooldown)) ||
-            Number(routeLimits[route.id]?.cooldown) < 0 || Number(routeLimits[route.id]?.cooldown) > 3600 ||
-            (Number(routeLimits[route.id]?.timeout) === Number(route.timeout ?? 30) &&
-             Number(routeLimits[route.id]?.cooldown) === Number(route.cooldown ?? 45))}
-            onClick={() => void update(route.id, {
-              timeout_seconds: Number(routeLimits[route.id].timeout),
-              cooldown_seconds: Number(routeLimits[route.id].cooldown)
-            })}>
-            {fa ? "ذخیره محدودیت‌ها" : "Save limits"}
-          </GlassButton>
-        </div>
-          {routeRemovalPending === route.id
-            ? <><GlassButton disabled={busy} onClick={() => void removeRoute(route.id)}>{fa ? "تأیید حذف Route" : "Confirm route removal"}</GlassButton>
-                <GlassButton disabled={busy} onClick={() => setRouteRemovalPending("")}>{fa ? "انصراف" : "Cancel"}</GlassButton></>
-            : <GlassButton disabled={busy} onClick={() => setRouteRemovalPending(route.id)}>{fa ? "حذف Route..." : "Remove route…"}</GlassButton>}
-
-      </article>)}
-      {routes.length === 0 && <p>{fa ? "Route فعالی در کاتالوگ دریافت نشد." : "No routes were returned by Core."}</p>}
+          {addingKey && <div className="kira-keys-add">
+            <GlassField type="password" autoComplete="new-password" dir="ltr"
+              aria-label={fa ? "کلید API گوگل" : "Google API key"}
+              placeholder={fa ? "کلید API گوگل / Gemini" : "Google / Gemini API key"}
+              value={keyDraft} disabled={saving}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setKeyDraft(event.target.value)} />
+            <GlassButton disabled={saving || !keyDraft.trim()} onClick={() => void saveGoogleKey()}>
+              {saving ? (fa ? "در حال ذخیره..." : "Saving...") : (fa ? "ذخیره امن" : "Save securely")}
+            </GlassButton>
+            <GlassButton disabled={saving} onClick={() => setKeyDraft("")}>
+              {fa ? "پاک‌کردن ورودی" : "Clear input"}
+            </GlassButton>
+          </div>}
+          <div className="kira-keys-provider__footer">
+            <span>{fa
+              ? "کلید ذخیره‌شده فقط در Windows Credential Manager نگه‌داری می‌شود و هرگز نمایش داده نمی‌شود."
+              : "The saved key stays in Windows Credential Manager and is never displayed."}</span>
+            <GlassButton disabled={checking || saving} onClick={() => void checkGoogle()}>
+              {fa ? "تست اتصال" : "Test connection"}
+            </GlassButton>
+          </div>
+        </div>}
+      </article> : <p className="kira-domain-empty">{fa ? "موردی مطابق فیلتر پیدا نشد." : "No providers match this filter."}</p>}
     </div>
     {status && <p className="kira-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
-
 function SkillsPanel({
   client, characterId, fa
 }: Pick<DomainPanelProps, "client" | "characterId" | "fa">) {
@@ -1714,8 +1355,8 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
       return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
     case "connections":
       return <>
+        <ConnectionsPanel client={props.client} fa={props.fa} />
         <McpStatusPanel client={props.client} fa={props.fa} />
-        <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />
       </>;
     case "eye":
       return <VisionPanel client={props.client} fa={props.fa} />;
