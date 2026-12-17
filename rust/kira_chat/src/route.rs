@@ -132,6 +132,63 @@ fn set_of(list: Option<&Vec<String>>) -> HashSet<String> {
         .unwrap_or_default()
 }
 
+/// Bounded questions that should use minimal thinking (fast model).
+/// These are short, factual questions about action status.
+/// Returns true for Persian/English patterns matching action-status questions.
+pub fn is_bounded_question(text: &str) -> bool {
+    let text = text.trim().to_lowercase();
+    // English bounded question patterns
+    const EN_PATTERNS: &[&str] = &[
+        "is the step done",
+        "is this risky",
+        "which numbered element",
+        "is it done",
+        "step complete",
+        "finished",
+        "done?",
+        "complete?",
+        "is it safe",
+        "risky?",
+        "which element",
+        "element number",
+        "step finished",
+        "action done",
+    ];
+    // Persian bounded question patterns
+    const FA_PATTERNS: &[&str] = &[
+        "مرحله تموم",
+        "مرحله تمام",
+        "خطرناک",
+        "خطر داره",
+        "امن",
+        "تکمیل شد",
+        "انجام شد",
+        "چندمین عنصر",
+        "چندمین آیتم",
+        "عنصر چندم",
+        "مرحله چندم",
+        "خطرناک هست",
+        "خطرناک هست؟",
+        "امن هست",
+        "امن هست؟",
+        "تمام شد",
+        "انجام شده",
+        "خطر؟",
+        "امن؟",
+    ];
+    for pattern in EN_PATTERNS.iter().chain(FA_PATTERNS.iter()) {
+        if text.contains(pattern) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Get minimal_thinking setting for a role, with global default.
+pub fn minimal_thinking_for_role(settings: &PolicySettings, role: &str, global_default: bool) -> bool {
+    settings.role_minimal_thinking.get(role).copied().unwrap_or(global_default)
+}
+
 pub fn select(
     routes: &[Route],
     settings: &PolicySettings,
@@ -267,10 +324,11 @@ pub fn select(
 
 /// Bounded questions that should use minimal thinking (fast model).
 /// These are short, factual questions about action status.
+/// Returns true for Persian/English patterns matching action-status questions.
 pub fn is_bounded_question(text: &str) -> bool {
     let text = text.trim().to_lowercase();
-    // Common bounded question patterns (English + Persian)
-    const BOUNDED_PATTERNS: &[&str] = &[
+    // English bounded question patterns
+    const EN_PATTERNS: &[&str] = &[
         "is the step done",
         "is this risky",
         "which numbered element",
@@ -281,17 +339,34 @@ pub fn is_bounded_question(text: &str) -> bool {
         "complete?",
         "is it safe",
         "risky?",
-        " 위험한",
-        "단계 완료",
-        "완료됐",
-        "끝났",
-        "위험",
-        "안전",
-        "단계",
-        "요소 번호",
-        "몇 번째",
+        "which element",
+        "element number",
+        "step finished",
+        "action done",
     ];
-    for pattern in BOUNDED_PATTERNS {
+    // Persian bounded question patterns
+    const FA_PATTERNS: &[&str] = &[
+        "مرحله تموم",
+        "مرحله تمام",
+        "خطرناک",
+        "خطر داره",
+        "امن",
+        "تکمیل شد",
+        "انجام شد",
+        "چندمین عنصر",
+        "چندمین آیتم",
+        "عنصر چندم",
+        "مرحله چندم",
+        "خطرناک هست",
+        "خطرناک هست؟",
+        "امن هست",
+        "امن هست؟",
+        "تمام شد",
+        "انجام شده",
+        "خطر؟",
+        "امن؟",
+    ];
+    for pattern in EN_PATTERNS.iter().chain(FA_PATTERNS.iter()) {
         if text.contains(pattern) {
             return true;
         }
