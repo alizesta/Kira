@@ -1550,3 +1550,35 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - یک سقف صریح و سازگار با حداکثر دادهٔ معتبر Settings تعریف شود؛ پیش از Read با metadata و حین Read با محدودیت واقعی اعمال شود.
 - تمام Readerها از یک API bounded مشترک استفاده کنند؛ فایل بزرگ باید با خطای قابل‌تشخیص fail-closed شود و هیچ Migration/Rewrite روی آن انجام نشود.
 - تست فایل بزرگ‌تر از حد: حافظهٔ نامحدود تخصیص داده نشود، فایل Live حفظ شود و Startup خطای مشخص بدهد.
+
+
+### BUG-094 — کلید Google/Gemini مسیر امن و قابل‌استفاده برای ورود مجدد ندارد
+**شدت: Major | اولویت: P1 | وضعیت: IN PROGRESS | اطمینان: بالا از مسیرهای Production**
+
+**مکان‌ها**
+- `rust/kira_host/src/bootstrap.rs` — SecretLookup مسیر Gemini را با شناسهٔ `google` می‌خواند، اما مسیر Settings را به‌صورت `providers.{id}.api_key` می‌سازد.
+- `rust/kira_host/src/provider_test.rs` — تست اتصال نیز فقط `providers.{id}.api_key` را می‌خواند.
+- `rust/kira_app/settings_schema_v12.json` — فیلد حساس مستقل برای کلید Google/Gemini تعریف نشده است.
+- `rust/kira_app/src/settings.rs` — `provider_api_key` برای نوشتن به وجود آبجکت `providers.{id}` وابسته است؛ شناسهٔ built-in `google` عضو رجیستری Providerهای سفارشی نیست.
+- `rust/kira_app/src/credentials.rs` و `secret_migration.rs` — Target امن `kira:provider:google` موجود است، اما Settings field مستقل برای آن وجود ندارد.
+- `ui/packages/settings/src/index.tsx` و `domain-panels.tsx` — فرم ورودی کلید فقط Tavily و Providerهای ثبت‌شدهٔ سفارشی را پوشش می‌دهد.
+- `rust/kira_app/src/settings.rs` — Secret Backup/Restore فقط Tavily و مسیرهای `providers.*.api_key` را پیمایش می‌کند.
+
+**Root Cause**
+- Built-in Gemini از `GoogleKey` استفاده می‌کند و `ProviderSwitch` کلید Provider با شناسهٔ `google` را درخواست می‌کند.
+- کد Host این شناسه را به `providers.google.api_key` تبدیل می‌کند؛ ولی `google` یک Provider سفارشی نیست و نباید به رجیستری سفارشی اضافه شود. مسیر reconcile نیز هر رکورد Settings بدون Provider متناظر در آن رجیستری را حذف می‌کند.
+- پس از بازنشستگی عمدی DPAPI، مقدار قدیمی فقط برای حفظ داده باقی می‌ماند و نیازمند ورود مجدد است؛ اما UI مسیر مستقلی برای نوشتن همان Credential به Target موجود `kira:provider:google` ارائه نمی‌کند.
+- بنابراین پیام «نیاز به ورود مجدد» برای Gemini می‌تواند ظاهر شود، ولی کاربر فرم قابل‌استفاده‌ای برای ثبت کلید جدید ندارد؛ مسیر فعلی Provider سفارشی نیز نمی‌تواند این شکاف را امن و پایدار حل کند.
+
+**اثر**
+- Gemini route و تولید پست‌های AIWU ممکن است به دلیل نداشتن Credential قابل‌خواندن شکست بخورند، حتی وقتی کاربر تصور می‌کند کلید قبلاً ذخیره شده است.
+- اضافه‌کردن `providers.google` به‌عنوان workaround خطرناک است: آن شناسه را وارد جریان reconcile مربوط به Providerهای سفارشی می‌کند و ممکن است Credential built-in را به‌عنوان orphan حذف کند.
+
+**اصلاح و پذیرش**
+1. یک Setting حساس مستقل `google_api_key` در گروه Connections بسازید که به همان Target موجود `kira:provider:google` نگاشت شود؛ آن را به رجیستری Providerهای سفارشی اضافه نکنید.
+2. Host chat lookup و `providers.test_connection` را برای `google` به این Setting نگاشت کنید؛ مسیر Providerهای سفارشی بدون تغییر باقی بماند.
+3. Secret migration باید شناسهٔ Journal قدیمی `provider:google` را برای فیلد جدید هم بشناسد، مقدار قدیمی `providers.google.api_key` را حفظ کند و Tombstone حذف را حتی بدون metadata سفارشی قابل‌بازیابی کند.
+4. Secret Backup/Restore و orphan reconciliation باید Credential built-in Google را با همان Target و بدون حذف اشتباهی پوشش دهند.
+5. UI فارسی/انگلیسی باید ورودی Google/Gemini و تست اتصال را در Settings → Connections نمایش دهد؛ مقدار کلید نباید در Settings export، log یا WebView read snapshot ظاهر شود.
+6. تست‌های Rust و UI باید ذخیره و read-back، عدم نیاز به `providers.google`، migration از DPAPI قدیمی، recovery از Tombstone، Backup/Restore، connection test، و عدم حذف Credential هنگام orphan reconciliation را پوشش دهند.
+7. Windows Credential Manager همچنان تنها منبع حقیقت بماند؛ DPAPI قدیمی رمزگشایی نشود و هیچ fallback plaintext اضافه نشود.
