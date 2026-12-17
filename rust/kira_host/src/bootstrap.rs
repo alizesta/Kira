@@ -420,7 +420,11 @@ impl Host {
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_app::settings::SecretState;
             use kira_providers::credential::CredentialAvailability;
-            let key = format!("providers.{id}.api_key");
+            let key = if id == "google" {
+                "google_api_key".to_owned()
+            } else {
+                format!("providers.{id}.api_key")
+            };
             match secret_settings.read_secret_lease_for_provider(&key) {
                 Err(_) => Err(CredentialAvailability::VaultUnavailable),
                 Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
