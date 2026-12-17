@@ -1,4 +1,9 @@
 //! Windows Credential Manager adapter for the application-owned vault port.
+//!
+//! The real-vault round-trip test below needs an interactive Windows logon session with
+//! Credential Manager access. It may fail in restricted/headless Windows service contexts
+//! where `CredWriteW` is denied or unavailable; the in-memory vault tests cover the portable
+//! contract on every platform.
 
 use kira_app::credentials::{
     CredentialTarget, CredentialVault, CredentialVaultError, SecretBufferError, SecretBytes,
@@ -310,6 +315,8 @@ mod tests {
         assert_eq!(vault.read(&target).unwrap_err(), CredentialVaultError::NotFound);
     }
 
+    /// Exercises the real Windows Credential Manager; skipped on non-Windows and potentially
+    /// environment-dependent under restricted/headless Windows service accounts.
     #[cfg(windows)]
     #[test]
     fn windows_vault_round_trips_and_removes_a_per_provider_credential() {

@@ -30,6 +30,30 @@ fn call(h: &Host, cmd: &str, payload: Value) -> Value {
     .unwrap()
 }
 
+/// Blocks on the Host event condvar until `done` matches the accumulated events or `timeout` elapses.
+fn wait_for_events<F>(h: &Host, timeout: Duration, mut done: F) -> Vec<Value>
+where
+    F: FnMut(&[Value]) -> bool,
+{
+    let deadline = Instant::now() + timeout;
+    let mut events = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return events;
+        }
+        let chunk = h.drain_events_wait("test", remaining.min(Duration::from_millis(250)));
+        events.extend(
+            chunk
+                .iter()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok()),
+        );
+        if done(&events) || Instant::now() >= deadline {
+            return events;
+        }
+    }
+}
+
 #[test]
 fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
     use kira_app::diagnostics::{DiagnosticsPhase, HealthStatus};
@@ -158,20 +182,9 @@ fn full_turn_through_the_composition_root() {
         json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
     );
     assert_eq!(sub["ok"], json!(true), "{sub}");
-    let mut events = Vec::new();
-    let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(10)
-        && !events
-            .iter()
-            .any(|e: &Value| e["event_type"] == "request_completed")
-    {
-        events.extend(
-            h.drain_events("2026-12-09T00:00:00Z")
-                .iter()
-                .map(|s| serde_json::from_str::<Value>(s).unwrap()),
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let events = wait_for_events(&h, Duration::from_secs(10), |events| {
+        events.iter().any(|e| e["event_type"] == "request_completed")
+    });
     let done = events
         .iter()
         .find(|e| e["event_type"] == "request_completed")
@@ -352,17 +365,13 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     );
     assert_eq!(submitted["ok"], json!(true), "{submitted}");
 
-    let started = Instant::now();
-    let mut completed = false;
-    while started.elapsed() < Duration::from_secs(10) && !completed {
-        completed = host
-            .drain_events("test")
-            .iter()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .any(|event| event["event_type"] == "request_completed");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(completed, "Chat turn should complete through the Host");
+    let events = wait_for_events(&host, Duration::from_secs(10), |events| {
+        events.iter().any(|event| event["event_type"] == "request_completed")
+    });
+    assert!(
+        events.iter().any(|event| event["event_type"] == "request_completed"),
+        "Chat turn should complete through the Host"
+    );
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -421,21 +430,15 @@ fn cloud_route_is_not_used_under_local_only() {
         "chat.submit_message",
         json!({"session_id": sid, "character_id": "kira", "text": "x"}),
     );
-    let t = Instant::now();
-    let mut failed = None;
-    while t.elapsed() < Duration::from_secs(10) && failed.is_none() {
-        failed = h
-            .drain_events("t")
-            .iter()
-            .map(|s| serde_json::from_str::<Value>(s).unwrap())
-            .find(|e| e["event_type"] == "request_failed");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let events = wait_for_events(&h, Duration::from_secs(10), |events| {
+        events.iter().any(|e| e["event_type"] == "request_failed")
+    });
     // only the local route exists, so the failure comes from ollama, never a cloud attempt
-    assert_eq!(
-        failed.expect("failed")["payload"]["code"],
-        json!("provider_unreachable")
-    );
+    let failed = events
+        .iter()
+        .find(|e| e["event_type"] == "request_failed")
+        .expect("failed");
+    assert_eq!(failed["payload"]["code"], json!("provider_unreachable"));
     rt.shutdown();
 }
 
@@ -595,22 +598,17 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
     // Attachment persistence happens when the worker durably saves the user turn.
     // Wait for that lifecycle event instead of racing the asynchronous worker.
-    let saved_at = Instant::now();
-    let mut message_saved = false;
-    while saved_at.elapsed() < Duration::from_secs(2) && !message_saved {
-        message_saved = h
-            .drain_events("test")
-            .iter()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .any(|event| {
-                event["event_type"] == "message_saved"
-                    && event["payload"]["request_id"] == turn
-            });
-        if !message_saved {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    assert!(message_saved, "submitted turn should be durably saved before reading attachments");
+    let events = wait_for_events(&h, Duration::from_secs(2), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+        })
+    });
+    assert!(
+        events.iter().any(|event| {
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+        }),
+        "submitted turn should be durably saved before reading attachments"
+    );
     let got = call(
         &h,
         "chat.get_turn_attachments",
@@ -641,6 +639,8 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
                     && Instant::now() < deadline =>
                 {
+                    // Bounded accept wait for the fake socket server's one request; this is
+                    // external I/O, not synchronization with Host work.
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("fake provider did not accept a request: {error}"),
@@ -699,17 +699,13 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
         "chat.submit_message",
         json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
     );
-    let mut text = String::new();
-    let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(10) && !text.contains("Custom") {
-        for e in h.drain_events("2026-12-09T00:00:00Z") {
-            if e.contains("Custom") {
-                text.push_str("Custom");
-            }
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(text.contains("Custom"), "the custom route did not answer");
+    let events = wait_for_events(&h, Duration::from_secs(10), |events| {
+        events.iter().any(|e| e.to_string().contains("Custom"))
+    });
+    assert!(
+        events.iter().any(|e| e.to_string().contains("Custom")),
+        "the custom route did not answer"
+    );
     h.close();
     rt.shutdown();
     server.join().expect("fake provider server must exit after one request");

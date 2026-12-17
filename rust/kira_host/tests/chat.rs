@@ -105,6 +105,7 @@ impl ModelProvider for Echo {
         if last.starts_with("block") {
             let t = Instant::now();
             while !cancel.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(5) {
+                // The provider port only exposes an AtomicBool cancellation flag.
                 std::thread::sleep(Duration::from_millis(5));
             }
             return Ok(String::new());
@@ -303,23 +304,49 @@ fn submit(r: &Rig, sid: &str, text: &str) -> Value {
 fn events_until(r: &Rig, terminals: usize) -> Vec<(&'static str, Value)> {
     let mut got = Vec::new();
     let mut seen = 0;
-    let t = Instant::now();
-    while seen < terminals && t.elapsed() < Duration::from_secs(10) {
-        match r.sub.try_next() {
-            Some(Delivery::Event { event, .. }) => {
-                if matches!(
-                    event.event_type,
-                    "request_completed" | "request_failed" | "request_cancelled"
-                ) {
-                    seen += 1;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen < terminals {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "timed out waiting for {terminals} terminal events; saw {}",
+            got.len()
+        );
+        for delivery in r.sub.drain_wait(remaining.min(Duration::from_millis(250))) {
+            match delivery {
+                Delivery::Event { event, .. } => {
+                    if matches!(
+                        event.event_type,
+                        "request_completed" | "request_failed" | "request_cancelled"
+                    ) {
+                        seen += 1;
+                    }
+                    got.push((event.event_type, event.payload));
                 }
-                got.push((event.event_type, event.payload));
+                Delivery::Lagged { .. } => panic!("lagged"),
             }
-            Some(Delivery::Lagged { .. }) => panic!("lagged"),
-            None => std::thread::sleep(Duration::from_millis(5)),
         }
     }
     got
+}
+
+/// Blocks on the subscription condvar until a matching event arrives or the deadline expires.
+fn wait_for_event(r: &Rig, mut matches: impl FnMut(&HostEvent) -> bool) -> HostEvent {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for matching event");
+        for delivery in r.sub.drain_wait(remaining.min(Duration::from_millis(250))) {
+            match delivery {
+                Delivery::Event { event, .. } => {
+                    if matches(&event) {
+                        return event;
+                    }
+                }
+                Delivery::Lagged { .. } => panic!("lagged"),
+            }
+        }
+    }
 }
 
 fn kinds(e: &[(&'static str, Value)]) -> Vec<&'static str> {
@@ -355,8 +382,10 @@ fn a_turn_streams_persists_and_ends_exactly_once() {
         ),
         ("user", "assistant", "echo:hello")
     );
-    std::thread::sleep(Duration::from_millis(50));
-    assert!(r.sub.try_next().is_none(), "no event after the terminal");
+    assert!(
+        r.sub.drain_wait(Duration::from_millis(50)).is_empty(),
+        "no event after the terminal"
+    );
 }
 
 
@@ -429,7 +458,10 @@ fn per_session_fifo_queues_and_bounds() {
         json!("rate_limited")
     );
     let first = RequestId::new(blocking["payload"]["request_id"].as_str().unwrap().to_string()).unwrap();
-    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        wait_for_event(&r, |event| event.event_type == "request_started").event_type,
+        "request_started"
+    );
     assert!(r.reg.cancel(&first).unwrap());
     let ev = events_until(&r, 2);
     let terms: Vec<&str> = ev
@@ -448,7 +480,10 @@ fn cancel_through_ipc_stops_the_turn() {
         .as_str()
         .unwrap()
         .to_string();
-    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        wait_for_event(&r, |event| event.event_type == "request_started").event_type,
+        "request_started"
+    );
     let c = call(
         &r,
         "chat.cancel_request",
@@ -600,16 +635,10 @@ fn chat_turn_runs_a_tool_after_owner_approval() {
     let sid = open(&r);
     let sub = submit(&r, &sid, "usetool please");
     let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
-    let t = Instant::now();
-    let mut seen_approval = false;
-    while !seen_approval && t.elapsed() < Duration::from_secs(10) {
-        if let Some(Delivery::Event { event, .. }) = r.sub.try_next() {
-            seen_approval = event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval");
-        } else {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    assert!(seen_approval);
+    let approval = wait_for_event(&r, |event| {
+        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+    });
+    assert_eq!(approval.payload["kind"], json!("approval"));
     assert!(!r.chat.approvals().answer("some-other-session", &rid, true), "other sessions cannot approve");
     assert!(r.chat.approvals().answer(&sid, &rid, true));
     let ev = events_until(&r, 1);
@@ -624,7 +653,10 @@ fn cancel_while_waiting_for_approval_declines_the_tool() {
     let sid = open(&r);
     let sub = submit(&r, &sid, "usetool please");
     let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
-    std::thread::sleep(Duration::from_millis(100));
+    let approval = wait_for_event(&r, |event| {
+        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+    });
+    assert_eq!(approval.payload["kind"], json!("approval"));
     let c = call(&r, "chat.cancel_request", Some("kira"), json!({"request_id": rid}));
     assert!(c.get("error").is_none() || c["payload"].is_object(), "{c}");
     let ev = events_until(&r, 1);

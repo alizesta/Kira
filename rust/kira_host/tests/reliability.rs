@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
@@ -21,9 +21,21 @@ fn call(host: &Host, command: &str, payload: Value) -> Value {
 
 struct FakeOllamaServer {
     url: String,
-    accepted: Arc<AtomicBool>,
+    accepted: Arc<(Mutex<bool>, Condvar)>,
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeOllamaServer {
+    /// Blocks on the server's condvar until its first request arrives or `timeout` elapses.
+    fn wait_accepted(&self, timeout: Duration) -> bool {
+        let (lock, ready) = &*self.accepted;
+        let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        let (guard, _) = ready
+            .wait_timeout_while(guard, timeout, |accepted| !*accepted)
+            .unwrap_or_else(|p| p.into_inner());
+        *guard
+    }
 }
 
 impl FakeOllamaServer {
@@ -37,7 +49,7 @@ impl FakeOllamaServer {
             "http://{}",
             listener.local_addr().expect("listener address")
         );
-        let accepted = Arc::new(AtomicBool::new(false));
+        let accepted = Arc::new((Mutex::new(false), Condvar::new()));
         let server_accepted = Arc::clone(&accepted);
         let stop = Arc::new(AtomicBool::new(false));
         let server_stop = Arc::clone(&stop);
@@ -51,8 +63,10 @@ impl FakeOllamaServer {
                             .ok();
                         let mut request = [0u8; 16 * 1024];
                         let _ = connection.read(&mut request);
-                        server_accepted.store(true, Ordering::Release);
+                        *server_accepted.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                        server_accepted.1.notify_all();
                         if !delay.is_zero() {
+                            // Deliberate provider response delay used to keep a turn in flight.
                             std::thread::sleep(delay);
                         }
                         let body = responses[request_index.min(responses.len() - 1)];
@@ -62,6 +76,7 @@ impl FakeOllamaServer {
                         let _ = connection.write_all(response.as_bytes());
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        // Bounded accept poll so Drop can stop the fake socket server.
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     Err(_) => break,
@@ -176,6 +191,7 @@ fn process_memory_sample() -> Option<ProcessMemorySample> {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
+                // Std has no timed child wait; bounded poll of the external sampler process.
                 std::thread::sleep(Duration::from_millis(10));
             }
             Ok(None) | Err(_) => {
@@ -257,7 +273,8 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
         let mut completed = false;
         let deadline = Instant::now() + Duration::from_secs(8);
         while Instant::now() < deadline && !completed {
-            for line in host.drain_events("krp029-stream-soak") {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            for line in host.drain_events_wait("krp029-stream-soak", remaining.min(Duration::from_millis(250))) {
                 if let Ok(event) = serde_json::from_str::<Value>(&line) {
                     if event["payload"]["request_id"] == request_id
                         && event["event_type"] == "stream_chunk_received"
@@ -278,9 +295,6 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
                     );
                 }
             }
-            if !completed {
-                std::thread::sleep(Duration::from_millis(2));
-            }
         }
         assert!(completed, "turn {turn} did not complete");
         first_chunk_samples.push(first_chunk.expect("at least one streamed chunk"));
@@ -298,17 +312,10 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
         .expect("soak transcript");
     assert_eq!(messages.len(), TURNS * 2, "each turn persists user and assistant messages");
 
-    let command_p50 = percentile(command_samples.clone(), 50);
     let command_p95 = percentile(command_samples, 95);
-    let first_p50 = percentile(first_chunk_samples.clone(), 50);
     let first_p95 = percentile(first_chunk_samples, 95);
-    let total_p50 = percentile(total_samples.clone(), 50);
     let total_p95 = percentile(total_samples, 95);
-    eprintln!(
-        "KRP-029 reliability: startup={startup:?} session_list_p50={command_p50:?} session_list_p95={command_p95:?} turns={TURNS} first_chunk_p50={first_p50:?} first_chunk_p95={first_p95:?} total_p50={total_p50:?} total_p95={total_p95:?}"
-    );
     let memory_after = process_memory_sample();
-    eprintln!("KRP-029 process memory: before={memory_before:?} after={memory_after:?}");
     #[cfg(any(target_os = "linux", windows))]
     {
         let before = memory_before.as_ref().expect("platform memory sampler returns a baseline");
@@ -356,11 +363,10 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     assert_eq!(first["ok"], true, "{first}");
     let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
 
-    let received_deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < received_deadline && !fake_server.accepted.load(Ordering::Acquire) {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(fake_server.accepted.load(Ordering::Acquire), "first request reached fault-injection provider");
+    assert!(
+        fake_server.wait_accepted(Duration::from_secs(3)),
+        "first request reached fault-injection provider"
+    );
 
     let second = submit("request-after-provider-fault");
     assert_eq!(second["ok"], true, "{second}");
@@ -372,7 +378,8 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     let mut started_next = false;
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline && !recovered {
-        for line in host.drain_events("krp029-provider-fault") {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        for line in host.drain_events_wait("krp029-provider-fault", remaining.min(Duration::from_millis(250))) {
             if let Ok(event) = serde_json::from_str::<Value>(&line) {
                 if event["payload"]["request_id"] == first_id && event["event_type"] == "request_failed" {
                     failed = true;
@@ -388,9 +395,6 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
                     recovered = true;
                 }
             }
-        }
-        if !recovered {
-            std::thread::sleep(Duration::from_millis(5));
         }
     }
     assert!(failed, "the malformed first provider response must fail terminally");
@@ -430,11 +434,10 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     assert_eq!(first["ok"], true, "{first}");
     let first_id = first["payload"]["request_id"].as_str().expect("first request id").to_owned();
 
-    let accepted_deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < accepted_deadline && !fake_server.accepted.load(Ordering::Acquire) {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(fake_server.accepted.load(Ordering::Acquire), "first request reached fake provider");
+    assert!(
+        fake_server.wait_accepted(Duration::from_secs(3)),
+        "first request reached fake provider"
+    );
 
     let second = submit("queue-pending-1");
     let third = submit("queue-pending-2");
@@ -454,7 +457,8 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     let mut completed = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline && completed.len() < expected_ids.len() {
-        for line in host.drain_events("krp029-queue-bound") {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        for line in host.drain_events_wait("krp029-queue-bound", remaining.min(Duration::from_millis(250))) {
             if let Ok(event) = serde_json::from_str::<Value>(&line) {
                 if event["event_type"] == "request_completed"
                     && expected_ids.iter().any(|id| event["payload"]["request_id"] == *id)
@@ -462,9 +466,6 @@ fn host_chat_queue_admission_is_bounded_per_session() {
                     completed.push(event["payload"]["request_id"].as_str().unwrap_or_default().to_owned());
                 }
             }
-        }
-        if completed.len() < expected_ids.len() {
-            std::thread::sleep(Duration::from_millis(5));
         }
     }
     assert_eq!(completed.len(), expected_ids.len(), "all admitted requests drain in FIFO order");

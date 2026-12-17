@@ -101,6 +101,7 @@ fn voice_stop_and_speak_are_dispatched_to_the_rust_runtime() {
         {
             break;
         }
+        // Voice opens asynchronously on its runtime worker and exposes status, not an event stream.
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(failed_status["payload"]["last_error_code"], "voice.backend");
@@ -308,7 +309,6 @@ fn startup_and_command_latency_stay_inside_budget() {
         assert_eq!(r["ok"], true);
     }
     let per_call = t.elapsed() / 200;
-    eprintln!("startup={startup:?} per_call={per_call:?}");
     assert!(startup < std::time::Duration::from_secs(5), "{startup:?}");
     assert!(per_call < std::time::Duration::from_millis(50), "{per_call:?}");
     h.close();
@@ -336,6 +336,8 @@ fn fake_host(fail: bool, open_ok: bool) -> (tempfile::TempDir, Host, kira_app::R
     (dir, h, rt)
 }
 
+/// Bounded poll for the voice worker's observable state; the runtime exposes status/events
+/// but no wake-up condvar, so each await has a fixed deadline.
 fn wait_for<F: Fn() -> bool>(f: F) -> bool {
     for _ in 0..100 {
         if f() { return true; }

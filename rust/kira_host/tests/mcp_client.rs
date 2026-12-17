@@ -146,6 +146,7 @@ fn a_server_error_a_malformed_response_and_a_dead_process_are_reported_safely() 
 
     let mut c = connect("die");
     assert_eq!(c.initialize(SEC).unwrap_err().0, "server process ended");
+    // The child's stderr reader thread and exit status settle asynchronously after stdout closes.
     assert!(c.transport.stderr_tail().contains("boom on stderr") || { std::thread::sleep(Duration::from_millis(300)); c.transport.stderr_tail().contains("boom on stderr") });
     let gone = std::time::Instant::now();
     while c.transport.alive() && gone.elapsed() < Duration::from_secs(3) {
@@ -174,6 +175,7 @@ fn a_silent_server_times_out_and_is_told_to_cancel() {
     let e = c.call_tool("slow", json!({}), Duration::from_secs(1)).unwrap_err();
     assert_eq!(e.0, "no answer within 1 s");
     assert!(started.elapsed() < Duration::from_secs(5));
+    // Let the child process write its stderr fixture line (external process, no channel).
     std::thread::sleep(Duration::from_millis(400));
     assert!(c.transport.stderr_tail().contains("cancel seen"), "{}", c.transport.stderr_tail());
     c.close();
@@ -186,6 +188,7 @@ fn a_tool_call_can_be_cancelled_before_its_server_replies() {
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&cancel);
     let worker = std::thread::spawn(move || {
+        // Deliberate delay so the call is in flight before cancellation is raised.
         std::thread::sleep(Duration::from_millis(200));
         signal.store(true, Ordering::SeqCst);
     });
@@ -200,6 +203,7 @@ fn a_tool_call_can_be_cancelled_before_its_server_replies() {
     while !client.transport.stderr_tail().contains("cancel seen")
         && observed.elapsed() < Duration::from_secs(1)
     {
+        // Bounded poll while the child's stderr reader drains the cancellation notification.
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(client.transport.stderr_tail().contains("cancel seen"));

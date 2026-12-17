@@ -69,6 +69,7 @@ impl Hostd {
                 return status;
             }
             assert!(Instant::now() < deadline, "kira-hostd did not exit after stdin closed");
+            // Std has no timed child wait; bounded poll of the child process after stdin closes.
             std::thread::sleep(Duration::from_millis(20));
         }
     }

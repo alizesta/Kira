@@ -2,8 +2,7 @@ use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 fn call(host: &Host, command: &str, payload: Value) -> Value {
@@ -27,6 +26,42 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
     });
     serde_json::from_str(&host.handle(&request.to_string()))
         .expect("Host returns a JSON response")
+}
+
+/// Blocks on the Host event condvar until `done` matches the accumulated parsed events.
+fn wait_for_events<F>(host: &Host, timeout: Duration, mut done: F) -> Vec<Value>
+where
+    F: FnMut(&[Value]) -> bool,
+{
+    let deadline = Instant::now() + timeout;
+    let mut events = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return events;
+        }
+        let chunk = host.drain_events_wait(
+            "domain-parity",
+            remaining.min(Duration::from_millis(250)),
+        );
+        events.extend(
+            chunk
+                .iter()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok()),
+        );
+        if done(&events) || Instant::now() >= deadline {
+            return events;
+        }
+    }
+}
+
+fn wait_for_signal(signal: &(Mutex<bool>, Condvar), timeout: Duration) -> bool {
+    let (lock, ready) = signal;
+    let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+    let (guard, _) = ready
+        .wait_timeout_while(guard, timeout, |received| !*received)
+        .unwrap_or_else(|p| p.into_inner());
+    *guard
 }
 
 fn failed_fake_ollama_for_parity() -> String {
@@ -53,10 +88,10 @@ Connection: close
     url
 }
 
-fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<AtomicBool>) {
+fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<(Mutex<bool>, Condvar)>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("delayed fake Ollama listener");
     let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    let received = Arc::new(AtomicBool::new(false));
+    let received = Arc::new((Mutex::new(false), Condvar::new()));
     let server_received = Arc::clone(&received);
     std::thread::spawn(move || {
         for connection in listener.incoming().flatten() {
@@ -66,7 +101,9 @@ fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<AtomicBool>) 
                 .ok();
             let mut request = [0u8; 8192];
             let _ = connection.read(&mut request);
-            server_received.store(true, Ordering::Release);
+            *server_received.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+            server_received.1.notify_all();
+            // Deliberate provider delay so the test can cancel a turn while it is in flight.
             std::thread::sleep(delay);
             let body = "{\"message\":{\"content\":\"late reply\"},\"done\":true}\n";
             let _ = connection.write_all(
@@ -501,24 +538,19 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
         .expect("request id")
         .to_owned();
 
-    let mut failure = None;
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline && failure.is_none() {
-        for line in host.drain_events("domain-parity-chat-failure") {
-            if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                if event["event_type"] == "request_failed"
-                    && event["payload"]["request_id"] == request_id
-                {
-                    failure = Some(event);
-                    break;
-                }
-            }
-        }
-        if failure.is_none() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    let failure = failure.expect("invalid provider response produces a terminal failure");
+    let events = wait_for_events(&host, Duration::from_secs(8), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "request_failed"
+                && event["payload"]["request_id"] == request_id
+        })
+    });
+    let failure = events
+        .into_iter()
+        .find(|event| {
+            event["event_type"] == "request_failed"
+                && event["payload"]["request_id"] == request_id
+        })
+        .expect("invalid provider response produces a terminal failure");
     assert_eq!(failure["character_id"], json!("mika"));
     assert_eq!(failure["session_id"], json!(session_id));
     assert!(failure["payload"]["code"].is_string());
@@ -597,28 +629,21 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         .as_str()
         .expect("request id")
         .to_owned();
-    let mut started = false;
-    let start_deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < start_deadline
-        && (!started || !request_received.load(Ordering::Acquire))
-    {
-        for line in host.drain_events("domain-parity-cancel-start") {
-            if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                if event["event_type"] == "request_started"
-                    && event["payload"]["request_id"] == request_id
-                {
-                    started = true;
-                    break;
-                }
-            }
-        }
-        if !started || !request_received.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    assert!(started, "request reaches the provider before cancellation");
+    let start_events = wait_for_events(&host, Duration::from_secs(2), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "request_started"
+                && event["payload"]["request_id"] == request_id
+        })
+    });
     assert!(
-        request_received.load(Ordering::Acquire),
+        start_events.iter().any(|event| {
+            event["event_type"] == "request_started"
+                && event["payload"]["request_id"] == request_id
+        }),
+        "request reaches the provider before cancellation"
+    );
+    assert!(
+        wait_for_signal(&request_received, Duration::from_secs(2)),
         "provider received the in-flight request"
     );
 
@@ -633,24 +658,19 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     assert_eq!(cancelled["ok"], json!(true), "{cancelled}");
     assert_eq!(cancelled["payload"]["cancel_requested"], json!(true));
 
-    let mut terminal = None;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline && terminal.is_none() {
-        for line in host.drain_events("domain-parity-cancel") {
-            if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                if event["event_type"] == "request_cancelled"
-                    && event["payload"]["request_id"] == request_id
-                {
-                    terminal = Some(event);
-                    break;
-                }
-            }
-        }
-        if terminal.is_none() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    let terminal = terminal.expect("Chat emits one cancellation terminal event");
+    let cancel_events = wait_for_events(&host, Duration::from_secs(5), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "request_cancelled"
+                && event["payload"]["request_id"] == request_id
+        })
+    });
+    let terminal = cancel_events
+        .into_iter()
+        .find(|event| {
+            event["event_type"] == "request_cancelled"
+                && event["payload"]["request_id"] == request_id
+        })
+        .expect("Chat emits one cancellation terminal event");
     assert_eq!(terminal["character_id"], json!("ren"));
     assert_eq!(terminal["session_id"], json!(session_id));
 
@@ -728,20 +748,17 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
         owned.push((character, session_id, conversation_id, marker));
     }
 
-    let mut completed = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline && completed.len() < 3 {
-        for line in host.drain_events("domain-parity-chat") {
-            if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                if event["event_type"] == "request_completed" {
-                    completed.push(event);
-                }
-            }
-        }
-        if completed.len() < 3 {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
+    let events = wait_for_events(&host, Duration::from_secs(10), |events| {
+        events
+            .iter()
+            .filter(|event| event["event_type"] == "request_completed")
+            .count()
+            >= 3
+    });
+    let completed: Vec<Value> = events
+        .into_iter()
+        .filter(|event| event["event_type"] == "request_completed")
+        .collect();
     assert_eq!(completed.len(), 3, "all three scoped Chat turns complete");
     for (character, session_id, _, _) in &owned {
         let event = completed

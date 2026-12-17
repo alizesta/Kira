@@ -20,6 +20,7 @@ fn fake_model(content: &str, request_count: usize) -> (String, std::thread::Join
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
                         && Instant::now() < deadline =>
                     {
+                        // Bounded accept poll on the fake socket server (not Host sync).
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     Err(error) => panic!("fake model did not receive expected request: {error}"),
@@ -84,6 +85,7 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         if posts.as_array().is_some_and(|p| !p.is_empty()) {
             break;
         }
+        // news.refresh runs on a service worker with no completion event; list is the only API.
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(posts[0]["title"], "خبر تازه کیرا", "{posts}");
@@ -155,6 +157,7 @@ fn ipc_refresh_and_list_keep_concurrent_character_feeds_isolated() {
         }) {
             break;
         }
+        // Bounded status poll: news refresh workers publish no Host event.
         std::thread::sleep(Duration::from_millis(50));
     }
 

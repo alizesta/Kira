@@ -167,13 +167,18 @@ pub fn blocked(real: &str, root: Option<&str>, blocked_roots: &[String]) -> Opti
         return Some(Blocked::SystemRoot);
     }
     let all = parts(real);
+    let skip = root.map_or(0, |r| parts(r).len());
+    // Components above the owner-selected root are not judged: on Windows the standard
+    // user temp directory lives under `AppData`, so a registered workspace there must not
+    // be rejected because of an ancestor's name. The root itself and its descendants are.
+    let judged_from = skip.saturating_sub(1);
     if let Some(part) = all
         .iter()
+        .skip(judged_from)
         .find(|p| SENSITIVE_DIRS.contains(&fold(p).as_str()))
     {
         return Some(Blocked::SensitiveDir((*part).to_owned()));
     }
-    let skip = root.map_or(0, |r| parts(r).len());
     all.iter()
         .skip(skip)
         .any(|p| sensitive_name(p))
@@ -240,6 +245,37 @@ mod tests {
             Some(Blocked::SensitiveDir(name)) if name == ".git"
         ));
         assert!(blocked("/work/project/src/main.rs", Some("/work/project"), &[]).is_none());
+    }
+
+    #[test]
+    fn ancestors_above_the_allowed_root_are_not_judged() {
+        let temp_root = "C:/Users/alice/AppData/Local/Temp/ws";
+        assert_eq!(
+            blocked(
+                "C:/Users/alice/AppData/Local/Temp/ws/hello.txt",
+                Some(temp_root),
+                &[]
+            ),
+            None
+        );
+        // Inside a user root, AppData and other sensitive folders are still refused.
+        assert_eq!(
+            blocked(
+                "C:/Users/alice/AppData/Local/Google/Chrome/User Data/x",
+                Some("C:/Users/alice"),
+                &[]
+            ),
+            Some(Blocked::SensitiveDir("AppData".into()))
+        );
+        // A sensitive workspace root itself stays refused.
+        assert_eq!(
+            blocked(
+                "C:/Users/alice/AppData/Local/Temp/ws/hello.txt",
+                Some("C:/Users/alice/AppData"),
+                &[]
+            ),
+            Some(Blocked::SensitiveDir("AppData".into()))
+        );
     }
 
     #[test]

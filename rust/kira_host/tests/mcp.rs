@@ -70,6 +70,7 @@ fn configured_stdio_servers_start_automatically_and_report_their_tools() {
         if server(&list, "fake")["status"] == "ready" && server(&list, "broken")["status"] == "failed" {
             break;
         }
+        // Bounded status poll for background MCP transports; mcp.list has no readiness event.
         std::thread::sleep(Duration::from_millis(100));
         list = call(&h, "mcp.list");
     }
@@ -192,6 +193,7 @@ fn mcp_chat_tools_use_capability_broker_and_owner_approval() {
         if port.is_some() {
             break;
         }
+        // Bounded status poll until the background MCP server connection is ready.
         std::thread::sleep(Duration::from_millis(50));
     }
     let port = port.expect("ready MCP server must expose its allow-listed tools");
