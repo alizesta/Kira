@@ -83,6 +83,9 @@ pub(crate) fn credential_journal_id(field: &str) -> Option<String> {
     if field == "tavily_api_key" {
         return Some("tavily".to_owned());
     }
+    if field == "google_api_key" {
+        return Some("provider:google".to_owned());
+    }
     let provider_id = field
         .strip_prefix("providers.")
         .and_then(|value| value.strip_suffix(".api_key"))?;
@@ -126,13 +129,33 @@ struct Source {
 }
 
 fn sources(document: &Value) -> Vec<Source> {
-    let mut found = vec![Source {
-        id: "tavily".into(),
-        path: "tavily_api_key".into(),
-        target: CredentialTarget::builtin(BuiltinCredentialKind::Tavily),
-    }];
+    let mut found = vec![
+        Source {
+            id: "tavily".into(),
+            path: "tavily_api_key".into(),
+            target: CredentialTarget::builtin(BuiltinCredentialKind::Tavily),
+        },
+        Source {
+            id: "provider:google".into(),
+            // Older builds stored Google alongside custom providers. Prefer that legacy field
+            // while it still contains a value; otherwise the dedicated built-in field owns it.
+            path: if legacy_field(document, "providers.google.api_key")
+                .is_some_and(|value| !value.is_empty())
+            {
+                "providers.google.api_key".into()
+            } else {
+                "google_api_key".into()
+            },
+            target: CredentialTarget::builtin(BuiltinCredentialKind::Google),
+        },
+    ];
     if let Some(providers) = document.get("providers").and_then(Value::as_object) {
         for id in providers.keys() {
+            // Google is a built-in credential with its own canonical Settings field.
+            // Never let the custom-provider migration duplicate or retire that target.
+            if id == "google" {
+                continue;
+            }
             // Invalid provider ids have no canonical target: they are left untouched.
             if let Ok(target) = CredentialTarget::provider(id) {
                 found.push(Source {
@@ -365,6 +388,53 @@ mod tests {
 
     fn doc(faults: &Faults) -> Doc {
         Doc { faults: faults.clone(), value: document(), commits: 0 }
+    }
+
+    #[test]
+    fn legacy_google_dpapi_is_preserved_and_marked_for_reentry_using_builtin_target() {
+        let faults = Faults::default();
+        let mut document = json!({
+            "google_api_key": "",
+            "providers": {
+                "google": { "api_key": "dpapi:LEGACY-GOOGLE" }
+            }
+        });
+        let mut store = Doc { faults: faults.clone(), value: document.clone(), commits: 0 };
+        let vault = vault(&faults);
+        let report = run_migration(&mut store, &vault).expect("migrate legacy Google entry");
+
+        assert_eq!(report.needs_reentry, 1);
+        assert_eq!(legacy_field(&store.value, "providers.google.api_key"), Some("dpapi:LEGACY-GOOGLE"));
+        assert_eq!(legacy_field(&store.value, "google_api_key"), Some(""));
+        assert_eq!(
+            credential_entry_state(&store.value, "google_api_key").expect("Google journal"),
+            Some(EntryState::NeedsReentry)
+        );
+        assert!(vault.values.lock().expect("vault").is_empty(),
+            "legacy DPAPI material is never decrypted or copied into the OS vault");
+        document = store.value.clone();
+        assert_eq!(credential_entry_state(&document, "providers.google.api_key").expect("legacy alias journal"),
+            Some(EntryState::NeedsReentry));
+    }
+
+    #[test]
+    fn builtin_google_retirement_tombstone_resumes_without_custom_provider_metadata() {
+        let faults = Faults::default();
+        let target = CredentialTarget::builtin(BuiltinCredentialKind::Google);
+        let mut value = json!({ "google_api_key": "" });
+        value = with_journal(&value, "provider:google", &target, EntryState::Retiring);
+        let mut store = Doc { faults: faults.clone(), value, commits: 0 };
+        let vault = vault(&faults);
+        vault.values.lock().expect("vault").insert(target.as_str().to_owned(), b"retire-google".to_vec());
+
+        let report = run_migration(&mut store, &vault).expect("resume Google retirement");
+        assert_eq!(report.migrated, 1);
+        assert_eq!(
+            credential_entry_state(&store.value, "google_api_key").expect("Google journal"),
+            Some(EntryState::Migrated)
+        );
+        assert_eq!(legacy_field(&store.value, "google_api_key"), Some(""));
+        assert_eq!(vault.read(&target).unwrap_err(), CredentialVaultError::NotFound);
     }
 
     #[test]
