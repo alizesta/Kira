@@ -3,24 +3,54 @@
 //! unresolvable (stale), never silently retargeted. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
-use windows::Win32::Foundation::{HWND, RECT};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos};
 
 const UIA_EDIT_CONTROL_TYPE: i32 = 50004;
 
+/// How far (px) the pointer may differ from where Kira last put it before it counts as the user
+/// moving it. Absorbs rounding from DPI scaling; a safe default, not yet a setting.
+const TAKEOVER_TOLERANCE_PX: i32 = 8;
+/// A baseline older than this is ignored: between separate commands the user may legitimately
+/// use the mouse, so only movement inside one action sequence counts as a takeover.
+const BASELINE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub struct WindowsBackend {
     kill: KillSwitch,
+    /// Where Kira last placed the pointer; `None` until Kira has moved it (OPT-056).
+    expected: Mutex<Option<((i32, i32), std::time::Instant)>>,
+    /// True only while Kira itself holds the left button (inside `drag`).
+    kira_button_down: AtomicBool,
 }
 
 impl WindowsBackend {
     pub fn new(kill: KillSwitch) -> Self {
-        Self { kill }
+        Self { kill, expected: Mutex::new(None), kira_button_down: AtomicBool::new(false) }
+    }
+
+    fn set_expected(&self, x: i32, y: i32) {
+        *self.expected.lock().unwrap_or_else(|e| e.into_inner()) = Some(((x, y), std::time::Instant::now()));
+    }
+
+    fn pointer_moved_by_user(&self) -> Result<bool, BackendError> {
+        let Some(((ex, ey), at)) = *self.expected.lock().unwrap_or_else(|e| e.into_inner()) else {
+            return Ok(false);
+        };
+        if at.elapsed() > BASELINE_WINDOW {
+            return Ok(false);
+        }
+        let mut p = POINT::default();
+        // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
+        unsafe { GetCursorPos(&mut p).map_err(fail)? };
+        Ok((p.x - ex).abs() > TAKEOVER_TOLERANCE_PX || (p.y - ey).abs() > TAKEOVER_TOLERANCE_PX)
     }
 }
 
@@ -214,6 +244,7 @@ impl DesktopBackend for WindowsBackend {
         // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
         // mapped to `BackendError::Failed` without dereferencing anything.
         unsafe { SetCursorPos(x, y).map_err(fail)? };
+        self.set_expected(x, y);
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         send(&[mouse(MOUSEEVENTF_LEFTUP)])
     }
@@ -223,6 +254,10 @@ impl DesktopBackend for WindowsBackend {
             if self.kill.tripped() {
                 let _ = self.release_all();
                 return Err(BackendError::Failed("interrupted".into()));
+            }
+            if self.pointer_moved_by_user()? {
+                let _ = self.release_all();
+                return Err(BackendError::UserTookControl);
             }
             send(&[unit(u, false), unit(u, true)])?;
         }
@@ -244,12 +279,27 @@ impl DesktopBackend for WindowsBackend {
         // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
         // mapped to `BackendError::Failed` and button release below still runs.
         unsafe { SetCursorPos(from.0, from.1).map_err(fail)? };
+        self.set_expected(from.0, from.1);
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
+        self.kira_button_down.store(true, Ordering::SeqCst);
         let mut result = Ok(());
         for step in 1..=10 {
             if self.kill.tripped() {
                 result = Err(BackendError::Failed("interrupted".into()));
                 break;
+            }
+            // OPT-056: the user grabbing the pointer mid-drag ends the drag; the button is
+            // released below on this path like every other.
+            match self.pointer_moved_by_user() {
+                Ok(false) => {}
+                Ok(true) => {
+                    result = Err(BackendError::UserTookControl);
+                    break;
+                }
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
             }
             let x = from.0 + (to.0 - from.0) * step / 10;
             let y = from.1 + (to.1 - from.1) * step / 10;
@@ -259,11 +309,23 @@ impl DesktopBackend for WindowsBackend {
                 result = Err(BackendError::Failed("cursor move failed".into()));
                 break;
             }
+            self.set_expected(x, y);
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
         // The button is released on every path, including failure and kill.
         let up = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+        self.kira_button_down.store(false, Ordering::SeqCst);
         result.and(up)
+    }
+
+    fn user_took_control(&self) -> Result<bool, BackendError> {
+        if self.pointer_moved_by_user()? {
+            return Ok(true);
+        }
+        // A left button that is down while Kira is not holding it belongs to the user.
+        // SAFETY: `GetAsyncKeyState` takes a plain virtual-key code and returns a value.
+        let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+        Ok(down && !self.kira_button_down.load(Ordering::SeqCst))
     }
 
     fn release_all(&self) -> Result<(), BackendError> {

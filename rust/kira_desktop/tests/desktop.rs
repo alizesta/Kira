@@ -135,3 +135,42 @@ fn drag_resolves_both_ends_and_refuses_stale_secure_or_killed() {
     assert_eq!(c.drag("Src", "Target", &nc()), Err(DesktopError::Interrupted));
     assert_eq!(fb.state().drags.len(), 1);
 }
+
+#[test]
+fn user_takeover_stops_every_kind_of_input_and_releases() {
+    let (fb, c, _) = setup(vec![el("a", "button", "OK"), el("b", "edit", "Name")]);
+    c.snapshot().unwrap();
+    fb.state().user_took_control = true;
+    assert_eq!(c.click("OK", None, &nc()), Err(DesktopError::UserTookControl));
+    assert_eq!(c.type_into("Name", None, "x", &nc()), Err(DesktopError::UserTookControl));
+    assert_eq!(c.press_key("enter", &nc()), Err(DesktopError::UserTookControl));
+    assert_eq!(c.drag("OK", "Name", &nc()), Err(DesktopError::UserTookControl));
+    let s = fb.state();
+    assert!(s.clicks.is_empty() && s.typed.is_empty() && s.keys.is_empty() && s.drags.is_empty());
+    assert_eq!(s.releases, 4, "every refused input releases held keys and buttons");
+}
+
+#[test]
+fn takeover_between_the_click_and_the_keystrokes_stops_typing() {
+    let (fb, c, _) = setup(vec![el("b", "edit", "Name")]);
+    c.snapshot().unwrap();
+    fb.state().takeover_after_click = true;
+    assert_eq!(c.type_into("Name", None, "secret", &nc()), Err(DesktopError::UserTookControl));
+    let s = fb.state();
+    assert_eq!(s.clicks.len(), 1, "the focusing click happened");
+    assert!(s.typed.is_empty(), "no text may be typed after the user took control");
+    assert!(s.releases >= 1);
+}
+
+#[test]
+fn a_failing_takeover_probe_fails_closed_and_clearing_it_resumes() {
+    let (fb, c, _) = setup(vec![el("a", "button", "OK")]);
+    c.snapshot().unwrap();
+    fb.state().probe_fails = true;
+    assert_eq!(c.click("OK", None, &nc()), Err(DesktopError::UserTookControl));
+    assert!(fb.state().clicks.is_empty());
+    fb.state().probe_fails = false;
+    c.click("OK", None, &nc()).unwrap();
+    assert_eq!(fb.state().clicks.len(), 1);
+    assert!(DesktopError::UserTookControl.message().contains("user took control"));
+}

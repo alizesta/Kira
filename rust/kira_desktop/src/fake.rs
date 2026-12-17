@@ -13,6 +13,12 @@ pub struct FakeState {
     pub releases: u32,
     /// Runs on every `click`/`type_text` before it is recorded (to simulate races).
     pub fail_input: bool,
+    /// Simulates the user touching the pointer; stays set until a test clears it.
+    pub user_took_control: bool,
+    /// Makes the takeover probe itself fail (must fail closed).
+    pub probe_fails: bool,
+    /// Simulates the user grabbing the pointer right after Kira's next click lands.
+    pub takeover_after_click: bool,
 }
 
 #[derive(Clone, Default)]
@@ -40,6 +46,9 @@ impl DesktopBackend for FakeBackend {
             return Err(BackendError::Failed("input failed".into()));
         }
         s.clicks.push((x, y));
+        if s.takeover_after_click {
+            s.user_took_control = true;
+        }
         Ok(())
     }
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
@@ -69,5 +78,12 @@ impl DesktopBackend for FakeBackend {
     fn release_all(&self) -> Result<(), BackendError> {
         self.state().releases += 1;
         Ok(())
+    }
+    fn user_took_control(&self) -> Result<bool, BackendError> {
+        let s = self.state();
+        if s.probe_fails {
+            return Err(BackendError::Failed("probe failed".into()));
+        }
+        Ok(s.user_took_control)
     }
 }

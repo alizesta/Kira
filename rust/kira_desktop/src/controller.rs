@@ -20,6 +20,8 @@ pub enum DesktopError {
     Disabled,
     Stale(&'static str),
     Interrupted,
+    /// The user touched the pointer mid-action; input stopped and everything was released.
+    UserTookControl,
     TooLong,
     BadKey,
     Backend(String),
@@ -35,6 +37,7 @@ impl DesktopError {
             Self::Disabled => "element is disabled".into(),
             Self::Stale(why) => format!("stale target: {why}; take a new snapshot"),
             Self::Interrupted => "interrupted by user".into(),
+            Self::UserTookControl => "user took control; action stopped and nothing is held".into(),
             Self::TooLong => "text too long".into(),
             Self::BadKey => "key not allowed".into(),
             Self::Backend(m) => m.clone(),
@@ -46,6 +49,7 @@ fn be(e: BackendError) -> DesktopError {
     match e {
         BackendError::Unavailable => DesktopError::Backend("desktop control unavailable".into()),
         BackendError::Failed(m) => DesktopError::Backend(m),
+        BackendError::UserTookControl => DesktopError::UserTookControl,
     }
 }
 
@@ -153,6 +157,12 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             let _ = self.backend.release_all();
             return Err(DesktopError::Interrupted);
+        }
+        // OPT-056: a pointer or button the user moved since Kira's last input stops the action.
+        // A probe that itself fails is treated as a takeover (fail closed).
+        if self.backend.user_took_control().unwrap_or(true) {
+            let _ = self.backend.release_all();
+            return Err(DesktopError::UserTookControl);
         }
         let out = f();
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() || out.is_err() {

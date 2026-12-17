@@ -41,6 +41,8 @@ pub struct Element {
 pub enum BackendError {
     Unavailable,
     Failed(String),
+    /// The user moved the pointer or pressed a button that Kira did not (OPT-056).
+    UserTookControl,
 }
 
 pub trait DesktopBackend: Send + Sync {
@@ -57,4 +59,10 @@ pub trait DesktopBackend: Send + Sync {
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
     /// Release any held key or mouse button. Must be safe to call at any time.
     fn release_all(&self) -> Result<(), BackendError>;
+    /// True when the user has moved the pointer away from where Kira last put it, or holds a
+    /// mouse button Kira did not press. Backends that cannot tell return `false`. Called before
+    /// every input; a `true` stops the action (OPT-056). Keyboard takeover is not detected.
+    fn user_took_control(&self) -> Result<bool, BackendError> {
+        Ok(false)
+    }
 }
