@@ -418,15 +418,13 @@ mod tests {
     #[test]
     fn parses_json_and_sse_json_rpc_responses() {
         let json_body = r#"{"jsonrpc":"2.0","id":7,"result":{"ok":true}}"#;
-        assert_eq!(
-            response_value(json_body, "application/json", 7).unwrap()["ok"],
-            true
-        );
+        let parsed = response_value(json_body, "application/json", 7)
+            .expect("valid JSON-RPC response must parse");
+        assert_eq!(parsed["ok"], true);
         let sse_body = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"ok\":true}}\n\n";
-        assert_eq!(
-            response_value(sse_body, "text/event-stream", 7).unwrap()["ok"],
-            true
-        );
+        let parsed = response_value(sse_body, "text/event-stream", 7)
+            .expect("valid SSE JSON-RPC response must parse");
+        assert_eq!(parsed["ok"], true);
     }
 
     #[test]
@@ -472,7 +470,8 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.0, "request cancelled");
 
-        let bytes = read_bounded_body(&b"{\"ok\":true}"[..], None).unwrap();
+        let bytes = read_bounded_body(&b"{\"ok\":true}"[..], None)
+            .expect("bounded body reader must read an in-memory source");
         assert_eq!(bytes, b"{\"ok\":true}");
     }
 
