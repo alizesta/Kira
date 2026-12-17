@@ -23,7 +23,7 @@ test("window capabilities grant no secret, shell or file-write access", async ()
 });
 
 test("secret inputs are never persisted or logged", async () => {
-  for (const name of ["index.tsx", "domain-panels.tsx", "provider-connection-test-panel.tsx"]) {
+  for (const name of ["index.tsx", "domain-panels.tsx", "KeysPanel.tsx"]) {
     assert.doesNotMatch(await read(`./${name}`), /localStorage|sessionStorage|console\.(log|info|warn|error|debug|trace)\(/, name);
   }
 });
@@ -37,16 +37,16 @@ test("the generic secret editor clears before it saves", async () => {
 
 test("Google Gemini key uses the built-in provider vault target and stays in the password editor", async () => {
   const source = await read("./index.tsx");
-  const connectionPanel = await read("./provider-connection-test-panel.tsx");
+  const keys = await read("./KeysPanel.tsx");
   assert.match(source, /google_api_key: \["کلید API گوگل \/ Gemini", "Google \/ Gemini API key"\]/);
   assert.match(source, /key === "google_api_key"\) return \{ secretKey: "provider_api_key", providerId: "google" \}/);
   assert.match(source, /spec\.key === "google_api_key"/);
-  assert.match(connectionPanel, /providerId: "google", label: "Google \/ Gemini"/);
-  assert.match(connectionPanel, /google_api_key|Google \/ Gemini/);
+  assert.match(keys, /secret_key: "provider_api_key", provider_id: "google"/);
+  assert.match(keys, /type="password"/);
 });
 
-test("provider panels clear drafts and password inputs", async () => {
-  const source = await read("./domain-panels.tsx");
-  assert.ok(source.match(/clearProviderSecretDraft\(/g).length >= 3);
-  assert.match(source, /querySelectorAll<HTMLInputElement>\('input\[type="password"\]'\)/);
+test("the Keys panel clears the draft before saving", async () => {
+  const source = await read("./KeysPanel.tsx");
+  const cleared = source.indexOf('setDraft("");');
+  assert.ok(cleared > 0 && source.indexOf('client.call("settings.set_secret"') > cleared);
 });

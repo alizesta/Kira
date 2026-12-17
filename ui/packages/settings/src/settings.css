@@ -686,3 +686,5 @@
   .kira-keys-filterbar > .kira-glass-field { max-width: none; }
   .kira-keys-count { margin-inline-start: 0; }
 }
+
+.kira-settings__toolbar[hidden] { display: none; }

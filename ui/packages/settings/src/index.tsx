@@ -810,7 +810,7 @@ export function SettingsWorkspace({
         <span className="kira-settings__eyebrow">KIRA · SETTINGS</span>
         <h1>{fa ? "تنظیمات کیرا" : "Kira settings"}</h1>
       </div>
-      <div className="kira-settings__toolbar">
+      <div className="kira-settings__toolbar" hidden={group === "connections"}>
         <GlassField value={query} aria-label={fa ? "جست‌وجوی تنظیمات" : "Search settings"} dir="auto"
           placeholder={fa ? "جست‌وجو..." : "Search settings..."}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
@@ -831,7 +831,8 @@ export function SettingsWorkspace({
       </GlassPanel>
       {domainClient && <DomainSettingsPanel group="help" client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa} />}
-    </> : <GlassPanel className="kira-settings__panel">
+    </> : group === "connections" ? (domainClient && <DomainSettingsPanel group={group} client={domainClient}
+      characterId={selectedCharacterId} values={values} fa={fa} />) : <GlassPanel className="kira-settings__panel">
       <div className="kira-settings__section-heading">
         <h2>{groupLabel(group, fa)}</h2>
         <GlassButton disabled={busy || !catalog.some(spec => spec.group === group)} onClick={() => void resetGroup()}>
@@ -840,7 +841,7 @@ export function SettingsWorkspace({
       </div>
       {loadError && <p className="kira-settings__error" role="alert">{loadError}</p>}
       {busy && <p className="kira-settings__status" role="status">{fa ? "در حال پردازش..." : "Working..."}</p>}
-      {!busy && visibleSpecs.length === 0 && group !== "connections" && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
+      {!busy && visibleSpecs.length === 0 && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
       {domainClient && <DomainSettingsPanel group={group} client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa}
         onCharacterChange={setSelectedCharacterId} />}

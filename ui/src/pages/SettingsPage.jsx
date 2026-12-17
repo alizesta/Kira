@@ -23,8 +23,7 @@ const VISIBLE_GROUPS = ["appearance", "assistant", "characters", "connections", 
 // Language and text size live in the slim bar above the settings, so they are not repeated in the list.
 const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang"]);
 const REGROUP = {
-  start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance",
-  web_search: "connections", image_search: "connections"
+  start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance"
 };
 const simplifySpecs = specs => specs.filter(spec => !HIDDEN_KEYS.has(spec.key))
   .map(spec => REGROUP[spec.key] ? { ...spec, group: REGROUP[spec.key] } : spec);

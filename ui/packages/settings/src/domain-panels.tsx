@@ -6,7 +6,7 @@ import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
-import { connectionTestSucceeded, credentialAvailabilityMessage, providerValidationMessage } from "./connection-test.js";
+import { KeysPanel } from "./KeysPanel";
 import { activateCharacter } from "./activate-character.js";
 import { createLatestLoad } from "./latest-load.js";
 
@@ -297,196 +297,6 @@ function CharacterProfilesPanel({
   </GlassPanel>;
 }
 
-function ConnectionsPanel({
-  client, fa
-}: Pick<DomainPanelProps, "client" | "fa">) {
-  const [expanded, setExpanded] = useState(true);
-  const [addingKey, setAddingKey] = useState(false);
-  const [keyDraft, setKeyDraft] = useState("");
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "healthy" | "issues">("all");
-  const [checking, setChecking] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{
-    availability: string;
-    validation: string;
-    ok: boolean;
-    credentialMessage: string;
-    validationMessage: string;
-  } | null>(null);
-  const [status, setStatus] = useState("");
-
-  const checkGoogle = async () => {
-    setChecking(true);
-    setStatus("");
-    try {
-      const reply = asRecord(await client.call("providers.test_connection", {
-        provider_id: "google"
-      }));
-      const availability = text(reply.availability, "unknown");
-      const validation = text(reply.validation, "unknown");
-      const httpStatus = Number.isInteger(reply.http_status)
-        ? reply.http_status as number : undefined;
-      setResult({
-        availability,
-        validation,
-        ok: connectionTestSucceeded(reply),
-        credentialMessage: credentialAvailabilityMessage(availability, "Google / Gemini", fa),
-        validationMessage: providerValidationMessage(validation, "Google / Gemini", httpStatus, fa)
-      });
-    } catch (error) {
-      setResult({
-        availability: "unknown",
-        validation: "unknown",
-        ok: false,
-        credentialMessage: credentialAvailabilityMessage("unknown", "Google / Gemini", fa),
-        validationMessage: errorMessage(error, fa)
-      });
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const saveGoogleKey = async () => {
-    let secret = keyDraft.trim();
-    if (!secret) return;
-    setKeyDraft("");
-    setSaving(true);
-    setStatus("");
-    try {
-      const reply = asRecord(await client.call("settings.set_secret", {
-        secret_key: "provider_api_key",
-        provider_id: "google",
-        value: secret
-      }));
-      if (reply.success === false) {
-        throw new Error(fa ? "هسته ذخیره امن کلید Google را نپذیرفت." : "Core rejected the secure Google key update.");
-      }
-      setAddingKey(false);
-      setStatus(fa ? "کلید Google به‌صورت امن ذخیره شد." : "Google key saved securely.");
-      await checkGoogle();
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      secret = "";
-      setSaving(false);
-    }
-  };
-
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const matchesSearch = !normalizedQuery || [
-    "google", "google ai studio", "gemini", "google api key", "کلید گوگل", "جمینای"
-  ].join(" ").toLocaleLowerCase().includes(normalizedQuery);
-  const matchesFilter = filter === "all" ||
-    (filter === "healthy" && Boolean(result?.ok)) ||
-    (filter === "issues" && Boolean(result && !result.ok));
-  const visible = matchesSearch && matchesFilter;
-  const configured = result?.availability === "available";
-  const statusLabel = !result
-    ? (fa ? "بررسی‌نشده" : "Not checked")
-    : result.ok
-      ? (result.validation === "rate_limited"
-        ? (fa ? "محدودیت نرخ" : "Rate limited")
-        : (fa ? "سالم" : "Healthy"))
-      : result.availability === "not_configured"
-        ? (fa ? "بدون کلید" : "No key")
-        : (fa ? "دارای مشکل" : "Issue");
-  const keyCount = configured ? 1 : result ? 0 : null;
-
-  return <GlassPanel className="kira-domain-panel kira-keys-panel">
-    <div className="kira-keys-heading">
-      <div>
-        <h3>{fa ? "کلیدها" : "Keys"}</h3>
-        <p>{fa
-          ? "اعتبارنامهٔ Google / Gemini که برنامه برای اتصال به مدل‌ها استفاده می‌کند."
-          : "Google / Gemini credentials used by Kira to connect to its model provider."}</p>
-      </div>
-      <div className="kira-keys-actions">
-        <GlassButton disabled={checking || saving} onClick={() => void checkGoogle()}>
-          {checking ? (fa ? "در حال بررسی..." : "Checking...") : (fa ? "بررسی همه" : "Check all")}
-        </GlassButton>
-        <GlassButton disabled={saving} onClick={() => {
-          setExpanded(true);
-          setAddingKey(value => !value);
-        }}>
-          {addingKey ? (fa ? "بستن" : "Close") : (fa ? "+ افزودن کلید" : "+ Add key")}
-        </GlassButton>
-      </div>
-    </div>
-
-    <div className="kira-keys-provider-count" aria-live="polite">
-      {fa
-        ? `۱ Provider · ${keyCount === null ? "وضعیت کلید نامشخص" : `${keyCount} کلید تنظیم‌شده`}`
-        : `1 provider · ${keyCount === null ? "key status unknown" : `${keyCount} configured key(s)`}`}
-    </div>
-
-    <div className="kira-keys-filterbar">
-      <GlassField value={query}
-        aria-label={fa ? "فیلتر Provider یا کلید" : "Filter providers or keys"}
-        placeholder={fa ? "فیلتر Provider یا کلید" : "Filter providers or keys"}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
-      <div className="kira-keys-filter" role="group" aria-label={fa ? "فیلتر وضعیت" : "Status filter"}>
-        {([
-          ["all", fa ? "همه" : "All"],
-          ["healthy", fa ? "سالم" : "Healthy"],
-          ["issues", fa ? "مشکل‌دار" : "Issues"]
-        ] as const).map(([value, label]) => (
-          <button type="button" key={value} aria-pressed={filter === value}
-            className={filter === value ? "is-active" : ""}
-            onClick={() => setFilter(value)}>{label}</button>
-        ))}
-      </div>
-      <span className="kira-keys-count">{visible ? (fa ? "۱ Provider" : "1 provider") : "0"}</span>
-    </div>
-
-    <div className="kira-keys-group">
-      <span className="kira-keys-group__label">{fa ? "مدل‌ها" : "MODELS"}</span>
-      {visible ? <article className="kira-keys-provider">
-        <button type="button" className="kira-keys-provider__head"
-          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-          <span className={result?.ok ? "kira-keys-dot is-healthy" : result ? "kira-keys-dot is-issue" : "kira-keys-dot"} />
-          <span className="kira-keys-provider__identity">
-            <strong>Google AI Studio</strong>
-            <small>Google · Gemini · {fa ? "داخلی" : "Built-in"}</small>
-          </span>
-          <span className={result?.ok ? "kira-keys-state is-healthy" : result ? "kira-keys-state is-issue" : "kira-keys-state"}>
-            {statusLabel}
-          </span>
-          <span className="kira-keys-chevron" aria-hidden="true">{expanded ? "⌄" : "›"}</span>
-        </button>
-
-        {expanded && <div className="kira-keys-provider__body">
-          {result && <div className="kira-keys-result" data-ok={result.ok}>
-            <p>{result.credentialMessage}</p>
-            <p>{result.validationMessage}</p>
-          </div>}
-          {addingKey && <div className="kira-keys-add">
-            <GlassField type="password" autoComplete="new-password" dir="ltr"
-              aria-label={fa ? "کلید API گوگل" : "Google API key"}
-              placeholder={fa ? "کلید API گوگل / Gemini" : "Google / Gemini API key"}
-              value={keyDraft} disabled={saving}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setKeyDraft(event.target.value)} />
-            <GlassButton disabled={saving || !keyDraft.trim()} onClick={() => void saveGoogleKey()}>
-              {saving ? (fa ? "در حال ذخیره..." : "Saving...") : (fa ? "ذخیره امن" : "Save securely")}
-            </GlassButton>
-            <GlassButton disabled={saving} onClick={() => setKeyDraft("")}>
-              {fa ? "پاک‌کردن ورودی" : "Clear input"}
-            </GlassButton>
-          </div>}
-          <div className="kira-keys-provider__footer">
-            <span>{fa
-              ? "کلید ذخیره‌شده فقط در Windows Credential Manager نگه‌داری می‌شود و هرگز نمایش داده نمی‌شود."
-              : "The saved key stays in Windows Credential Manager and is never displayed."}</span>
-            <GlassButton disabled={checking || saving} onClick={() => void checkGoogle()}>
-              {fa ? "تست اتصال" : "Test connection"}
-            </GlassButton>
-          </div>
-        </div>}
-      </article> : <p className="kira-domain-empty">{fa ? "موردی مطابق فیلتر پیدا نشد." : "No providers match this filter."}</p>}
-    </div>
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
-  </GlassPanel>;
-}
 function SkillsPanel({
   client, characterId, fa
 }: Pick<DomainPanelProps, "client" | "characterId" | "fa">) {
@@ -1354,10 +1164,7 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "characters":
       return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
     case "connections":
-      return <>
-        <ConnectionsPanel client={props.client} fa={props.fa} />
-        <McpStatusPanel client={props.client} fa={props.fa} />
-      </>;
+      return <KeysPanel client={props.client} fa={props.fa} />;
     case "eye":
       return <VisionPanel client={props.client} fa={props.fa} />;
     case "news":
@@ -1365,7 +1172,10 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "skills":
       return <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "help":
-      return <HelpDiagnosticsPanel client={props.client} fa={props.fa} />;
+      return <>
+        <HelpDiagnosticsPanel client={props.client} fa={props.fa} />
+        <McpStatusPanel client={props.client} fa={props.fa} />
+      </>;
     default:
       return null;
   }
