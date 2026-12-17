@@ -9,17 +9,34 @@ use kira_chat::context::Message;
 use kira_app::memory_emotion::MemoryEmotionError;
 use kira_emotional_engine::CharacterId;
 use kira_memory_engine::ingest::ObservationFlags;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct ObservingStore {
     inner: Arc<dyn ChatStore>,
     memory: MemoryHandle,
+    /// Serializes durable Chat mutations with their Memory observation/invalidation
+    /// (BUG-018/SCAN-04). Without this, an append could commit, be preempted before
+    /// enqueueing its observation, and then resume after a concurrent rewind's flush gate
+    /// and re-create memory for a deleted message.
+    mutation_gate: Mutex<()>,
 }
 
 impl ObservingStore {
     pub fn new(inner: Arc<dyn ChatStore>, memory: MemoryHandle) -> Self {
-        Self { inner, memory }
+        Self {
+            inner,
+            memory,
+            mutation_gate: Mutex::new(()),
+        }
+    }
+
+    /// Poisoning this ordering gate must not cascade into Chat or Memory: the guarded state is
+    /// the inner store and the worker queue, both of which keep their own consistency.
+    fn lock_mutations(&self) -> MutexGuard<'_, ()> {
+        self.mutation_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// After a rewind deleted `ids`, drop what Memory learned only from them. Best effort like
@@ -199,6 +216,7 @@ pub fn flags(unix: i64) -> Result<ObservationFlags, String> {
 
 impl ChatStore for ObservingStore {
     fn append(&self, character: &str, conversation: &str, role: &str, text: &str) -> Result<u64, String> {
+        let _gate = self.lock_mutations();
         let id = self.inner.append(character, conversation, role, text)?;
         self.observe(character, id, role, text);
         Ok(id)
@@ -212,6 +230,7 @@ impl ChatStore for ObservingStore {
         text: &str,
         turn: &str,
     ) -> Result<u64, String> {
+        let _gate = self.lock_mutations();
         let id = self.inner.append_turn(character, conversation, role, text, turn)?;
         self.observe(character, id, role, text);
         Ok(id)
@@ -222,6 +241,7 @@ impl ChatStore for ObservingStore {
     }
 
     fn rewind_turn(&self, character: &str, conversation: &str, turn: &str) -> Result<Option<String>, String> {
+        let _gate = self.lock_mutations();
         let (result, doomed) = self
             .inner
             .rewind_turn_with_deleted_ids(character, conversation, turn)?;
@@ -244,6 +264,7 @@ impl ChatStore for ObservingStore {
         new_turn_id: &str,
         allow_empty: bool,
     ) -> Result<(String, u64), String> {
+        let _gate = self.lock_mutations();
         let (text, id, doomed) = self.inner.replace_turn_with_deleted_ids(
             character,
             conversation,
@@ -292,8 +313,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn memory_not_ready_does_not_fail_a_durable_chat_append() {
+    fn test_memory() -> (tempfile::TempDir, kira_app::memory_emotion::MemoryHandle) {
         let directory = tempfile::tempdir().unwrap();
         let profile = CharacterProfile {
             id: CharacterId::new("kira").unwrap(),
@@ -309,7 +329,13 @@ mod tests {
         )
         .unwrap();
         let (builder, _emotion, memory) = services.register_into(RuntimeBuilder::new());
-        drop(builder); // Deliberately leave Memory unavailable to simulate startup/persistence failure.
+        drop(builder); // Leave Memory unavailable unless the test needs a worker.
+        (directory, memory)
+    }
+
+    #[test]
+    fn memory_not_ready_does_not_fail_a_durable_chat_append() {
+        let (_directory, memory) = test_memory();
 
         let observing = ObservingStore::new(Arc::new(DurableChatStore), memory.clone());
         assert_eq!(observing.append("kira", "conversation", "user", "hello").unwrap(), 77);
@@ -349,6 +375,79 @@ mod tests {
     #[test]
     fn local_time_conversion_rejects_negative_timestamps() {
         assert!(flags(-1).is_err());
+    }
+
+    struct GatedStore {
+        append_entered: std::sync::mpsc::Sender<()>,
+        release_append: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        rewind_entered: std::sync::mpsc::Sender<()>,
+    }
+
+    impl ChatStore for GatedStore {
+        fn append(&self, _character: &str, _conversation: &str, _role: &str, _text: &str) -> Result<u64, String> {
+            let _ = self.append_entered.send(());
+            let _ = self
+                .release_append
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .recv();
+            Ok(1)
+        }
+
+        fn recent(&self, _character: &str, _conversation: &str, _limit: usize) -> Result<Vec<Message>, String> {
+            Ok(Vec::new())
+        }
+
+        fn rewind_turn_with_deleted_ids(
+            &self,
+            _character: &str,
+            _conversation: &str,
+            _turn: &str,
+        ) -> Result<(Option<String>, Vec<u64>), String> {
+            let _ = self.rewind_entered.send(());
+            Ok((Some("original".to_owned()), vec![1]))
+        }
+    }
+
+    #[test]
+    fn rewind_waits_for_an_in_flight_append_and_observation() {
+        use std::sync::mpsc::{channel, RecvTimeoutError};
+        use std::time::Duration;
+
+        let (_directory, memory) = test_memory();
+        let (append_tx, append_rx) = channel();
+        let (release_tx, release_rx) = channel();
+        let (rewind_tx, rewind_rx) = channel();
+        let observing = Arc::new(ObservingStore::new(
+            Arc::new(GatedStore {
+                append_entered: append_tx,
+                release_append: Mutex::new(release_rx),
+                rewind_entered: rewind_tx,
+            }),
+            memory,
+        ));
+        let appender = Arc::clone(&observing);
+        let append_thread = std::thread::spawn(move || {
+            appender.append("kira", "conversation", "user", "hello")
+        });
+        append_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("append entered the inner store");
+        let rewriter = Arc::clone(&observing);
+        let rewind_thread = std::thread::spawn(move || {
+            rewriter.rewind_turn("kira", "conversation", "turn-1")
+        });
+        assert_eq!(
+            rewind_rx.recv_timeout(Duration::from_millis(100)),
+            Err(RecvTimeoutError::Timeout),
+            "rewind must not overtake an append whose observation has not been enqueued yet"
+        );
+        let _ = release_tx.send(());
+        assert_eq!(append_thread.join().unwrap(), Ok(1));
+        rewind_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("rewind proceeds after append+observe completes");
+        assert_eq!(rewind_thread.join().unwrap(), Ok(Some("original".to_owned())));
     }
 }
 

@@ -347,6 +347,25 @@ mod tests {
     }
 
     #[test]
+    fn registry_recovers_after_a_poisoned_lock() {
+        let r = RequestRegistry::new(4);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = r.entries.lock().unwrap();
+            panic!("poison the registry lock");
+        }));
+        assert!(r.entries.is_poisoned());
+        let request = id("after-poison");
+        let token = r
+            .begin(request.clone(), None)
+            .expect("poison-safe lock helper recovers the guard");
+        assert!(!token.is_cancelled());
+        assert_eq!(
+            r.finish(&request, Outcome::Completed),
+            Ok(Outcome::Completed)
+        );
+    }
+
+    #[test]
     fn cancel_then_terminal_is_recorded_once_and_unknown_is_an_error() {
         let r = RequestRegistry::new(4);
         let t = r.begin(id("r1"), None).unwrap();
