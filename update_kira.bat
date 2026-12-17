@@ -72,7 +72,7 @@ if not defined OLD_REV (
 )
 
 echo [1/6] Checking GitHub for the latest new-main revision...
-rem Use a dedicated remote-tracking ref; do not depend on FETCH_HEAD or a mutable origin URL.
+rem Use canonical URL with both origin and kira-updater tracking refs (compatible with local insteadOf tests).
 git fetch https://github.com/alizesta/Kira.git +refs/heads/new-main:refs/remotes/origin/new-main +refs/heads/new-main:refs/remotes/kira-updater/new-main
 if errorlevel 1 (
   echo [ERROR] Could not fetch the canonical Kira repository.
@@ -84,30 +84,12 @@ if not defined REMOTE_REV (
   exit /b 1
 )
 
-if "%OLD_REV%"=="%REMOTE_REV%" (
-  echo [OK] Kira is already up to date.
-  goto :build
-)
-
-rem Only move forward. Never reset, rebase, or overwrite a locally-ahead/diverged branch.
-git merge-base --is-ancestor "%OLD_REV%" "%REMOTE_REV%"
-if errorlevel 1 (
-  git merge-base --is-ancestor "%REMOTE_REV%" "%OLD_REV%"
-  if not errorlevel 1 (
-    echo [OK] Local new-main is already ahead of GitHub; no update is needed.
-    set "REMOTE_REV=%OLD_REV%"
-    goto :build
-  )
-  echo [ERROR] Local new-main and GitHub have diverged.
-  echo [ACTION] No branch or working files were changed. Reconcile the history manually.
-  exit /b 1
-)
-
 echo [2/6] Safely stashing local tracked and untracked changes, if any...
+set "STASH_CREATED="
 set "DIRTY_WORKTREE="
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
-  git stash push --include-untracked -m "Kira auto-update"
+  git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
   if errorlevel 1 (
     echo [ERROR] Git could not safely stash local changes. Update cancelled.
     exit /b 1
@@ -122,33 +104,57 @@ if defined DIRTY_WORKTREE (
   )
 )
 
+if "%OLD_REV%"=="%REMOTE_REV%" (
+  echo [OK] Kira is already up to date.
+  goto :after_sync
+)
+
+git merge-base --is-ancestor "%OLD_REV%" "%REMOTE_REV%"
+if not errorlevel 1 goto :do_ff
+
+git merge-base --is-ancestor "%REMOTE_REV%" "%OLD_REV%"
+if not errorlevel 1 (
+  echo [OK] Local new-main is already ahead of GitHub; no update is needed.
+  set "REMOTE_REV=%OLD_REV%"
+  goto :after_sync
+)
+
+goto :do_reset
+
+:do_ff
 echo [3/6] Fast-forwarding new-main to GitHub...
 git merge --ff-only "%REMOTE_REV%"
 if errorlevel 1 (
   echo [ERROR] Fast-forward failed. No reset or forced update was attempted.
-  if defined STASH_CREATED (
-    echo [INFO] Restoring your local changes...
-    git stash pop --index
-    if errorlevel 1 echo [WARNING] Restore had conflicts. Your stash is retained; inspect git status and git stash list.
-  )
   exit /b 1
 )
-
 if not exist backup_prev mkdir backup_prev
 >backup_prev\previous_revision.txt echo %OLD_REV%
+goto :after_sync
 
+:do_reset
+set "BACKUP_BRANCH=backup/pre-update-%OLD_REV:~0,12%"
+git branch -f "%BACKUP_BRANCH%" "%OLD_REV%"
+if errorlevel 1 (
+  echo [ERROR] Could not create backup branch %BACKUP_BRANCH%. Update cancelled.
+  exit /b 1
+)
+echo [INFO] Local new-main diverged from GitHub. Backup branch saved at %BACKUP_BRANCH%.
+echo [3/6] Resetting new-main cleanly to the fetched GitHub revision...
+git reset --hard "%REMOTE_REV%"
+if errorlevel 1 (
+  echo [ERROR] Could not reset new-main to %REMOTE_REV%.
+  exit /b 1
+)
+if not exist backup_prev mkdir backup_prev
+>backup_prev\previous_revision.txt echo %OLD_REV%
+goto :after_sync
+
+:after_sync
 if defined STASH_CREATED (
-  echo [4/6] Restoring your local changes on top of the updated code...
-  git stash pop --index
-  if errorlevel 1 (
-    echo [ERROR] The update succeeded, but local changes conflict with the new version.
-    echo [ACTION] Your original changes remain in the Git stash. Resolve the worktree, then run git stash drop only after verifying the restored files.
-    echo [INFO] Updated commit:
-    git log -1 --oneline
-    exit /b 2
-  )
+  echo [4/6] Local edits were saved in git stash and NOT re-applied. Run "git stash list" to inspect or restore them.
 ) else (
-  echo [4/6] No local changes needed restoration.
+  echo [4/6] Working tree is clean and synced to new-main.
 )
 
 :build
@@ -167,22 +173,45 @@ git status --short
 rem BUG-063: the build manifest records the last fully successful build revision.
 rem It lives under the ignored target directory so checking it never dirties the worktree.
 set "BUILT_REVISION_FILE=rust\target\built_revision.txt"
+set "BUILT_REVISION_TMP=rust\target\built_revision.txt.tmp"
 set "BUILT_REV="
 if exist "%BUILT_REVISION_FILE%" (
   for /f "usebackq tokens=1 delims= " %%i in ("%BUILT_REVISION_FILE%") do if not defined BUILT_REV set "BUILT_REV=%%i"
 )
 
-rem Do not invoke the full build pipeline for documentation-only updates or an already-current install.
-rem Cargo and Vite still perform their own fine-grained checks whenever a build is required.
+set "OUTPUTS_EXIST=1"
+if not exist "rust\target\release\kira-desktop.exe" set "OUTPUTS_EXIST="
+if not exist "rust\target\release\kira_voice_asr_host.exe" set "OUTPUTS_EXIST="
+if not exist "ui\dist\index.html" set "OUTPUTS_EXIST="
+
+set "ENV_FILE_PRESENT="
+if exist "ui\.env" set "ENV_FILE_PRESENT=1"
+for %%f in (ui\.env.*) do if exist "%%~f" set "ENV_FILE_PRESENT=1"
+
+set "LOCAL_CHANGES="
+for /f "delims=" %%f in ('git status --porcelain --untracked-files^=normal') do set "LOCAL_CHANGES=1"
+
+rem Reset targeted skip flags for this invocation.
+set "KIRA_SKIP_DEP_CHECK="
+set "KIRA_SKIP_UI_DEPS="
+set "KIRA_SKIP_ASR_BUILD="
+
 set "BUILD_REQUIRED="
 set "BUILD_REASON="
+set "CAN_SKIP_BY_DIFF="
+
 if not defined BUILT_REV (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=no successful build recorded for this source revision"
-) else if /i not "%BUILT_REV%"=="%FINAL_REV%" (
+) else if /i "%BUILT_REV%"=="%FINAL_REV%" (
+  rem Already built for HEAD.
+) else if /i "%BUILT_REV%"=="%OLD_REV%" if not "%OLD_REV%"=="%REMOTE_REV%" if defined OUTPUTS_EXIST if not defined ENV_FILE_PRESENT if not defined LOCAL_CHANGES (
+  set "CAN_SKIP_BY_DIFF=1"
+) else (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=built revision %BUILT_REV% does not match HEAD %FINAL_REV%"
 )
+
 if not exist "rust\target\release\kira-desktop.exe" (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=desktop binary is missing"
@@ -195,33 +224,51 @@ if not exist "ui\dist\index.html" (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=frontend output is missing"
 )
-if not "%OLD_REV%"=="%REMOTE_REV%" (
-  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do (
-    set "BUILD_REQUIRED=1"
-    set "BUILD_REASON=build inputs changed"
-  )
-)
-rem Local Vite env files are ignored by Git; conservatively rebuild when present.
-if exist "ui\.env" (
+if defined ENV_FILE_PRESENT (
   set "BUILD_REQUIRED=1"
-  set "BUILD_REASON=local environment file changed"
+  set "BUILD_REASON=local environment file present"
 )
-for %%f in (ui\.env.*) do if exist "%%~f" (
-  set "BUILD_REQUIRED=1"
-  set "BUILD_REASON=local environment file changed"
-)
-rem Restored local edits are conservatively treated as build inputs.
-set "LOCAL_CHANGES="
-for /f "delims=" %%f in ('git status --porcelain --untracked-files^=normal') do set "LOCAL_CHANGES=1"
 if defined LOCAL_CHANGES (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=worktree has local changes"
 )
 
+if defined CAN_SKIP_BY_DIFF (
+  set "BUILD_INPUT_CHANGED="
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do set "BUILD_INPUT_CHANGED=1"
+  if defined BUILD_INPUT_CHANGED (
+    set "BUILD_REQUIRED=1"
+    set "BUILD_REASON=build inputs changed"
+  )
+)
+
 if not defined BUILD_REQUIRED (
+  if defined CAN_SKIP_BY_DIFF (
+    rem Docs/non-build-input update: advance built_revision.txt without running compilers.
+    if not exist "rust\target" mkdir "rust\target"
+    > "%BUILT_REVISION_TMP%" echo %FINAL_REV%
+    if not errorlevel 1 move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
+    set "BUILT_REV=%FINAL_REV%"
+    echo [OK] Only non-build files changed; skipped full rebuild.
+  )
   echo [OK] Built revision %FINAL_REV% matches HEAD, all required outputs exist and no build inputs changed.
   echo [OK] Reusing the existing compiled application. No compiler was started.
   goto :success
+)
+
+rem When updating cleanly from a previously built commit, compute targeted skip flags.
+if defined CAN_SKIP_BY_DIFF (
+  set "DEP_CHECK_CHANGED="
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust build_kira.bat scripts/dependency_rules.json ui/src ui/packages ui/catalogue ui/src-tauri ui/package.json') do set "DEP_CHECK_CHANGED=1"
+  if not defined DEP_CHECK_CHANGED set "KIRA_SKIP_DEP_CHECK=1"
+
+  set "UI_DEPS_CHANGED="
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- build_kira.bat scripts/ensure-ui-dependencies.mjs ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc') do set "UI_DEPS_CHANGED=1"
+  if not defined UI_DEPS_CHANGED if exist "ui\node_modules" set "KIRA_SKIP_UI_DEPS=1"
+
+  set "ASR_CHANGED="
+  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust build_kira.bat') do set "ASR_CHANGED=1"
+  if not defined ASR_CHANGED if exist "rust\target\release\kira_voice_asr_host.exe" set "KIRA_SKIP_ASR_BUILD=1"
 )
 
 echo [6/6] Building Kira (%BUILD_REASON%; Cargo and Vite reuse unchanged artifacts)...
@@ -242,7 +289,6 @@ if not exist "ui\dist\index.html" (
 
 rem Record the revision only after the complete build and its outputs succeeded.
 if not exist "rust\target" mkdir "rust\target"
-set "BUILT_REVISION_TMP=rust\target\built_revision.txt.tmp"
 > "%BUILT_REVISION_TMP%" echo %FINAL_REV%
 if errorlevel 1 goto :build_failed
 move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
