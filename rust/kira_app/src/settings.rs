@@ -1238,6 +1238,9 @@ where
             self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
             let target = crate::credentials::CredentialTarget::for_settings_field(&field)
                 .map_err(|_| SettingsError::BackupInvalid)?;
+            if staged.iter().any(|(_, _, existing_target, _)| existing_target == &target) {
+                return Err(SettingsError::BackupInvalid);
+            }
             staged.push((field, apply_mode, target, secret));
         }
 
