@@ -28,7 +28,7 @@ Do not add another Settings service, process, database, event bus or cache with 
 | Credential availability | Derived from the active vault entry |
 | Last provider validation | Bounded, non-secret status read model |
 
-Credential targets are derived from validated provider IDs: provider keys use kira:provider:<id>; Tavily uses kira:tavily. Settings JSON must not retain plaintext, duplicate ciphertext, or a manually maintained configured flag after migration.
+Credential targets are derived from explicit Settings fields: the built-in Google/Gemini key uses the sensitive `google_api_key` field and target `kira:provider:google`; custom provider keys use `providers.<id>.api_key` and target `kira:provider:<id>`; Tavily uses `kira:tavily`. The built-in Google credential is never registered as a custom RouteRegistry provider. Settings JSON must not retain plaintext, duplicate ciphertext, or a manually maintained configured flag after migration.
 
 ## 3. Concurrency and persistence
 
@@ -66,7 +66,8 @@ The DPAPI compatibility reader was retired by SEC-014 (owner confirmed 2026-12-1
 
 1. A legacy field with a readable Credential Manager value leaves the vault value authoritative; the legacy field is preserved untouched.
 2. A legacy field without a vault value is preserved verbatim and journaled `needs_reentry`; the user re-enters the credential.
-3. Migrations never delete user data. Interrupted credential removals (`retiring`) still resume idempotently.
+3. The former built-in Google path `providers.google.api_key` and the dedicated `google_api_key` field share the journal identity `provider:google` and the existing built-in target. Startup migration recognizes the old alias, while provider reconciliation never treats Google as a custom provider.
+4. Migrations never delete user data. Interrupted credential removals (`retiring`) still resume idempotently.
 
 Secret backup/import is separate from ordinary Settings export. It requires explicit user action, authenticated encryption, a passphrase-derived key, strict bounds, all-or-nothing staging and zeroization. Ordinary Settings export never exports credentials.
 
@@ -80,4 +81,4 @@ A source review or authored test is not a passing test. See the active tracker f
 
 ## 8. خلاصهٔ فارسی
 
-Settings و Secrets مالکیت Rust دارند؛ Application قرارداد و منطق دامنه را نگه می‌دارد و Host مالک فایل، Credential Manager و سازگاری DPAPI است. فقط یک Runtime و یک Writer مجاز است. خواندن از Snapshot تغییرناپذیر و با قفل کوتاه انجام می‌شود. کلیدها در Credential Manager و با Lease کوتاه‌عمر، غیرقابل Clone و Zeroize نگه‌داری می‌شوند. وضعیت دسترسی Vault با نتیجهٔ اعتبارسنجی Provider یکی نیست. مهاجرت DPAPI فقط پس از نوشتن، خواندن مجدد و تأیید مقدار جدید اجازهٔ حذف مقدار قدیمی را دارد. وضعیت اجرا و تست فقط از ترکر فعال و شواهد واقعی استخراج می‌شود.
+Settings و Secrets مالکیت Rust دارند؛ Application قرارداد و منطق دامنه را نگه می‌دارد و Host مالک فایل و Credential Manager است. کلید داخلی Google/Gemini از فیلد حساس مستقل `google_api_key` به Target موجود `kira:provider:google` می‌رود و هرگز Provider سفارشی محسوب نمی‌شود. فقط یک Runtime و یک Writer مجاز است. خواندن از Snapshot تغییرناپذیر و با قفل کوتاه انجام می‌شود. کلیدها در Credential Manager و با Lease کوتاه‌عمر، غیرقابل Clone و Zeroize نگه‌داری می‌شوند. وضعیت نیاز به ورود مجدد DPAPI قدیمی از ناخوانایی واقعی Vault جداست. مهاجرت DPAPI فقط پس از نوشتن، خواندن مجدد و تأیید مقدار جدید اجازهٔ حذف مقدار قدیمی را دارد. وضعیت اجرا و تست فقط از ترکر فعال و شواهد واقعی استخراج می‌شود.
