@@ -21,6 +21,7 @@
     "image_search": false,
     "web_fallback": true,
     "tavily_api_key": "",
+    "google_api_key": "",
     "web_depth": "basic",
     "web_research": true,
     "web_research_max_searches": 8,
@@ -404,6 +405,21 @@
       "group": "preferences",
       "requires": [],
       "apply_mode": "live",
+      "sensitive": true
+    },
+    {
+      "key": "google_api_key",
+      "type": "string",
+      "default": "",
+      "scope": "global",
+      "min": null,
+      "max": null,
+      "choices": [],
+      "label_key": "settings.google_api_key.label",
+      "help_key": "settings.google_api_key.help",
+      "group": "connections",
+      "requires": [],
+      "apply_mode": "next_use",
       "sensitive": true
     },
     {
