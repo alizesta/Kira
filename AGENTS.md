@@ -43,6 +43,7 @@
 - Active claims — do not take:
   - `[~]` Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
   - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
+  - `[~]` Bugsbunny BUG-085 — DeepSeek V4.1 Flash, 2026-12-17: Web fetch body reader abort and absolute deadline lifecycle.
 - The former `[~]` tracker items closed by owner instruction on 2026-12-16 are not active claims. `[a]` items remain unverified; see `PROJECT_TRACKER.md`.
 
 ## Known Linux-only test limitation

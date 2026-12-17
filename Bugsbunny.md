@@ -1441,7 +1441,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 
 
 ### BUG-085 — Web Fetch پس از Deadline، Reader Thread را واقعاً متوقف نمی‌کند و Slow-Drip می‌تواند Threadها را انباشته کند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا از مالکیت Reader و timeout semantics**
+**شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا از مالکیت Reader و timeout semantics**
 
 **مکان‌ها**
 - `rust/kira_research/src/adapter_ureq.rs:64-101` — `ChannelBody::close`
