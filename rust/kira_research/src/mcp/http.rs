@@ -96,6 +96,9 @@ impl HttpClient {
         let reply = self
             .port
             .post(&self.url, &headers, &body, timeout, cancel)?;
+        if cancel.load(Ordering::SeqCst) {
+            return fail("cancelled");
+        }
         if let Some(sid) = reply.session_id.as_ref().filter(|s| !s.is_empty()) {
             *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some(sid.clone());
         }

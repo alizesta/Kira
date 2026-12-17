@@ -644,6 +644,16 @@ impl DiagnosticsFileAccess {
     }
 
     fn startup_error_recent(&self) -> Result<Option<(String, bool)>, String> {
+        self.startup_error_recent_cancellable(None)
+    }
+
+    fn startup_error_recent_cancellable(
+        &self,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<(String, bool)>, String> {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err("cancelled".to_owned());
+        }
         let reader = self.readers.read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?
             .startup_error
@@ -660,8 +670,24 @@ impl DiagnosticsFileAccess {
         file.seek(SeekFrom::Start(start))
             .map_err(|_| "startup diagnostics file is unavailable".to_owned())?;
         let mut bytes = Vec::with_capacity(length.saturating_sub(start) as usize);
-        (&mut *file).take(MAX_STARTUP_ERROR_BYTES).read_to_end(&mut bytes)
-            .map_err(|_| "startup diagnostics file could not be read".to_owned())?;
+        let mut remaining = length.saturating_sub(start).min(MAX_STARTUP_ERROR_BYTES);
+        let mut buffer = [0u8; 4096];
+        while remaining > 0 {
+            if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+                return Err("cancelled".to_owned());
+            }
+            let want = (remaining as usize).min(buffer.len());
+            let read = (&mut *file).read(&mut buffer[..want])
+                .map_err(|_| "startup diagnostics file could not be read".to_owned())?;
+            if read == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buffer[..read]);
+            remaining -= read as u64;
+        }
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err("cancelled".to_owned());
+        }
         file.seek(SeekFrom::End(0))
             .map_err(|_| "startup diagnostics file could not be repositioned".to_owned())?;
         let decoded = String::from_utf8_lossy(&bytes);
@@ -824,10 +850,13 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 })
             }
             "kira.console.logs" => {
+                ensure_not_cancelled(cancel)?;
                 let limit = arg_limit(args, 100, 200);
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let level = args.get("level").and_then(Value::as_str).unwrap_or("all");
-                json!({"source": "in_process_console", "entries": self.console.snapshot(limit, query, level)})
+                let entries = self.console.snapshot(limit, query, level);
+                ensure_not_cancelled(cancel)?;
+                json!({"source": "in_process_console", "entries": entries})
             }
             "kira.diagnostics.health" => {
                 let run = self.diagnostics.check_health_cancellable(None, cancel)
@@ -839,6 +868,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 })
             }
             "kira.telemetry.logs" => {
+                ensure_not_cancelled(cancel)?;
                 let limit = arg_limit(args, 50, 100);
                 let entries = self.files.telemetry_recent(limit)
                     .map_err(AdapterError::Failed)?;
@@ -852,6 +882,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 })
             }
             "kira.crash.evidence" => {
+                ensure_not_cancelled(cancel)?;
                 let limit = arg_limit(args, 30, 50);
                 let entries = self.files.crash_recent(limit)
                     .map_err(AdapterError::Failed)?;
@@ -863,7 +894,7 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 })
             }
             "kira.startup.error" => {
-                let entry = self.files.startup_error_recent()
+                let entry = self.files.startup_error_recent_cancellable(Some(cancel))
                     .map_err(AdapterError::Failed)?;
                 ensure_not_cancelled(cancel)?;
                 let content_opt = entry.as_ref().map(|(content, _)| content.clone());

@@ -383,9 +383,28 @@ fn hung_adapter_is_stopped_at_the_deadline_without_waiting_for_it() {
 #[test]
 fn redact_masks_values_only() {
     assert_eq!(redact("token: abc def"), "token: [REDACTED] def");
-    assert_eq!(redact("password=\"p\" x"), "password=\"[REDACTED] x");
+    assert_eq!(redact("password=\"p\" x"), "password=\"[REDACTED]\" x");
     assert_eq!(redact("tokens are fine"), "tokens are fine");
     assert_eq!(redact("سلام token=1"), "سلام token=[REDACTED]");
+}
+
+#[test]
+fn broker_redacts_json_multiword_and_known_tokens_in_result_and_journal() {
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+    let reply = format!(
+        "{{\"api_key\":\"my secret phrase\",\"authorization\":\"Bearer super-token-123\",\"note\":\"sk-abcdefghijklmnopqrstuvwxyz {jwt}\"}}"
+    );
+    let a = auth();
+    let (b, _, _) = broker(Ok(reply));
+    let call = allowed(a.authorize(&ctx(""), "fs.read", &args(json!({"path": "x"}))));
+    let r = b.execute(&call, &AtomicBool::new(false));
+    assert_eq!(r.status, Status::Ok);
+    let journal = &b.recent(1)[0];
+    for secret in ["my secret phrase", "secret phrase", "super-token-123", "sk-abcdefghijklmnopqrstuvwxyz", jwt] {
+        assert!(!r.text.contains(secret), "result leaked {secret}: {}", r.text);
+        assert!(!journal.summary.contains(secret), "journal leaked {secret}: {}", journal.summary);
+    }
+    assert!(r.text.contains("[REDACTED]"));
 }
 
 #[test]

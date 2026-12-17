@@ -86,6 +86,36 @@ fn configured_headers(server: &ServerConfig) -> Result<Vec<(String, String)>, Mc
     Ok(headers)
 }
 
+/// Read an HTTP response body in bounded chunks so cancellation is observed while the
+/// server is still streaming (BUG-067) instead of blocking in `read_to_end`.
+fn read_bounded_body<R: Read>(
+    mut reader: R,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<u8>, McpError> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err(fail("request cancelled"));
+        }
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                if bytes.len().saturating_add(read) > MAX_RESPONSE_BYTES {
+                    return Err(fail("HTTP MCP response exceeds the size limit"));
+                }
+                bytes.extend_from_slice(&chunk[..read]);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(fail("HTTP MCP response could not be read")),
+        }
+    }
+    if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+        return Err(fail("request cancelled"));
+    }
+    Ok(bytes)
+}
+
 fn response_value(body: &str, content_type: &str, expected_id: u64) -> Result<Value, McpError> {
     let normalized = content_type
         .split(';')
@@ -227,6 +257,7 @@ impl HttpTransport {
         &mut self,
         response: ureq::Response,
         expected_id: u64,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Value, McpError> {
         let status = response.status();
         if status == 301 || status == 302 || status == 303 || status == 307 || status == 308 {
@@ -245,15 +276,7 @@ impl HttpTransport {
             self.session_id = Some(session.to_owned());
         }
         let content_type = response.header("Content-Type").unwrap_or_default().to_owned();
-        let mut bytes = Vec::new();
-        response
-            .into_reader()
-            .take((MAX_RESPONSE_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| fail("HTTP MCP response could not be read"))?;
-        if bytes.len() > MAX_RESPONSE_BYTES {
-            return Err(fail("HTTP MCP response exceeds the size limit"));
-        }
+        let bytes = read_bounded_body(response.into_reader(), cancel)?;
         let body = std::str::from_utf8(&bytes)
             .map_err(|_| fail("HTTP MCP response is not valid UTF-8"))?;
         response_value(body, &content_type, expected_id)
@@ -288,7 +311,7 @@ impl HttpTransport {
             Err(ureq::Error::Status(_, response)) => response,
             Err(_) => return Err(fail("HTTP MCP request failed")),
         };
-        let result = self.take_response(response, id)?;
+        let result = self.take_response(response, id, cancel)?;
         if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             return Err(fail("request cancelled"));
         }
@@ -418,5 +441,51 @@ mod tests {
             "application/json",
             7
         ).is_err());
+    }
+
+    struct CancelAfterFirstChunk {
+        cancel: std::sync::Arc<AtomicBool>,
+    }
+
+    impl Read for CancelAfterFirstChunk {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.cancel.load(Ordering::SeqCst) {
+                return Ok(0);
+            }
+            let payload = b"partial-response-";
+            let count = payload.len().min(buf.len());
+            buf[..count].copy_from_slice(&payload[..count]);
+            self.cancel.store(true, Ordering::SeqCst);
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn bounded_body_reader_observes_cancellation_between_chunks() {
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let error = read_bounded_body(
+            CancelAfterFirstChunk {
+                cancel: cancel.clone(),
+            },
+            Some(&cancel),
+        )
+        .unwrap_err();
+        assert_eq!(error.0, "request cancelled");
+
+        let bytes = read_bounded_body(&b"{\"ok\":true}"[..], None).unwrap();
+        assert_eq!(bytes, b"{\"ok\":true}");
+    }
+
+    #[test]
+    fn bounded_body_reader_rejects_oversized_streams() {
+        struct Endless;
+        impl Read for Endless {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                buf.fill(b'x');
+                Ok(buf.len())
+            }
+        }
+        let error = read_bounded_body(Endless, None).unwrap_err();
+        assert_eq!(error.0, "HTTP MCP response exceeds the size limit");
     }
 }

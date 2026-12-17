@@ -6,6 +6,7 @@ pub mod credentials;
 mod identity;
 pub mod kernel;
 mod policy;
+pub mod redaction;
 pub mod telemetry;
 mod time;
 

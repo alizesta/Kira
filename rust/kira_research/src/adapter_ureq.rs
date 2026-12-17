@@ -201,7 +201,7 @@ fn post_error(message: &str) -> McpError {
     McpError(message.to_owned())
 }
 
-fn post_pinned(
+fn post_pinned_blocking(
     url: &str,
     ip: IpAddr,
     headers: &[(String, String)],
@@ -247,6 +247,48 @@ fn post_pinned(
     })
 }
 
+/// Blocking ureq POST runs on a bounded worker so the caller can honor cancellation
+/// while the server is still sending headers or a body (BUG-067). `ureq`'s own
+/// timeout bounds the worker even if the caller stops waiting.
+fn post_pinned(
+    url: &str,
+    ip: IpAddr,
+    headers: &[(String, String)],
+    body: &[u8],
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Result<PostReply, McpError> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(post_error("cancelled"));
+    }
+    let (url, headers, body) = (url.to_owned(), headers.to_vec(), body.to_vec());
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("kira-research-mcp-post".into())
+        .spawn(move || {
+            let reply = post_pinned_blocking(&url, ip, &headers, &body, timeout);
+            let _ = tx.send(reply);
+        })
+        .map_err(|_| post_error("request worker could not start"))?;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(post_error("cancelled"));
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(post_error("request timed out"));
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(10))) {
+            Ok(reply) => return reply,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(post_error("request worker failed"));
+            }
+        }
+    }
+}
+
 impl<R: HostResolver> McpPost for UreqPost<R> {
     fn post(
         &self,
@@ -265,7 +307,7 @@ impl<R: HostResolver> McpPost for UreqPost<R> {
         let Some(ip) = destination.pinned.first().copied() else {
             return Err(post_error("no validated address"));
         };
-        post_pinned(parsed.as_str(), ip, headers, body, timeout)
+        post_pinned(parsed.as_str(), ip, headers, body, timeout, cancel)
     }
 }
 
@@ -345,7 +387,15 @@ mod tests {
         let port = serve(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
         let url = format!("http://pinned.invalid:{port}/mcp");
         let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
-        let r = post_pinned(&url, lo, &h, b"{}", Duration::from_secs(2)).expect("reply");
+        let r = post_pinned(
+            &url,
+            lo,
+            &h,
+            b"{}",
+            Duration::from_secs(2),
+            &AtomicBool::new(false),
+        )
+        .expect("reply");
         assert_eq!((r.status, r.session_id.as_deref()), (200, Some("s1")));
         assert_eq!(r.body, b"{}");
         // The public entry point applies the network policy before any connection.
@@ -370,6 +420,46 @@ mod tests {
             &cancel,
         );
         assert_eq!(err.err().map(|e| e.0), Some("cancelled".to_owned()));
+    }
+
+    #[test]
+    fn mcp_post_cancellation_returns_while_the_server_stalls() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut buffer = [0u8; 2048];
+                let _ = socket.read(&mut buffer);
+                std::thread::sleep(Duration::from_millis(350));
+            }
+        });
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        let url = format!("http://pinned.invalid:{port}/mcp");
+        let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
+        let cancel = Arc::new(AtomicBool::new(false));
+        let toggler = cancel.clone();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            toggler.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let error = post_pinned(
+            &url,
+            lo,
+            &h,
+            b"{}",
+            Duration::from_secs(5),
+            &cancel,
+        )
+        .err()
+        .expect("cancelled request must fail");
+        trigger.join().unwrap();
+        assert_eq!(error.0, "cancelled");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "cancel should not wait for the stalled server"
+        );
+        server.join().unwrap();
     }
 
     #[test]

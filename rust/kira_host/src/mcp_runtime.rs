@@ -105,6 +105,30 @@ pub struct McpRuntime {
     workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
+/// Acquire a per-server client lock without blocking past its deadline or ignoring cancel.
+fn lock_with_deadline<'a, T>(
+    mutex: &'a Mutex<T>,
+    deadline: std::time::Instant,
+    cancel: &AtomicBool,
+) -> Result<std::sync::MutexGuard<'a, T>, String> {
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("tool call cancelled".into());
+        }
+        match mutex.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err("MCP tool call timed out waiting for the server".into());
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(5)));
+            }
+        }
+    }
+}
+
 fn level_name(level: u8) -> &'static str {
     match level {
         LEVEL_READ => "read",
@@ -486,10 +510,16 @@ impl McpRuntime {
             .ok_or_else(|| "MCP server is unavailable".to_owned())?;
         // Never hold the global connection-map lock while waiting on a server response.
         // Calls to different MCP servers can proceed independently; one server's JSON-RPC
-        // transport remains serialized by its own client mutex.
-        let mut guard = client.lock().unwrap_or_else(|p| p.into_inner());
+        // transport remains serialized by its own client mutex. Waiting for that per-server
+        // lock is cancellation- and deadline-aware so one hung call cannot park later ones.
+        let deadline = std::time::Instant::now() + timeout;
+        let mut guard = lock_with_deadline(&client, deadline, cancel)?;
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("MCP tool call timed out waiting for the server".into());
+        }
         let result = guard
-            .call_tool_cancellable(tool, arguments, timeout, cancel)
+            .call_tool_cancellable(tool, arguments, remaining, cancel)
             .map(Value::Object)
             .map_err(|error| error.to_string());
         drop(guard);
@@ -874,6 +904,52 @@ mod tool_schema_tests {
         let schema = json!({"type": "object", "properties": {"q": {"type": "string"}}, "additionalProperties": false});
         let oversized = Value::String("x".repeat(MAX_TOOL_ARGUMENT_BYTES + 1));
         assert!(validate_tool_arguments(&schema, &json!({"q": oversized})).is_err());
+    }
+
+    #[test]
+    fn per_server_lock_wait_honors_cancellation_and_deadline() {
+        let mutex = Arc::new(Mutex::new(()));
+        let held = mutex.lock().unwrap();
+
+        let started = std::time::Instant::now();
+        let error = lock_with_deadline(
+            &mutex,
+            std::time::Instant::now() + Duration::from_millis(40),
+            &AtomicBool::new(false),
+        )
+        .err()
+        .expect("deadline must expire while the lock is held");
+        assert!(error.contains("timed out"));
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_mutex = mutex.clone();
+        let worker_cancel = cancel.clone();
+        let worker = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let error = lock_with_deadline(
+                &worker_mutex,
+                std::time::Instant::now() + Duration::from_secs(5),
+                &worker_cancel,
+            )
+            .err()
+            .expect("cancellation must interrupt the lock wait");
+            (error, started.elapsed())
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        cancel.store(true, Ordering::SeqCst);
+        let (error, elapsed) = worker.join().unwrap();
+        assert_eq!(error, "tool call cancelled");
+        assert!(elapsed < Duration::from_secs(1));
+        drop(held);
+
+        let guard = lock_with_deadline(
+            &mutex,
+            std::time::Instant::now() + Duration::from_millis(100),
+            &AtomicBool::new(false),
+        )
+        .expect("released lock must be acquired");
+        drop(guard);
     }
 }
 
