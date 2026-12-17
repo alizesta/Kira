@@ -1392,7 +1392,7 @@ impl ChatService {
             }
             None => kira_chat::fastpath::RequestClocks::from_submit(job.submitted_at),
         });
-        let mut emit_chunk = |chunk: &str| {
+        let emit_chunk = |chunk: &str| {
             if !chunk.is_empty() {
                 clocks.borrow_mut().feedback(std::time::Instant::now());
             }
