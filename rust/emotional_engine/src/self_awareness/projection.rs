@@ -23,12 +23,8 @@ impl SelfAwarenessRuntime {
             verified_capabilities: Vec::new(),
             inferred_capabilities: Vec::new(),
             unknown_capabilities: Vec::new(),
-            limits: model
-                .limits
-                .iter()
-                .map(|limit| limit.capability.clone())
-                .collect(),
-            active_reflection: model.active_hint.clone(),
+            limits: model.current_limits(now),
+            active_reflection: model.current_hint(now),
             memory_count: 0,
         };
         for estimate in &model.capabilities {

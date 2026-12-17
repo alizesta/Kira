@@ -238,6 +238,35 @@ impl SelfModel {
         Some(estimate.evidence_status)
     }
 
+    /// Limits whose evidence still holds at `now`; stale or unknown entries are not projected.
+    pub(crate) fn current_limits(&self, now: f64) -> Vec<String> {
+        self.limits
+            .iter()
+            .filter(|limit| {
+                limit.evidence_status != EvidenceStatus::Unknown
+                    && limit.validate_at_time(now)
+                    && self.references_are_valid(
+                        &limit.evidence_ids,
+                        limit.evidence_status,
+                        limit.last_verified_at,
+                        now,
+                    )
+            })
+            .map(|limit| limit.capability.clone())
+            .collect()
+    }
+
+    /// The active hint, only while it is unexpired and all of its evidence still exists.
+    pub(crate) fn current_hint(&self, now: f64) -> Option<ReflectionHint> {
+        self.active_hint
+            .as_ref()
+            .filter(|hint| {
+                hint.validate_at_time(now)
+                    && self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
+            })
+            .cloned()
+    }
+
     pub fn is_capability_verified(&self, capability: &str, now: f64) -> bool {
         self.capability_status(capability, now) == Some(EvidenceStatus::Verified)
     }
@@ -912,5 +941,38 @@ impl SelfModel {
             limit_recorded: !description.is_empty(),
             correction_recorded: correction,
         })
+    }
+}
+
+#[cfg(test)]
+mod projection_validation_tests {
+    use super::*;
+
+    #[test]
+    fn limits_and_hints_without_evidence_are_not_projected() {
+        let id = CharacterId::new("kira".to_owned()).expect("valid character id");
+        let mut model = SelfModel::for_character(id.clone());
+        let tool = ToolEvidenceInput {
+            status: "ok".to_owned(),
+            tool: "calendar".to_owned(),
+            capability: "schedule lookup".to_owned(),
+            confidence: Some(0.75),
+            limit: "read only".to_owned(),
+            limit_confidence: Some(0.6),
+        };
+        model.observe_tool_evidence(&id, &[tool], "", "", 100).expect("accepted");
+        let ids = vec![model.evidence[0].id.clone()];
+        model.active_hint = Some(ReflectionHint {
+            text: "check the date".to_owned(),
+            evidence_ids: ids,
+            created_at: 100,
+            expires_at: 200,
+        });
+        assert!(!model.current_limits(150.0).is_empty());
+        assert!(model.current_hint(150.0).is_some());
+        assert!(model.current_hint(200.0).is_none());
+        model.evidence.clear();
+        assert!(model.current_limits(150.0).is_empty());
+        assert!(model.current_hint(150.0).is_none());
     }
 }

@@ -590,8 +590,21 @@ impl ChatService {
         if current.is_some() {
             return Err("Emotion is already attached to this ChatService");
         }
+        self.reflector.attach_emotion(handle.clone());
         *current = Some(handle);
         Ok(())
+    }
+
+    /// Stop background Brain reviews. Call before the Runtime stops Emotion and Brain (SELF-12).
+    pub fn shutdown_reflection(&self) {
+        self.reflector.shutdown();
+    }
+
+    /// Wall time for Brain work in a turn: the Emotion clock when attached (SELF-09).
+    fn turn_now(&self) -> f64 {
+        lock(&self.emotion)
+            .as_ref()
+            .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
     }
 
     /// Record this turn's tool outcomes as Self-Model evidence. Best effort: a refused or
@@ -1134,7 +1147,7 @@ impl ChatService {
                     // is suppressed conservatively by the Brain policy.
                     context_size: None,
                 });
-                let now = unix_now();
+                let now = self.turn_now();
                 config
                     .handle
                     .extend_prompt(
@@ -1337,7 +1350,7 @@ impl ChatService {
                             Some("chat"),
                             false,
                             config.memory.as_ref(),
-                            unix_now(),
+                            self.turn_now(),
                         );
                         // Optional model review: only when the rules found nothing, the Brain
                         // policy asks for it, and the durable per-character budget allows it.

@@ -157,6 +157,56 @@ impl SelfAwarenessRuntime {
             .record_verified_correction(id, evidence_ids, now)?)
     }
 
+    /// Publish `text` as the Self-Model reflection hint, backed by the newest recorded evidence.
+    /// Returns false (no mutation) when there is no evidence or the engine's cooldown, budget or
+    /// same-evidence guard refuses it.
+    pub fn publish_reflection_from_evidence(
+        &mut self,
+        id: &CharacterId,
+        text: &str,
+        now: f64,
+    ) -> Result<bool, SelfAwarenessError> {
+        check_time(now)?;
+        let at = now.floor() as i64;
+        let text: String = text
+            .trim()
+            .chars()
+            .take(crate::policy::MAX_REFLECTION_HINT_CHARS)
+            .collect();
+        if text.is_empty() {
+            return Ok(false);
+        }
+        let mut evidence: Vec<_> = self
+            .state(id)?
+            .self_model(id)?
+            .evidence
+            .iter()
+            .filter(|item| item.validate_at_time(at as f64))
+            .map(|item| (item.observed_at, item.id.clone()))
+            .collect();
+        evidence.sort();
+        let evidence_ids: Vec<String> = evidence
+            .into_iter()
+            .rev()
+            .take(crate::policy::MAX_REFLECTION_EVIDENCE_REFERENCES)
+            .map(|(_, id)| id)
+            .collect();
+        if evidence_ids.is_empty() {
+            return Ok(false);
+        }
+        let hint = ReflectionHint {
+            text,
+            evidence_ids,
+            created_at: at,
+            expires_at: at.saturating_add(crate::policy::MAX_REFLECTION_TTL_SECONDS),
+        };
+        match self.state_mut(id)?.publish_reflection(id, hint, at) {
+            Ok(()) => Ok(true),
+            Err(SelfModelError::RateLimited | SelfModelError::RecursiveReflection) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub fn publish_reflection(
         &mut self,
         id: &CharacterId,
