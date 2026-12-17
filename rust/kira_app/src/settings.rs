@@ -3344,6 +3344,7 @@ mod tests {
         );
         for key in [
             "tavily_api_key",
+            "google_api_key",
             "providers.groq.api_key",
             "providers.cloudflare.api_key",
             "providers.mistral.api_key",
