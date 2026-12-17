@@ -2854,7 +2854,45 @@ mod tests {
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
-    #[test]
+    #[test]    #[test]
+    fn legacy_google_provider_alias_requires_reentry_through_the_builtin_google_setting() {
+        let directory = tempfile::tempdir().expect("settings directory");
+        let path = directory.path().join("settings.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "google_api_key": "",
+                "providers": {
+                    "google": { "api_key": "dpapi:legacy-google-ciphertext" }
+                }
+            })).expect("serialize fixture"),
+        ).expect("write legacy settings");
+
+        let vault = Arc::new(crate::credential_vault::MemoryCredentialVault::default());
+        let service = SettingsRuntimeService::new(&path, AllowAll)
+            .with_credential_vault(vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("settings recovery");
+
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("google_api_key"),
+            Ok(Err(kira_app::settings::SecretState::NeedsReentry))
+        ));
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("providers.google.api_key"),
+            Ok(Err(kira_app::settings::SecretState::NeedsReentry))
+        ));
+        let google_target = kira_app::credentials::CredentialTarget::for_settings_field("google_api_key")
+            .expect("built-in Google target");
+        assert_eq!(google_target.as_str(), "kira:provider:google");
+        runtime.shutdown();
+    }
+
     fn legacy_dpapi_without_vault_entry_requires_reentry_not_a_windows_user_change() {
         use std::sync::Arc;
 
