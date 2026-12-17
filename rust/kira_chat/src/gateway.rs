@@ -18,6 +18,8 @@ pub struct ModelRequest {
     /// True only when the caller guarantees a replay cannot double-apply effects.
     pub replay_policy: ReplayPolicy,
     pub timeout: Duration,
+    /// Per-request minimal thinking flag for action turns.
+    pub minimal_thinking: bool,
 }
 
 /// A function the model may call. `schema` is a JSON-Schema object for the arguments.
@@ -85,6 +87,13 @@ pub trait ModelProvider: Send + Sync {
             calls: Vec::new(),
         })
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub schema: serde_json::Value,
 }
 
 #[derive(Clone, Debug)]
