@@ -588,7 +588,7 @@ impl SettingsReadSnapshot {
             .and_then(Value::as_object)
             .map(|providers| {
                 providers.keys()
-                    .filter(|id| valid_provider_id(id))
+                    .filter(|id| valid_provider_id(id) && id.as_str() != "google")
                     .cloned()
                     .collect()
             })
@@ -627,6 +627,13 @@ impl SettingsReadSnapshot {
     pub fn credential_is_retiring(&self, key: &str) -> Result<bool, SettingsError> {
         crate::secret_migration::credential_entry_state(&self.settings, key)
             .map(|state| state == Some(crate::secret_migration::EntryState::Retiring))
+            .map_err(|_| SettingsError::CorruptDocument)
+    }
+
+    /// A legacy credential was retained for recovery but has no readable OS-vault entry.
+    pub fn credential_needs_reentry(&self, key: &str) -> Result<bool, SettingsError> {
+        crate::secret_migration::credential_entry_state(&self.settings, key)
+            .map(|state| state == Some(crate::secret_migration::EntryState::NeedsReentry))
             .map_err(|_| SettingsError::CorruptDocument)
     }
 
@@ -1165,10 +1172,12 @@ where
         vault: &dyn crate::credentials::CredentialVault,
         cost: crate::secret_backup::KdfCost,
     ) -> Result<Vec<u8>, SettingsError> {
-        let mut fields = vec!["tavily_api_key".to_owned()];
+        let mut fields = vec!["tavily_api_key".to_owned(), "google_api_key".to_owned()];
         if let Some(providers) = read_path(&self.settings, "providers").and_then(Value::as_object) {
             fields.extend(
-                providers.keys().filter(|id| valid_provider_id(id)).map(|id| format!("providers.{id}.api_key")),
+                providers.keys()
+                    .filter(|id| valid_provider_id(id) && id.as_str() != "google")
+                    .map(|id| format!("providers.{id}.api_key")),
             );
         }
         let mut entries = Vec::new();
@@ -1210,6 +1219,9 @@ where
             }
             let (field, apply_mode) = match entry.field.as_str() {
                 "tavily_api_key" => self.resolve_secret_target("tavily_api_key", None),
+                "google_api_key" | "providers.google.api_key" => {
+                    self.resolve_secret_target("provider_api_key", Some("google"))
+                }
                 other => match other
                     .strip_prefix("providers.")
                     .and_then(|rest| rest.strip_suffix(".api_key"))
@@ -1219,7 +1231,8 @@ where
                 },
             }
             .map_err(|_| SettingsError::BackupInvalid)?;
-            if field != entry.field {
+            let legacy_google_alias = entry.field == "providers.google.api_key" && field == "google_api_key";
+            if field != entry.field && !legacy_google_alias {
                 return Err(SettingsError::BackupInvalid);
             }
             self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
@@ -1430,6 +1443,7 @@ where
             .keys()
             .filter_map(|key| key.strip_prefix("provider:"))
             .filter(|id| valid_provider_id(id))
+            .filter(|id| *id != "google")
             .filter(|id| self.schema.resolve(&format!("providers.{id}.api_key")).is_none())
             .filter(|id| !read_path(&self.settings, &format!("providers.{id}")).is_some_and(Value::is_object))
             .map(str::to_owned)
@@ -1520,6 +1534,12 @@ where
     /// Presence/readability of one stored secret, without exposing it (SEC-001).
     /// Empty or absent = `NotConfigured`; stored but not decryptable here = `Unreadable`.
     pub fn secret_state(&self, key: &str) -> SecretState {
+        if crate::secret_migration::credential_entry_state(&self.settings, key)
+            .ok()
+            .flatten() == Some(crate::secret_migration::EntryState::NeedsReentry)
+        {
+            return SecretState::NeedsReentry;
+        }
         let stored = read_path(&self.settings, key)
             .and_then(Value::as_str)
             .unwrap_or("");
@@ -1679,6 +1699,12 @@ where
                 let provider_id = provider_id.ok_or(SettingsError::ProviderRequired)?;
                 if !valid_provider_id(provider_id) {
                     return Err(SettingsError::InvalidProvider);
+                }
+                if provider_id == "google" {
+                    let spec = self.schema.resolve("google_api_key")
+                        .filter(|spec| spec.sensitive)
+                        .ok_or_else(|| SettingsError::UnknownKey("google_api_key".into()))?;
+                    return Ok(("google_api_key".into(), spec.apply_mode));
                 }
                 let provider_path = format!("providers.{provider_id}");
                 if read_path(&self.settings, &provider_path).and_then(Value::as_object).is_none() {
@@ -2998,6 +3024,55 @@ mod tests {
     }
 
     #[test]
+    fn builtin_google_credential_uses_the_vault_without_custom_provider_metadata() {
+        let mut service = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+        let result = service
+            .set_secret_with_vault("provider_api_key", b"google-canary-key", Some("google"), &vault)
+            .expect("store built-in Google credential");
+
+        assert_eq!(result.key, "google_api_key");
+        assert!(result.configured);
+        assert!(read_path(&service.settings, "providers.google").is_none(),
+            "the built-in provider must not be registered as a custom provider");
+        assert_eq!(service.settings["google_api_key"], "");
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&service.settings, "google_api_key")
+                .expect("Google credential journal"),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        let target = crate::credentials::CredentialTarget::for_settings_field("google_api_key")
+            .expect("Google vault target");
+        assert_eq!(vault.read(&target).expect("Google credential read-back").as_bytes(), b"google-canary-key");
+        assert!(!service.settings.to_string().contains("google-canary-key"));
+
+        service.set_secret_with_vault("provider_api_key", b"", Some("google"), &vault)
+            .expect("retire built-in Google credential");
+        assert_eq!(vault.read(&target).unwrap_err(), crate::credentials::CredentialVaultError::NotFound);
+        assert!(service.orphaned_provider_credentials().is_empty(),
+            "the built-in Google target must never be classified as a custom-provider orphan");
+    }
+
+    #[test]
+    fn builtin_google_secret_backup_round_trips_without_custom_provider_registration() {
+        let mut source = open_service(MemoryRepository::default(), None);
+        let source_vault = MapVault::default();
+        source.set_secret_with_vault("provider_api_key", b"google-backup-canary", Some("google"), &source_vault)
+            .expect("store built-in Google credential");
+        let backup = source.export_secret_backup_with_cost(BACKUP_PASSPHRASE, &source_vault, FAST_BACKUP_COST)
+            .expect("export built-in Google credential");
+
+        let mut target = open_service(MemoryRepository::default(), None);
+        let target_vault = MapVault::default();
+        assert_eq!(target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &target_vault), Ok(1));
+        assert!(read_path(&target.settings, "providers.google").is_none());
+        let google_target = crate::credentials::CredentialTarget::for_settings_field("google_api_key")
+            .expect("Google vault target");
+        assert_eq!(target_vault.read(&google_target).expect("restored Google key").as_bytes(), b"google-backup-canary");
+        assert!(!target.settings.to_string().contains("google-backup-canary"));
+    }
+
+    #[test]
     fn vault_secret_writes_do_not_persist_new_ciphertext() {
         let mut service = open_service(MemoryRepository::default(), None);
         let vault = MapVault::default();
@@ -3301,6 +3376,7 @@ mod tests {
             "temperature": 0.7,
             "character_notes": {},
             "tavily_api_key": "",
+            "google_api_key": "",
             "providers": {
                 "custom-demo": {"api_key": ""},
                 "runtime-custom": {"endpoint": "https://provider.example"}
@@ -3324,6 +3400,7 @@ mod tests {
             temperature,
             spec("character_notes", SettingValueType::String, "".into(), SettingScope::Character, "characters", false),
             spec("tavily_api_key", SettingValueType::String, "".into(), SettingScope::Global, "connections", true),
+            spec("google_api_key", SettingValueType::String, "".into(), SettingScope::Global, "connections", true),
             spec("providers.custom-demo.api_key", SettingValueType::String, "".into(), SettingScope::Global, "connections", true),
             spec("network_policy", SettingValueType::String, "local_only".into(), SettingScope::Global, "connections", false),
             font,
