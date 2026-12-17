@@ -1,10 +1,13 @@
 //! UIA-first targeting, unique resolution, revalidation before mutation, kill switch.
 use crate::backend::*;
+use crate::resolve::{self, Resolution};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
+/// How far outside the resolved element a model-supplied click point may lie (OPT-065).
+pub const POINT_SLACK_PX: i64 = 4;
 /// Single keys only; no modifier chords, so a model cannot synthesise shortcuts like Ctrl+Alt+Del.
 pub const ALLOWED_KEYS: &[&str] = &[
     "enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end",
@@ -24,6 +27,8 @@ pub enum DesktopError {
     UserTookControl,
     TooLong,
     BadKey,
+    /// A click point that does not belong to the resolved target.
+    RawCoordinates,
     Backend(String),
 }
 
@@ -32,7 +37,7 @@ impl DesktopError {
         match self {
             Self::NoSnapshot => "take a desktop snapshot first".into(),
             Self::NotFound => "no matching element".into(),
-            Self::Ambiguous(n) => format!("ambiguous target ({n} matches); refine name or role"),
+            Self::Ambiguous(n) => format!("ambiguous target ({n} matches); refine name, role or ordinal"),
             Self::Secure => "secure control refused".into(),
             Self::Disabled => "element is disabled".into(),
             Self::Stale(why) => format!("stale target: {why}; take a new snapshot"),
@@ -40,6 +45,7 @@ impl DesktopError {
             Self::UserTookControl => "user took control; action stopped and nothing is held".into(),
             Self::TooLong => "text too long".into(),
             Self::BadKey => "key not allowed".into(),
+            Self::RawCoordinates => "raw coordinates refused; describe the target by name".into(),
             Self::Backend(m) => m.clone(),
         }
     }
@@ -51,6 +57,13 @@ fn be(e: BackendError) -> DesktopError {
         BackendError::Failed(m) => DesktopError::Backend(m),
         BackendError::UserTookControl => DesktopError::UserTookControl,
     }
+}
+
+fn near(rect: &Rect, x: i64, y: i64) -> bool {
+    x >= i64::from(rect.left) - POINT_SLACK_PX
+        && x <= i64::from(rect.right) + POINT_SLACK_PX
+        && y >= i64::from(rect.top) - POINT_SLACK_PX
+        && y <= i64::from(rect.bottom) + POINT_SLACK_PX
 }
 
 /// User interrupt. Tripped by a hotkey/UI button; blocks all input until `reset`.
@@ -123,6 +136,32 @@ impl Controller {
         }
     }
 
+    /// Byte-exact name first; otherwise (or when an ordinal is given) the tier-1 resolver.
+    fn resolve_target(
+        &self,
+        name: &str,
+        role: Option<&str>,
+        ordinal: Option<usize>,
+    ) -> Result<(WindowId, Element), DesktopError> {
+        if ordinal.is_none() {
+            match self.resolve(name, role) {
+                Err(DesktopError::NotFound) => {}
+                other => return other,
+            }
+            // A role alone must not select a control.
+            if !name.chars().any(char::is_alphanumeric) {
+                return Err(DesktopError::NotFound);
+            }
+        }
+        let guard = self.last();
+        let snap = guard.as_ref().ok_or(DesktopError::NoSnapshot)?;
+        match resolve::resolve(&snap.elements, name, role, ordinal) {
+            Resolution::Found(e) => Ok((snap.window.clone(), e.clone())),
+            Resolution::Ambiguous(n) => Err(DesktopError::Ambiguous(n)),
+            Resolution::NotFound => Err(DesktopError::NotFound),
+        }
+    }
+
     /// Revalidate immediately before mutation: same foreground window, same live element.
     fn revalidate(&self, window: &WindowId, target: &Element) -> Result<Element, DesktopError> {
         if self.kill.tripped() {
@@ -172,8 +211,23 @@ impl Controller {
     }
 
     pub fn click(&self, name: &str, role: Option<&str>, cancel: &AtomicBool) -> Result<String, DesktopError> {
-        let (window, target) = self.resolve(name, role)?;
+        self.click_target(name, role, None, None, cancel)
+    }
+
+    /// `point` is only a cross-check against the resolved target; input always goes to its centre.
+    pub fn click_target(
+        &self,
+        name: &str,
+        role: Option<&str>,
+        ordinal: Option<usize>,
+        point: Option<(i64, i64)>,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
+        let (window, target) = self.resolve_target(name, role, ordinal)?;
         let fresh = self.revalidate(&window, &target)?;
+        if point.is_some_and(|(x, y)| !near(&fresh.rect, x, y)) {
+            return Err(DesktopError::RawCoordinates);
+        }
         let (x, y) = fresh.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
         Ok(format!("clicked {}", target.role))
@@ -186,10 +240,21 @@ impl Controller {
         text: &str,
         cancel: &AtomicBool,
     ) -> Result<String, DesktopError> {
+        self.type_target(name, role, None, text, cancel)
+    }
+
+    pub fn type_target(
+        &self,
+        name: &str,
+        role: Option<&str>,
+        ordinal: Option<usize>,
+        text: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if text.chars().count() > MAX_TYPE_CHARS {
             return Err(DesktopError::TooLong);
         }
-        let (window, target) = self.resolve(name, role)?;
+        let (window, target) = self.resolve_target(name, role, ordinal)?;
         let fresh = self.revalidate(&window, &target)?;
         let (x, y) = fresh.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
