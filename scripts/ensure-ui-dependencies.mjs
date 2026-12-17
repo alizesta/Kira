@@ -15,11 +15,17 @@ const requiredBins = windows
   : [".bin/vite", ".bin/tauri"];
 
 function runNpm(args, options = {}) {
-  return spawnSync("npm", args, {
+  // npm is a .cmd shim on Windows. Launch cmd.exe explicitly instead of asking
+  // Node to create a shell around an argument array (DEP0190 on modern Node).
+  // All arguments are fixed internal npm flags/commands, never user input.
+  const command = windows ? (process.env.ComSpec || "cmd.exe") : "npm";
+  const commandArgs = windows ? ["/d", "/s", "/c", `npm ${args.join(" ")}`] : args;
+
+  return spawnSync(command, commandArgs, {
     cwd: uiRoot,
     encoding: "utf8",
-    shell: windows,
-    ...options
+    ...options,
+    shell: false
   });
 }
 
