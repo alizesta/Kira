@@ -41,13 +41,21 @@ export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDo
   const load = useCallback(async () => {
     const snapshot = asRecord(await client.call("providers.get_routes"));
     const rows = Array.isArray(snapshot.providers) ? snapshot.providers as unknown[] : [];
-    setProviders(rows.flatMap(item => {
+    const routes = Array.isArray(snapshot.routes) ? snapshot.routes as unknown[] : [];
+    const hasGoogleRoute = routes.some(item => {
+      const route = asRecord(item);
+      return text(route.provider_id, text(route.provider)) === "google";
+    });
+    const customProviders = rows.flatMap(item => {
       const row = asRecord(item);
       const providerId = text(row.provider_id);
-      // Built-in local providers have no key to test; Google and custom providers do.
-      if (!providerId || (row.is_builtin === true && providerId !== "google")) return [];
+      if (!providerId || providerId === "google") return [];
       return [{ providerId, label: text(row.label, providerId) }];
-    }));
+    });
+    setProviders([
+      ...(hasGoogleRoute ? [{ providerId: "google", label: "Google / Gemini" }] : []),
+      ...customProviders
+    ]);
   }, [client]);
 
   useEffect(() => {
@@ -110,7 +118,9 @@ export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDo
         <p><strong>{fa ? "وضعیت مخزن امن:" : "Local credential store:"}</strong> {results[provider.providerId].credential}</p>
         <p><strong>{fa ? "اعتبارسنجی Provider:" : "Provider validation:"}</strong> {results[provider.providerId].validation}</p>
         {results[provider.providerId].needsReentry && <p className="kira-domain-status" role="alert">
-          {fa ? "نیاز به ورود دوباره کلید API؛ از فرم Provider استفاده کن." : "API key needs re-entry; use the Provider editor below."}
+          {provider.providerId === "google"
+            ? (fa ? "کلید را در فیلد Google / Gemini همین بخش دوباره وارد و ذخیره کن." : "Re-enter and securely save the key in the Google / Gemini field in this section.")
+            : (fa ? "نیاز به ورود دوباره کلید API؛ از فرم Provider استفاده کن." : "API key needs re-entry; use the Provider editor below.")}
         </p>}
         {results[provider.providerId].message && <p>{results[provider.providerId].message}</p>}
       </div>}
