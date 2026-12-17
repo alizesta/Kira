@@ -6,6 +6,7 @@ pub enum CredentialAvailability {
     NotConfigured,
     Available,
     UnreadableForThisUser,
+    NeedsReentry,
     VaultUnavailable,
 }
 
@@ -15,6 +16,7 @@ impl CredentialAvailability {
             Self::NotConfigured => "not_configured",
             Self::Available => "available",
             Self::UnreadableForThisUser => "unreadable_for_this_user",
+            Self::NeedsReentry => "needs_reentry",
             Self::VaultUnavailable => "vault_unavailable",
         }
     }
@@ -24,6 +26,7 @@ impl CredentialAvailability {
             Self::Available => None,
             Self::NotConfigured => Some(KIND_NOT_CONFIGURED),
             Self::UnreadableForThisUser => Some(KIND_UNREADABLE),
+            Self::NeedsReentry => Some(KIND_REENTRY_REQUIRED),
             Self::VaultUnavailable => Some(KIND_VAULT_UNAVAILABLE),
         }
     }
@@ -33,7 +36,10 @@ impl CredentialAvailability {
             Self::NotConfigured => format!("No API key is set for {provider}."),
             Self::Available => format!("The {provider} key is available locally."),
             Self::UnreadableForThisUser => format!(
-                "The saved {provider} key cannot be read by this Windows user; enter it again."
+                "The saved {provider} credential is unreadable by the current Windows user."
+            ),
+            Self::NeedsReentry => format!(
+                "The saved {provider} key is still in the retired DPAPI Settings format and was not migrated into Windows Credential Manager; enter it again."
             ),
             Self::VaultUnavailable => format!("The local credential vault for {provider} is unavailable."),
         }
@@ -44,7 +50,10 @@ impl CredentialAvailability {
             Self::NotConfigured => format!("برای {provider} هنوز کلید API وارد نشده است."),
             Self::Available => format!("کلید {provider} از مخزن محلی قابل خواندن است."),
             Self::UnreadableForThisUser => format!(
-                "کلید ذخیره‌شدهٔ {provider} با این کاربر ویندوز قابل خواندن نیست؛ دوباره وارد کنید."
+                "اعتبارنامهٔ {provider} در مخزن ویندوز با حساب فعلی قابل خواندن نیست."
+            ),
+            Self::NeedsReentry => format!(
+                "کلید قدیمی {provider} هنوز با قالب DPAPI در تنظیمات است و به Windows Credential Manager منتقل نشده؛ آن را دوباره وارد کنید."
             ),
             Self::VaultUnavailable => format!("مخزن محلی اعتبارنامهٔ {provider} در دسترس نیست."),
         }
@@ -86,6 +95,7 @@ pub use kira_core::credentials::SecretLease;
 
 pub const KIND_NOT_CONFIGURED: &str = "credential_not_configured";
 pub const KIND_UNREADABLE: &str = "credential_unreadable";
+pub const KIND_REENTRY_REQUIRED: &str = "credential_reentry_required";
 pub const KIND_VAULT_UNAVAILABLE: &str = "credential_vault_unavailable";
 pub const KIND_REJECTED: &str = "credential_rejected";
 pub const KIND_UNREACHABLE: &str = "provider_unreachable";
@@ -108,6 +118,7 @@ mod tests {
             CredentialAvailability::NotConfigured,
             CredentialAvailability::Available,
             CredentialAvailability::UnreadableForThisUser,
+            CredentialAvailability::NeedsReentry,
             CredentialAvailability::VaultUnavailable,
         ];
         let mut codes: Vec<_> = values.iter().map(|value| value.code()).collect();
@@ -131,6 +142,11 @@ mod tests {
             CredentialAvailability::UnreadableForThisUser.into_error("Acme").unwrap().kind,
             KIND_UNREADABLE
         );
+        assert_eq!(
+            CredentialAvailability::NeedsReentry.into_error("Acme").unwrap().kind,
+            KIND_REENTRY_REQUIRED
+        );
+        assert!(!CredentialAvailability::NeedsReentry.into_error("Acme").unwrap().retryable);
         assert!(CredentialAvailability::VaultUnavailable.into_error("Acme").unwrap().retryable);
     }
 

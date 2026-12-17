@@ -882,8 +882,12 @@ where
             match vault.read(&target) {
                 Ok(lease) => return Ok(Ok(lease)),
                 Err(kira_app::credentials::CredentialVaultError::NotFound) => {
-                    // Compatibility fallback is read-only. New writes always go to Credential Manager.
+                    // SEC-014 retired DPAPI decryption. Keep the ciphertext untouched, but do not
+                    // misreport it as a Credential Manager account/profile failure.
                     return match protected {
+                        Some(protected) if protected.starts_with("dpapi:") => {
+                            Ok(Err(SecretState::NeedsReentry))
+                        }
                         Some(protected) => self.read_protected_secret_lease(&protected),
                         None => Ok(Err(SecretState::NotConfigured)),
                     };
@@ -2845,6 +2849,37 @@ mod tests {
         );
         assert!(path.exists());
         fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn legacy_dpapi_without_vault_entry_requires_reentry_not_a_windows_user_change() {
+        use std::sync::Arc;
+
+        let directory = tempfile::tempdir().expect("settings directory");
+        let path = directory.path().join("settings.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                "tavily_api_key": "dpapi:legacy-ciphertext"
+            })).expect("serialize fixture"),
+        ).expect("write legacy settings");
+
+        let vault = Arc::new(crate::credential_vault::MemoryCredentialVault::default());
+        let service = SettingsRuntimeService::new(&path, AllowAll)
+            .with_credential_vault(vault);
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("runtime");
+        runtime.start().expect("settings recovery");
+
+        assert!(matches!(
+            handle.read_secret_lease_for_provider("tavily_api_key"),
+            Ok(Err(kira_app::settings::SecretState::NeedsReentry))
+        ));
+        runtime.shutdown();
     }
 
     #[test]

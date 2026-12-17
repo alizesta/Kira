@@ -1,13 +1,14 @@
 // Messages for the result of `providers.test_connection`. The Core returns only a state code and an
 // HTTP status; the UI never sees the key, the URL or any provider response body.
-const STATES = ["configured", "not_configured", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"];
-const AVAILABILITY = ["available", "not_configured", "unreadable_for_this_user", "vault_unavailable"];
+const STATES = ["configured", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"];
+const AVAILABILITY = ["available", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable"];
 const VALIDATION = ["unknown", "accepted", "rate_limited", "rejected_by_provider", "unreachable"];
 
 const EN = {
   configured: (name) => `${name} accepted the saved key.`,
   not_configured: (name) => `No API key is set for ${name}.`,
-  unreadable_for_this_user: (name) => `The saved ${name} key cannot be read by this Windows user; enter it again.`,
+  needs_reentry: (name) => `The saved ${name} key is still in the retired DPAPI Settings format and was not migrated into Windows Credential Manager; enter it again.`,
+  unreadable_for_this_user: (name) => `The saved ${name} credential is unreadable by the current Windows user.`,
   vault_unavailable: () => "The secure credential store is unavailable; try again.",
   rejected_by_provider: (name) => `${name} rejected the saved API key.`,
   provider_unreachable: (name) => `${name} could not be reached.`,
@@ -17,7 +18,8 @@ const EN = {
 const FA = {
   configured: (name) => `${name} کلید ذخیره‌شده را پذیرفت.`,
   not_configured: (name) => `برای ${name} هنوز کلید API وارد نشده است.`,
-  unreadable_for_this_user: (name) => `کلید ذخیره‌شدهٔ ${name} با این کاربر ویندوز قابل خواندن نیست؛ دوباره وارد کنید.`,
+  needs_reentry: (name) => `کلید قدیمی ${name} هنوز با قالب DPAPI در تنظیمات است و به Windows Credential Manager منتقل نشده؛ آن را دوباره وارد کنید.`,
+  unreadable_for_this_user: (name) => `اعتبارنامهٔ ${name} در مخزن ویندوز با حساب فعلی قابل خواندن نیست.`,
   vault_unavailable: () => "مخزن امن اعتبارنامه در دسترس نیست؛ دوباره تلاش کنید.",
   rejected_by_provider: (name) => `${name} کلید API ذخیره‌شده را نپذیرفت.`,
   provider_unreachable: (name) => `اتصال به ${name} برقرار نشد.`,
@@ -29,7 +31,7 @@ export function isKnownState(state) {
 }
 
 export function needsCredentialReentry(availability) {
-  return availability === "unreadable_for_this_user";
+  return availability === "needs_reentry" || availability === "unreadable_for_this_user";
 }
 
 export function credentialAvailabilityMessage(availability, label, fa) {
@@ -37,12 +39,14 @@ export function credentialAvailabilityMessage(availability, label, fa) {
   const messages = fa ? {
     available: `کلید ${name} از مخزن امن محلی قابل خواندن است.`,
     not_configured: `برای ${name} کلیدی در مخزن امن ثبت نشده است.`,
-    unreadable_for_this_user: `کلید ${name} با این کاربر ویندوز قابل خواندن نیست.`,
+    needs_reentry: `کلید قدیمی ${name} هنوز در قالب DPAPI تنظیمات است و در Windows Credential Manager ثبت نشده؛ دوباره واردش کنید.`,
+    unreadable_for_this_user: `اعتبارنامهٔ ${name} در مخزن ویندوز با حساب فعلی قابل خواندن نیست.`,
     vault_unavailable: `مخزن امن اعتبارنامه برای ${name} در دسترس نیست.`
   } : {
     available: `The ${name} key is readable from the local secure store.`,
     not_configured: `No credential is configured for ${name} in the local secure store.`,
-    unreadable_for_this_user: `The ${name} credential is unreadable for this Windows user.`,
+    needs_reentry: `The saved ${name} key is still in the retired DPAPI Settings format, not Windows Credential Manager; enter it again.`,
+    unreadable_for_this_user: `The ${name} credential is unreadable by the current Windows user.`,
     vault_unavailable: `The local secure credential store for ${name} is unavailable.`
   };
   return AVAILABILITY.includes(availability)

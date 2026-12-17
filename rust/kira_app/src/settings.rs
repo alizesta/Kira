@@ -462,6 +462,9 @@ pub trait SecretStore: Send + Sync {
 pub enum SecretState {
     NotConfigured,
     Readable,
+    /// A legacy DPAPI value remains in Settings but the vault has no migrated credential.
+    NeedsReentry,
+    /// The active OS-vault entry exists but cannot be decoded or validated.
     Unreadable,
 }
 

@@ -59,6 +59,7 @@ where
     match settings.read_secret_lease_for_provider(key_name) {
         Err(_) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
+        Ok(Err(SecretState::NeedsReentry)) => Err(CredentialAvailability::NeedsReentry),
         Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
         // `Readable` is never returned for a missing read; fail closed if the contract is violated.
         Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),

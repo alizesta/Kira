@@ -424,6 +424,7 @@ impl Host {
             match secret_settings.read_secret_lease_for_provider(&key) {
                 Err(_) => Err(CredentialAvailability::VaultUnavailable),
                 Ok(Err(SecretState::NotConfigured)) => Err(CredentialAvailability::NotConfigured),
+                Ok(Err(SecretState::NeedsReentry)) => Err(CredentialAvailability::NeedsReentry),
                 Ok(Err(SecretState::Unreadable)) => Err(CredentialAvailability::UnreadableForThisUser),
                 Ok(Ok(lease)) => Ok(lease),
                 Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),

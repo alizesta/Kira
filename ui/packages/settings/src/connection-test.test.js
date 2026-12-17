@@ -11,7 +11,7 @@ import {
 } from "./connection-test.js";
 
 test("every state the Core can return has an English and a Persian message naming the provider", () => {
-  for (const state of ["configured", "not_configured", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"]) {
+  for (const state of ["configured", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable", "rejected_by_provider", "provider_unreachable", "unknown"]) {
     const en = connectionTestMessage({ state }, "Acme", false);
     const fa = connectionTestMessage({ state }, "Acme", true);
     assert.ok(en.length > 0 && fa.length > 0, state);
@@ -30,13 +30,14 @@ test("provider validation is independent from local credential availability", ()
   assert.match(connectionTestMessage({ state: "ok" }, "Acme", false), /not confirmed/);
 });
 
-test("local credential availability has separate labels and re-entry is only requested for unreadable credentials", () => {
-  for (const availability of ["available", "not_configured", "unreadable_for_this_user", "vault_unavailable"]) {
+test("local credential availability distinguishes legacy re-entry from vault unreadability", () => {
+  for (const availability of ["available", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable"]) {
     const en = credentialAvailabilityMessage(availability, "Acme", false);
     const fa = credentialAvailabilityMessage(availability, "Acme", true);
     assert.ok(en.includes("Acme") && fa.includes("Acme"), availability);
     assert.notEqual(en, fa);
   }
+  assert.equal(needsCredentialReentry("needs_reentry"), true);
   assert.equal(needsCredentialReentry("unreadable_for_this_user"), true);
   assert.equal(needsCredentialReentry("not_configured"), false);
   assert.equal(needsCredentialReentry("vault_unavailable"), false);
@@ -60,7 +61,7 @@ test("messages stay in step with the Rust state codes", async () => {
   const credential = await readFile(new URL("../../../../rust/kira_providers/src/credential.rs", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../../rust/kira_host/src/provider_test.rs", import.meta.url), "utf8");
   // availability codes come from credential.rs; the reply's `state` field is mapped in provider_test.rs
-  for (const state of ["available", "not_configured", "unreadable_for_this_user", "vault_unavailable"]) {
+  for (const state of ["available", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable"]) {
     assert.ok(credential.includes(`"${state}"`), state);
     assert.equal(typeof credentialAvailabilityMessage(state, "Acme", false), "string");
   }
@@ -68,4 +69,5 @@ test("messages stay in step with the Rust state codes", async () => {
     assert.ok(host.includes(`"${state}"`), state);
     assert.equal(isKnownState(state), true);
   }
+  assert.ok(host.includes("CredentialAvailability::NeedsReentry"));
 });
