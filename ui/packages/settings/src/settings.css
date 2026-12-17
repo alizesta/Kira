@@ -1,42 +1,77 @@
 .kira-settings {
   display: flex;
   flex-direction: column;
-  gap: .75rem;
+  gap: .65rem;
   color: var(--kira-text, #f4f0ff);
   min-width: 0;
 }
 
-/* Compact control density scoped to Settings & Domain panels */
+/* Compact FreeLLMAPI-style control density scoped to Settings & Domain panels.
+   Paired with .kira-app so rules win regardless of @kira/glass import order. */
 .kira-settings .kira-glass-field,
+.kira-app .kira-settings .kira-glass-field,
 .kira-domain-panel .kira-glass-field,
+.kira-app .kira-domain-panel .kira-glass-field,
 .kira-settings .kira-glass-select select,
-.kira-domain-panel .kira-glass-select select {
-  min-height: 2.15rem;
-  padding: .38rem .68rem;
-  border-radius: .6rem;
-  font-size: .84rem;
-  line-height: 1.35;
+.kira-app .kira-settings .kira-glass-select select,
+.kira-domain-panel .kira-glass-select select,
+.kira-app .kira-domain-panel .kira-glass-select select {
+  min-height: 1.95rem;
+  height: 1.95rem;
+  padding: .24rem .56rem;
+  border-radius: .5rem;
+  font-size: .8rem;
+  line-height: 1.3;
+  box-sizing: border-box;
 }
 
 .kira-settings .kira-glass-button,
-.kira-domain-panel .kira-glass-button {
-  min-height: 2.05rem;
-  padding: .34rem .72rem;
-  border-radius: .6rem;
-  font-size: .8rem;
+.kira-app .kira-settings .kira-glass-button,
+.kira-domain-panel .kira-glass-button,
+.kira-app .kira-domain-panel .kira-glass-button {
+  width: auto !important;
+  min-width: 0;
+  min-height: 1.9rem;
+  padding: .24rem .68rem;
+  border-radius: .5rem;
+  font-size: .78rem;
   line-height: 1.25;
   white-space: nowrap;
+  justify-self: start;
+  align-self: center;
+  flex: 0 0 auto;
+}
+
+.kira-domain-panel .kira-glass-switch,
+.kira-app .kira-domain-panel .kira-glass-switch {
+  font-size: .78rem;
+  gap: .45rem;
+}
+
+.kira-domain-panel .kira-glass-switch__track,
+.kira-app .kira-domain-panel .kira-glass-switch__track {
+  width: 2.3rem;
+  height: 1.28rem;
+}
+
+.kira-domain-panel .kira-glass-switch__track::after,
+.kira-app .kira-domain-panel .kira-glass-switch__track::after {
+  width: .88rem;
+  height: .88rem;
+  inset-block-start: .14rem;
+  inset-inline-start: .15rem;
 }
 
 /* Keep technical values (API keys, URLs, IDs) LTR inside RTL Persian UI */
 .kira-settings input[type="password"],
 .kira-domain-panel input[type="password"],
 .kira-domain-panel input[type="url"],
-.kira-domain-panel input[aria-label="Base URL"] {
+.kira-domain-panel input[aria-label="Base URL"],
+.kira-domain-panel input[placeholder*="http"] {
   direction: ltr;
   text-align: left;
   font-family: var(--kira-font-mono, "Cascadia Code", Consolas, monospace);
-  font-size: .8rem;
+  font-size: .77rem;
 }
 
 .kira-settings__header,
@@ -47,12 +82,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .6rem;
+  gap: .55rem;
 }
 
 .kira-settings__header h1,
 .kira-settings__section-heading h2 {
-  margin: .15rem 0;
+  margin: .1rem 0;
 }
 
 .kira-settings__eyebrow {
@@ -62,7 +97,7 @@
 }
 
 .kira-settings__toolbar {
-  min-width: min(24rem, 48%);
+  min-width: min(22rem, 48%);
 }
 
 .kira-settings__toolbar .kira-glass-field {
@@ -71,22 +106,22 @@
 }
 
 .kira-settings__panel {
-  padding: clamp(.75rem, 1.5vw, 1.1rem);
+  padding: clamp(.65rem, 1.3vw, .95rem);
 }
 
 .kira-settings__list {
   display: grid;
-  gap: .5rem;
+  gap: .45rem;
 }
 
 .kira-setting-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: .4rem .8rem;
-  padding: .62rem .78rem;
+  gap: .35rem .7rem;
+  padding: .52rem .7rem;
   border: 1px solid var(--kira-border, rgba(220, 210, 255, .18));
-  border-radius: .75rem;
+  border-radius: .65rem;
   background: color-mix(in srgb, var(--kira-surface, #211d31) 72%, transparent);
   min-width: 0;
 }
@@ -94,33 +129,33 @@
 .kira-setting-row > small,
 .kira-setting-row__heading > span {
   color: var(--kira-text-muted, #b9b0cd);
-  font-size: .75rem;
-  line-height: 1.4;
+  font-size: .74rem;
+  line-height: 1.35;
 }
 
 .kira-setting-row__heading,
 .kira-setting-row__label {
   display: grid;
-  gap: .3rem;
+  gap: .25rem;
   min-width: 0;
 }
 
 .kira-setting-row__label > strong,
 .kira-setting-row__label > span {
-  font-size: .82rem;
+  font-size: .8rem;
 }
 
 .kira-setting-row__secret {
   grid-column: 1 / -1;
   justify-content: flex-start;
   flex-wrap: wrap;
-  gap: .45rem;
+  gap: .4rem;
 }
 
 .kira-setting-row__secret .kira-glass-field {
-  flex: 1 1 14rem;
+  flex: 1 1 13rem;
   min-width: 0;
-  max-width: 28rem;
+  max-width: 24rem;
 }
 
 .kira-setting-row__readonly {
@@ -128,8 +163,8 @@
   max-height: 12rem;
   overflow: auto;
   margin: 0;
-  padding: .55rem .65rem;
-  border-radius: .55rem;
+  padding: .5rem .6rem;
+  border-radius: .5rem;
   background: rgba(0, 0, 0, .24);
   direction: ltr;
   text-align: left;
@@ -137,7 +172,7 @@
 
 .kira-settings__status {
   color: var(--kira-accent-soft, #d9c8ff);
-  font-size: .82rem;
+  font-size: .8rem;
 }
 
 .kira-settings__error {
@@ -168,12 +203,12 @@
 
 .kira-domain-panel {
   display: grid;
-  gap: .7rem;
+  gap: .55rem;
   min-width: 0;
-  margin-block: .6rem;
-  padding: clamp(.7rem, 1.4vw, 1rem);
-  border: 1px solid var(--kira-border, rgba(220, 210, 255, .18));
-  border-radius: .85rem;
+  margin-block: .5rem;
+  padding: clamp(.6rem, 1.2vw, .85rem);
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  border-radius: .75rem;
   background: color-mix(in srgb, var(--kira-surface, #211d31) 84%, transparent);
 }
 .kira-domain-heading,
@@ -184,63 +219,73 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: .5rem;
+  gap: .45rem;
 }
 .kira-domain-actions {
   justify-content: flex-start;
 }
 .kira-domain-heading h3,
-.kira-domain-create h4 { margin: 0 0 .2rem; font-size: .95rem; }
-.kira-domain-create h5 { margin: 0; font-size: .86rem; }
+.kira-domain-create h4 { margin: 0 0 .15rem; font-size: .92rem; }
+.kira-domain-create h5 { margin: 0; font-size: .82rem; font-weight: 600; }
 .kira-domain-heading p,
 .kira-domain-route small,
 .kira-domain-skill small,
 .kira-domain-news small,
 .kira-domain-hint {
   color: var(--kira-text-muted, #b9b0cd);
-  font-size: .78rem;
-  line-height: 1.45;
+  font-size: .74rem;
+  line-height: 1.4;
   margin: 0;
 }
 .kira-domain-form,
 .kira-domain-create {
   display: grid;
-  gap: .5rem;
+  gap: .42rem;
   min-width: 0;
 }
+/* Compact inline-wrapping form card for Add Provider / Add Route */
 .kira-domain-create {
-  padding-block-start: .65rem;
-  border-block-start: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .5rem;
+  padding: .55rem .68rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .14));
+  border-radius: .65rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 55%, transparent);
 }
-.kira-domain-create > .kira-glass-button,
-.kira-domain-provider > .kira-glass-button,
-.kira-domain-route > .kira-glass-button {
-  justify-self: start;
-  width: auto;
+.kira-domain-create > h4,
+.kira-domain-create > h5 {
+  flex: 1 1 100%;
+  margin: 0 0 .1rem;
+}
+.kira-domain-create > .kira-domain-two-col {
+  flex: 1 1 100%;
 }
 .kira-domain-create > .kira-glass-field,
-.kira-domain-provider > .kira-glass-field,
-.kira-domain-route > .kira-glass-field {
-  max-width: 34rem;
+.kira-domain-create > .kira-glass-select {
+  flex: 1 1 12rem;
+  max-width: 22rem;
+  min-width: 9rem;
 }
 .kira-domain-field {
   display: grid;
-  gap: .28rem;
+  gap: .22rem;
   color: var(--kira-text, #f4f0ff);
-  font-size: .84rem;
+  font-size: .8rem;
 }
 .kira-domain-field textarea {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  min-height: 4.5rem;
+  min-height: 4.2rem;
   border: 1px solid var(--kira-border, rgba(220, 210, 255, .2));
-  border-radius: .6rem;
-  padding: .55rem .7rem;
+  border-radius: .55rem;
+  padding: .45rem .6rem;
   color: var(--kira-text, #f4f0ff);
   background: var(--kira-surface-raised, rgba(12, 10, 25, .7));
   font: inherit;
-  font-size: .84rem;
+  font-size: .8rem;
 }
 .kira-domain-field textarea:focus-visible {
   outline: 3px solid var(--kira-focus, #c8aaff);
@@ -249,50 +294,55 @@
 .kira-domain-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .55rem;
+  gap: .45rem;
   align-items: end;
 }
 .kira-domain-route-list,
 .kira-domain-news-list {
   display: grid;
-  gap: .55rem;
+  gap: .4rem;
 }
 .kira-domain-route,
 .kira-domain-skill,
 .kira-domain-news {
   display: grid;
-  gap: .5rem;
+  gap: .4rem;
   min-width: 0;
-  padding: .68rem .78rem;
-  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
-  border-radius: .7rem;
-  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 78%, transparent);
+  padding: .52rem .68rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .15));
+  border-radius: .6rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 74%, transparent);
 }
 .kira-domain-route__top > div,
 .kira-domain-skill > div:first-child {
-  display: grid;
-  gap: .15rem;
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .35rem .55rem;
   min-width: 0;
+}
+.kira-domain-route__top strong {
+  font-size: .84rem;
 }
 .kira-domain-skill p,
 .kira-domain-news p {
   color: var(--kira-text-muted, #b9b0cd);
-  margin: .2rem 0 0;
+  margin: .15rem 0 0;
   overflow-wrap: anywhere;
-  font-size: .84rem;
+  font-size: .8rem;
 }
 .kira-domain-status {
   color: var(--kira-accent-soft, #d9c8ff);
   margin: 0;
-  font-size: .8rem;
+  font-size: .78rem;
   overflow-wrap: anywhere;
 }
 .kira-domain-json {
   max-height: 24rem;
   overflow: auto;
   margin: 0;
-  padding: .7rem;
-  border-radius: .6rem;
+  padding: .65rem;
+  border-radius: .55rem;
   background: rgba(0, 0, 0, .25);
   direction: ltr;
   text-align: left;
@@ -303,8 +353,9 @@
   .kira-domain-two-col { grid-template-columns: minmax(0, 1fr); }
   .kira-domain-heading { align-items: stretch; flex-direction: column; }
   .kira-domain-create > .kira-glass-field,
+  .kira-domain-create > .kira-glass-select,
   .kira-domain-provider > .kira-glass-field,
-  .kira-domain-route > .kira-glass-field { max-width: none; }
+  .kira-domain-provider__secret { max-width: none; }
 }
 
 
@@ -314,7 +365,7 @@
 .kira-setting-array,
 .kira-setting-structure {
   display: grid;
-  gap: .5rem;
+  gap: .45rem;
   min-width: 0;
 }
 .kira-setting-array__add,
@@ -322,13 +373,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .45rem;
+  gap: .4rem;
   min-width: 0;
 }
-.kira-setting-array__add .kira-glass-field { flex: 1; min-width: 0; }
+.kira-setting-array__add .kira-glass-field { flex: 1; min-width: 0; max-width: 24rem; }
 .kira-setting-array__item {
-  padding: .45rem .6rem;
-  border-radius: .55rem;
+  padding: .38rem .55rem;
+  border-radius: .5rem;
   background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 78%, transparent);
   overflow-wrap: anywhere;
 }
@@ -340,14 +391,14 @@
 .kira-setting-structure textarea {
   box-sizing: border-box;
   width: 100%;
-  min-height: 7rem;
+  min-height: 6.5rem;
   resize: vertical;
-  padding: .55rem .7rem;
+  padding: .5rem .65rem;
   color: var(--kira-text, #f4f0ff);
   background: var(--kira-surface-raised, rgba(12, 10, 25, .7));
   border: 1px solid var(--kira-border, rgba(220, 210, 255, .2));
-  border-radius: .6rem;
-  font: .82rem/1.45 "Cascadia Code", Consolas, monospace;
+  border-radius: .55rem;
+  font: .8rem/1.4 "Cascadia Code", Consolas, monospace;
   direction: ltr;
   text-align: left;
 }
@@ -364,40 +415,53 @@
 }
 
 
+/* Compact FreeLLMAPI-style provider rows */
 .kira-domain-provider-list {
   display: grid;
-  gap: .55rem;
+  gap: .4rem;
   min-width: 0;
 }
-.kira-domain-provider-list > h4 { margin: .1rem 0; font-size: .9rem; }
+.kira-domain-provider-list > h4 { margin: .1rem 0; font-size: .86rem; }
 .kira-domain-provider {
-  display: grid;
-  gap: .5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .5rem;
   min-width: 0;
-  padding: .68rem .78rem;
-  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
-  border-radius: .7rem;
-  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 78%, transparent);
+  padding: .5rem .68rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .15));
+  border-radius: .6rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 74%, transparent);
+}
+.kira-domain-provider > .kira-domain-route__top {
+  flex: 1 1 100%;
+  min-height: 1.75rem;
+}
+.kira-domain-provider > .kira-glass-field {
+  flex: 1 1 11rem;
+  max-width: 18rem;
+  min-width: 8.5rem;
 }
 .kira-domain-provider__secret {
-  min-width: 0;
-  max-width: 34rem;
+  flex: 1 1 12rem;
+  max-width: 20rem;
+  min-width: 9rem;
 }
 .kira-domain-provider__secret .kira-glass-field { width: 100%; }
 
 /* Provider connection test panel */
 .kira-connection-test-list {
   display: grid;
-  gap: .45rem;
+  gap: .35rem;
   min-width: 0;
 }
 .kira-connection-test-row {
   display: grid;
-  gap: .4rem;
+  gap: .35rem;
   min-width: 0;
-  padding: .55rem .72rem;
-  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
-  border-radius: .65rem;
+  padding: .42rem .68rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .15));
+  border-radius: .6rem;
   background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 72%, transparent);
 }
 .kira-connection-test-row__head {
@@ -405,34 +469,35 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: .5rem;
+  gap: .45rem;
+  min-height: 1.85rem;
   min-width: 0;
 }
 .kira-connection-test-row__meta {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .45rem;
+  gap: .4rem;
   min-width: 0;
 }
 .kira-connection-test-row__meta strong {
-  font-size: .86rem;
+  font-size: .84rem;
 }
 .kira-connection-test-row__id {
   color: var(--kira-text-muted, #b9b0cd);
   font-family: var(--kira-font-mono, "Cascadia Code", Consolas, monospace);
-  font-size: .72rem;
-  opacity: .85;
+  font-size: .7rem;
+  opacity: .8;
 }
 .kira-connection-test-row__status {
   display: grid;
-  gap: .2rem;
-  padding: .42rem .6rem;
-  border-radius: .5rem;
-  border: 1px solid var(--kira-border, rgba(220, 210, 255, .16));
+  gap: .18rem;
+  padding: .38rem .55rem;
+  border-radius: .45rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .15));
   background: rgba(0, 0, 0, .2);
-  font-size: .78rem;
-  line-height: 1.45;
+  font-size: .76rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .kira-connection-test-row__status p {
