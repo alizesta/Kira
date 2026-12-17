@@ -2854,7 +2854,7 @@ mod tests {
         fs::remove_dir_all(directory).expect("cleanup");
     }
 
-    #[test]    #[test]
+    #[test]
     fn legacy_google_provider_alias_requires_reentry_through_the_builtin_google_setting() {
         let directory = tempfile::tempdir().expect("settings directory");
         let path = directory.path().join("settings.json");
@@ -2893,6 +2893,7 @@ mod tests {
         runtime.shutdown();
     }
 
+    #[test]
     fn legacy_dpapi_without_vault_entry_requires_reentry_not_a_windows_user_change() {
         use std::sync::Arc;
 
