@@ -153,7 +153,7 @@ fn sources(document: &Value) -> Vec<Source> {
         for id in providers.keys() {
             // Google is a built-in credential with its own canonical Settings field.
             // Never let the custom-provider migration duplicate or retire that target.
-            if id == "google" {
+            if id.as_str() == "google" {
                 continue;
             }
             // Invalid provider ids have no canonical target: they are left untouched.
