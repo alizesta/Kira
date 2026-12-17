@@ -1,4 +1,4 @@
-//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
+﻿//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
 use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
@@ -1428,20 +1428,65 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
-                let (outcome, exchanges) = run_tool_loop(
-                    &self.gateway,
-                    &plan,
-                    &model,
-                    port.as_ref(),
-                    &LoopConfig::default(),
-                    &flag,
-                    &mut progress,
-                    &mut emit_chunk,
-                );
-                let count = exchanges.len();
-                self.record_tool_evidence(&job.scope.character, &rid, &exchanges);
-                (outcome, count, String::new())
+                if let Some(call) = kira_chat::fastpath::parse_fast_command(&user_text) {
+                    clocks.borrow_mut().action_started(std::time::Instant::now());
+                    self.emit(
+                        "chat.code_output",
+                        job,
+                        json!({"run_id": rid, "kind": "tool_call", "text": call.name}),
+                    );
+                    let action = kira_chat::fastpath::Action {
+                        call: call.clone(),
+                        post: None,
+                    };
+                    let dispatch = kira_chat::fastpath::dispatch_actions(
+                        port.as_ref(),
+                        &[action],
+                        &flag,
+                    );
+                    let (is_error, output_text) = match dispatch {
+                        kira_chat::fastpath::Dispatch::Ran(mut steps) => match steps.pop() {
+                            Some(kira_chat::fastpath::Step::Done(out)) => (false, out),
+                            Some(kira_chat::fastpath::Step::Failed(err)) => (true, err),
+                            Some(kira_chat::fastpath::Step::PostConditionFailed(err)) => (true, err),
+                            Some(kira_chat::fastpath::Step::Skipped) | None => {
+                                (true, "Fast-path command was skipped.".to_owned())
+                            }
+                        },
+                        kira_chat::fastpath::Dispatch::Rejected(err) => (true, err),
+                    };
+                    clocks.borrow_mut().action_finished(std::time::Instant::now());
+                    let kind = if is_error { "tool_error" } else { "tool_result" };
+                    self.emit(
+                        "chat.code_output",
+                        job,
+                        json!({"run_id": rid, "kind": kind, "text": call.name}),
+                    );
+                    emit_chunk(&output_text);
+                    (
+                        kira_chat::gateway::Outcome::Completed {
+                            route_id: "fastpath".to_owned(),
+                            text: output_text,
+                        },
+                        1,
+                        "fastpath".to_owned(),
+                    )
+                } else {
+                    let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
+                    let (outcome, exchanges) = run_tool_loop(
+                        &self.gateway,
+                        &plan,
+                        &model,
+                        port.as_ref(),
+                        &LoopConfig::default(),
+                        &flag,
+                        &mut progress,
+                        &mut emit_chunk,
+                    );
+                    let count = exchanges.len();
+                    self.record_tool_evidence(&job.scope.character, &rid, &exchanges);
+                    (outcome, count, String::new())
+                }
             }
             None => {
                 let (outcome, attempts) = self.gateway.run(&plan, &model, &flag, &mut emit_chunk);
