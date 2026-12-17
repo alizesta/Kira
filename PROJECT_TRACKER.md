@@ -2,7 +2,7 @@
 
 # Kira Optimization Tracker
 
-> Compacted 2026-12-16 on the owner's instruction. Full task descriptions, evidence and scorecard from the earlier version: [previous tracker](https://github.com/alizesta/Kira/blob/7337a7e1b4069cfb2d77b7d40f699ee40ca6503d/PROJECT_TRACKER.md) and [docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md](docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md) and [2026-12-17 completion archive](docs/PROJECT_TRACKER_COMPLETED_2026-12-17.md). Next phase: debugging.
+> Compacted 2026-12-16 on the owner's instruction. Full task descriptions, evidence and scorecard from the earlier version: [previous tracker](https://github.com/alizesta/Kira/blob/7337a7e1b4069cfb2d77b7d40f699ee40ca6503d/PROJECT_TRACKER.md) and [completed implementation archive](docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md). Next phase: debugging.
 
 ## Status key
 `[ ]` open · `[~]` claimed · `[a]` owner-waived but **not verified** · `[x]` completed with relevant tests run.

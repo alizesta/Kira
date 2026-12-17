@@ -38,7 +38,7 @@
 ## Current project context
 
 - Phase: debugging.
-- Completed tracker work is archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md` and `docs/PROJECT_TRACKER_COMPLETED_2026-12-17.md`; completed Bugsbunny findings are in `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`. Do not re-claim archived work.
+- Completed tracker work is archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md`; completed Bugsbunny findings are in `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`. Do not re-claim archived work.
 - Active claims — do not take:
   - `[~]` Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
   - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
