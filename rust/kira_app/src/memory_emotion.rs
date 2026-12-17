@@ -385,6 +385,68 @@ impl EmotionHandle {
         Ok(applied)
     }
 
+    /// Record tool-outcome evidence in the character's Self-Model through the same staged,
+    /// checkpointed generation path as every other emotion transition (SELF-01/08/13).
+    /// `tools_json` is a JSON array of `{status, tool, capability, ...}` observations.
+    pub fn observe_tool_evidence(
+        &self,
+        character_id: &CharacterId,
+        tools_json: &str,
+        hint_json: Option<&str>,
+    ) -> Result<String, MemoryEmotionError> {
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.as_ref().clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let outcome = candidate
+            .observe_tool_evidence_json(character_id, tools_json, hint_json, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = Arc::new(candidate);
+        Ok(outcome)
+    }
+
+    /// Record a capability the user explicitly confirmed or corrected (SELF-14). Only an
+    /// explicit user action may call this; model output never reaches it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_user_confirmed_capability(
+        &self,
+        character_id: &CharacterId,
+        capability: &str,
+        evidence_id: &str,
+        confidence: f64,
+        limit: Option<&str>,
+        correction: bool,
+    ) -> Result<String, MemoryEmotionError> {
+        if evidence_id.trim().is_empty() || !confidence.is_finite() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.as_ref().clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        let outcome = candidate
+            .record_user_confirmed_capability(
+                character_id,
+                capability,
+                evidence_id,
+                now,
+                confidence,
+                limit,
+                correction,
+            )
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = Arc::new(candidate);
+        Ok(outcome)
+    }
+
     pub fn advance(&self, character_id: &CharacterId) -> Result<(), MemoryEmotionError> {
         let lease = self.runtime_for(character_id)?;
         let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
@@ -2485,6 +2547,40 @@ mod tests {
 
         fs::remove_file(&root).unwrap();
         fs::rename(&held, &root).unwrap();
+        service.stop();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tool_evidence_and_user_confirmation_reach_the_checkpointed_self_model() {
+        let root = test_root("self-model-evidence");
+        let mut service = EmotionService::new(
+            root.clone(),
+            profiles(),
+            HashMap::new(),
+            Arc::new(ManualClock::new(1_800_000_000)),
+        );
+        service.recover().unwrap();
+        service.start().unwrap();
+        let handle = service.handle();
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+
+        let tools = r#"[{"status":"ok","tool":"desktop_snapshot","capability":"desktop_snapshot","confidence":0.9}]"#;
+        let result = handle.observe_tool_evidence(&kira, tools, None).unwrap();
+        assert!(result.contains("evidence"));
+        // Invalid evidence is rejected whole and leaves the runtime usable.
+        assert!(handle.observe_tool_evidence(&kira, "not json", None).is_err());
+        assert!(handle.view(&kira).is_ok());
+
+        let confirmed = handle
+            .record_user_confirmed_capability(&ren, "desktop_snapshot", "user:1", 0.9, None, false)
+            .unwrap();
+        assert!(confirmed.contains("\"verified\":true"));
+        assert!(handle
+            .record_user_confirmed_capability(&ren, "desktop_snapshot", " ", 0.9, None, false)
+            .is_err());
+
         service.stop();
         fs::remove_dir_all(root).unwrap();
     }
