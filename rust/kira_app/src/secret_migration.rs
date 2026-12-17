@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(run_migration(&mut d, &v), Err(MigrationError::CorruptJournal));
         let mut empty = Doc { faults: faults.clone(), value: json!({"tavily_api_key": ""}), commits: 0 };
         let report = run_migration(&mut empty, &v).unwrap();
-        assert_eq!(report.not_configured, 1);
+        assert_eq!(report.not_configured, 2);
         assert_eq!(empty.commits, 0);
     }
 
