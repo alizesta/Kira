@@ -4,7 +4,7 @@
 //! Provider drivers are adapters behind `ModelProvider`; they own no route manager.
 use crate::context::Message;
 use crate::retry::{decide_with_policy, ProviderError, ReplayPolicy};
-use crate::route::Route;
+use crate::route::{Route, is_bounded_question, minimal_thinking_for_role};
 use crate::state::{ProviderRuntimeState, QuotaBlock};
 use kira_core::kernel::MonotonicClock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -199,6 +199,8 @@ impl ModelGateway {
         if let Some(timeout) = self.limits_for(&route.id).timeout {
             routed.timeout = timeout;
         }
+        // Apply minimal_thinking from route and bounded question detection
+        routed.minimal_thinking = request.minimal_thinking || route.minimal_thinking;
         routed
     }
 
