@@ -2890,6 +2890,10 @@ mod tests {
         let google_target = kira_app::credentials::CredentialTarget::for_settings_field("google_api_key")
             .expect("built-in Google target");
         assert_eq!(google_target.as_str(), "kira:provider:google");
+        assert!(
+            !handle.registered_provider_ids().expect("custom provider ids").iter().any(|id| id == "google"),
+            "the legacy Google settings alias must not become a custom RouteRegistry provider"
+        );
         runtime.shutdown();
     }
 
