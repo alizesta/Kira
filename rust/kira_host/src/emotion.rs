@@ -3,6 +3,8 @@
 use kira_app::memory_emotion::EmotionHandle;
 use kira_core::boundary::IntoEnvelope;
 use kira_core::CharacterId;
+use kira_emotional_engine::events::FeedbackCategory;
+use kira_emotional_engine::{UserSignal, UserTurn};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
 use serde_json::{json, Value};
@@ -160,11 +162,171 @@ pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
             Ok(json!({"signals": signals(&s)}))
         }),
     )?;
+    let handle = h.clone();
     d.register(
         "emotion.activate_character",
         Box::new(move |r| {
-            h.advance(&who(r)?).map_err(fail)?;
+            handle.advance(&who(r)?).map_err(fail)?;
             Ok(json!({"active": true}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "emotion.reply",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let emotions: Vec<String> = r
+                .payload
+                .get("emotions")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let intensity: f64 = r
+                .payload
+                .get("intensity")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            if !intensity.is_finite() {
+                return Err(IpcError::new("invalid_payload", "intensity must be finite", false));
+            }
+            hh.observe_reply(&id, &emotions, intensity, text(r, "text"), text(r, "event_id"))
+                .map_err(fail)?;
+            Ok(json!({"applied": true}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "emotion.feedback",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let category = FeedbackCategory::parse(text(r, "category")).ok_or_else(|| {
+                IpcError::new("invalid_payload", "unknown feedback category", false)
+            })?;
+            let confidence: f64 = r
+                .payload
+                .get("evidence_confidence")
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0);
+            if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+                return Err(IpcError::new("invalid_payload", "evidence_confidence must be 0..=1", false));
+            }
+            hh.observe_feedback(&id, category, confidence, text(r, "event_id"))
+                .map_err(fail)?;
+            Ok(json!({"applied": true}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "emotion.user_turn",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let signals: Vec<String> = r
+                .payload
+                .get("signals")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let model_signals: Vec<String> = r
+                .payload
+                .get("model_signals")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let model_weight: f64 = r
+                .payload
+                .get("model_weight")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let turn = UserTurn {
+                signals: signals.iter().filter_map(|s| UserSignal::parse(s)).collect(),
+                model_signals: model_signals.iter().filter_map(|s| UserSignal::parse(s)).collect(),
+                model_weight,
+            };
+            hh.observe_user_turn(&id, &turn, text(r, "event_id")).map_err(fail)?;
+            Ok(json!({"applied": true}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "emotion.memory_event",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let kind = text(r, "kind");
+            let text_val = text(r, "text");
+            let impact: f64 = r.payload.get("impact").and_then(Value::as_f64).unwrap_or(0.0);
+            let signal = text(r, "signal");
+            let signal = if signal.trim().is_empty() {
+                None
+            } else {
+                Some(signal)
+            };
+            hh.observe_memory_event(&id, kind, text_val, impact, signal.as_deref(), text(r, "event_id"))
+                .map_err(fail)?;
+            Ok(json!({"applied": true}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "introspection.user_confirmed_capability",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let capability = text(r, "capability");
+            let evidence_id = text(r, "evidence_id");
+            if capability.trim().is_empty() || evidence_id.trim().is_empty() {
+                return Err(IpcError::new("invalid_payload", "capability and evidence_id are required", false));
+            }
+            let confidence: f64 = r
+                .payload
+                .get("confidence")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+                return Err(IpcError::new("invalid_payload", "confidence must be 0..=1", false));
+            }
+            let limit = text(r, "limit");
+            let limit = if limit.trim().is_empty() { None } else { Some(limit) };
+            let correction: bool = r.payload.get("correction").and_then(Value::as_bool).unwrap_or(false);
+            let result = hh
+                .record_user_confirmed_capability(
+                    &id, capability, evidence_id, confidence, limit.as_deref(), correction,
+                )
+                .map_err(fail)?;
+            let outcome: Value = serde_json::from_str(&result).unwrap_or(Value::Null);
+            Ok(json!({"capability": outcome}))
+        }),
+    )?;
+    let hh = h.clone();
+    d.register(
+        "introspection.self_model",
+        Box::new(move |r| {
+            let id = who(r)?;
+            let view = hh.view(&id).map_err(fail)?;
+            let state: Value = serde_json::from_str(&view.emotional_state_json).unwrap_or(Value::Null);
+            Ok(json!({
+                "character_id": view.character_id.as_str(),
+                "display_name": view.display_name,
+                "identity_version": view.identity_version,
+                "state": state,
+                "verified_capabilities": view.verified_capabilities,
+                "inferred_capabilities": view.inferred_capabilities,
+                "unknown_capabilities": view.unknown_capabilities,
+                "limits": view.limits,
+                "active_reflection": view.active_reflection,
+                "memory_count": view.memory_count,
+                "read_only": true,
+            }))
         }),
     )
 }

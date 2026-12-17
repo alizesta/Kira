@@ -710,6 +710,208 @@
       ],
       "additionalProperties": false
     },
+    "emotion.reply": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "emotions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 64
+        },
+        "intensity": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id",
+        "text",
+        "event_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.feedback": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "disliked_teasing",
+            "liked_teasing",
+            "liked_support",
+            "disliked_formality",
+            "liked_curiosity",
+            "accuracy_correction"
+          ]
+        },
+        "evidence_confidence": {
+          "type": "number"
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id",
+        "category",
+        "event_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.user_turn": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 64
+        },
+        "model_signals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 64
+        },
+        "model_weight": {
+          "type": "number"
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id",
+        "event_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.memory_event": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "impact": {
+          "type": "number"
+        },
+        "signal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id",
+        "kind",
+        "text",
+        "event_id"
+      ],
+      "additionalProperties": false
+    },
+    "introspection.user_confirmed_capability": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "correction": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "character_id",
+        "capability",
+        "evidence_id"
+      ],
+      "additionalProperties": false
+    },
+    "introspection.self_model": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
     "memory.list": {
       "type": "object",
       "properties": {
@@ -2321,6 +2523,70 @@
           "type": "object"
         }
       }
+    },
+    "emotion.reply": {
+      "description": "Acknowledges a recorded assistant reply used to update the character's Self-Model.",
+      "type": "object",
+      "required": ["applied"],
+      "properties": {
+        "applied": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "emotion.feedback": {
+      "description": "Acknowledges a recorded classifier feedback event for the character's Self-Model.",
+      "type": "object",
+      "required": ["applied"],
+      "properties": {
+        "applied": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "emotion.user_turn": {
+      "description": "Acknowledges a recorded user turn (classified + model signals) for the character's Self-Model.",
+      "type": "object",
+      "required": ["applied"],
+      "properties": {
+        "applied": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "emotion.memory_event": {
+      "description": "Acknowledges a recorded emotional memory event for the character's Self-Model.",
+      "type": "object",
+      "required": ["applied"],
+      "properties": {
+        "applied": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "introspection.user_confirmed_capability": {
+      "description": "Returns the recorded user-confirmed capability outcome.",
+      "type": "object",
+      "required": ["capability"],
+      "properties": {
+        "capability": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "introspection.self_model": {
+      "description": "Read-only projection of the character's Self-Model: verified/inferred/unknown capabilities, limits and active reflection.",
+      "type": "object",
+      "required": ["character_id", "read_only"],
+      "properties": {
+        "character_id": { "type": "string" },
+        "display_name": { "type": "string" },
+        "identity_version": { "type": "integer" },
+        "state": {},
+        "verified_capabilities": { "type": "array", "items": { "type": "string" } },
+        "inferred_capabilities": { "type": "array", "items": { "type": "string" } },
+        "unknown_capabilities": { "type": "array", "items": { "type": "string" } },
+        "limits": { "type": "array", "items": { "type": "string" } },
+        "active_reflection": {},
+        "memory_count": { "type": "integer" },
+        "read_only": { "type": "boolean" }
+      },
+      "additionalProperties": false
     }
   }
 }
