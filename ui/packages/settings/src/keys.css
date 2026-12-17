@@ -1,0 +1,31 @@
+/* Flat provider list for the Keys tab. */
+.kkeys { display: grid; gap: 1rem; min-width: 0; max-width: 60rem; }
+.kkeys h2, .kkeys h3, .kkeys p { margin: 0; }
+.kkeys-head, .kkeys-actions, .kkeys-bar, .kkeys-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.kkeys-head { justify-content: space-between; padding-bottom: 1rem; border-bottom: 1px solid var(--kira-border, #2a2a2a); }
+.kkeys-head p, .kkeys-meta, .kkeys-section { color: var(--kira-text-muted, #999); font-size: .8rem; }
+.kkeys button, .kkeys input {
+  font: inherit; font-size: .8rem; color: inherit; background: transparent;
+  border: 1px solid var(--kira-border, #2a2a2a); border-radius: .55rem; padding: .4rem .75rem;
+}
+.kkeys button { cursor: pointer; }
+.kkeys button:disabled { opacity: .5; cursor: default; }
+.kkeys button.is-primary, .kkeys-tabs button[aria-pressed="true"] { background: #eee; color: #111; }
+.kkeys input { flex: 0 1 20rem; min-width: 10rem; }
+.kkeys-tabs { display: flex; flex-wrap: wrap; gap: .15rem; padding: .2rem; border: 1px solid var(--kira-border, #2a2a2a); border-radius: .7rem; }
+.kkeys .kkeys-tabs button { border: 0; }
+.kkeys-banner { padding: .9rem 1rem; border-radius: .8rem; background: rgba(245, 180, 20, .14); }
+.kkeys-section { letter-spacing: .05em; font-weight: 600; }
+.kkeys-row { min-height: 2.4rem; }
+.kkeys .kkeys-icon { border: 0; padding: .2rem .5rem; }
+.kkeys-end { margin-inline-start: auto; }
+.kkeys-switch { width: 2.3rem; height: 1.3rem; border-radius: 1rem; background: #eee; position: relative; }
+.kkeys-switch::after { content: ""; position: absolute; top: .18rem; right: .18rem; width: .94rem; height: .94rem; border-radius: 50%; background: #222; }
+.kkeys-badge { padding: 0 .55rem; border-radius: 1rem; background: rgba(255, 255, 255, .09); font-size: .75rem; }
+.kkeys-state { font-size: .8rem; color: var(--kira-text-muted, #999); }
+.kkeys-state::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-inline-end: .35rem; border-radius: 50%; background: currentColor; }
+.kkeys .is-healthy { color: #10b981; }
+.kkeys .is-paused { color: #f59e0b; }
+.kkeys .is-issue { color: #f43f5e; }
+.kkeys-card { display: grid; gap: .6rem; padding: .7rem 1rem; border: 1px solid var(--kira-border, #2a2a2a); border-radius: .8rem; }
+.kkeys-message { font-size: .8rem; }
