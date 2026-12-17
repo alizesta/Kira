@@ -874,6 +874,9 @@ where
         if snapshot.credential_is_retiring(key)? {
             return Ok(Err(SecretState::NotConfigured));
         }
+        if snapshot.credential_needs_reentry(key)? {
+            return Ok(Err(SecretState::NeedsReentry));
+        }
 
         let protected = snapshot.protected_secret(key)?;
         if let Some(vault) = self.credential_vault.as_ref() {
