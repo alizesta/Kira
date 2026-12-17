@@ -109,21 +109,31 @@ export function ProviderConnectionTestPanel({ client, fa }: { client: SettingsDo
       </div>
     </div>
     {loadError && <p className="kira-domain-status" role="alert">{loadError}</p>}
-    {providers.map(provider => <div className="kira-domain-actions" key={provider.providerId}>
-      <strong>{provider.label}</strong>
-      <GlassButton disabled={testing !== ""} onClick={() => void test(provider)}>
-        {testing === provider.providerId ? (fa ? "در حال تست..." : "Testing...") : (fa ? "تست اتصال" : "Test connection")}
-      </GlassButton>
-      {results[provider.providerId] && <div role="status" data-ok={results[provider.providerId].ok}>
-        <p><strong>{fa ? "وضعیت مخزن امن:" : "Local credential store:"}</strong> {results[provider.providerId].credential}</p>
-        <p><strong>{fa ? "اعتبارسنجی Provider:" : "Provider validation:"}</strong> {results[provider.providerId].validation}</p>
-        {results[provider.providerId].needsReentry && <p className="kira-domain-status" role="alert">
-          {provider.providerId === "google"
-            ? (fa ? "کلید را در فیلد Google / Gemini همین بخش دوباره وارد و ذخیره کن." : "Re-enter and securely save the key in the Google / Gemini field in this section.")
-            : (fa ? "نیاز به ورود دوباره کلید API؛ از فرم Provider استفاده کن." : "API key needs re-entry; use the Provider editor below.")}
-        </p>}
-        {results[provider.providerId].message && <p>{results[provider.providerId].message}</p>}
-      </div>}
-    </div>)}
+    <div className="kira-connection-test-list">
+      {providers.map(provider => {
+        const result = results[provider.providerId];
+        return <div className="kira-connection-test-row" key={provider.providerId}>
+          <div className="kira-connection-test-row__head">
+            <div className="kira-connection-test-row__meta">
+              <strong dir="auto">{provider.label}</strong>
+              <span className="kira-connection-test-row__id" dir="ltr">{provider.providerId}</span>
+            </div>
+            <GlassButton disabled={testing !== ""} onClick={() => void test(provider)}>
+              {testing === provider.providerId ? (fa ? "در حال تست..." : "Testing...") : (fa ? "تست اتصال" : "Test connection")}
+            </GlassButton>
+          </div>
+          {result && <div className="kira-connection-test-row__status" role="status" data-ok={result.ok}>
+            <p dir="auto"><strong>{fa ? "وضعیت مخزن امن:" : "Local credential store:"}</strong> {result.credential}</p>
+            <p dir="auto"><strong>{fa ? "اعتبارسنجی Provider:" : "Provider validation:"}</strong> {result.validation}</p>
+            {result.needsReentry && <p className="kira-domain-status" role="alert" dir="auto">
+              {provider.providerId === "google"
+                ? (fa ? "کلید را در فیلد Google / Gemini همین بخش دوباره وارد و ذخیره کن." : "Re-enter and securely save the key in the Google / Gemini field in this section.")
+                : (fa ? "نیاز به ورود دوباره کلید API؛ از فرم Provider استفاده کن." : "API key needs re-entry; use the Provider editor below.")}
+            </p>}
+            {result.message && <p dir="auto">{result.message}</p>}
+          </div>}
+        </div>;
+      })}
+    </div>
   </GlassPanel>;
 }
