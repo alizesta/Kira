@@ -23,7 +23,7 @@ use kira_emotional_engine::{
     journaled_store as emotion_store, legacy_import, persistence as emotion_legacy_store,
     restore_stored_envelope, CharacterProfile, EmotionalEngine, EmotionalMemory, EmotionEvent,
     EmotionEventPayload, EventProvenance, FeedbackCategory, SelfAwarenessRuntime,
-    SelfAwarenessView, UserSignal,
+    SelfAwarenessView, UserSignal, UserTurn,
 };
 use kira_memory_engine::{
     ingest::{self, ModelIngestReport, ModelSource, ObservationFlags, ObservationReport},
@@ -266,6 +266,36 @@ impl EmotionHandle {
         persist_emotion(&mut candidate, &self.directory, character_id, now)?;
         *current = Arc::new(candidate);
         Ok(signals)
+    }
+
+    /// Apply a completed user turn to the character's Self-Model (SELF-03/04). Classified and
+    /// model-inferred signals are recorded through the same staged, checkpointed transition as
+    /// every other emotion mutation.
+    pub fn observe_user_turn(
+        &self,
+        character_id: &CharacterId,
+        turn: &UserTurn,
+        event_id: &str,
+    ) -> Result<(), MemoryEmotionError> {
+        if event_id.trim().is_empty() {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        if !turn.model_weight.is_finite() || turn.model_weight < 0.0 {
+            return Err(MemoryEmotionError::InvalidInput);
+        }
+        let lease = self.runtime_for(character_id)?;
+        let mut current = lease.runtime.lock().map_err(|_| MemoryEmotionError::LockPoisoned)?;
+        let requested = self.timestamp()?;
+        let mut candidate = current.as_ref().clone();
+        let now = candidate
+            .effective_timestamp(character_id, requested)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        candidate
+            .observe_user_turn(character_id, turn, now)
+            .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
+        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        *current = Arc::new(candidate);
+        Ok(())
     }
 
     /// Apply a committed assistant reply using the same Rust-owned transition and memory policy.

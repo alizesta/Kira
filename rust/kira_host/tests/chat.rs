@@ -101,6 +101,11 @@ impl ModelProvider for Echo {
             emit("Your name is Alex.");
             return Ok("Your name is Alex.".into());
         }
+        if last.contains("emote") {
+            let t = "I am so glad and happy for you.";
+            emit(t);
+            return Ok(t.into());
+        }
         emit("echo:");
         if last.starts_with("block") {
             let t = Instant::now();
@@ -789,6 +794,66 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
         view.verified_capabilities, view.inferred_capabilities, view.unknown_capabilities
     );
     assert!(seen.contains("\"ask\""), "tool outcome missing from the Self-Model: {seen}");
+    emotion_runtime.shutdown();
+}
+
+#[test]
+fn chat_turn_records_user_and_reply_emotions_in_the_self_model() {
+    use kira_app::memory_emotion::MemoryEmotionServices;
+    use kira_emotional_engine::CharacterProfile as EmotionProfile;
+    let r = rig(4);
+    let root = tempfile::tempdir().unwrap();
+    let kira = kira_core::CharacterId::new("kira").unwrap();
+    let services = MemoryEmotionServices::new(
+        root.path().join("emotion"),
+        root.path().join("memory"),
+        vec![EmotionProfile {
+            id: kira.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), *value))
+                .collect(),
+        }],
+        Arc::new(kira_core::kernel::ManualClock::new(1_800_000_000)),
+    )
+    .unwrap();
+    let (builder, emotion, _memory) = services.register_into(kira_app::RuntimeBuilder::new());
+    let mut emotion_runtime = builder.build().unwrap();
+    emotion_runtime.start().unwrap();
+    r.chat.attach_emotion(emotion.clone()).unwrap();
+
+    let happy_level = |view: &kira_emotional_engine::SelfAwarenessView| -> f64 {
+        let state: Value = serde_json::from_str(&view.emotional_state_json).unwrap();
+        state
+            .get("emotions")
+            .and_then(|emotions| emotions.get("happy"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    let before = emotion.view(&kira).unwrap();
+    let sid = open(&r);
+    let sub = submit(&r, &sid, "I am so stressed right now, emote please");
+    assert_eq!(sub["ok"], true, "{sub}");
+    let events = events_until(&r, 1);
+    assert!(
+        events.iter().any(|(kind, _)| *kind == "request_completed"),
+        "{events:?}"
+    );
+    let after = emotion.view(&kira).unwrap();
+    assert!(
+        after.memory_count > before.memory_count,
+        "user interaction memory was not recorded: {} -> {}",
+        before.memory_count,
+        after.memory_count
+    );
+    assert!(
+        happy_level(&after) > happy_level(&before),
+        "reply emotion was not recorded: {} -> {}",
+        before.emotional_state_json,
+        after.emotional_state_json
+    );
     emotion_runtime.shutdown();
 }
 

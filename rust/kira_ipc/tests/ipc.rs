@@ -86,7 +86,7 @@ fn wav_upload_uses_the_extended_but_bounded_envelope_limit() {
 #[test]
 fn contract_is_loaded_from_the_one_schema() {
     let r = reg();
-    assert_eq!(r.command_names().count(), 108);
+    assert_eq!(r.command_names().count(), 111);
     assert_eq!(r.event_count(), 34);
     assert!(r.has_command("chat.cancel_request") && !r.has_command("shell.run"));
     assert!(r.has_event("request_completed") && !r.has_event("nope"));
@@ -207,7 +207,7 @@ fn payload_bounds_and_missing_handler_codes() {
     assert!(d
         .register("chat.list_conversations", Box::new(|_| Ok(json!({}))))
         .is_err());
-    assert!(d.unimplemented().len() == 107);
+    assert!(d.unimplemented().len() == 110);
 }
 
 #[test]

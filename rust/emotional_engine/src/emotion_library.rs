@@ -772,9 +772,82 @@ pub fn resolve_reaction(
     })
 }
 
+/// The canonical, compiled-in emotion library projection used by reply classifiers.
+///
+/// The on-disk library stores keyword lists grouped by language; the deterministic
+/// classifiers consume a flat keyword array per emotion. This projection validates and
+/// normalizes the canonical `emotion_library/emotions.json` exactly like the runtime
+/// loader, then replaces `keywords` with `keywords_flat` so tag parsing and text
+/// classification never drift from the shipped library.
+pub fn canonical_emotions() -> Value {
+    const RAW: &str = include_str!("../../../emotion_library/emotions.json");
+    let mut emotions = serde_json::from_str::<Value>(RAW)
+        .ok()
+        .and_then(|value| value.get("emotions").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    if !emotions
+        .iter()
+        .any(|item| item.get("id").and_then(Value::as_str) == Some("neutral"))
+    {
+        emotions.push(serde_json::json!({
+            "id":"neutral","name":"Neutral","category":"basic","aliases":["calm","idle","normal"],
+            "default_intensity":0,"priority":0,"reaction":"neutral","fallback":"neutral"
+        }));
+    }
+    for emotion in &mut emotions {
+        normalize_emotion(emotion);
+        if let Some(object) = emotion.as_object_mut() {
+            let flat = object
+                .get("keywords_flat")
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new()));
+            object.insert("keywords".to_owned(), flat);
+        }
+    }
+    Value::Array(emotions)
+}
+
+/// Flat `keyword_intensity` classifier configuration from the canonical rules document.
+pub fn canonical_keyword_intensity() -> Value {
+    const RAW: &str = include_str!("../../../emotion_library/rules.json");
+    serde_json::from_str::<Value>(RAW)
+        .ok()
+        .and_then(|value| value.get("rules").and_then(|rules| rules.get("keyword_intensity")).cloned())
+        .unwrap_or_else(|| {
+            serde_json::json!({
+                "base": crate::policy::CLASSIFIER_KEYWORD_BASE_SCORE,
+                "per_hit": crate::policy::CLASSIFIER_KEYWORD_PER_HIT_SCORE,
+                "max": crate::policy::CLASSIFIER_KEYWORD_MAX_SCORE,
+                "min_hits": crate::policy::CLASSIFIER_MIN_KEYWORD_HITS
+            })
+        })
+}
+
 #[cfg(test)]
 mod validation_tests {
-    use super::validate_document;
+    use super::{canonical_emotions, canonical_keyword_intensity, validate_document};
+
+    #[test]
+    fn canonical_reply_inputs_are_usable_by_native_classifiers() {
+        let emotions = canonical_emotions();
+        let entries = emotions.as_array().expect("canonical emotions array");
+        assert!(entries.iter().any(|item| item.get("id").and_then(serde_json::Value::as_str) == Some("neutral")));
+        let happy = entries
+            .iter()
+            .find(|item| item.get("id").and_then(serde_json::Value::as_str) == Some("happy"))
+            .expect("canonical happy emotion");
+        assert!(happy.get("keywords").and_then(serde_json::Value::as_array).is_some());
+        let config = canonical_keyword_intensity();
+        assert!(config.get("base").is_some());
+        assert!(config.get("per_hit").is_some());
+        assert!(config.get("max").is_some());
+        assert!(config.get("min_hits").is_some());
+        let parsed = crate::emotion_parser::parse_reply_tags("hello there [happy]", &emotions)
+            .expect("tag parser accepts canonical projection");
+        let parsed: serde_json::Value = serde_json::from_str(&parsed).expect("parser JSON");
+        assert_eq!(parsed["source"], "tag");
+        assert_eq!(parsed["emotions"], serde_json::json!(["happy"]));
+    }
 
     #[test]
     fn rejects_malformed_explicit_schema_versions() {

@@ -4,8 +4,12 @@ use kira_host::sqlite_store::SqliteChatStore;
 use serde_json::{json, Value};
 
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
+    call_with_id(h, "q", cmd, payload)
+}
+
+fn call_with_id(h: &Host, request_id: &str, cmd: &str, payload: Value) -> Value {
     serde_json::from_str(&h.handle(
-        &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
+        &json!({"protocol_version":1,"request_id":request_id,"command":cmd,"payload":payload}).to_string(),
     ))
     .unwrap()
 }
@@ -101,6 +105,101 @@ fn emotion_current_message_and_replay() {
         )["ok"],
         true
     );
+    host.close();
+    rt.shutdown();
+}
+
+#[test]
+fn emotion_reply_user_turn_and_memory_event_handlers_apply_and_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let reply = call_with_id(
+        &host,
+        "reply-1",
+        "emotion.reply",
+        json!({
+            "character_id":"kira",
+            "emotions":["happy"],
+            "intensity":70,
+            "text":"hello there"
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["payload"]["applied"], true, "{reply}");
+    assert!(
+        reply["payload"]["emotions"].to_string().contains("happy"),
+        "{reply}"
+    );
+    assert_eq!(
+        call_with_id(
+            &host,
+            "reply-bad",
+            "emotion.reply",
+            json!({"character_id":"kira","emotions":["happy"],"intensity":200,"text":"x"})
+        )["ok"],
+        false
+    );
+    let current = call(&host, "emotion.current", json!({"character_id":"kira"}));
+    assert_eq!(current["ok"], true, "{current}");
+    assert!(
+        current["payload"]["state"].to_string().contains("happy"),
+        "{current}"
+    );
+
+    let turn = call_with_id(
+        &host,
+        "turn-1",
+        "emotion.user_turn",
+        json!({
+            "character_id":"kira",
+            "signals":["thanks","bogus"],
+            "model_signals":["praise"],
+            "model_weight":0.2
+        }),
+    );
+    assert_eq!(turn["ok"], true, "{turn}");
+    assert_eq!(turn["payload"]["applied"], true, "{turn}");
+    assert_eq!(
+        call_with_id(
+            &host,
+            "turn-bad",
+            "emotion.user_turn",
+            json!({"character_id":"kira","signals":[],"model_weight":-1})
+        )["ok"],
+        false
+    );
+
+    let memory = call_with_id(
+        &host,
+        "mem-1",
+        "emotion.memory_event",
+        json!({
+            "character_id":"kira",
+            "kind":"interaction",
+            "text":"we talked about tea",
+            "impact":0.4,
+            "signal":"thanks"
+        }),
+    );
+    assert_eq!(memory["ok"], true, "{memory}");
+    assert_eq!(memory["payload"]["applied"], true, "{memory}");
+    assert_eq!(
+        call_with_id(
+            &host,
+            "mem-bad",
+            "emotion.memory_event",
+            json!({"character_id":"kira","kind":"bogus","text":"x"})
+        )["ok"],
+        false
+    );
+    let scoped = call_with_id(
+        &host,
+        "reply-ren",
+        "emotion.reply",
+        json!({"character_id":"ren","emotions":["happy"],"intensity":40,"text":"x"}),
+    );
+    assert_eq!(scoped["ok"], true, "{scoped}");
+
     host.close();
     rt.shutdown();
 }

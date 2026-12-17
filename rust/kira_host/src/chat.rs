@@ -439,6 +439,46 @@ fn spawn_or_run_inline(
 }
 
 
+/// Derive reply emotions from explicit model tags or the deterministic keyword classifier,
+/// using the canonical compiled-in library. Returns the cleaned reply text, emotion ids and
+/// optional intensity (0-100 scale from tags, classifier score otherwise).
+fn derive_reply_emotions(text: &str) -> (String, Vec<String>, Option<f64>) {
+    let library = kira_emotional_engine::emotion_library::canonical_emotions();
+    let parsed = kira_emotional_engine::emotion_parser::parse_reply_tags(text, &library)
+        .ok()
+        .and_then(|payload| serde_json::from_str::<Value>(&payload).ok());
+    let clean = parsed
+        .as_ref()
+        .and_then(|value| value.get("text").and_then(Value::as_str))
+        .unwrap_or(text)
+        .to_owned();
+    let mut emotions: Vec<String> = parsed
+        .as_ref()
+        .and_then(|value| value.get("emotions").and_then(Value::as_array))
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut intensity = parsed
+        .as_ref()
+        .and_then(|value| value.get("intensity").and_then(Value::as_u64))
+        .map(|value| value as f64);
+    if emotions.is_empty() {
+        let config = kira_emotional_engine::emotion_library::canonical_keyword_intensity();
+        if let Some((id, score)) =
+            kira_emotional_engine::classifier::classify_reply_emotion(&clean, &library, &config)
+        {
+            emotions.push(id);
+            intensity = Some(score as f64);
+        }
+    }
+    (clean, emotions, intensity)
+}
+
 fn unix_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -657,6 +697,75 @@ impl ChatService {
             trace_id: Some(rid.to_owned()),
             details: vec![("tools".to_owned(), exchanges.len().to_string())],
         });
+    }
+
+    /// Record a committed user message (signals, interaction memories and explicit feedback)
+    /// as an Emotion transition. Best effort: failures are telemetry only.
+    fn record_user_emotion(&self, character: &CharacterId, text: &str, event_id: &str) {
+        let Some(handle) = lock(&self.emotion).clone() else {
+            return;
+        };
+        match handle.observe_user_message(character, text, event_id) {
+            Ok(signals) => telemetry::record(RuntimeEvent {
+                component: "chat".to_owned(),
+                operation: "emotion_user_message".to_owned(),
+                status: "recorded".to_owned(),
+                duration_ms: None,
+                trace_id: Some(event_id.to_owned()),
+                details: vec![("signals".to_owned(), signals.len().to_string())],
+            }),
+            Err(_) => telemetry::record(RuntimeEvent {
+                component: "chat".to_owned(),
+                operation: "emotion_user_message".to_owned(),
+                status: "rejected".to_owned(),
+                duration_ms: None,
+                trace_id: Some(event_id.to_owned()),
+                details: Vec::new(),
+            }),
+        }
+    }
+
+    /// Record a committed assistant reply's derived emotions. Reply tags are parsed against the
+    /// canonical library first; weak text hints fall back to the deterministic classifier.
+    /// Best effort: failures are telemetry only.
+    fn record_reply_emotion(&self, character: &CharacterId, text: &str, event_id: &str) {
+        let Some(handle) = lock(&self.emotion).clone() else {
+            return;
+        };
+        let (clean_text, emotions, intensity) = derive_reply_emotions(text);
+        if emotions.is_empty() {
+            telemetry::record(RuntimeEvent {
+                component: "chat".to_owned(),
+                operation: "emotion_reply".to_owned(),
+                status: "no_emotion".to_owned(),
+                duration_ms: None,
+                trace_id: Some(event_id.to_owned()),
+                details: Vec::new(),
+            });
+            return;
+        }
+        let intensity = intensity.unwrap_or(kira_emotional_engine::DEFAULT_REPLY_INTENSITY);
+        match handle.observe_reply(character, &emotions, intensity, &clean_text, event_id) {
+            Ok((accepted, level)) => telemetry::record(RuntimeEvent {
+                component: "chat".to_owned(),
+                operation: "emotion_reply".to_owned(),
+                status: "recorded".to_owned(),
+                duration_ms: None,
+                trace_id: Some(event_id.to_owned()),
+                details: vec![
+                    ("emotions".to_owned(), accepted.join(",")),
+                    ("intensity".to_owned(), format!("{level:.0}")),
+                ],
+            }),
+            Err(_) => telemetry::record(RuntimeEvent {
+                component: "chat".to_owned(),
+                operation: "emotion_reply".to_owned(),
+                status: "rejected".to_owned(),
+                duration_ms: None,
+                trace_id: Some(event_id.to_owned()),
+                details: vec![("emotions".to_owned(), emotions.join(","))],
+            }),
+        }
     }
 
     fn emit(&self, kind: &'static str, job: &Job, payload: Value) {
@@ -1071,6 +1180,7 @@ impl ChatService {
         match saved {
             Ok(id) => {
                 self.commit_turn_attachments(job, &rid);
+                self.record_user_emotion(&job.scope.character, &user_text, &format!("{rid}:user"));
                 self.emit(
                     "message_saved",
                     job,
@@ -1380,6 +1490,7 @@ impl ChatService {
                     false
                 };
                 if reply_saved {
+                    self.record_reply_emotion(&job.scope.character, &text, &format!("{rid}:reply"));
                     if let (Some(config), Some(decision)) =
                         (brain_config.as_ref(), brain_decision.as_ref())
                     {
@@ -1638,6 +1749,34 @@ mod attachment_bound_tests {
     }
 }
 
+
+#[cfg(test)]
+mod reply_emotion_tests {
+    use super::derive_reply_emotions;
+
+    #[test]
+    fn explicit_tags_use_the_canonical_library_and_clean_the_reply() {
+        let (text, emotions, intensity) = derive_reply_emotions("Hello there [happy:70]");
+        assert_eq!(text, "Hello there");
+        assert_eq!(emotions, vec!["happy".to_owned()]);
+        assert_eq!(intensity, Some(70.0));
+    }
+
+    #[test]
+    fn untagged_replies_fall_back_to_the_deterministic_classifier() {
+        let (_, emotions, intensity) = derive_reply_emotions("I am so glad and happy for you");
+        assert_eq!(emotions, vec!["happy".to_owned()]);
+        assert!(intensity.is_some_and(|value| (30.0..=55.0).contains(&value)));
+    }
+
+    #[test]
+    fn ordinary_replies_do_not_invent_an_emotion() {
+        let (text, emotions, intensity) = derive_reply_emotions("The cache stores recent values.");
+        assert_eq!(text, "The cache stores recent values.");
+        assert!(emotions.is_empty());
+        assert!(intensity.is_none());
+    }
+}
 
 #[cfg(test)]
 mod deadline_sweeper_tests {
