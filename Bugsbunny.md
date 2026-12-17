@@ -1582,3 +1582,13 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 5. UI فارسی/انگلیسی باید ورودی Google/Gemini و تست اتصال را در Settings → Connections نمایش دهد؛ مقدار کلید نباید در Settings export، log یا WebView read snapshot ظاهر شود.
 6. تست‌های Rust و UI باید ذخیره و read-back، عدم نیاز به `providers.google`، migration از DPAPI قدیمی، recovery از Tombstone، Backup/Restore، connection test، و عدم حذف Credential هنگام orphan reconciliation را پوشش دهند.
 7. Windows Credential Manager همچنان تنها منبع حقیقت بماند؛ DPAPI قدیمی رمزگشایی نشود و هیچ fallback plaintext اضافه نشود.
+
+
+**وضعیت پیاده‌سازی — GPT-6، ۱۴۰۵/۰۹/۲۶**
+- Setting حساس مستقل `google_api_key` به Schema v12 و گروه Connections اضافه شد و به Target موجود `kira:provider:google` نگاشت شد؛ Google به فهرست Providerهای سفارشی افزوده نشد.
+- مسیر SecretLookup چت و تست اتصال Provider برای شناسهٔ built-in `google` از فیلد جدید استفاده می‌کند.
+- مهاجرت alias قدیمی `providers.google.api_key` و فیلد جدید را با Journal ID مشترک `provider:google` پوشش می‌دهد؛ وضعیت `needs_reentry` بدون رمزگشایی DPAPI از هر دو مسیر قابل‌خواندن است و Tombstone حذف قابل‌بازیابی باقی می‌ماند.
+- Backup/Restore، جلوگیری از Duplicate Target، فهرست orphanها و reconcile برای Credential داخلی Google اصلاح شدند.
+- رابط Settings ورودی امن فارسی/انگلیسی Google/Gemini و ردیف تست اتصال built-in را نشان می‌دهد. تست‌های Rust و UI برای این مسیر اضافه شده‌اند.
+- مراجع تغییرکرده: `rust/kira_app/settings_schema_v12.json`, `rust/kira_app/src/credentials.rs`, `settings.rs`, `secret_migration.rs`, `rust/kira_host/src/settings_runtime.rs`, `bootstrap.rs`, `provider_test.rs`, `ui/packages/settings/src/index.tsx`, `provider-connection-test-panel.tsx`, `secret-isolation.test.js`, `docs/SETTINGS_SECRETS_ARCHITECTURE.md`.
+- **راستی‌آزمایی اجرا نشده است:** طبق `AGENTS.md` اجرای Local Build/Test و اجرای GitHub Actions تا پایان Tracker ممنوع است. پذیرش Windows Credential Manager و تست اتصال واقعی همچنان باز است؛ BUG-094 تکمیل‌شده محسوب نمی‌شود.
