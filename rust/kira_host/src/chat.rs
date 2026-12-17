@@ -1311,7 +1311,7 @@ impl ChatService {
             replay_policy: ReplayPolicy::ReadOnly,
             timeout: self.timeout,
         };
-        let mut emit_chunk = |chunk: &str| {
+        let emit_chunk = |chunk: &str| {
             if first_token_ms.get().is_none() {
                 first_token_ms.set(Some(job.submitted_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
             }
@@ -1392,7 +1392,7 @@ impl ChatService {
             }
             None => kira_chat::fastpath::RequestClocks::from_submit(job.submitted_at),
         });
-        let emit_chunk = |chunk: &str| {
+        let mut emit_chunk = |chunk: &str| {
             if !chunk.is_empty() {
                 clocks.borrow_mut().feedback(std::time::Instant::now());
             }
