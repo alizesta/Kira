@@ -23,6 +23,7 @@ pub struct Route {
     pub is_google: bool,
     pub supports_vision: bool,
     pub vision_enabled: bool,
+    pub minimal_thinking: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,7 @@ pub struct PolicySettings {
     pub network_policy: String,
     pub role_provider_allowlist: HashMap<String, Vec<String>>,
     pub role_route_models: HashMap<String, Vec<String>>,
+    pub role_minimal_thinking: HashMap<String, bool>,
     pub manual_route_id: String,
     pub failover_enabled: bool,
 }
@@ -40,6 +42,7 @@ impl Default for PolicySettings {
             network_policy: LOCAL_ONLY.into(),
             role_provider_allowlist: HashMap::new(),
             role_route_models: HashMap::new(),
+            role_minimal_thinking: HashMap::new(),
             manual_route_id: String::new(),
             failover_enabled: true,
         }
@@ -260,4 +263,43 @@ pub fn select(
             }),
     );
     (ordered, result)
+}
+
+/// Bounded questions that should use minimal thinking (fast model).
+/// These are short, factual questions about action status.
+pub fn is_bounded_question(text: &str) -> bool {
+    let text = text.trim().to_lowercase();
+    // Common bounded question patterns (English + Persian)
+    const BOUNDED_PATTERNS: &[&str] = &[
+        "is the step done",
+        "is this risky",
+        "which numbered element",
+        "is it done",
+        "step complete",
+        "finished",
+        "done?",
+        "complete?",
+        "is it safe",
+        "risky?",
+        " 위험한",
+        "단계 완료",
+        "완료됐",
+        "끝났",
+        "위험",
+        "안전",
+        "단계",
+        "요소 번호",
+        "몇 번째",
+    ];
+    for pattern in BOUNDED_PATTERNS {
+        if text.contains(pattern) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Get minimal_thinking setting for a role, with global default.
+pub fn minimal_thinking_for_role(settings: &PolicySettings, role: &str, global_default: bool) -> bool {
+    settings.role_minimal_thinking.get(role).copied().unwrap_or(global_default)
 }
