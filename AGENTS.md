@@ -3,7 +3,7 @@
 ## Active claims (small tasks with no tracker line; do not take these)
 - Completed tracker tasks and Bugsbunny findings are archived in `docs/PROJECT_TRACKER_COMPLETED_2026-12-16.md` and `docs/BUGSBUNNY_COMPLETED_2026-12-17.md`; do not re-claim them.
 - [~] Bugsbunny BUG-044 — GPT-6, 2026-12-17: Self-Observation intent/evidence orchestration and Chat wiring.
-- [~] Deep self-awareness wiring findings SELF-01..15 + integration tests (see PROJECT_TRACKER.md; exclude BUG-044-owned orchestration) — assistant, 2026-12-17
+- [x] Deep self-awareness wiring findings SELF-01..15 + integration tests (see PROJECT_TRACKER.md; exclude BUG-044-owned orchestration) — completed by DeepSeek V4.1 Flash (OpenCode), 2026-12-17; verified on Windows
 - [~] Bugsbunny completion: 029 leftovers, 031 stream channel, 032..041,043 splits — Claude 6, 2026-12-17
 
 ## Current phase: debugging
