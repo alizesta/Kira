@@ -112,7 +112,12 @@ where
             let local = user.as_ref().is_some_and(|(_, local)| *local);
             let target = target_for(&id, user)
                 .ok_or_else(|| IpcError::new("invalid_payload", "unknown provider", false))?;
-            let secret = read_secret(&settings, &format!("providers.{id}.api_key"));
+            let secret_field = if id == "google" {
+                "google_api_key".to_owned()
+            } else {
+                format!("providers.{id}.api_key")
+            };
+            let secret = read_secret(&settings, &secret_field);
             let report = match secret {
                 Ok(lease) => {
                     let key = lease.as_str().map_err(|_| {
