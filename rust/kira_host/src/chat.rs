@@ -1640,6 +1640,34 @@ mod attachment_bound_tests {
 
 
 #[cfg(test)]
+mod reply_emotion_tests {
+    use super::derive_reply_emotions;
+
+    #[test]
+    fn explicit_tags_use_the_canonical_library_and_clean_the_reply() {
+        let (text, emotions, intensity) = derive_reply_emotions("Hello there [happy:70]");
+        assert_eq!(text, "Hello there");
+        assert_eq!(emotions, vec!["happy".to_owned()]);
+        assert_eq!(intensity, Some(70.0));
+    }
+
+    #[test]
+    fn untagged_replies_fall_back_to_the_deterministic_classifier() {
+        let (_, emotions, intensity) = derive_reply_emotions("I am so glad and happy for you");
+        assert_eq!(emotions, vec!["happy".to_owned()]);
+        assert!(intensity.is_some_and(|value| (30.0..=55.0).contains(&value)));
+    }
+
+    #[test]
+    fn ordinary_replies_do_not_invent_an_emotion() {
+        let (text, emotions, intensity) = derive_reply_emotions("The cache stores recent values.");
+        assert_eq!(text, "The cache stores recent values.");
+        assert!(emotions.is_empty());
+        assert!(intensity.is_none());
+    }
+}
+
+#[cfg(test)]
 mod deadline_sweeper_tests {
     use super::spawn_deadline_sweeper;
     use kira_app::cancel::{Outcome, RequestRegistry};
