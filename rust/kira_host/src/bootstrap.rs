@@ -560,7 +560,7 @@ impl Host {
             console.clone(),
             diagnostics.clone(),
             diagnostics_files.clone(),
-        )));
+        ).with_emotion(emotion.clone())));
         let desktop_kill = kira_desktop::controller::KillSwitch::default();
         tool_factories.push(Arc::new(crate::desktop::DesktopTools::new(
             crate::desktop::platform_backend(&desktop_kill),
