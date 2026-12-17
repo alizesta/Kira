@@ -35,6 +35,16 @@ test("the generic secret editor clears before it saves", async () => {
   assert.ok(cleared > 0 && saved > cleared);
 });
 
+test("Google Gemini key uses the built-in provider vault target and stays in the password editor", async () => {
+  const source = await read("./index.tsx");
+  const connectionPanel = await read("./provider-connection-test-panel.tsx");
+  assert.match(source, /google_api_key: \["کلید API گوگل \/ Gemini", "Google \/ Gemini API key"\]/);
+  assert.match(source, /key === "google_api_key"\) return \{ secretKey: "provider_api_key", providerId: "google" \}/);
+  assert.match(source, /spec\.key === "google_api_key"/);
+  assert.match(connectionPanel, /providerId: "google", label: "Google \/ Gemini"/);
+  assert.match(connectionPanel, /google_api_key|Google \/ Gemini/);
+});
+
 test("provider panels clear drafts and password inputs", async () => {
   const source = await read("./domain-panels.tsx");
   assert.ok(source.match(/clearProviderSecretDraft\(/g).length >= 3);
