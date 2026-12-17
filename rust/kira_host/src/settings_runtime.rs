@@ -874,10 +874,6 @@ where
         if snapshot.credential_is_retiring(key)? {
             return Ok(Err(SecretState::NotConfigured));
         }
-        if snapshot.credential_needs_reentry(key)? {
-            return Ok(Err(SecretState::NeedsReentry));
-        }
-
         let protected = snapshot.protected_secret(key)?;
         if let Some(vault) = self.credential_vault.as_ref() {
             let target = kira_app::credentials::CredentialTarget::for_settings_field(key)
@@ -885,6 +881,11 @@ where
             match vault.read(&target) {
                 Ok(lease) => return Ok(Ok(lease)),
                 Err(kira_app::credentials::CredentialVaultError::NotFound) => {
+                    // An existing vault value always wins over stale migration metadata. This
+                    // also recovers a crash after vault.store but before the journal commit.
+                    if snapshot.credential_needs_reentry(key)? {
+                        return Ok(Err(SecretState::NeedsReentry));
+                    }
                     // SEC-014 retired DPAPI decryption. Keep the ciphertext untouched, but do not
                     // misreport it as a Credential Manager account/profile failure.
                     return match protected {
