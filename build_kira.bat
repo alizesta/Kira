@@ -33,16 +33,24 @@ echo [1/3] Checking UI dependencies (reuse when lockfile and Node runtime are un
 node scripts\ensure-ui-dependencies.mjs
 if errorlevel 1 (echo ERROR: UI dependency verification failed. & exit /b 1)
 
-echo [2/3] Building the Kira app (Tauri + WebView2 + Rust core)...
+echo [2/3] Building the local speech recognition host...
+rem BUG-064: build the ASR sidecar first; the Tauri bundle resources reference this exact path.
+rem A failed ASR build fails the whole build instead of leaving Local Voice silently unavailable.
+cargo build --release --locked --manifest-path rust\Cargo.toml -p kira-voice-asr-host
+if errorlevel 1 (echo ERROR: Speech recognition host build failed. & exit /b 1)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  echo ERROR: Speech recognition host binary is missing after the build.
+  exit /b 1
+)
+
+echo [3/3] Building the Kira app (Tauri + WebView2 + Rust core)...
 rem The canonical Tauri crate and config now live under ui/src-tauri.
 pushd ui
 call npm run tauri:build -- --no-bundle
 if errorlevel 1 (popd & exit /b 1)
 popd
-
-echo [3/3] Building the local speech recognition host...
-pushd rust
-cargo build --release --locked -p kira-voice-asr-host
-if errorlevel 1 echo WARNING: speech recognition host was not built; local voice stays unavailable.
-popd
+if not exist "rust\target\release\kira-desktop.exe" (
+  echo ERROR: Kira desktop binary is missing after the build.
+  exit /b 1
+)
 exit /b 0

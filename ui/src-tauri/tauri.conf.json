@@ -57,6 +57,9 @@
       "../../assets/kira_icon.png",
       "../../assets/kira_icon.ico"
     ],
+    "resources": {
+      "../../rust/target/release/kira_voice_asr_host.exe": "kira_voice_asr_host.exe"
+    },
     "targets": [
       "nsis"
     ]

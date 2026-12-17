@@ -181,21 +181,73 @@ fn setting_string<A: SettingsAuthorizer + 'static>(
         .to_owned())
 }
 
-fn project_root() -> Result<PathBuf, IpcError> {
-    if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
-        let path = PathBuf::from(value);
-        if path.join("rust").join("Cargo.toml").is_file() {
-            return path.canonicalize().map_err(|_| voice_configuration_error());
-        }
-        return Err(voice_configuration_error());
+fn voice_host_file_name() -> &'static str {
+    #[cfg(windows)]
+    {
+        "kira_voice_asr_host.exe"
     }
-    let executable = std::env::current_exe().map_err(|_| voice_configuration_error())?;
-    for ancestor in executable.ancestors() {
-        if ancestor.join("rust").join("Cargo.toml").is_file() {
-            return ancestor.canonicalize().map_err(|_| voice_configuration_error());
+    #[cfg(not(windows))]
+    {
+        "kira_voice_asr_host"
+    }
+}
+
+/// Resolve the bundled ASR sidecar without requiring a source checkout: the Tauri
+/// resource directory and the installation directory come first; the repository
+/// target tree is only a development fallback when the app runs inside a checkout.
+fn locate_asr_host(
+    name: &str,
+    resource_dir: Option<&Path>,
+    executable_dir: Option<&Path>,
+    repository_root: Option<&Path>,
+) -> Result<PathBuf, IpcError> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push_layout = |dir: &Path| {
+        candidates.push(dir.join(name));
+        candidates.push(dir.join("resources").join(name));
+        candidates.push(dir.join("binaries").join(name));
+    };
+    if let Some(dir) = resource_dir {
+        push_layout(dir);
+    }
+    if let Some(dir) = executable_dir {
+        push_layout(dir);
+        if let Some(parent) = dir.parent() {
+            push_layout(parent);
+        }
+    }
+    if let Some(root) = repository_root {
+        for profile in ["release", "debug"] {
+            candidates.push(
+                root.join("rust")
+                    .join("target")
+                    .join(profile)
+                    .join(name),
+            );
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.canonicalize().map_err(|_| voice_configuration_error());
         }
     }
     Err(voice_configuration_error())
+}
+
+fn development_repository_root() -> Option<PathBuf> {
+    if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
+        let path = PathBuf::from(value);
+        if path.join("rust").join("Cargo.toml").is_file() {
+            return path.canonicalize().ok();
+        }
+    }
+    let executable = std::env::current_exe().ok()?;
+    for ancestor in executable.ancestors() {
+        if ancestor.join("rust").join("Cargo.toml").is_file() {
+            return ancestor.canonicalize().ok();
+        }
+    }
+    None
 }
 
 pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
@@ -246,7 +298,7 @@ pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> 
     Err(voice_configuration_error())
 }
 
-fn asr_host(root: &Path) -> Result<PathBuf, IpcError> {
+fn asr_host() -> Result<PathBuf, IpcError> {
     if let Some(value) = std::env::var_os("KIRA_VOICE_ASR_HOST") {
         let path = PathBuf::from(value);
         if path.is_file() {
@@ -254,17 +306,17 @@ fn asr_host(root: &Path) -> Result<PathBuf, IpcError> {
         }
         return Err(voice_configuration_error());
     }
-    #[cfg(windows)]
-    let name = "kira_voice_asr_host.exe";
-    #[cfg(not(windows))]
-    let name = "kira_voice_asr_host";
-    for profile in ["release", "debug"] {
-        let candidate = root.join("rust").join("target").join(profile).join(name);
-        if candidate.is_file() {
-            return candidate.canonicalize().map_err(|_| voice_configuration_error());
-        }
-    }
-    Err(voice_configuration_error())
+    let resource_dir = std::env::var_os("KIRA_RESOURCE_DIR").map(PathBuf::from);
+    let executable_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    let repository_root = development_repository_root();
+    locate_asr_host(
+        voice_host_file_name(),
+        resource_dir.as_deref(),
+        executable_dir.as_deref(),
+        repository_root.as_deref(),
+    )
 }
 
 fn resolve_asr_model(
@@ -345,10 +397,9 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     {
         return Err(voice_configuration_error());
     }
-    let root = project_root()?;
     let piper = piper_executable(data_dir)?;
     let default_model = default_piper_model(data_dir)?;
-    let host = asr_host(&root)?;
+    let host = asr_host()?;
     let model_id = setting_string(settings, "local_voice_asr_model")?;
     let (model, tokens) = resolve_asr_model(data_dir, &model_id)?;
     let number = |name: &str, fallback: i64| {
@@ -1397,8 +1448,7 @@ where
             }
             let samples = crate::model_install::decode_wav_16k_mono(&audio)
                 .map_err(|_| invalid("uploaded audio is not a supported WAV file"))?;
-            let root = project_root()?;
-            let host = asr_host(&root)?;
+            let host = asr_host()?;
             let model_id = setting_string(&file_settings, "local_voice_asr_model")?;
             let (model, tokens) = resolve_asr_model(&file_dir, &model_id)?;
             if file_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -1607,5 +1657,88 @@ mod secret_copy_tests {
         assert_eq!(copy_usable_secret(b""), None);
         assert_eq!(copy_usable_secret(b"  \n"), None);
         assert_eq!(copy_usable_secret(&[0xff, 0xfe, b'k']), None);
+    }
+}
+
+#[cfg(test)]
+mod asr_host_resolution_tests {
+    use super::locate_asr_host;
+
+    #[test]
+    fn installed_layout_resolves_without_repository_root() {
+        let root = tempfile::tempdir().unwrap();
+        let install_dir = root.path().join("Program Files").join("Kira");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        let bundled = install_dir.join("kira_voice_asr_host.exe");
+        std::fs::write(&bundled, b"stub").unwrap();
+
+        let resolved = locate_asr_host(
+            "kira_voice_asr_host.exe",
+            Some(&install_dir),
+            Some(&install_dir),
+            None,
+        )
+        .unwrap();
+        assert_eq!(resolved, bundled.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn exe_adjacent_sidecar_wins_over_repository_fallback() {
+        let root = tempfile::tempdir().unwrap();
+        let install_dir = root.path().join("install");
+        let repo = root.path().join("repo");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        std::fs::create_dir_all(repo.join("rust").join("target").join("release")).unwrap();
+        let adjacent = install_dir.join("kira_voice_asr_host.exe");
+        let repo_binary = repo
+            .join("rust")
+            .join("target")
+            .join("release")
+            .join("kira_voice_asr_host.exe");
+        std::fs::write(&adjacent, b"adjacent").unwrap();
+        std::fs::write(&repo_binary, b"repo").unwrap();
+
+        let resolved = locate_asr_host(
+            "kira_voice_asr_host.exe",
+            None,
+            Some(&install_dir),
+            Some(&repo),
+        )
+        .unwrap();
+        assert_eq!(resolved, adjacent.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn development_repository_fallback_still_resolves_target_binary() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("repo");
+        let target_dir = repo.join("rust").join("target").join("debug");
+        std::fs::create_dir_all(&target_dir).unwrap();
+        let binary = target_dir.join("kira_voice_asr_host.exe");
+        std::fs::write(&binary, b"stub").unwrap();
+
+        let resolved = locate_asr_host(
+            "kira_voice_asr_host.exe",
+            None,
+            Some(&repo.join("ui").join("src-tauri").join("target").join("debug")),
+            Some(&repo),
+        )
+        .unwrap();
+        assert_eq!(resolved, binary.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn missing_sidecar_fails_closed_even_when_install_directories_exist() {
+        let root = tempfile::tempdir().unwrap();
+        let install_dir = root.path().join("install");
+        std::fs::create_dir_all(&install_dir).unwrap();
+        let error = locate_asr_host(
+            "kira_voice_asr_host.exe",
+            Some(&install_dir),
+            Some(&install_dir),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "voice.configuration");
     }
 }
