@@ -1,0 +1,43 @@
+name: self-05-apply
+on:
+  push:
+    branches: [self-05]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+          fetch-depth: 0
+      - name: Apply, test, commit to new-main
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev pkg-config cmake
+          git fetch -q origin self-05
+          git show origin/self-05:scripts/apply_self05.py > /tmp/apply.py
+          python3 /tmp/apply.py
+          (cd ui && node scripts/generate-bridge-contracts.mjs && node scripts/generate-bridge-contracts.mjs --check)
+          (cd rust && cargo test -q --locked -p kira-host --test memory introspection \
+            && cargo test -q --locked -p kira-host --lib --test domain_parity)
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("PROJECT_TRACKER.md")
+          lines = p.read_text(encoding="utf-8").split("\n")
+          i = next(n for n, l in enumerate(lines) if "**SELF-05 " in l)
+          lines[i] = ("- [x] **SELF-05 — Self-Awareness IPC handlers.** Claude 3 (owner-assigned), 2026-12-17: "
+                      "`introspection.self_model` and `introspection.user_confirmed_capability` in `kira_host/src/emotion.rs`, "
+                      "schema and contracts updated. No UI caller yet. Linux (GitHub Actions, owner-approved one-off): "
+                      "new test, kira-host lib, domain_parity and contracts:check pass. Not run on Windows.")
+          p.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kira/ui_bridge ui/src/bridge/contracts.ts rust/kira_host PROJECT_TRACKER.md
+          git commit -qm "feat(host): SELF-05 introspection IPC handlers [skip ci]"
+          git pull -q --rebase origin new-main
+          git push origin HEAD:new-main
