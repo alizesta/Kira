@@ -10,7 +10,7 @@ use kira_app::voice::{VoiceHandle, VoicePhase};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_vision::consent::Purpose;
-use kira_vision::orchestrator::{Budget, Route, MAX_PAYLOAD_BYTES};
+use kira_vision::orchestrator::{Budget, Route};
 use kira_vision::privacy::{RuleKind, WindowPolicy};
 use kira_vision::service::{Admission, Mode, VisionService};
 use kira_voice_runtime::routing::VoiceRoute;

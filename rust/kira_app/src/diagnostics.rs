@@ -302,6 +302,7 @@ impl ProbeWorker {
         }
     }
 
+    #[cfg(test)]
     fn run(&self) -> Result<ProbeCompletion, &'static str> {
         self.run_with_cancel(None)
     }

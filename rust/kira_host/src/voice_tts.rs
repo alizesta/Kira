@@ -12,7 +12,7 @@ use kira_voice_runtime::{
 };
 use base64::Engine as _;
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;

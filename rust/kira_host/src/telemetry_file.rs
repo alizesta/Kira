@@ -4,6 +4,7 @@ use kira_core::boundary::IntoEnvelope;
 use kira_core::telemetry::RuntimeEvent;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 

@@ -609,11 +609,6 @@ impl ObservationPlan {
     }
 }
 
-fn observation_time_unix_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH)
-        .unwrap_or_default().as_millis().min(u128::from(u64::MAX)) as u64
-}
-
 #[derive(Default)]
 struct DiagnosticsReaders {
     crash: Option<Arc<JsonlCrashEvidenceFileSink>>,
@@ -643,6 +638,7 @@ impl DiagnosticsFileAccess {
         Ok(())
     }
 
+    #[cfg(test)]
     fn startup_error_recent(&self) -> Result<Option<(String, bool)>, String> {
         self.startup_error_recent_cancellable(None)
     }
@@ -756,6 +752,7 @@ impl RuntimeDiagnosticsTools {
         Self { console, diagnostics, files }
     }
 
+    #[cfg(test)]
     fn guidance_requested(text: &str) -> bool {
         ObservationPlan::resolve(text).is_some()
     }

@@ -2,13 +2,9 @@
 //!
 //! Producers only perform a non-blocking queue send. A dedicated worker invokes
 //! the installed sink, keeping Python/GIL work and log persistence off decision paths.
-use crate::boundary::IntoEnvelope;
 use serde::Serialize;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};

@@ -2,7 +2,6 @@
 //! store and the Runtime composition of the single Settings owner. `kira_app` keeps only the
 //! domain service, the repository/secret-store ports and the read port.
 
-use base64::Engine as _;
 use kira_app::settings::*;
 use serde_json::Value;
 use std::collections::BTreeMap;

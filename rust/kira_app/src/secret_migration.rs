@@ -110,10 +110,6 @@ pub(crate) fn with_credential_entry_state(
     Ok(with_journal(document, &id, target, state))
 }
 
-pub(crate) fn clear_legacy_credential(document: &mut Value, field: &str) -> bool {
-    set_legacy_field(document, field, "")
-}
-
 pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
