@@ -79,6 +79,7 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
   ui_font_scale: ["اندازه متن", "Text scale"],
   active_character_id: ["شخصیت فعال", "Active character"],
+  google_api_key: ["کلید API گوگل / Gemini", "Google / Gemini API key"],
   temperature: ["خلاقیت پاسخ", "Response temperature"],
   assistant_name: ["نام دستیار", "Assistant name"],
   model: ["مدل پیش‌فرض", "Default model"],
@@ -158,6 +159,7 @@ async function readSettingsInBatches(
 
 function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_api_key"; providerId?: string } | null {
   if (key === "tavily_api_key") return { secretKey: "tavily_api_key" };
+  if (key === "google_api_key") return { secretKey: "provider_api_key", providerId: "google" };
   const match = /^providers\.([a-zA-Z0-9_-]+)\.api_key$/.exec(key);
   return match ? { secretKey: "provider_api_key", providerId: match[1] } : null;
 }
@@ -440,7 +442,13 @@ function SettingEditor({
     return <div className="kira-setting-row">
       <div className="kira-setting-row__heading">
         <strong>{fieldLabel(spec, fa)}</strong>
-        <span>{fa ? "مقدار فقط هنگام ذخیره ارسال می‌شود و در خروجی تنظیمات قرار نمی‌گیرد." : "The value is only sent when saved and is excluded from settings exports."}</span>
+        <span>{spec.key === "google_api_key"
+          ? (fa
+            ? "کلید Gemini در Windows Credential Manager و برای کاربر فعلی ذخیره می‌شود؛ در خروجی تنظیمات قرار نمی‌گیرد."
+            : "The Gemini key is stored in Windows Credential Manager for the current user and is excluded from settings exports.")
+          : (fa
+            ? "مقدار فقط هنگام ذخیره ارسال می‌شود و در خروجی تنظیمات قرار نمی‌گیرد."
+            : "The value is only sent when saved and is excluded from settings exports.")}</span>
       </div>
       <div className="kira-setting-row__secret">
         <GlassField type="password" autoComplete="new-password" value={secretDraft}
