@@ -1776,3 +1776,24 @@ No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path o
 **Remaining coverage gap**
 - The current discovery source is Start Menu `.lnk` only. Microsoft Store/UWP apps, portable executables, and registered applications without a Start Menu shortcut are not yet guaranteed to appear. Add and verify additional trusted registration sources before calling the “any installed app” acceptance complete.
 - Windows acceptance still required: discover Steam by query on the target machine; verify the owner prompt says `Steam`; deny and confirm no launch; approve and verify Steam appears in fresh process/window observations; repeat with duplicate names and stale target IDs.
+
+### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
+**Severity: Medium | Priority: P2 | Status: OPEN — GPT-6, 2026-12-18 | Confidence: Confirmed by source inspection**
+
+**Affected paths**
+- `rust/kira_providers/src/common.rs` — maps provider HTTP 400–499 responses (except separately handled auth, 404, 408/504 and 429) to `bad_request`; `map_status_with_detail` retains only HTTP status and allowlisted Google status/reason tokens.
+- `rust/kira_host/src/chat.rs` — emits that sanitized provider message in the `request_failed.detail` field.
+- `ui/src/chat/ChatWorkspace.jsx` — only appends the HTTP diagnostic when the error code exists in the local `known` map. `bad_request` is absent, so the UI falls back to the generic “response stopped” code and drops the available diagnostic.
+
+**Root cause**
+The UI's terminal error formatter conditionally appends `event.payload.detail` only in the `known[code]` branch. For the generic `bad_request` code, that branch is false; the fallback text does not include `detail`. As a result, an HTTP 400 such as Google's `INVALID_ARGUMENT` is displayed only as `bad_request`, even though the Host received a safe status/reason token.
+
+**Impact**
+The user cannot distinguish malformed/unsupported request parameters from other provider-side 4xx refusals using the visible error. Additional Google API keys do not fix a malformed request body; this display issue also prevents the user from seeing evidence needed to identify the actual rejected parameter. This finding does not establish that every observed `bad_request` was HTTP 400; the correlated request trace is still needed for each occurrence.
+
+**Required repair and acceptance**
+1. Add a clear Persian/English explanation for `bad_request`.
+2. Surface only a strictly allowlisted diagnostic token of the form `HTTP <status>[, <API_STATUS>][, <REASON>]` for any request error, independent of whether its code has a friendly translation.
+3. Never display raw response bodies, URLs, keys, prompts or unvalidated provider text as diagnostics.
+4. Add UI unit tests proving that `HTTP 400, INVALID_ARGUMENT` is shown for `bad_request`, non-HTTP/free-text details are not leaked, and existing known error messages remain intact.
+5. After the UI fix, capture the correlated `request_failed` payload / request trace from the user's next reproduction to diagnose the underlying provider rejection. Do not claim the provider request itself is fixed by this UI-only repair.
