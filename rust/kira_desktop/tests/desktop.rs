@@ -125,18 +125,18 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
     assert_eq!(cat.get("desktop.launch_discovered_app").unwrap().permission, Permission::Elevated);
     assert_eq!(cat.get("desktop.open_app").unwrap().permission, Permission::Elevated);
 
-    c.launch_discovered_app(&steam_id, &nc()).unwrap();
+    c.launch_discovered_app(&steam_id, "Steam", &nc()).unwrap();
     assert_eq!(fb.state().launched_apps, vec!["Steam".to_owned()]);
 
     // A second discovery invalidates all target IDs from the first result.
     let second = c.discover_apps(&nc()).unwrap();
     assert_ne!(first.lines().next(), second.lines().next());
-    assert_eq!(c.launch_discovered_app(&steam_id, &nc()), Err(DesktopError::NotFound));
+    assert_eq!(c.launch_discovered_app(&steam_id, "Steam", &nc()), Err(DesktopError::NotFound));
 
     let current_id = second.lines().find(|line| line.ends_with("|Steam")).unwrap()
         .split('|').next().unwrap().to_owned();
     kill.trip();
-    assert_eq!(c.launch_discovered_app(&current_id, &nc()), Err(DesktopError::Interrupted));
+    assert_eq!(c.launch_discovered_app(&current_id, "Steam", &nc()), Err(DesktopError::Interrupted));
     assert_eq!(fb.state().launched_apps.len(), 1);
 }
 
