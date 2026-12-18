@@ -1808,7 +1808,7 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 
 
 ### BUG-101 — Gemini SSE stream can be accepted as a completed answer without a terminal finish reason
-**Severity: Major | Priority: P1 | Status: CLAIMED / SOURCE FIX IN PROGRESS — GPT-6, 2026-12-18 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
+**Severity: Major | Priority: P1 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
 
 **Affected paths**
 - `rust/kira_providers/src/gemini.rs::read_stream`
@@ -1825,6 +1825,19 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 
 **Impact**
 A provider stream can end mid-sentence and still be saved and shown as a successful completed answer. Multiple Google API keys do not solve this; the failure is response termination validation, not credential selection. A model's valid `STOP` may still intentionally end a semantically awkward sentence, so the request-specific trace is needed to distinguish natural model termination from transport truncation.
+
+**Source repair — GPT-6, 2026-12-18**
+- `gemini.rs::read_stream` now records the candidate `finishReason`; only `STOP` is accepted as a natural completion.
+- `MAX_TOKENS` becomes `response_truncated`; `CONTINUATION` becomes `response_incomplete` until continuation-token resume is implemented; EOF without a terminal reason becomes retryable `stream_incomplete`; safety/policy and unknown reasons are explicit non-success outcomes.
+- Cancellation is handled separately and still returns the partial turn as cancelled.
+- The gateway's existing no-replay-after-partial-output policy is unchanged.
+- `ChatWorkspace.jsx` shows explicit Persian/English messages for truncated, continuation-required and prematurely closed streams.
+- Added five focused Rust unit tests for STOP, MAX_TOKENS, CONTINUATION, missing finish reason, and safety/unknown reasons.
+
+**Verification after source repair**
+- **UNVERIFIED:** Rust tests/build and Windows runtime verification have not been executed. The available container has no Rust toolchain or repository checkout; the owner-side Windows updater is still required.
+- The prior failed updater attempt means the installed `kira-desktop.exe` may still be an older revision; stop any process holding the executable before rebuilding.
+- The 22:06 transcript has no request ID, so it is not yet known whether that specific generation ended with `STOP`, `MAX_TOKENS`, or a premature EOF.
 
 **Required repair**
 1. Track the final candidate's `finishReason` from Gemini SSE events.
