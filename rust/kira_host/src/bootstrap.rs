@@ -578,6 +578,7 @@ impl Host {
         )?
         .with_crash_evidence(crash_evidence.clone());
         let kode = Arc::new(kode_service);
+        let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         let chat = ChatService::new(
             sessions.clone(),
             registry.clone(),
@@ -593,12 +594,10 @@ impl Host {
         let console = Arc::new(crate::device::ConsoleLog::default());
         let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
         let mut tool_factories: Vec<Arc<dyn crate::chat_tools::ToolFactory>> = Vec::new();
-        {
-            let ws = cfg.data_dir.join("workspace");
-            if std::fs::create_dir_all(&ws).is_ok() {
-                tool_factories.push(Arc::new(crate::chat_tools::WorkspaceTools::new(ws)));
-            }
-        }
+        tool_factories.push(Arc::new(crate::chat_tools::KodeAgentTools::new(
+            kode.clone(),
+            projects.clone(),
+        )));
         tool_factories.push(Arc::new(crate::chat_tools::RuntimeDiagnosticsTools::new(
             console.clone(),
             diagnostics.clone(),
@@ -658,7 +657,6 @@ impl Host {
         }));
 
         let mut dispatcher = Dispatcher::new(Registry::load()?);
-        let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         crate::project::register(&mut dispatcher, projects)?;
         crate::desktop::register_ipc(&mut dispatcher, desktop_kill)?;
         let kode_sessions = sessions.clone();
