@@ -324,26 +324,6 @@ impl Controller {
         Ok(format!("opened {app}"))
     }
 
-    /// Close the window in the latest snapshot, only if it is still the foreground window.
-    /// The backend must confirm that the window handle has actually disappeared.
-    pub fn close_window(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
-        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
-            return Err(DesktopError::Interrupted);
-        }
-        let window = self
-            .last()
-            .as_ref()
-            .ok_or(DesktopError::NoSnapshot)?
-            .window
-            .clone();
-        let foreground = self.backend.foreground().map_err(be)?;
-        if foreground.handle != window.handle || foreground.pid != window.pid {
-            return Err(DesktopError::Stale("focus or process changed"));
-        }
-        self.backend.close_window(&window, cancel).map_err(be)?;
-        Ok("closed the foreground window".into())
-    }
-
     /// Close only a fixed named application. No model-supplied PID or executable path is accepted.
     pub fn close_app(&self, app: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
         let app = app.to_ascii_lowercase();
