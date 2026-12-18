@@ -715,6 +715,17 @@ pub struct SettingsRuntimeService<A, R = JsonFileSettingsRepository, S = Retired
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
 }
 
+fn map_google_vault_error(error: kira_app::credentials::CredentialVaultError) -> SettingsError {
+    use kira_app::credentials::CredentialVaultError as E;
+    match error {
+        E::NotFound | E::Unreadable => SettingsError::SecretUnavailable,
+        E::AccessDenied | E::Unavailable => SettingsError::SecretVaultUnavailable,
+        E::InvalidTarget => SettingsError::InvalidProvider,
+        E::EmptySecret => SettingsError::SecretProtection,
+        E::TooLarge => SettingsError::SecretTooLong,
+    }
+}
+
 pub struct SettingsHandle<A, R = JsonFileSettingsRepository, S = RetiredLegacySecretStore> {
     shared: Arc<Mutex<Option<SettingsService<R, S, Arc<Mutex<A>>>>>>,
     snapshot: Arc<RwLock<Option<Arc<SettingsReadSnapshot>>>>,
@@ -1013,6 +1024,118 @@ where
 
     /// Reads one credential into a move-only request lease. Vault leases are
     /// move-only and zeroizing; legacy ciphertext is reported unreadable.
+    pub fn read_google_key_leases(&self) -> Result<Vec<kira_app::credentials::SecretLease>, SettingsError> {
+        let vault = self.credential_vault.as_ref().ok_or(SettingsError::SecretVaultUnavailable)?.clone();
+        let _writer = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        self.ensure_google_keyset_ready(vault.as_ref())?;
+        self.read_google_key_slots(vault.as_ref())
+    }
+
+    pub fn update_google_key_leases<T>(
+        &self,
+        update: impl FnOnce(&mut Vec<zeroize::Zeroizing<Vec<u8>>>) -> Result<T, SettingsError>,
+    ) -> Result<T, SettingsError> {
+        let vault = self.credential_vault.as_ref().ok_or(SettingsError::SecretVaultUnavailable)?.clone();
+        let _writer = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        self.ensure_google_keyset_ready(vault.as_ref())?;
+        let mut current = self.read_google_key_slots(vault.as_ref())?
+            .into_iter().map(|lease| zeroize::Zeroizing::new(lease.as_bytes().to_vec())).collect::<Vec<_>>();
+        let result = update(&mut current)?;
+        if current.len() > 1024 { return Err(SettingsError::TooManyKeys); }
+        for key in &current {
+            if key.is_empty() { return Err(SettingsError::SecretProtection); }
+            if key.len() > kira_app::credentials::MAX_CREDENTIAL_BYTES { return Err(SettingsError::SecretTooLong); }
+            if std::str::from_utf8(key).is_err() { return Err(SettingsError::SecretProtection); }
+        }
+        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::with_capacity(1024);
+        for index in 1..=1024 {
+            let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
+            match vault.read(&target) {
+                Ok(lease) if lease.as_bytes() == b"\0KIRA_GOOGLE_SLOT_DELETED_V1" => previous.push(None),
+                Ok(lease) => previous.push(Some(zeroize::Zeroizing::new(lease.as_bytes().to_vec()))),
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => previous.push(None),
+                Err(error) => return Err(map_google_vault_error(error)),
+            }
+        }
+        let last_previous = previous.iter().rposition(Option::is_some).unwrap_or(0);
+        let write_count = current.len().max(last_previous);
+        let mut written = 0usize;
+        for index in 1..=write_count {
+            let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
+            let value: &[u8] = if index <= current.len() { current[index - 1].as_slice() } else { b"\0KIRA_GOOGLE_SLOT_DELETED_V1" };
+            let write = kira_app::credentials::SecretBytes::new(value.to_vec())
+                .map_err(|_| SettingsError::SecretTooLong)
+                .and_then(|secret| vault.store(&target, secret).map_err(map_google_vault_error))
+                .and_then(|_| vault.read(&target).map_err(map_google_vault_error))
+                .and_then(|lease| if lease.as_bytes() == value { Ok(()) } else { Err(SettingsError::SecretProtection) });
+            if let Err(error) = write {
+                for rollback in (1..=written).rev() {
+                    if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(rollback) {
+                        match previous.get(rollback - 1).and_then(Option::as_ref) {
+                            Some(old) => if let Ok(secret) = kira_app::credentials::SecretBytes::new(old.to_vec()) { let _ = vault.store(&target, secret); },
+                            None => { let _ = vault.remove(&target); }
+                        }
+                    }
+                }
+                return Err(error);
+            }
+            written = index;
+        }
+        for index in current.len() + 1..=last_previous {
+            if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(index) { let _ = vault.remove(&target); }
+        }
+        Ok(result)
+    }
+
+    fn ensure_google_keyset_ready(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<(), SettingsError> {
+        let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
+        match vault.read(&marker) {
+            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => return Ok(()),
+            Ok(_) => return Err(SettingsError::SecretProtection),
+            Err(kira_app::credentials::CredentialVaultError::NotFound) => {}
+            Err(error) => return Err(map_google_vault_error(error)),
+        }
+        match self.read_secret_lease_for_provider("google_api_key")? {
+            Ok(lease) => {
+                let text = std::str::from_utf8(lease.as_bytes()).map_err(|_| SettingsError::SecretUnavailable)?;
+                for (position, line) in text.lines().map(str::trim).filter(|line| !line.is_empty()).enumerate() {
+                    let index = position + 1;
+                    if index > 1024 { return Err(SettingsError::TooManyKeys); }
+                    let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
+                    let secret = kira_app::credentials::SecretBytes::new(line.as_bytes().to_vec()).map_err(|_| SettingsError::SecretTooLong)?;
+                    vault.store(&target, secret).map_err(map_google_vault_error)?;
+                    let verified = vault.read(&target).map_err(map_google_vault_error)?;
+                    if verified.as_bytes() != line.as_bytes() { return Err(SettingsError::SecretProtection); }
+                }
+            }
+            Err(SecretState::NotConfigured) => {}
+            Err(_) => return Err(SettingsError::SecretUnavailable),
+        }
+        let secret = kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec()).map_err(|_| SettingsError::SecretProtection)?;
+        vault.store(&marker, secret).map_err(map_google_vault_error)?;
+        let verified = vault.read(&marker).map_err(map_google_vault_error)?;
+        if verified.as_bytes() != b"KIRA_GOOGLE_KEYSET_V1" { return Err(SettingsError::SecretProtection); }
+        let legacy = kira_app::credentials::CredentialTarget::builtin(kira_app::credentials::BuiltinCredentialKind::Google);
+        match vault.remove(&legacy) {
+            Ok(()) | Err(kira_app::credentials::CredentialVaultError::NotFound) => Ok(()),
+            Err(error) => Err(map_google_vault_error(error)),
+        }
+    }
+
+    fn read_google_key_slots(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<Vec<kira_app::credentials::SecretLease>, SettingsError> {
+        let mut keys = Vec::new();
+        for index in 1..=1024 {
+            let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
+            match vault.read(&target) {
+                Ok(lease) if lease.as_bytes() == b"\0KIRA_GOOGLE_SLOT_DELETED_V1" => {}
+                Ok(lease) => keys.push(lease),
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => {}
+                Err(error) => return Err(map_google_vault_error(error)),
+            }
+        }
+        Ok(keys)
+    }
+
     pub fn read_secret_lease_for_provider(
         &self,
         key: &str,

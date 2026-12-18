@@ -19,6 +19,15 @@ pub enum BuiltinCredentialKind {
 }
 
 impl CredentialTarget {
+    /// One Google API key per Credential Manager entry.
+    pub fn google_key_slot(index: usize) -> Result<Self, CredentialVaultError> {
+        if !(1..=1024).contains(&index) { return Err(CredentialVaultError::InvalidTarget); }
+        Ok(Self(format!("kira:provider:google:key:{index:04}")))
+    }
+    pub fn google_keyset_marker() -> Self {
+        Self("kira:provider:google:keyset:v1".to_owned())
+    }
+
     pub fn provider(provider_id: &str) -> Result<Self, CredentialVaultError> {
         let normalized = provider_id.to_ascii_lowercase();
         if normalized.is_empty()
