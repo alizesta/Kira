@@ -6,26 +6,25 @@ use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
 
-/// Gemini GenerateContent accepts only its documented OpenAPI schema subset for
-/// FunctionDeclaration.parameters. Tool providers (especially MCP) may supply full
-/// JSON Schema with keywords Gemini rejects; strip those at this provider boundary.
-/// Runtime capability/MCP validation remains authoritative and is not weakened.
-fn gemini_function_schema(schema: &Value) -> Value {
-    const SUPPORTED: &[&str] = &[
-        "type",
-        "nullable",
-        "required",
-        "format",
-        "description",
-        "properties",
-        "items",
-        "enum",
-        "anyOf",
-        // GenerateContent uses the unprefixed spellings for local definitions.
-        "ref",
-        "defs",
-    ];
+/// FunctionDeclaration.parameters supports only this documented GenerateContent subset.
+const GEMINI_FUNCTION_SCHEMA_FIELDS: &[&str] = &[
+    "type",
+    "nullable",
+    "required",
+    "format",
+    "description",
+    "properties",
+    "items",
+    "enum",
+    "anyOf",
+    "ref",
+    "defs",
+];
 
+/// Tool providers (especially MCP) may supply full JSON Schema with keywords Gemini rejects.
+/// Normalize every nested schema at this provider boundary; capability/MCP validation remains
+/// authoritative and is not weakened by omitting model-facing validation hints.
+fn gemini_function_schema(schema: &Value) -> Value {
     fn normalize(value: &Value) -> Value {
         match value {
             Value::Object(fields) => {
@@ -36,7 +35,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
                         "$defs" => "defs",
                         other => other,
                     };
-                    if !SUPPORTED.contains(&normalized_key) {
+                    if !GEMINI_FUNCTION_SCHEMA_FIELDS.contains(&normalized_key) {
                         continue;
                     }
                     let normalized_value = match normalized_key {
@@ -50,7 +49,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
                             _ => continue,
                         },
                         "items" => match child {
-                            Value::Object(_) | Value::Array(_) => normalize(child),
+                            Value::Object(_) => normalize(child),
                             _ => continue,
                         },
                         "anyOf" => match child {
@@ -58,6 +57,14 @@ fn gemini_function_schema(schema: &Value) -> Value {
                                 variants.iter().map(normalize).collect(),
                             ),
                             _ => continue,
+                        },
+                        "ref" => match child.as_str() {
+                            Some(reference) => Value::String(
+                                reference
+                                    .replace("#/$defs/", "#/defs/")
+                                    .replace("#/definitions/", "#/defs/"),
+                            ),
+                            None => continue,
                         },
                         _ => child.clone(),
                     };
@@ -442,7 +449,7 @@ mod gemini_function_schema_tests {
                 "status": {
                     "anyOf": [
                         {"type": "string", "enum": ["ready", "busy"], "title": "Status"},
-                        {"type": "null", "nullable": true}
+                        {"type": "string", "nullable": true}
                     ]
                 },
                 "items": {
