@@ -2,38 +2,64 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { requestOwnerApproval } from "./approval.js";
 
-test("awaits Tauri's asynchronous confirmation and returns a boolean", async () => {
-  assert.equal(await requestOwnerApproval("Run desktop action?", async () => true), true);
-  assert.equal(await requestOwnerApproval("Run desktop action?", async () => false), false);
+test("awaits the Tauri dialog Promise and returns its boolean", async () => {
+  const calls = [];
+  const dialog = {
+    confirm: async (...args) => {
+      calls.push(args);
+      return true;
+    },
+  };
+  assert.equal(await requestOwnerApproval("Run desktop action?", { dialog }), true);
+  assert.deepEqual(calls, [[
+    "Run desktop action?",
+    { title: "Kira", kind: "warning" },
+  ]]);
 });
 
-test("also accepts synchronous browser confirmation results", async () => {
-  assert.equal(await requestOwnerApproval("Run desktop action?", () => true), true);
-  assert.equal(await requestOwnerApproval("Run desktop action?", () => false), false);
+test("forwards both approval and denial from the asynchronous Tauri dialog", async () => {
+  assert.equal(
+    await requestOwnerApproval("approve?", { dialog: { confirm: async () => true } }),
+    true,
+  );
+  assert.equal(
+    await requestOwnerApproval("deny?", { dialog: { confirm: async () => false } }),
+    false,
+  );
 });
 
-test("does not coerce non-boolean confirmation results into approval", async () => {
-  await assert.rejects(
-    requestOwnerApproval("Run desktop action?", async () => ({ approved: true })),
-    /did not return a boolean/,
+test("uses synchronous browser confirm only when the Tauri dialog is unavailable", async () => {
+  const seen = [];
+  assert.equal(
+    await requestOwnerApproval("browser approval?", {
+      dialog: undefined,
+      browserConfirm: message => { seen.push(message); return true; },
+    }),
+    true,
   );
-  await assert.rejects(
-    requestOwnerApproval("Run desktop action?", async () => "true"),
-    /did not return a boolean/,
-  );
-  await assert.rejects(
-    requestOwnerApproval("Run desktop action?", async () => null),
-    /did not return a boolean/,
-  );
+  assert.deepEqual(seen, ["browser approval?"]);
+});
+
+test("does not coerce a non-boolean result into approval", async () => {
+  for (const value of [{ approved: true }, "true", null, 1]) {
+    await assert.rejects(
+      requestOwnerApproval("Run desktop action?", {
+        dialog: { confirm: async () => value },
+      }),
+      /did not return a boolean/,
+    );
+  }
 });
 
 test("dialog failures propagate so the caller can report and fail closed", async () => {
   await assert.rejects(
-    requestOwnerApproval("Run desktop action?", async () => { throw new Error("dialog failed"); }),
+    requestOwnerApproval("Run desktop action?", {
+      dialog: { confirm: async () => { throw new Error("dialog failed"); } },
+    }),
     /dialog failed/,
   );
   await assert.rejects(
-    requestOwnerApproval("Run desktop action?", undefined),
+    requestOwnerApproval("Run desktop action?", { dialog: undefined, browserConfirm: undefined }),
     /dialog is unavailable/,
   );
 });
