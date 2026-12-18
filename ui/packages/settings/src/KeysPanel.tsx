@@ -3,12 +3,9 @@ import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent as 
 import "@fontsource-variable/geist";
 import type { SettingsDomainClient } from "./domain-client";
 import { connectionTestSucceeded, providerValidationMessage } from "./connection-test.js";
-import { normalizeSettingsSnapshot } from "./settings-snapshot.js";
 import "./keys.css";
 
-type Filter = "all" | "healthy" | "issues" | "disabled";
 type Check = { ok: boolean; validation: string; availability: string; message: string; time: string };
-const SEARCH = [["web_search", "Web search"], ["image_search", "Image search"]] as const;
 
 const paths = {
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
@@ -48,11 +45,8 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const [adding, setAdding] = useState(false);
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
-  const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [status, setStatus] = useState("");
   const failure = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
 
@@ -78,13 +72,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
 
   useEffect(() => {
     void test();
-    void client.call("settings.get", { keys: SEARCH.map(([key]) => key) })
-      .then(reply => {
-        const { values } = normalizeSettingsSnapshot(reply);
-        setFlags({ web_search: Boolean(values.web_search), image_search: Boolean(values.image_search) });
-      })
-      .catch(error => setStatus(failure(error)));
-  }, [client, test]);
+  }, [test]);
 
   useEffect(() => {
     if (!menu) return;
@@ -94,16 +82,6 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     window.addEventListener("keydown", esc);
     return () => { window.removeEventListener("click", close); window.removeEventListener("keydown", esc); };
   }, [menu]);
-
-  const toggle = async (key: string) => {
-    const value = !flags[key];
-    try {
-      await client.call("settings.set", { key, value });
-      setFlags(current => ({ ...current, [key]: value }));
-    } catch (error) {
-      setStatus(failure(error));
-    }
-  };
 
   const save = async () => {
     const value = draft.trim();
@@ -131,12 +109,6 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const tone = paused ? "paused" : issue ? "issue" : healthy ? "healthy" : "unknown";
   const summary = paused ? "1 paused" : issue ? "1 issue" : healthy ? "1 healthy" : "checking";
   const hasKey = check?.availability !== "not_configured";
-  const needle = query.trim().toLowerCase();
-  const match = (name: string) => !needle || name.toLowerCase().includes(needle);
-  const searchRows = SEARCH.filter(([key, name]) => match(name) && (
-    filter === "all" || (filter === "healthy" && flags[key]) || (filter === "disabled" && !flags[key])));
-  const googleVisible = match("Google AI Studio Gemini") &&
-    (filter === "all" || (filter === "healthy" && healthy) || (filter === "issues" && issue));
   const replace = () => { setStatus(""); setAdding(true); };
 
   const row = (key: string, sw: ReactNode, name: string, badge: ReactNode, state: ReactNode,
@@ -158,61 +130,18 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
       <header className="kk-head">
         <div className="kk-title">
           <h1>Keys</h1>
-          <p>Provider credentials and the unified API key your apps connect with.</p>
+          <p>Provider credentials.</p>
         </div>
         <div className="kk-actions">
           <button type="button" className="kk-btn" disabled={busy} onClick={() => void test()}>
             {busy ? "Checking…" : "Check all"}
           </button>
-          <button type="button" className="kk-btn" aria-disabled="true" title="Not available yet">
-            <Icon name="download" />Export
-          </button>
           <button type="button" className="kk-btn is-primary" onClick={replace}><Icon name="plus" />Add key</button>
-          <div className="kk-segments">
-            {["Providers", "Quota signals", "Unified API key", "Anthropic", "Agents"].map((name, i) =>
-              <button type="button" key={name} aria-selected={i === 0} aria-disabled={i !== 0}
-                title={i ? "Not available yet" : undefined}>{name}</button>)}
-          </div>
         </div>
       </header>
 
-      {paused && <section className="kk-banner" role="status">
-        <span><Icon name="clock" size={16} /></span>
-        <p>1 key is paused by free limits.</p>
-        <button type="button" className="kk-btn is-primary" aria-disabled="true" title="Not available yet">
-          <Icon name="plus" />Add more providers
-        </button>
-      </section>}
-
-      <p className="kk-configured">1 of 1 providers configured <Icon name="right" /></p>
-
       <div>
-        <div className="kk-bar">
-          <label className="kk-search">
-            <Icon name="search" />
-            <input value={query} placeholder="Filter providers or keys" aria-label="Filter providers or keys"
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
-          </label>
-          <div className="kk-segments">
-            {(["all", "healthy", "issues", "disabled"] as Filter[]).map(value =>
-              <button type="button" key={value} aria-selected={filter === value} onClick={() => setFilter(value)}>
-                {value[0].toUpperCase() + value.slice(1)}
-              </button>)}
-          </div>
-          <span className="kk-total">{searchRows.length + Number(googleVisible)} providers · {hasKey ? "1 key" : "0 keys"}</span>
-        </div>
-
-        {searchRows.length > 0 && <section className="kk-group">
-          <h2>SEARCH</h2>
-          <p className="kk-hint">Kira web search switches. Used for search, never for chat.</p>
-          {searchRows.map(([key, name]) => row(key,
-            <Switch on={Boolean(flags[key])} label={name} onClick={() => void toggle(key)} />, name,
-            <span className="kk-badge is-search">Search</span>,
-            <span className={`kk-state is-${flags[key] ? "healthy" : "unknown"}`}>{flags[key] ? "1 healthy" : "off"}</span>,
-            false, () => void toggle(key), () => void toggle(key)))}
-        </section>}
-
-        {googleVisible && <section className="kk-group">
+        <section className="kk-group">
           <h2>MODELS</h2>
           {row("google", <Switch on disabled label="Built-in, always on" />, "Google AI Studio", null,
             <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
@@ -221,11 +150,8 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
                 Add another API key<Icon name="key" size={14} /></button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
                 Test models<Icon name="flask" size={14} /></button>
-              <button type="button" role="menuitem" aria-disabled="true" title="Not available yet">
-                Add Custom Model<Icon name="sparkles" size={14} /></button>
               <a role="menuitem" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer"
                 onClick={() => setMenu(false)}>Get API key<Icon name="external" size={14} /></a>
-              <button type="button" role="menuitem" aria-disabled="true" title="Not available yet">Route via proxy</button>
             </div>)}
           {open && <div className="kk-card">
             <div className="kk-key">
@@ -238,17 +164,13 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
               <span className="kk-time">{check?.time}</span>
               <div className="kk-tools">
                 <button type="button" aria-label="Edit key" onClick={replace}><Icon name="pencil" size={12} /></button>
-                {(["layers", "copy", "link", "filter"] as const).map(name =>
-                  <button type="button" key={name} aria-disabled="true" title="Not available yet" aria-label={name}>
-                    <Icon name={name} size={12} /></button>)}
                 <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void test()}>
                   <Icon name="refresh" size={12} /></button>
-                <button type="button" aria-disabled="true" title="Not available yet" aria-label="Delete"><Icon name="trash" size={12} /></button>
               </div>
             </div>
             {issue && check && <p className="kk-error"><Icon name="alert" />{check.message}</p>}
           </div>}
-        </section>}
+        </section>
         {status && <p className="kk-error" role="status"><Icon name="alert" />{status}</p>}
       </div>
     </div>
