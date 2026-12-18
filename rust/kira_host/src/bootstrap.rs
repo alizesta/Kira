@@ -728,18 +728,17 @@ impl Host {
 
     pub fn handle(&self, raw: &str) -> String {
         let started = std::time::Instant::now();
-        let out = self.dispatcher.dispatch(raw);
+        let (response, parsed_command) = self.dispatcher.dispatch_value_with_command(raw);
+        let out = response.to_string();
         let elapsed = started.elapsed();
-        let command = serde_json::from_str::<serde_json::Value>(raw)
-            .ok()
-            .and_then(|v| v["command"].as_str().map(String::from))
-            .unwrap_or_else(|| "unparsed".into());
-        // UI-stall evidence: a command that occupies a dispatch worker this long is recorded by name.
+        // Dispatcher already parsed, validated and allowlisted the command. Reuse that value
+        // for telemetry and console observation; never parse the raw payload a second time.
+        let command = parsed_command.as_deref().unwrap_or("unparsed");
         if crate::dispatch_watch::is_slow(elapsed) {
-            crate::dispatch_watch::record_slow_handler(&crate::dispatch_watch::command_name(raw), elapsed);
+            crate::dispatch_watch::record_slow_handler(command, elapsed);
         }
         if !command.starts_with("console.") {
-            self.console.observe(&command, &out);
+            self.console.observe(command, &out);
         }
         out
     }
