@@ -1594,32 +1594,39 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پاک‌سازی صریح Google نیز به‌روزرسانی شد: اگر فقط alias قدیمی `providers.google.api_key` مقدار DPAPI داشته باشد، دکمهٔ پاک‌سازی هر دو alias و فیلد جدید را زیر یک Tombstone بازنشستگی خالی می‌کند؛ تست Rust اضافه‌شده بررسی می‌کند Migration بعدی دوباره `needs_reentry` نسازد. خواندن Vault هم پیش از marker قدیمی `needs_reentry` انجام می‌شود تا Credential نوشته‌شده پیش از crash و Commit ناقص از دسترس خارج نشود.
 - **راستی‌آزمایی اجرا نشده است:** طبق `AGENTS.md` اجرای Local Build/Test و اجرای GitHub Actions تا پایان Tracker ممنوع است. پذیرش Windows Credential Manager و تست اتصال واقعی همچنان باز است؛ BUG-094 تکمیل‌شده محسوب نمی‌شود.
 
-### BUG-095 — Desktop نمی‌تواند برنامه را ببندد و پیشرفت Toolهای Chat در UI پنهان می‌ماند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از کاتالوگ و مسیر رویدادها**
+### BUG-095 — Desktop Agent قابلیت عمومی ویندوز ندارد و Tool progress در Chat پنهان می‌ماند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا از wiring و capability catalogue**
 
-**مکان‌ها**
-- `rust/kira_desktop/src/capabilities.rs` — کاتالوگ فعلی فقط `desktop.snapshot/click/key/drag/scroll/open_app/type` را ثبت می‌کند.
-- `rust/kira_desktop/src/controller.rs` — `OPEN_APPS` فقط allowlist بازکردن برنامه/پوشه است؛ `ALLOWED_KEYS` فقط کلید منفرد دارد و هیچ close/terminate operation وجود ندارد.
-- `rust/kira_desktop/src/windows.rs` — Backend فعلی عملیات بازکردن برنامه را دارد، اما مسیر graceful close و تأیید خروج Process را ندارد.
-- `rust/kira_host/src/desktop.rs` — DesktopTools فقط Capabilityهای کاتالوگ بالا را به ToolPort معرفی می‌کند.
-- `rust/kira_host/src/chat.rs` — رویدادهای `tool_call/tool_result/tool_error` با `run_id` برابر شناسهٔ درخواست Chat منتشر می‌شوند؛ عملیات Control از ApprovalBoard استفاده می‌کند.
-- `ui/src/chat/ChatWorkspace.jsx` — نمایش `chat.code_output` برای پیام‌های عادی Chat به Kode run anchor وابسته است؛ رویدادهای ابزار Chat anchor متناظر ندارند و در Activity دیده نمی‌شوند. خطای `coding.approve` نیز در این مسیر با `.catch(() => {})` بی‌صدا مصرف می‌شود.
-- `rust/kira_host/src/chat.rs` — سقف انتظار Approval برابر ۶۰۰ ثانیه است، در حالی که deadline درخواست Chat برابر ۱۲۰ ثانیه است.
+**Wiring موجود و متصل است (قطع نیست)**
+- `rust/kira_host/src/bootstrap.rs:572-590, 688-690` — Host یک `CompositeToolFactory` می‌سازد و `WorkspaceTools`، `RuntimeDiagnosticsTools`، `DesktopTools` و `McpToolFactory` را به `ChatService::set_tools` متصل می‌کند.
+- `rust/kira_host/src/chat.rs:613-620, 1266-1305, 1354-1487` — Chat در هر Turn، ToolFactoryها را باز می‌کند، System Guidance/Preflight را به prompt می‌افزاید و در صورت وجود ToolPort، `run_tool_loop` را اجرا می‌کند.
+- `rust/kira_host/src/chat_tools.rs` — `CompositeToolFactory` نام‌های یکتا را روی همان ToolPortها جمع می‌کند؛ CapabilityPort همان Authorizer و ExecutionBroker را مصرف می‌کند.
+- `rust/kira_providers/src/gemini.rs` — `ToolSpec`ها به Gemini `functionDeclarations` تبدیل می‌شوند و `functionCall`های برگشتی وارد Tool Loop می‌شوند.
+- نتیجه: مسیر اصلی `Host composition → CompositeToolFactory → ChatService → Gemini ToolSpec → ToolLoop → Authorizer/ExecutionBroker → adapter` در Production wired است. Desktop Factory فقط برای Character `kira` و Backend ویندوز ابزار ارائه می‌دهد.
+
+**مرز قابلیت‌های موجود**
+- `rust/kira_desktop/src/capabilities.rs` — Desktop catalogue فقط هفت Capability دارد: `desktop.snapshot/click/key/drag/scroll/open_app/type`. هیچ Capability عمومی برای enumerate کردن Windowها/Processها، close کردن Window/App، Right-click، keyboard chord یا مدیریت Process دلخواه وجود ندارد.
+- `rust/kira_desktop/src/controller.rs` — Snapshot فقط Foreground Window را از طریق UIA می‌بیند؛ `OPEN_APPS` فقط Notepad، Calculator، Explorer، Paint، Downloads و Documents را باز می‌کند؛ `ALLOWED_KEYS` فقط تک‌کلیدها را می‌پذیرد.
+- `rust/kira_desktop/src/windows.rs` — Backend از UI Automation و `SendInput` برای همان عملیات استفاده می‌کند؛ مسیر عمومی `EnumWindows/WM_CLOSE/Process32First/OpenProcess/TerminateProcess` برای مدیریت برنامه‌های دیگر ندارد.
+- `rust/kira_kode/src/capabilities.rs` و `command.rs` — `kode.run` فقط در Workspace و برای `python -m unittest/pytest/compileall/py_compile` و `cargo check/test/clippy/fmt` قابل اجراست؛ Shell یا Windows command عمومی نیست.
+- `rust/kira_kode/src/process.rs` — ProcessTree و Windows Job Object واقعاً وجود دارند، اما فقط Child Processها/descendantsی را جمع می‌کنند که خود `kode.run` ساخته است؛ این Process Manager برای برنامه‌های مستقل کاربر نیست.
+- `rust/kira_app/src/mcp_config.rs` و `rust/kira_host/src/mcp_runtime.rs` — MCP می‌تواند ابزارهای عمومی بیشتری ارائه دهد، اما اختیاری است و فقط سرورهای تعریف‌شده در `kira_mcp.json` را در وضعیت Ready و پس از allow/deny/permission policy عرضه می‌کند. فایل مفقود به معنی MCP خالی است؛ وضعیت واقعی فایل محلی کاربر از سورس GitHub قابل تعیین نیست.
 
 **Root Cause**
-1. Desktop Toolset هیچ فرمانی برای بستن Window یا Process ندارد. `desktop.open_app` فقط برنامه‌های محدود را باز می‌کند؛ فرمانی برای بستن Wallpaper Engine یا خروج از برنامهٔ tray وجود ندارد. `desktop.key` نیز ترکیب کلیدی مانند Alt+F4 را نمی‌پذیرد.
-2. تمام عملیات تغییر‌دهندهٔ Desktop از نوع `Permission::Control` هستند و از مسیر ApprovalBoard تأیید مالک می‌خواهند. مسیر Chat رویداد درخواست/نتیجهٔ ابزار را ارسال می‌کند، اما UI فقط وقتی آن را به Activity اضافه می‌کند که Kode anchor متناظر پیدا شود؛ برای Tool Call عادی Chat چنین anchorی ساخته نمی‌شود.
-3. اگر تحویل `coding.approve` شکست بخورد، UI خطا را نمایش نمی‌دهد. در این حالت کاربر فقط حالت مشغول/«در حال نوشتن» را می‌بیند تا Approval یا deadline درخواست تعیین تکلیف کند.
+1. Gemini به ToolLoop و CompositeToolFactory متصل است؛ محدودیت اصلی، دامنهٔ ابزارهای built-in است. UIA پنجره و کنترل‌های Foreground را مشاهده/دست‌کاری می‌کند، Kode فقط Workspace را اجرا می‌کند و ProcessTree فقط فرایندهای فرزند Kode را مالک است. هیچ‌کدام یک capability عمومیِ system-level برای مشاهدهٔ پنجره‌ها/Processها و اجرای عملیات مدیریت‌شده روی آن‌ها نیستند.
+2. Chat Host رویدادهای `tool_call/tool_result/tool_error` را با `run_id` برابر Chat request id منتشر می‌کند. در `ui/src/chat/ChatWorkspace.jsx` رویداد `chat.code_output` فقط وقتی به transcript افزوده می‌شود که run id به Kode anchor برسد؛ Chat عادی چنین anchorی ندارد. بنابراین Tool ممکن است در Host اجرا شود ولی UI فقط «در حال نوشتن» نشان دهد.
+3. مسیر Approval از نظر wiring موجود است: `bootstrap.rs`، `ChatService::approvals()` را به `KodeService::attach_chat_approvals` می‌دهد و `coding.approve` در صورت نبود Kode run به `ApprovalBoard` برمی‌گردد. اما UI خطای همین فرمان را با `.catch(() => {})` حذف می‌کند؛ شکست تحویل تأیید برای کاربر قابل‌مشاهده نیست.
+4. `APPROVAL_WAIT` سقف ۶۰۰ ثانیه دارد، ولی Chat request deadline برابر ۱۲۰ ثانیه است و همان cancellation token به Approval callback می‌رسد؛ پس انتظار واقعی باید با لغو Request زودتر قطع شود. با این وجود UI باید Approval/Tool state و خطای تحویل را صریح نمایش دهد.
 
 **اثر**
-- درخواست «Wallpaper Engine را ببند» از طریق هیچ Capability صریحی قابل اجرا نیست؛ مدل فقط می‌تواند ابزارهای عمومی دیگر را حدس بزند یا تلاش کند.
-- هنگام اجرای ابزار یا انتظار تأیید، کاربر مرحلهٔ فعلی، نتیجه یا خطای آن را در Chat نمی‌بیند و حالت «در حال نوشتن» شبیه توقف کامل به نظر می‌رسد.
-- شکست در تحویل تأیید می‌تواند درخواست را تا Cancel/Deadline مشغول نگه دارد؛ این باگ به‌تنهایی اثبات نمی‌کند که Process یا UI فریز شده است.
+- درخواست‌هایی که به capability خارج از هفت ابزار Desktop نیاز دارند، حتی با وجود Tool Calling سالم Gemini، قابل اجرا نیستند یا مدل ناچار می‌شود به ابزار نامرتبط/حدسی متوسل شود.
+- هنگام اجرای Tool یا انتظار تأیید، UI نام عملیات و نتیجه/خطای آن را نشان نمی‌دهد؛ کاربر تصور می‌کند Kira روی «در حال نوشتن» گیر کرده است. این شواهد نشان‌دهندهٔ فریز UI نیست؛ یک شکاف observability در Tool lifecycle است.
+- اگر `coding.approve` fail شود، UI خطا را پنهان می‌کند و Chat تا دریافت پاسخ/لغو/Deadline باز می‌ماند.
 
 **اصلاح و پذیرش**
-1. یک Capability صریح و allowlisted برای `desktop.close_window` و/یا `desktop.close_app` طراحی شود. ورودی مدل باید شناسهٔ برنامهٔ allowlist باشد، نه PID/نام Process دلخواه. Backend ابتدا Close graceful را اجرا کند و خروج واقعی Process/Window را تأیید کند؛ ارسال صرف WM_CLOSE به‌معنای موفقیت نباشد. رفتار برنامه‌های tray مثل Wallpaper Engine نیز جداگانه پوشش داده شود.
-2. مسیر کامل Catalogue → ToolSpec → Authorizer/ExecutionBroker → DesktopAdapter → Controller → WindowsBackend با تست fake و تست Windows بررسی شود. کنترل تغییر‌دهنده باید همچنان تأیید صریح مالک را نگه دارد؛ terminate اجباریِ Process نامشخص یا بدون اجازه مجاز نیست.
-3. UI رویدادهای Tool Call عادی Chat را بر اساس Chat request id نمایش دهد؛ شروع، انتظار تأیید، نتیجه، خطا، رد تأیید و timeout باید قابل مشاهده باشند. خطای `coding.approve` نباید بی‌صدا ناپدید شود.
-4. تست‌های UI برای نمایش هر دو مسیر عادی Chat و Kode؛ تست Host برای Approval success/denial/failure/cancel و دقیقاً یک Terminal event؛ و تست Windows برای بستن برنامهٔ allowlist‌شده و تأیید خروج واقعی اضافه شوند.
-5. پس از هر Terminal event یا deadline/cancel، Busy و Stream state در UI پاک شود؛ اگر رویداد نهایی گم شد، UI باید با وضعیت authoritative درخواست بازیابی کند.
-
+1. به‌جای فرمان‌های app-specific، قابلیت‌های عمومی و قابل ترکیب Windows به مالک موجود `kira_desktop` اضافه شوند: مشاهدهٔ bounded فهرست Window/Process و metadata غیرحساس، انتخاب Target با هویت پایدار، graceful close/launch و مدیریت Processهای انتخاب‌شده؛ برای هر عملیات تغییر‌دهنده Permission/Owner approval باقی بماند. Gemini باید از snapshot و Tool resultها برنامه‌ریزی کند؛ کد نباید برای هر برنامه یا جمله منطق خاص بسازد.
+2. Process ownership باید صریح باشد: مدیریت childهای ایجادشده با Kode از مدیریت برنامه‌های خارجی جدا بماند؛ close graceful قبل از هر terminate انجام شود و هرگز PID دلخواه یا force-kill بی‌قید به مدل داده نشود. هر Process operation باید scope، identity revalidation، cancellation، deadline، exit verification و گزارش نتیجه داشته باشد.
+3. رویدادهای Tool در Chat عادی بر اساس Chat request id به UI مدل شوند، نه Kode anchor: شروع، Approval pending، accepted/denied، result/error، cancel و timeout باید قابل مشاهده باشند. خطای `coding.approve` نباید swallow شود.
+4. تست‌های fake برای catalogue/authorization/identity-change/cancel/timeout/process-exit و تست UI برای مسیر Chat عادی و Kode؛ تست Host برای exactly-one terminal event؛ و پذیرش واقعی Windows برای snapshot، close، exit verification و user takeover اضافه شوند.
+5. بعد از هر Terminal event، cancel یا deadline، Busy/Stream و Tool activity پاک شوند؛ اگر terminal event گم شد UI با وضعیت authoritative درخواست reconcile کند.
+6. تست واقعی Windows و Build این تغییرات اجرا نشده است؛ تا آن زمان status باگ TODO و Windows runtime UNVERIFIED بماند.
