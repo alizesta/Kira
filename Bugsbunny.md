@@ -1178,6 +1178,12 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
 - بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
 
+**تکمیل ممیزی و اصلاح تکمیلی — 2026-12-18**
+- بازبینی مجدد Composition Root و مسیر Chat روی HEAD انجام شد: `RuntimeDiagnosticsTools` در Bootstrap به `CompositeToolFactory` افزوده و همان Factory به `ChatService` متصل است؛ Preflight از همان Authorizer/ExecutionBroker استفاده می‌کند و Evidence Batch ساختاریافته واقعاً وارد System Context می‌شود.
+- یک False Positive در انتخاب منابع اصلاح شد: درخواست مشخص «Kira crash logs» قبلاً Console، Telemetry و Startup Error را هم بی‌دلیل می‌خواند؛ اکنون فقط `CrashEvidence` را انتخاب می‌کند و تست Intent متناظر نیز به‌روز شده است.
+- توضیح Coverage فایل Startup Error با مسیر واقعی هماهنگ شد: `%LOCALAPPDATA%/ProjectKira/diagnostics/startup-error.log` و در نبود `LOCALAPPDATA` مسیر Temp سیستم؛ این فایل جدا از Data Directory قابل‌انتخاب Kira است.
+- Commit پیاده‌سازی: `470ed19c2f34f2a4f0c5949731be421b13dc6082`.
+- **هنوز باز و UNVERIFIED:** اجرای تست‌های Rust و Integration روی Windows، `cargo fmt`، سنجش p50/p95/p99 سربار Preflight و بررسی Root-Cause گزارش تاریخی `0xc0000005`. شناسه Commit/Workflow و لاگ Job تاریخی برای آن شکست در اطلاعات موجود مشخص نیست. طبق `AGENTS.md` تست محلی و GitHub Actions در این مرحله مجاز نیست؛ بنابراین BUG-044 بسته یا سبز اعلام نمی‌شود.
 **پیشرفت پیاده‌سازی — 2026-12-17**
 - `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
 - `RuntimeDiagnosticsTools::open` فقط Capabilityهای انتخاب‌شده را در اختیار همان مسیر Authorizer/ExecutionBroker می‌گذارد؛ Preflight و Tool Call بعدی نتیجهٔ همسان را از Cache همان Turn می‌گیرند.
