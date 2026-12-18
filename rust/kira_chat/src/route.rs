@@ -289,11 +289,6 @@ pub fn select(
         ordered.insert(0, p);
     }
     // Compute minimal_thinking for each route based on settings and bounded question detection
-    let global_minimal = settings.role_minimal_thinking.get("").copied().unwrap_or(false);
-    // Actually, we need the global default from settings. Let's check minimal_thinking in defaults.
-    // For now, use the per-role setting with fallback to false.
-    // The caller should pass the user message text to enable bounded question detection.
-    // For now, we'll set minimal_thinking based on role settings.
     // The bounded question check should be done by the caller (chat loop) and passed via request.
     for r in &mut ordered {
         r.minimal_thinking = minimal_thinking_for_role(settings, role, false);
