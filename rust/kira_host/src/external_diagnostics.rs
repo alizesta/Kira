@@ -54,7 +54,7 @@ pub fn windows_event_logs(limit: usize, cancel: &AtomicBool) -> Result<Value, St
         ensure_not_cancelled(cancel)?;
         let count = (limit / 2).max(1).min(25).to_string();
         let output = Command::new("wevtutil.exe")
-            .args(["qe", channel, "/rd:true", "/f:RenderedText", "/c", &count])
+            .args(["qe", channel, "/rd:true", "/f:RenderedText", &format!("/c:{count}")])
             .output()
             .map_err(|_| "Windows Event Viewer query could not be started".to_owned())?;
         ensure_not_cancelled(cancel)?;
@@ -96,6 +96,11 @@ pub fn windows_event_logs(_limit: usize, _cancel: &AtomicBool) -> Result<Value, 
         "available": false,
         "reason": "Windows Event Viewer is available only on Windows."
     }))
+}
+
+/// True only when at least one documented Ollama log exists in the fixed per-user directory.
+pub fn local_provider_logs_available() -> bool {
+    ollama_log_paths().iter().any(|(_, path)| path.is_file())
 }
 
 fn ollama_log_paths() -> Vec<(String, PathBuf)> {
