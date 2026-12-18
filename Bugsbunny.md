@@ -1738,7 +1738,7 @@ The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documente
 - Confirm redaction, cancellation and bounded output on the target Windows installation.
 
 ### BUG-099 — Desktop cannot discover and launch installed Windows applications
-**Severity: Major | Priority: P1 | Status: CLAIMED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source**
+**Severity: Major | Priority: P1 | Status: PARTIAL IMPLEMENTATION / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source**
 
 **Affected paths**
 - `rust/kira_desktop/src/controller.rs` — `OPEN_APPS` is a fixed six-entry allowlist; `Controller::open_app` rejects every other application.
@@ -1754,7 +1754,7 @@ The Desktop Agent has process/window observation and a fixed application launche
 Kira cannot independently use the user's installed Windows applications. A user asking for an application by its ordinary name receives an allowlist refusal instead of discovery, a scoped approval request and a verified launch attempt. The current Control policy also means ordinary desktop mutations can proceed without an explicit owner confirmation.
 
 **Required repair**
-1. Add bounded, read-only Windows application discovery from trusted OS registration sources (Start Menu shortcuts and registered application entries); return only sanitized display names, publisher/path provenance where safe, and opaque generation-scoped IDs. Do not expose arbitrary command lines, arguments, environment, registry data or file contents to the model.
+1. Add bounded, read-only Windows application discovery from trusted OS sources. The first implementation scans user and all-users Start Menu shortcuts; extend it with validated registered-app sources so apps without shortcuts are covered. Do not expose arbitrary command lines, arguments, environment, registry data or file contents to the model.
 2. Add a separate launch capability that accepts only an opaque ID from the latest discovery result. Resolve and revalidate the exact target inside the Windows backend; never pass model/user text to a shell or command line. Reject stale IDs, malformed shortcuts, paths outside trusted discovery roots, and ambiguous matches.
 3. Keep discovery read-only. Treat launching an application as an externally visible OS side effect and require an explicit, per-action owner approval with a clear app identity before launch. Denial, timeout and missing approval must fail closed. Do not silently lower permission or reuse a broad session grant.
 4. Wire discovery and launch into the existing DesktopTools → Authorizer → ExecutionBroker → Chat tool loop and provide model-facing descriptions that teach the model to discover first, resolve ambiguity, request approval, launch, then verify via fresh process/window observation.
@@ -1763,3 +1763,16 @@ Kira cannot independently use the user's installed Windows applications. A user 
 
 **Security boundary**
 No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path or arguments, no elevation, no automatic force-kill, and no launch before explicit approval. Preserve existing kill switch, cancellation, bounded enumeration and current-session boundaries.
+
+**Source implementation — GPT-6, 2026-12-18**
+- Added `desktop.discover_apps` with optional natural-language name query. Windows scans user and all-users Start Menu folders, bounded to 4,096 entries and depth 6; the model receives at most 128 sanitized names and generation-scoped opaque IDs. Query filtering happens before the 128-result cap, so a named app is not lost behind alphabetical truncation.
+- Duplicate display names are preserved as separate targets so Kira can ask the user to disambiguate. The model never receives executable paths or shortcut locators.
+- Added `desktop.launch_discovered_app`. It accepts only a current discovery token plus the exact returned display name; the controller binds both and the Windows backend re-canonicalizes the shortcut and verifies it remains inside a trusted Start Menu root before calling `ShellExecuteW` on that shortcut. No shell command, PowerShell, arbitrary executable path, or model-controlled arguments are used.
+- Every desktop mutation is `Elevated`, including click/type/key/drag/scroll/window activation and both launch paths. The existing Authorizer/ExecutionBroker/Chat approval flow must obtain explicit owner approval; the approval summary includes `app_name`. Read-only discovery/process/window observations remain non-mutating.
+- Added Desktop fake-backend coverage for query filtering, duplicate names, opaque/stale IDs, mismatched names and kill-switch behavior; added Host tests for approval prompt identity, approval and denial, plus model guidance requiring discovery → disambiguation → approval → launch → fresh process/window verification.
+- Changed: `rust/kira_desktop/{Cargo.toml,src/backend.rs,src/controller.rs,src/windows.rs,src/fake.rs,src/capabilities.rs,tests/desktop.rs}`, `rust/kira_host/src/desktop.rs`.
+- **UNVERIFIED:** no Rust build or tests were run under the repository's GitHub-only policy; Windows-only ShellExecute/shortcut discovery and real approval UI have not been executed.
+
+**Remaining coverage gap**
+- The current discovery source is Start Menu `.lnk` only. Microsoft Store/UWP apps, portable executables, and registered applications without a Start Menu shortcut are not yet guaranteed to appear. Add and verify additional trusted registration sources before calling the “any installed app” acceptance complete.
+- Windows acceptance still required: discover Steam by query on the target machine; verify the owner prompt says `Steam`; deny and confirm no launch; approve and verify Steam appears in fresh process/window observations; repeat with duplicate names and stale target IDs.
