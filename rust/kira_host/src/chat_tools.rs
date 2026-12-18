@@ -1,7 +1,5 @@
-//! Chat tools over the one capability Authorizer + ExecutionBroker (KRP-018). Chat does not get a
-//! second tool system: it exposes the registered Kode capabilities to the model as native tools,
-//! and every call goes through the same `CapabilityActions` the Harness engine uses, including
-//! owner approval for elevated actions.
+//! Native Chat tools. Kira receives the full Kode agent; its inner capability actions use the
+//! same Authorizer + ExecutionBroker and owner-approval path as other Host actions.
 use kira_app::crash_evidence::CrashEvidence;
 use kira_app::diagnostics::DiagnosticsHandle;
 use kira_capability::authorize::{normalize_text, Args, AuthContext, Authorizer};
@@ -144,8 +142,7 @@ impl ToolFactory for KodeAgentTools {
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
         is_kira_character(&ctx.character).then(|| {
-            "For software engineering requests, delegate the actual coding task to kode_agent_run.              It operates only in the owner's currently selected registered project. The Kode agent              uses the existing capability Authorizer/ExecutionBroker; every elevated operation              still requires the owner's approval. Do not claim code changes unless the tool reports completion."
-                .to_owned()
+            "For software engineering requests, use kode_agent_run to execute the task through Kode. It operates only in the owner's currently selected registered project. Its capability actions use the existing Authorizer and ExecutionBroker; every elevated operation still requires owner approval. Do not claim code changes unless the tool reports completion.".to_owned()
         })
     }
 }
@@ -1741,5 +1738,18 @@ mod observation_cancellation_tests {
         assert_eq!(envelope.status, EvidenceStatus::TimedOut);
         assert!(envelope.payload.is_none(), "failed reads must not carry a payload");
         assert!(envelope.to_value().get("error").is_some());
+    }
+}
+
+#[cfg(test)]
+mod kode_agent_scope_tests {
+    use super::is_kira_character;
+
+    #[test]
+    fn only_kira_receives_the_kode_agent_tool_surface() {
+        assert!(is_kira_character("kira"));
+        assert!(!is_kira_character("ren"));
+        assert!(!is_kira_character("mika"));
+        assert!(!is_kira_character("unknown"));
     }
 }
