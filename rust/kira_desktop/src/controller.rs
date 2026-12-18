@@ -9,8 +9,6 @@ pub const MAX_SCROLL_NOTCHES: u32 = 10;
 
 /// Programs and folders `open_app` may start. Adding one is an owner decision.
 pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
-/// Applications that can be closed by name. Entries map to fixed backend-owned identities.
-pub const CLOSE_APPS: &[&str] = &["wallpaper_engine"];
 
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
@@ -322,19 +320,6 @@ impl Controller {
         }
         self.backend.open_app(&app).map_err(be)?;
         Ok(format!("opened {app}"))
-    }
-
-    /// Close only a fixed named application. No model-supplied PID or executable path is accepted.
-    pub fn close_app(&self, app: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
-        let app = app.to_ascii_lowercase();
-        if !CLOSE_APPS.contains(&app.as_str()) {
-            return Err(DesktopError::AppNotAllowed);
-        }
-        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
-            return Err(DesktopError::Interrupted);
-        }
-        self.backend.close_app(&app, cancel).map_err(be)?;
-        Ok(format!("closed {app} and verified process exit"))
     }
 
     /// Drag between two uniquely resolved elements; both are revalidated right before input.
