@@ -17,6 +17,7 @@ pub mod chat_tools;
 pub mod desktop;
 pub mod device;
 pub mod dispatch_watch;
+pub mod external_diagnostics;
 pub mod diagnostics;
 pub mod emotion;
 pub mod game_audio;
