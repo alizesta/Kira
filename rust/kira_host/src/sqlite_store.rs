@@ -1069,7 +1069,7 @@ impl ChatStore for SqliteChatStore {
                     .split_once('\n')
                     .map(|(_, summary)| summary.to_owned())
                     .unwrap_or_default();
-                (id, vec![json!({"role":"system","content":summary})])
+                (id, vec![json!({"role":"assistant","content":summary})])
             } else {
                 (0, Vec::new())
             };
@@ -1108,7 +1108,7 @@ mod path_selection_tests {
 
         let effective = store.recent("kira", "conv-compact", 50).unwrap();
         assert_eq!(effective.len(), 3);
-        assert_eq!(effective[0].role, "system");
+        assert_eq!(effective[0].role, "assistant");
         assert_eq!(effective[0].content, "Goals: continue the project.");
         assert_eq!(effective[1].content, "new question");
         assert_eq!(effective[2].content, "new answer");
