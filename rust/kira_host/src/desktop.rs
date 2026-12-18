@@ -147,6 +147,66 @@ mod tests {
     }
 
     #[test]
+    fn discovered_app_launch_requires_and_respects_explicit_owner_approval() {
+        use kira_chat::gateway::ToolCall;
+        use kira_desktop::backend::AppLaunchTarget;
+        use serde_json::json;
+        use std::sync::Mutex;
+
+        let backend = FakeBackend::default();
+        backend.state().discovered_apps.push(AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: "trusted-start-menu-shortcut".into(),
+        });
+        let summaries = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured = Arc::clone(&summaries);
+        let tools = DesktopTools::new(Some(Arc::new(backend.clone())), KillSwitch::default());
+        let port = tools.open(ctx(), Arc::new(move |summary| {
+            captured.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
+            true
+        })).expect("desktop tools");
+        let cancel = AtomicBool::new(false);
+        let discovery = port.execute(&ToolCall {
+            id: "discover".into(),
+            name: "desktop_discover_apps".into(),
+            arguments: json!({}),
+        }, &cancel);
+        assert!(!discovery.is_error);
+        let target_id = discovery.text.lines().find(|line| line.ends_with("|Steam"))
+            .and_then(|line| line.split('|').next()).expect("opaque Steam target").to_owned();
+        let launch = port.execute(&ToolCall {
+            id: "launch".into(),
+            name: "desktop_launch_discovered_app".into(),
+            arguments: json!({"target_id": target_id}),
+        }, &cancel);
+        assert!(!launch.is_error, "{}", launch.text);
+        assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
+        assert!(summaries.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|s| s.contains("elevated")));
+
+        let denied_backend = FakeBackend::default();
+        denied_backend.state().discovered_apps.push(AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: "trusted-start-menu-shortcut".into(),
+        });
+        let denied_tools = DesktopTools::new(Some(Arc::new(denied_backend.clone())), KillSwitch::default());
+        let denied_port = denied_tools.open(ctx(), Arc::new(|_| false)).expect("desktop tools");
+        let discovery = denied_port.execute(&ToolCall {
+            id: "discover".into(),
+            name: "desktop_discover_apps".into(),
+            arguments: json!({}),
+        }, &cancel);
+        let target_id = discovery.text.lines().find(|line| line.ends_with("|Steam"))
+            .and_then(|line| line.split('|').next()).expect("opaque Steam target").to_owned();
+        let denied = denied_port.execute(&ToolCall {
+            id: "launch".into(),
+            name: "desktop_launch_discovered_app".into(),
+            arguments: json!({"target_id": target_id}),
+        }, &cancel);
+        assert!(denied.is_error);
+        assert!(denied_backend.state().launched_apps.is_empty(), "denial must prevent the OS action");
+    }
+
+    #[test]
     fn no_backend_means_no_tools() {
         let t = DesktopTools::new(None, KillSwitch::default());
         assert!(t.open(ctx(), Arc::new(|_| true)).is_none());
