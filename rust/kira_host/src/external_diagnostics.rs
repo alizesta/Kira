@@ -55,6 +55,7 @@ pub fn windows_event_logs(limit: usize, cancel: &AtomicBool) -> Result<Value, St
         ensure_not_cancelled(cancel)?;
         let count = (limit / 2).max(1).min(25).to_string();
         let output = Command::new("wevtutil.exe")
+            .env_clear()
             .args(["qe", channel, "/rd:true", "/f:Text", &format!("/c:{count}")])
             .output()
             .map_err(|_| "Windows Event Viewer query could not be started".to_owned())?;
