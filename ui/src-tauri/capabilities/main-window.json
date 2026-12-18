@@ -27,6 +27,7 @@
     "clipboard-manager:allow-write-text",
     "dialog:allow-open",
     "dialog:allow-save",
+    "dialog:allow-confirm",
     "fs:allow-read-file",
     "fs:allow-stat",
     "global-shortcut:allow-register",
