@@ -2,9 +2,11 @@
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
 //! `providers.add_google_keys` appends keys to the stored Google credential; its reply carries
-//! counts only. `providers.list_google_keys` tests each stored key on its own and returns position,
-//! state and HTTP status; `providers.remove_google_key` removes one key by position. Neither
-//! returns key material or any part of it.
+//! counts only. `providers.list_google_keys` tests each enabled stored key on its own and returns
+//! position, enabled flag, state and HTTP status. `providers.remove_google_key` removes one key by
+//! position. `providers.set_google_key_enabled` switches one key on or off. A switched-off key is
+//! stored as a line starting with `#`: it is kept, shown, and never tried. Neither reply carries
+//! key material or any part of it.
 use crate::providers::RouteRegistry;
 use crate::settings_runtime::SettingsHandle;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
@@ -21,7 +23,7 @@ const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1bet
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// Must equal `maxLength` of `providers.add_google_keys.value` in the bridge schema.
 const MAX_GOOGLE_KEYS_BYTES: usize = 2560;
-/// Must equal the `maximum` of `providers.remove_google_key.index` in the bridge schema.
+/// Must equal the `maximum` of the `index` fields of the Google key commands in the bridge schema.
 const MAX_LISTED_GOOGLE_KEYS: usize = 8;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,12 +59,23 @@ fn target_for(provider_id: &str, user_provider: Option<(String, bool)>) -> Optio
     })
 }
 
-/// Several Google keys may be stored one per line. A connection test checks the first one.
+/// A stored line is switched off when it starts with `#`.
+fn is_disabled(line: &str) -> bool {
+    line.starts_with('#')
+}
+
+/// The key text of one stored line, without the switch marker.
+fn key_text(line: &str) -> &str {
+    line.strip_prefix('#').map(str::trim).unwrap_or(line)
+}
+
+/// The first switched-on Google key. A connection test checks only that one.
 fn first_key(stored: &str) -> &str {
     stored
         .lines()
         .map(str::trim)
-        .find(|key| !key.is_empty())
+        .find(|line| !line.is_empty() && !is_disabled(line))
+        .map(key_text)
         .unwrap_or("")
 }
 
@@ -85,15 +98,27 @@ fn merge_google_keys(existing: &str, incoming: &str) -> (String, usize) {
     (merged.join("\n"), added)
 }
 
-/// Removes the key at 1-based `position`, keeping the order of the others. `None` when the
+/// Removes the line at 1-based `position`, keeping the order of the others. `None` when the
 /// position is outside the list.
-fn remove_key_at(keys: &[String], position: usize) -> Option<Vec<String>> {
-    if position == 0 || position > keys.len() {
+fn remove_key_at(lines: &[String], position: usize) -> Option<Vec<String>> {
+    if position == 0 || position > lines.len() {
         return None;
     }
-    let mut remaining = keys.to_vec();
+    let mut remaining = lines.to_vec();
     remaining.remove(position - 1);
     Some(remaining)
+}
+
+/// Switches the line at 1-based `position` on or off. The key text itself is never changed.
+/// `None` when the position is outside the list.
+fn set_key_enabled(lines: &[String], position: usize, enabled: bool) -> Option<Vec<String>> {
+    if position == 0 || position > lines.len() {
+        return None;
+    }
+    let mut updated = lines.to_vec();
+    let key = key_text(&updated[position - 1]).to_owned();
+    updated[position - 1] = if enabled { key } else { format!("#{key}") };
+    Some(updated)
 }
 
 fn read_secret<A>(
@@ -114,8 +139,8 @@ where
     }
 }
 
-/// The stored Google keys, one entry per non-empty line, in stored order.
-fn stored_google_keys<A>(settings: &SettingsHandle<A>) -> Result<Vec<String>, IpcError>
+/// The stored Google lines, switched-off ones included, in stored order.
+fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<String>, IpcError>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -131,7 +156,7 @@ where
             Ok(text
                 .lines()
                 .map(str::trim)
-                .filter(|key| !key.is_empty())
+                .filter(|line| !line.is_empty())
                 .map(str::to_owned)
                 .collect())
         }
@@ -147,6 +172,18 @@ where
             true,
         )),
     }
+}
+
+/// Saves the Google credential from its lines, keeping the switch markers.
+fn save_google_lines<A>(settings: &SettingsHandle<A>, lines: &[String]) -> Result<(), IpcError>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    let text = Zeroizing::new(lines.join("\n"));
+    settings
+        .set_secret("provider_api_key", text.as_bytes(), Some("google"))
+        .map(|_| ())
+        .map_err(|_| IpcError::new("internal_error", "could not save the Google keys", true))
 }
 
 fn legacy_state(report: &ConnectionReport) -> &'static str {
@@ -254,13 +291,25 @@ where
     d.register(
         "providers.list_google_keys",
         Box::new(move |_r| {
-            let keys = stored_google_keys(&list_settings)?;
-            let total = keys.len();
+            let lines = stored_google_lines(&list_settings)?;
+            let total = lines.len();
             let mut entries = Vec::with_capacity(total.min(MAX_LISTED_GOOGLE_KEYS));
-            for (position, key) in keys.iter().take(MAX_LISTED_GOOGLE_KEYS).enumerate() {
-                let report = probe_google_key(key);
+            for (position, line) in lines.iter().take(MAX_LISTED_GOOGLE_KEYS).enumerate() {
+                if is_disabled(line) {
+                    // Switched off: shown for control, never tested or tried.
+                    entries.push(json!({
+                        "index": position + 1,
+                        "enabled": false,
+                        "state": "disabled",
+                        "validation": "disabled",
+                        "http_status": Value::Null,
+                    }));
+                    continue;
+                }
+                let report = probe_google_key(key_text(line));
                 entries.push(json!({
                     "index": position + 1,
+                    "enabled": true,
                     "state": legacy_state(&report),
                     "validation": report.validation.code(),
                     "http_status": report.http_status,
@@ -280,17 +329,36 @@ where
                 .and_then(Value::as_u64)
                 .and_then(|value| usize::try_from(value).ok())
                 .ok_or_else(|| IpcError::new("invalid_payload", "index is required", false))?;
-            let keys = stored_google_keys(&remove_settings)?;
-            let remaining = remove_key_at(&keys, index).ok_or_else(|| {
+            let lines = stored_google_lines(&remove_settings)?;
+            let remaining = remove_key_at(&lines, index).ok_or_else(|| {
                 IpcError::new("invalid_payload", "no stored key has that index", false)
             })?;
-            let text = Zeroizing::new(remaining.join("\n"));
-            remove_settings
-                .set_secret("provider_api_key", text.as_bytes(), Some("google"))
-                .map_err(|_| {
-                    IpcError::new("internal_error", "could not save the Google keys", true)
-                })?;
+            save_google_lines(&remove_settings, &remaining)?;
             Ok(json!({"removed": true, "remaining": remaining.len()}))
+        }),
+    )?;
+
+    let toggle_settings = settings.clone();
+    d.register(
+        "providers.set_google_key_enabled",
+        Box::new(move |r| {
+            let index = r
+                .payload
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| IpcError::new("invalid_payload", "index is required", false))?;
+            let enabled = r
+                .payload
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| IpcError::new("invalid_payload", "enabled is required", false))?;
+            let lines = stored_google_lines(&toggle_settings)?;
+            let updated = set_key_enabled(&lines, index, enabled).ok_or_else(|| {
+                IpcError::new("invalid_payload", "no stored key has that index", false)
+            })?;
+            save_google_lines(&toggle_settings, &updated)?;
+            Ok(json!({"index": index, "enabled": enabled}))
         }),
     )?;
 
@@ -410,10 +478,12 @@ mod tests {
     }
 
     #[test]
-    fn first_key_skips_blank_lines_and_never_returns_several_keys() {
+    fn first_key_skips_blank_and_switched_off_lines() {
         assert_eq!(first_key("\n  gsk_first \ngsk_second\n"), "gsk_first");
+        assert_eq!(first_key("#gsk_off\ngsk_on"), "gsk_on");
         assert_eq!(first_key("gsk_only"), "gsk_only");
         assert_eq!(first_key(" \n\n"), "");
+        assert_eq!(first_key("#gsk_off"), "");
     }
 
     #[test]
@@ -439,23 +509,49 @@ mod tests {
 
     #[test]
     fn removing_a_key_keeps_the_others_in_order() {
-        let keys = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let lines = vec!["a".to_owned(), "#b".to_owned(), "c".to_owned()];
         assert_eq!(
-            remove_key_at(&keys, 2),
+            remove_key_at(&lines, 2),
             Some(vec!["a".to_owned(), "c".to_owned()])
         );
         assert_eq!(
-            remove_key_at(&keys, 1),
-            Some(vec!["b".to_owned(), "c".to_owned()])
+            remove_key_at(&lines, 1),
+            Some(vec!["#b".to_owned(), "c".to_owned()])
         );
     }
 
     #[test]
     fn removing_an_out_of_range_position_is_refused() {
-        let keys = vec!["a".to_owned()];
-        assert_eq!(remove_key_at(&keys, 0), None);
-        assert_eq!(remove_key_at(&keys, 2), None);
+        let lines = vec!["a".to_owned()];
+        assert_eq!(remove_key_at(&lines, 0), None);
+        assert_eq!(remove_key_at(&lines, 2), None);
         assert_eq!(remove_key_at(&[], 1), None);
+    }
+
+    #[test]
+    fn switching_a_key_off_and_on_keeps_its_text() {
+        let lines = vec!["a".to_owned(), "b".to_owned()];
+        let off = set_key_enabled(&lines, 2, false).unwrap();
+        assert_eq!(off, vec!["a".to_owned(), "#b".to_owned()]);
+        assert!(is_disabled(&off[1]));
+        let on = set_key_enabled(&off, 2, true).unwrap();
+        assert_eq!(on, vec!["a".to_owned(), "b".to_owned()]);
+    }
+
+    #[test]
+    fn switching_off_twice_does_not_double_the_marker() {
+        let lines = vec!["#a".to_owned()];
+        assert_eq!(
+            set_key_enabled(&lines, 1, false),
+            Some(vec!["#a".to_owned()])
+        );
+    }
+
+    #[test]
+    fn switching_an_out_of_range_position_is_refused() {
+        let lines = vec!["a".to_owned()];
+        assert_eq!(set_key_enabled(&lines, 0, true), None);
+        assert_eq!(set_key_enabled(&lines, 2, false), None);
     }
 
     #[test]
