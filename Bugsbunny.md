@@ -1593,3 +1593,33 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - مراجع تغییرکرده: `rust/kira_app/settings_schema_v12.json`, `rust/kira_app/src/credentials.rs`, `settings.rs`, `secret_migration.rs`, `rust/kira_host/src/settings_runtime.rs`, `bootstrap.rs`, `provider_test.rs`, `ui/packages/settings/src/index.tsx`, `provider-connection-test-panel.tsx`, `secret-isolation.test.js`, `docs/SETTINGS_SECRETS_ARCHITECTURE.md`.
 - پاک‌سازی صریح Google نیز به‌روزرسانی شد: اگر فقط alias قدیمی `providers.google.api_key` مقدار DPAPI داشته باشد، دکمهٔ پاک‌سازی هر دو alias و فیلد جدید را زیر یک Tombstone بازنشستگی خالی می‌کند؛ تست Rust اضافه‌شده بررسی می‌کند Migration بعدی دوباره `needs_reentry` نسازد. خواندن Vault هم پیش از marker قدیمی `needs_reentry` انجام می‌شود تا Credential نوشته‌شده پیش از crash و Commit ناقص از دسترس خارج نشود.
 - **راستی‌آزمایی اجرا نشده است:** طبق `AGENTS.md` اجرای Local Build/Test و اجرای GitHub Actions تا پایان Tracker ممنوع است. پذیرش Windows Credential Manager و تست اتصال واقعی همچنان باز است؛ BUG-094 تکمیل‌شده محسوب نمی‌شود.
+
+### BUG-095 — Desktop نمی‌تواند برنامه را ببندد و پیشرفت Toolهای Chat در UI پنهان می‌ماند
+**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از کاتالوگ و مسیر رویدادها**
+
+**مکان‌ها**
+- `rust/kira_desktop/src/capabilities.rs` — کاتالوگ فعلی فقط `desktop.snapshot/click/key/drag/scroll/open_app/type` را ثبت می‌کند.
+- `rust/kira_desktop/src/controller.rs` — `OPEN_APPS` فقط allowlist بازکردن برنامه/پوشه است؛ `ALLOWED_KEYS` فقط کلید منفرد دارد و هیچ close/terminate operation وجود ندارد.
+- `rust/kira_desktop/src/windows.rs` — Backend فعلی عملیات بازکردن برنامه را دارد، اما مسیر graceful close و تأیید خروج Process را ندارد.
+- `rust/kira_host/src/desktop.rs` — DesktopTools فقط Capabilityهای کاتالوگ بالا را به ToolPort معرفی می‌کند.
+- `rust/kira_host/src/chat.rs` — رویدادهای `tool_call/tool_result/tool_error` با `run_id` برابر شناسهٔ درخواست Chat منتشر می‌شوند؛ عملیات Control از ApprovalBoard استفاده می‌کند.
+- `ui/src/chat/ChatWorkspace.jsx` — نمایش `chat.code_output` برای پیام‌های عادی Chat به Kode run anchor وابسته است؛ رویدادهای ابزار Chat anchor متناظر ندارند و در Activity دیده نمی‌شوند. خطای `coding.approve` نیز در این مسیر با `.catch(() => {})` بی‌صدا مصرف می‌شود.
+- `rust/kira_host/src/chat.rs` — سقف انتظار Approval برابر ۶۰۰ ثانیه است، در حالی که deadline درخواست Chat برابر ۱۲۰ ثانیه است.
+
+**Root Cause**
+1. Desktop Toolset هیچ فرمانی برای بستن Window یا Process ندارد. `desktop.open_app` فقط برنامه‌های محدود را باز می‌کند؛ فرمانی برای بستن Wallpaper Engine یا خروج از برنامهٔ tray وجود ندارد. `desktop.key` نیز ترکیب کلیدی مانند Alt+F4 را نمی‌پذیرد.
+2. تمام عملیات تغییر‌دهندهٔ Desktop از نوع `Permission::Control` هستند و از مسیر ApprovalBoard تأیید مالک می‌خواهند. مسیر Chat رویداد درخواست/نتیجهٔ ابزار را ارسال می‌کند، اما UI فقط وقتی آن را به Activity اضافه می‌کند که Kode anchor متناظر پیدا شود؛ برای Tool Call عادی Chat چنین anchorی ساخته نمی‌شود.
+3. اگر تحویل `coding.approve` شکست بخورد، UI خطا را نمایش نمی‌دهد. در این حالت کاربر فقط حالت مشغول/«در حال نوشتن» را می‌بیند تا Approval یا deadline درخواست تعیین تکلیف کند.
+
+**اثر**
+- درخواست «Wallpaper Engine را ببند» از طریق هیچ Capability صریحی قابل اجرا نیست؛ مدل فقط می‌تواند ابزارهای عمومی دیگر را حدس بزند یا تلاش کند.
+- هنگام اجرای ابزار یا انتظار تأیید، کاربر مرحلهٔ فعلی، نتیجه یا خطای آن را در Chat نمی‌بیند و حالت «در حال نوشتن» شبیه توقف کامل به نظر می‌رسد.
+- شکست در تحویل تأیید می‌تواند درخواست را تا Cancel/Deadline مشغول نگه دارد؛ این باگ به‌تنهایی اثبات نمی‌کند که Process یا UI فریز شده است.
+
+**اصلاح و پذیرش**
+1. یک Capability صریح و allowlisted برای `desktop.close_window` و/یا `desktop.close_app` طراحی شود. ورودی مدل باید شناسهٔ برنامهٔ allowlist باشد، نه PID/نام Process دلخواه. Backend ابتدا Close graceful را اجرا کند و خروج واقعی Process/Window را تأیید کند؛ ارسال صرف WM_CLOSE به‌معنای موفقیت نباشد. رفتار برنامه‌های tray مثل Wallpaper Engine نیز جداگانه پوشش داده شود.
+2. مسیر کامل Catalogue → ToolSpec → Authorizer/ExecutionBroker → DesktopAdapter → Controller → WindowsBackend با تست fake و تست Windows بررسی شود. کنترل تغییر‌دهنده باید همچنان تأیید صریح مالک را نگه دارد؛ terminate اجباریِ Process نامشخص یا بدون اجازه مجاز نیست.
+3. UI رویدادهای Tool Call عادی Chat را بر اساس Chat request id نمایش دهد؛ شروع، انتظار تأیید، نتیجه، خطا، رد تأیید و timeout باید قابل مشاهده باشند. خطای `coding.approve` نباید بی‌صدا ناپدید شود.
+4. تست‌های UI برای نمایش هر دو مسیر عادی Chat و Kode؛ تست Host برای Approval success/denial/failure/cancel و دقیقاً یک Terminal event؛ و تست Windows برای بستن برنامهٔ allowlist‌شده و تأیید خروج واقعی اضافه شوند.
+5. پس از هر Terminal event یا deadline/cancel، Busy و Stream state در UI پاک شود؛ اگر رویداد نهایی گم شد، UI باید با وضعیت authoritative درخواست بازیابی کند.
+
