@@ -873,7 +873,18 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             setError(fa
               ? "شناسهٔ نشست برای ارسال تأیید ابزار در دسترس نیست."
               : "The session id for tool approval is unavailable.");
-            if (isChatApproval) setToolProgress(current => finishToolProgress(current, "failed"));
+            if (isChatApproval) {
+              setToolProgress(current => finishToolProgress(current, "failed"));
+              void call("chat.cancel_request", {
+                request_id: runId,
+                partial_status: "interrupted"
+              }, approvalCharacter).catch(cancelCause => {
+                const cancelDetail = cancelCause instanceof Error ? cancelCause.message : String(cancelCause);
+                setStatusMessage(fa
+                  ? `لغو درخواست بدون شناسهٔ نشست پس از شکست تأیید ناموفق بود: ${cancelDetail}`
+                  : `Could not cancel the Chat request after approval failed: ${cancelDetail}`);
+              });
+            }
           } else {
             void call("coding.approve", {
               session_id: approvalSession,
