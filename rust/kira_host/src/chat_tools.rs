@@ -1537,3 +1537,61 @@ mod runtime_diagnostics_tool_tests {
         runtime.shutdown();
     }
 }
+
+#[cfg(test)]
+mod observation_cancellation_tests {
+    use super::*;
+
+    fn cancelled_context(user_text: &str) -> ToolContext {
+        ToolContext::new(
+            "kira".to_owned(),
+            "session-cancel-test".to_owned(),
+            "run-cancel-test".to_owned(),
+            user_text.to_owned(),
+            Arc::new(AtomicBool::new(true)),
+        )
+    }
+
+    #[test]
+    fn cancelled_turn_marks_every_planned_source_cancelled_without_reading() {
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            kira_app::diagnostics::DiagnosticsRuntimeService::new().handle(),
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let context = cancelled_context("Kira logs");
+        let batch: Value = serde_json::from_str(
+            &factory.preflight_observation(&context).expect("planned sources produce a batch"),
+        )
+        .expect("structured evidence batch");
+        let observations = batch["observations"].as_array().expect("observation array");
+
+        assert_eq!(observations.len(), 3);
+        for observation in observations {
+            assert_eq!(observation["status"], "cancelled");
+            assert!(observation.get("payload").is_none(), "cancelled sources must not carry data");
+        }
+    }
+
+    #[test]
+    fn cancelled_startup_error_read_stops_before_touching_the_file() {
+        let files = DiagnosticsFileAccess::default();
+        let cancel = AtomicBool::new(true);
+        let result = files.startup_error_recent_cancellable(Some(&cancel));
+        assert_eq!(result.unwrap_err(), "cancelled");
+    }
+
+    #[test]
+    fn deadline_and_timeout_text_map_to_timed_out_evidence() {
+        let envelope = EvidenceEnvelope::from_result(
+            ObservationSource::ConsoleLogs,
+            ToolResult {
+                text: "deadline exceeded while reading console".to_owned(),
+                is_error: true,
+            },
+        );
+        assert_eq!(envelope.status, EvidenceStatus::TimedOut);
+        assert!(envelope.payload.is_none(), "failed reads must not carry a payload");
+        assert!(envelope.to_value().get("error").is_some());
+    }
+}
