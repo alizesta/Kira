@@ -289,4 +289,45 @@ mod contract_regression_tests {
             assert!(registry.has_command(command), "missing schema command {command}");
         }
     }
+
+    #[test]
+    fn chat_compaction_command_and_events_are_in_the_canonical_contract() {
+        let registry = Registry::load().expect("canonical IPC schema loads");
+        assert!(registry.has_command("chat.compact_session"));
+        for event in [
+            "session_compaction_started",
+            "session_compacted",
+            "session_compaction_failed",
+        ] {
+            assert!(registry.has_event(event), "missing schema event {event}");
+        }
+
+        let valid = json!({
+            "session_id": "session-1",
+            "character_id": "kira",
+            "conversation_id": "conversation-1"
+        });
+        assert!(registry
+            .validate_payload("chat.compact_session", valid.as_object().expect("object"))
+            .is_ok());
+
+        let missing_scope = json!({
+            "session_id": "session-1",
+            "character_id": "kira"
+        });
+        assert!(registry
+            .validate_payload("chat.compact_session", missing_scope.as_object().expect("object"))
+            .is_err());
+
+        let unexpected = json!({
+            "session_id": "session-1",
+            "character_id": "kira",
+            "conversation_id": "conversation-1",
+            "force": true
+        });
+        assert!(registry
+            .validate_payload("chat.compact_session", unexpected.as_object().expect("object"))
+            .is_err());
+    }
+
 }
