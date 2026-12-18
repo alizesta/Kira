@@ -1,9 +1,11 @@
 //! Cancellation is the shared flag of a kira_app `CancelToken` (`token.flag()`).
 //! The single provider execution path: policy-ordered routes, cooldown/quota gates, bounded
 //! same-target retry, alternate-route failover, cancellation and late-chunk suppression.
+//! A stream interrupted after text was already shown is resumed on the next route (the shown
+//! text is passed on as a continuation request) instead of failing the turn.
 //! Provider drivers are adapters behind `ModelProvider`; they own no route manager.
 use crate::context::Message;
-use crate::retry::{decide_with_policy, ProviderError, ReplayPolicy};
+use crate::retry::{decide_with_policy, ProviderError, ReplayPolicy, RetryDecision};
 use crate::route::Route;
 use crate::state::{ProviderRuntimeState, QuotaBlock};
 use kira_core::kernel::MonotonicClock;
@@ -152,6 +154,38 @@ pub struct Attempt {
     pub result: String,
 }
 
+/// Transport-level interruptions of an otherwise healthy generation. Only these may be resumed
+/// on another route after text was already shown; permanent failures (blocked, truncated,
+/// credentials) still end the turn.
+fn is_stream_interruption(kind: &str) -> bool {
+    matches!(
+        kind,
+        "stream_incomplete" | "stream_broken" | "timeout" | "server_error" | "bad_response"
+    )
+}
+
+/// The request with the already-shown text attached so the next route continues the reply
+/// instead of starting over. The note goes into the last user message, which keeps the role
+/// order valid for every provider even when tool exchanges follow the messages.
+fn resume_request(request: &ModelRequest, shown: &str) -> ModelRequest {
+    let mut resumed = request.clone();
+    let note = format!(
+        "[Your previous reply to this message was interrupted by a connection error after the \
+         text below had already been shown to the user. Continue it from exactly where it stops: \
+         do not repeat, restate, summarize or apologise, and output only the continuation. If the \
+         text ends in the middle of a word or sentence, continue in the middle of it.]\n\
+         <partial_reply>{shown}</partial_reply>"
+    );
+    match resumed.messages.iter_mut().rev().find(|m| m.role == "user") {
+        Some(last) => {
+            last.content.push_str("\n\n");
+            last.content.push_str(&note);
+        }
+        None => resumed.messages.push(Message::new("user", &note)),
+    }
+    resumed
+}
+
 pub struct ModelGateway {
     provider: Arc<dyn ModelProvider>,
     state: Arc<ProviderRuntimeState>,
@@ -235,8 +269,11 @@ impl ModelGateway {
             request.replay_policy,
             cancel,
             emit,
-            &mut |route, sink| {
-                let routed = self.request_for(route, request);
+            &mut |route, shown, sink| {
+                let mut routed = self.request_for(route, request);
+                if !shown.is_empty() {
+                    routed = resume_request(&routed, shown);
+                }
                 self.provider
                     .stream(route, &routed, cancel, sink)
                     .map(|text| TurnOutput {
@@ -271,8 +308,11 @@ impl ModelGateway {
             request.replay_policy,
             cancel,
             emit,
-            &mut |route, sink| {
-                let routed = self.request_for(route, request);
+            &mut |route, shown, sink| {
+                let mut routed = self.request_for(route, request);
+                if !shown.is_empty() {
+                    routed = resume_request(&routed, shown);
+                }
                 self.provider
                     .stream_turn(route, &routed, tools, history, cancel, sink)
             },
@@ -285,7 +325,11 @@ impl ModelGateway {
         replay_policy: ReplayPolicy,
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
-        call: &mut dyn FnMut(&Route, &mut dyn FnMut(&str)) -> Result<TurnOutput, ProviderError>,
+        call: &mut dyn FnMut(
+            &Route,
+            &str,
+            &mut dyn FnMut(&str),
+        ) -> Result<TurnOutput, ProviderError>,
     ) -> (TurnOutcome, Vec<Attempt>) {
         let mut attempts = Vec::new();
         let mut partial = String::new();
@@ -304,13 +348,16 @@ impl ModelGateway {
             let mut tries = 0u32;
             loop {
                 let started = self.clock.now();
+                // Text already shown to the user by earlier attempts of this turn: the route
+                // below continues it instead of starting a new reply.
+                let shown = partial.clone();
                 let mut sink = |chunk: &str| {
                     if !cancel.load(Ordering::SeqCst) {
                         partial.push_str(chunk);
                         emit(chunk);
                     }
                 };
-                let result = call(route, &mut sink);
+                let result = call(route, &shown, &mut sink);
                 if cancel.load(Ordering::SeqCst) {
                     attempts.push(Attempt {
                         route_id: route.id.clone(),
@@ -326,7 +373,11 @@ impl ModelGateway {
                             route_id: route.id.clone(),
                             result: "ok".into(),
                         });
-                        if output.text.is_empty() && output.calls.is_empty() {
+                        if !shown.is_empty() {
+                            // The route returned only the continuation; the turn's text is
+                            // everything the user has seen.
+                            output.text = format!("{shown}{}", output.text);
+                        } else if output.text.is_empty() && output.calls.is_empty() {
                             output.text = partial;
                         }
                         return (
@@ -338,7 +389,19 @@ impl ModelGateway {
                         );
                     }
                     Err(err) => {
-                        let verdict = decide_with_policy(&err, replay_policy, !partial.is_empty(), false);
+                        let resumable = !partial.is_empty()
+                            && err.retryable
+                            && is_stream_interruption(&err.kind);
+                        let verdict = if resumable {
+                            RetryDecision {
+                                continue_with_alternative: true,
+                                retry_same_target: false,
+                                retryable: true,
+                                reason: "resume_after_partial_output".into(),
+                            }
+                        } else {
+                            decide_with_policy(&err, replay_policy, !partial.is_empty(), false)
+                        };
                         attempts.push(Attempt {
                             route_id: route.id.clone(),
                             result: verdict.reason.clone(),
