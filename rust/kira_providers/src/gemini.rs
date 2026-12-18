@@ -74,6 +74,42 @@ impl GeminiProvider {
     }
 }
 
+/// Convert Gemini's terminal candidate reason into an explicit success or failure.
+/// An empty reason is not a successful end: the stream may have been cut off before its
+/// final candidate event arrived.
+fn validate_finish_reason(reason: Option<&str>) -> Result<(), ProviderError> {
+    match reason.map(str::trim).filter(|value| !value.is_empty()) {
+        Some("STOP") => Ok(()),
+        Some("MAX_TOKENS") => Err(ProviderError::new(
+            "response_truncated",
+            "Gemini reached its output token limit before completing the response",
+            false,
+        )),
+        Some("CONTINUATION") => Err(ProviderError::new(
+            "response_incomplete",
+            "Gemini requires a continuation token to finish this response",
+            false,
+        )),
+        Some("SAFETY" | "RECITATION" | "BLOCKLIST" | "PROHIBITED_CONTENT" | "SPII") => {
+            Err(ProviderError::new(
+                "blocked",
+                "Gemini stopped generation for a safety or policy reason",
+                false,
+            ))
+        }
+        Some("FINISH_REASON_UNSPECIFIED") | None => Err(ProviderError::new(
+            "stream_incomplete",
+            "Gemini stream ended without a terminal finish reason",
+            true,
+        )),
+        Some(_) => Err(ProviderError::new(
+            "bad_response",
+            "Gemini ended the stream with a non-success finish reason",
+            false,
+        )),
+    }
+}
+
 /// Reads one successful streaming response into text and tool calls.
 fn read_stream(
     resp: ureq::Response,
@@ -83,6 +119,7 @@ fn read_stream(
 ) -> Result<TurnOutput, ProviderError> {
     let mut full = String::new();
     let mut usage: Option<(u64, u64)> = None;
+    let mut finish_reason: Option<String> = None;
     let mut calls: Vec<ToolCall> = Vec::new();
     for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
         let Some(data) = line.strip_prefix("data:") else {
@@ -100,6 +137,9 @@ fn read_stream(
                 &format!("prompt blocked: {reason}"),
                 false,
             ));
+        }
+        if let Some(reason) = v["candidates"][0]["finishReason"].as_str() {
+            finish_reason = Some(reason.to_owned());
         }
         for part in v["candidates"][0]["content"]["parts"]
             .as_array()
@@ -130,7 +170,9 @@ fn read_stream(
     }
     if cancel.load(std::sync::atomic::Ordering::SeqCst) {
         calls.clear();
+        return Ok(TurnOutput { text: full, calls });
     }
+    validate_finish_reason(finish_reason.as_deref())?;
     Ok(TurnOutput { text: full, calls })
 }
 
@@ -290,5 +332,42 @@ mod minimal_thinking_config_tests {
         );
         assert_eq!(minimal_thinking_config("gemini-2.5-pro"), None);
         assert_eq!(minimal_thinking_config("unknown-model"), None);
+    }
+}
+
+#[cfg(test)]
+mod finish_reason_tests {
+    use super::validate_finish_reason;
+
+    #[test]
+    fn only_natural_stop_is_accepted_as_complete() {
+        assert!(validate_finish_reason(Some("STOP")).is_ok());
+    }
+
+    #[test]
+    fn max_tokens_is_reported_as_truncation() {
+        let error = validate_finish_reason(Some("MAX_TOKENS")).expect_err("MAX_TOKENS is incomplete");
+        assert_eq!(error.kind, "response_truncated");
+    }
+
+    #[test]
+    fn continuation_is_not_reported_as_complete_without_following_token() {
+        let error = validate_finish_reason(Some("CONTINUATION")).expect_err("continuation is incomplete");
+        assert_eq!(error.kind, "response_incomplete");
+    }
+
+    #[test]
+    fn eof_without_finish_reason_is_an_incomplete_stream() {
+        let error = validate_finish_reason(None).expect_err("missing finish reason is incomplete");
+        assert_eq!(error.kind, "stream_incomplete");
+    }
+
+    #[test]
+    fn safety_and_unknown_finish_reasons_are_not_successful() {
+        let safety = validate_finish_reason(Some("SAFETY")).expect_err("safety is not a normal completion");
+        assert_eq!(safety.kind, "blocked");
+        let unknown = validate_finish_reason(Some("UNRECOGNIZED_REASON"))
+            .expect_err("unknown terminal reasons must not be accepted");
+        assert_eq!(unknown.kind, "bad_response");
     }
 }
