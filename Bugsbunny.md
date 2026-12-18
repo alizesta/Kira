@@ -1178,12 +1178,21 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - لاگ‌های Provider/Server خارجی، Windows Event Viewer و فایل‌های دلخواه سیستم فقط در صورت وجود Capability صریح، مجاز و پیاده‌سازی‌شده قابل گزارش‌اند؛ نباید دسترسی موجود وانمود شود.
 - بهینه‌سازی باید با تست و اندازه‌گیری سربار Preflight اثبات شود، نه صرفاً کاهش خطوط کد یا افزودن Async/Worker.
 
+**شواهد اجرای Windows — گزارش مالک، 2026-12-18**
+- روی Windows، `cargo test -p kira-host chat_tools`: تعداد ۱۴ تست، همگی `ok`.
+- تست‌های `observation_cancellation_tests`: تعداد ۳ تست، همگی `ok`.
+- تست‌های `runtime_diagnostics_tool_tests`: تعداد ۱۱ تست، همگی `ok`.
+- کامپایل `kira-host` بدون خطا تمام شد.
+- این نتایج از اجرای Windows که مالک گزارش کرده ثبت شده‌اند؛ خروجی خام/شناسه اجرای قابل‌بازیابی در این مخزن ضمیمه نشده است.
+- `cargo test -p kira-host` کامل هنوز اجرا/گزارش نشده است.
+- `cargo fmt --check` هنوز ناموفق است: Diffهای پیشین در چند crate و نیز `chat_tools.rs` گزارش شده؛ هیچ فایل فرمت‌شده‌ای commit نشده است.
+
 **تکمیل ممیزی و اصلاح تکمیلی — 2026-12-18**
 - بازبینی مجدد Composition Root و مسیر Chat روی HEAD انجام شد: `RuntimeDiagnosticsTools` در Bootstrap به `CompositeToolFactory` افزوده و همان Factory به `ChatService` متصل است؛ Preflight از همان Authorizer/ExecutionBroker استفاده می‌کند و Evidence Batch ساختاریافته واقعاً وارد System Context می‌شود.
 - یک False Positive در انتخاب منابع اصلاح شد: درخواست مشخص «Kira crash logs» قبلاً Console، Telemetry و Startup Error را هم بی‌دلیل می‌خواند؛ اکنون فقط `CrashEvidence` را انتخاب می‌کند و تست Intent متناظر نیز به‌روز شده است.
 - توضیح Coverage فایل Startup Error با مسیر واقعی هماهنگ شد: `%LOCALAPPDATA%/ProjectKira/diagnostics/startup-error.log` و در نبود `LOCALAPPDATA` مسیر Temp سیستم؛ این فایل جدا از Data Directory قابل‌انتخاب Kira است.
 - Commit پیاده‌سازی: `470ed19c2f34f2a4f0c5949731be421b13dc6082`.
-- **هنوز باز و UNVERIFIED:** اجرای تست‌های Rust و Integration روی Windows، `cargo fmt`، سنجش p50/p95/p99 سربار Preflight و بررسی Root-Cause گزارش تاریخی `0xc0000005`. شناسه Commit/Workflow و لاگ Job تاریخی برای آن شکست در اطلاعات موجود مشخص نیست. طبق `AGENTS.md` تست محلی و GitHub Actions در این مرحله مجاز نیست؛ بنابراین BUG-044 بسته یا سبز اعلام نمی‌شود.
+- **هنوز باز:** اجرای کامل `cargo test -p kira-host`، اصلاح و تأیید `cargo fmt` (شامل `chat_tools.rs` و Diffهای قبلی در crateهای دیگر)، سنجش p50/p95/p99 سربار Preflight، بررسی Root-Cause گزارش تاریخی `0xc0000005` و تست عملی روی نصب Windows. نتایج تست‌های محدود Windows ثبت‌شده در بخش بالا سبز هستند، اما به‌تنهایی معیارهای پذیرش کامل را پوشش نمی‌دهند. شناسه Commit/Workflow و لاگ Job تاریخی برای شکست `0xc0000005` هنوز مشخص نیست؛ بنابراین BUG-044 فعلاً باز می‌ماند.
 
 **پیشرفت پیاده‌سازی — 2026-12-17**
 - `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
@@ -1192,7 +1201,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - `RuntimeDiagnosticsAdapter` دیگر Cancellation را نادیده نمی‌گیرد؛ `DiagnosticsHandle::check_health_cancellable` بین Probeها و حین انتظار، لغو را می‌بیند و Worker فعال را به‌زور یا با ایجاد Worker موازی جایگزین نمی‌کند.
 - `startup-error.log` ثابت Tauri از طریق Handle محافظت‌شدهٔ `data_dir::open_diagnostics_file` به Host متصل شده؛ هیچ مسیر دلخواهی از مدل پذیرفته نمی‌شود. خواندن به ۱۶ KiB محدود و پیش از Context با Redactor مشترک Capability پاک‌سازی می‌شود.
 - تست‌های Regression برای Intent عمومی/False Positive، فارسی/انگلیسی، Envelopeهای جزئی/ناموجود/لغوشده/Timeout، Cache، Startup Log، Redaction و سقف اندازه اضافه شده‌اند.
-- **باز مانده:** اجرای `cargo fmt`، تست‌های Rust و Integration ویندوز، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. این محیط Checkout قابل Build ندارد و طبق `AGENTS.md` اجرای GitHub Actions تا پایان تسک‌های ترکر ممنوع است؛ بنابراین هیچ تستی سبز اعلام نشده است.
+- **باز مانده در زمان ثبت پیشرفت اولیه:** `cargo fmt`، تست‌های کامل Rust و Integration، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. شواهد اجرای محدود Windows در بخش «شواهد اجرای Windows» ثبت شده است؛ تست کامل crate و معیارهای باقی‌مانده هنوز تأیید نشده‌اند.
 
 
 ### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
