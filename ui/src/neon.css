@@ -124,3 +124,35 @@ html,body{background:#070418}
 .kira-aiwu-card.kira-accent-ren{--accent:#f87171}
 .kira-aiwu-card.kira-accent-mika{--accent:#f472b6}
 .kira-aiwu-card strong{color:#fff}
+
+
+/* Durable session-compaction marker in the conversation timeline. */
+.kira-compaction-event {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: rgba(190, 190, 202, .72);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  direction: ltr;
+  user-select: none;
+}
+.kira-compaction-event__line {
+  flex: 1 1 auto;
+  min-width: 20px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(174, 174, 190, .24) 18%, rgba(174, 174, 190, .24) 82%, transparent);
+}
+.kira-compaction-event__label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.kira-compaction-event__label > span {
+  color: rgba(164, 164, 178, .58);
+  font-weight: 400;
+}

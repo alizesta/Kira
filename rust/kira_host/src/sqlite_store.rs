@@ -1052,14 +1052,29 @@ impl ChatStore for SqliteChatStore {
         limit: usize,
     ) -> Result<Vec<Message>, String> {
         let v = kira_core::telemetry::measure_result("chat_store", "recent", None, Vec::new(), || {
-            self.messages(character, conversation, limit.max(1), 0)
-                .or_else(|err| {
-                    if err == "unknown conversation" {
-                        Ok(vec![])
-                    } else {
-                        Err(err)
-                    }
-                })
+            if !self.owns(character, conversation)? {
+                return Ok(Vec::new());
+            }
+            let con = self.con();
+            let checkpoint: Option<(i64, String)> = con
+                .query_row(
+                    "SELECT id, content FROM messages WHERE character_id=? AND conversation_id=? AND role='system' AND content LIKE '[KIRA_SESSION_COMPACTED %' ORDER BY id DESC LIMIT 1",
+                    params![character, conversation],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(e)?;
+            let (after_id, mut rows) = if let Some((id, content)) = checkpoint {
+                let summary = content
+                    .split_once('\n')
+                    .map(|(_, summary)| summary.to_owned())
+                    .unwrap_or_default();
+                (id, vec![json!({"role":"system","content":summary})])
+            } else {
+                (0, Vec::new())
+            };
+            rows.extend(self.messages(character, conversation, limit.max(1), after_id)?);
+            Ok(rows)
         })?;
         Ok(v.iter()
             .filter_map(|m| Some(Message::new(m["role"].as_str()?, m["content"].as_str()?)))
@@ -1074,6 +1089,37 @@ mod path_selection_tests {
     use crate::chat::ChatStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn recent_history_uses_latest_compaction_checkpoint_but_transcript_keeps_original_rows() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-compact-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("chat.db");
+        let store = SqliteChatStore::open(&path).unwrap();
+        store.create_conversation("kira", "conv-compact", "", &json!({})).unwrap();
+        store.append_turn("kira", "conv-compact", "user", "old question", "turn-1").unwrap();
+        store.append_turn("kira", "conv-compact", "assistant", "old answer", "turn-1").unwrap();
+        store.append_compaction("kira", "conv-compact", "Goals: continue the project.", 1200, 80).unwrap();
+        store.append_turn("kira", "conv-compact", "user", "new question", "turn-2").unwrap();
+        store.append_turn("kira", "conv-compact", "assistant", "new answer", "turn-2").unwrap();
+
+        let effective = store.recent("kira", "conv-compact", 50).unwrap();
+        assert_eq!(effective.len(), 3);
+        assert_eq!(effective[0].role, "system");
+        assert_eq!(effective[0].content, "Goals: continue the project.");
+        assert_eq!(effective[1].content, "new question");
+        assert_eq!(effective[2].content, "new answer");
+
+        let transcript = store.messages("kira", "conv-compact", 50, 0).unwrap();
+        assert_eq!(transcript.len(), 5);
+        assert!(transcript[2]["content"].as_str().unwrap().starts_with("[KIRA_SESSION_COMPACTED "));
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn replace_turn_rewinds_and_appends_atomically_and_preserves_regenerate_text() {

@@ -125,10 +125,11 @@ async function readFileAsText(file) {
 
 function normalizeMessage(item, index) {
   const roleValue = String(item?.role || item?.speaker || item?.author || item?.type || "").toLowerCase();
-  const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
   const rawText = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const contentText = typeof rawText === "string" ? rawText : String(rawText ?? "");
+  const compaction = /^\[KIRA_SESSION_COMPACTED input=(\d+) output=(\d+)\]\r?\n?/.exec(contentText);
+  const role = compaction ? "system" : (roleValue.includes("user") || roleValue === "human" ? "user" : "assistant");
   const attachmentItems = Array.isArray(item?.attachments) ? item.attachments :
     Array.isArray(metadata.attachments) ? metadata.attachments : [];
   const storedMarkers = [...contentText.matchAll(/\[(فایل|تصویر) ضمیمه:\s*([^\]]+)\]/g)];
@@ -147,7 +148,10 @@ function normalizeMessage(item, index) {
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
-    text: role === "assistant" ? stripInternalEmotionPrefix(originalText) : originalText,
+    text: compaction ? "" : (role === "assistant" ? stripInternalEmotionPrefix(originalText) : originalText),
+    kind: compaction ? "compaction" : String(item?.kind || metadata.kind || ""),
+    compactionInputTokens: compaction ? Number(compaction[1]) : 0,
+    compactionOutputTokens: compaction ? Number(compaction[2]) : 0,
     turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.turnId || item?.request_id || ""),
     attachments: normalizedAttachments,
     attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || item?.attachmentCount || 0) || (metadata.has_attachments ? 1 : 0),
@@ -294,6 +298,17 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
         ? { id: "__streaming__", role: "assistant", text: streamingText, createdAt: null, streaming: true }
         : rendered[index];
       if (!message) return null;
+      if (message.kind === "compaction") {
+        const formatCount = value => value >= 1000 ? (value / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(value);
+        return <article className="kira-compaction-event" key={message.id} data-virtual-index={index}>
+          <span className="kira-compaction-event__line" />
+          <span className="kira-compaction-event__label">
+            {locale === "fa" ? "نشست فشرده شد" : "Session compacted"}
+            <span> · ~{formatCount(message.compactionInputTokens)} in · ~{formatCount(message.compactionOutputTokens)} out</span>
+          </span>
+          <span className="kira-compaction-event__line" />
+        </article>;
+      }
       return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
         key={message.id} data-virtual-index={index}>
         {message.role === "assistant" && <AvatarSlot size="small" label={message.character || characterLabel} />}
@@ -835,6 +850,26 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       const eventSession = event.session_id || event.payload?.session_id;
       if (eventSession && activeSessionRef.current && eventSession !== activeSessionRef.current) return;
       const type = event.event_type;
+      if (type === "session_compacted") {
+        const payload = event.payload || {};
+        if (String(payload.conversation_id || "") !== activeConversationRef.current) return;
+        void refreshActiveConversation();
+        if (payload.automatic !== true) {
+          setBusy(false);
+          setStatusMessage(fa
+            ? "نشست فشرده شد؛ ادامهٔ گفتگو آماده است."
+            : "Session compacted. Conversation can continue.");
+        } else {
+          setStatusMessage(fa ? "نشست به‌صورت خودکار فشرده شد." : "Session compacted automatically.");
+        }
+      }
+      if (type === "session_compaction_failed") {
+        const payload = event.payload || {};
+        if (String(payload.conversation_id || "") !== activeConversationRef.current) return;
+        setBusy(false);
+        setStatusMessage("");
+        setError(String(payload.message || (fa ? "فشرده‌سازی نشست ناموفق بود." : "Session compaction failed.")));
+      }
       if (type === "chat.activity") {
         const payload = event.payload || {};
         const nextActive = payload.active === true;
@@ -1251,6 +1286,34 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     event?.preventDefault?.();
     const messageText = draft.trim();
     if ((!messageText && attachments.length === 0) || isBusy || attachmentBusy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    if (/^\/compact$/i.test(messageText)) {
+      if (attachments.length) {
+        setError(fa ? "برای اجرای /compact ابتدا پیوست‌ها را حذف کن." : "Remove attachments before running /compact.");
+        return;
+      }
+      const conversationId = activeConversationRef.current;
+      if (!conversationId) {
+        setError(fa ? "گفتگویی برای فشرده‌سازی انتخاب نشده است." : "There is no active conversation to compact.");
+        return;
+      }
+      setError("");
+      setDraft("");
+      setBusy(true);
+      setStatusMessage(fa ? "در حال فشرده‌سازی نشست..." : "Compacting session...");
+      try {
+        const result = await call("chat.compact_session", {
+          session_id: activeSessionRef.current,
+          character_id: activeCharacterRef.current,
+          conversation_id: conversationId
+        }, activeCharacterRef.current);
+        if (result?.accepted === false) throw new Error(fa ? "هسته فشرده‌سازی را نپذیرفت." : "Core rejected session compaction.");
+      } catch (cause) {
+        setBusy(false);
+        setStatusMessage("");
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+      return;
+    }
     setError("");
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
