@@ -12,8 +12,6 @@ pub struct FakeState {
     pub typed: Vec<String>,
     pub scrolls: Vec<i32>,
     pub opened: Vec<String>,
-    pub closed_apps: Vec<String>,
-    pub fail_close: bool,
     pub releases: u32,
     /// Runs on every `click`/`type_text` before it is recorded (to simulate races).
     pub fail_input: bool,
@@ -89,20 +87,6 @@ impl DesktopBackend for FakeBackend {
     }
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         self.state().opened.push(id.to_owned());
-        Ok(())
-    }
-    fn close_app(&self, id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
-        if cancel.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(BackendError::Failed("cancelled".into()));
-        }
-        if id != "wallpaper_engine" {
-            return Err(BackendError::Failed("app not allowed".into()));
-        }
-        let mut state = self.state();
-        if state.fail_close {
-            return Err(BackendError::Failed("process exit was not confirmed".into()));
-        }
-        state.closed_apps.push(id.to_owned());
         Ok(())
     }
     fn release_all(&self) -> Result<(), BackendError> {
