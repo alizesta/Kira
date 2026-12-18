@@ -1073,7 +1073,16 @@ impl ChatStore for SqliteChatStore {
             } else {
                 (0, Vec::new())
             };
-            rows.extend(self.messages(character, conversation, limit.max(1), after_id)?);
+            let mut statement = con
+                .prepare("SELECT role, content FROM (SELECT id, role, content FROM messages WHERE character_id=? AND conversation_id=? AND id>? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
+                .map_err(e)?;
+            let message_rows = statement
+                .query_map(
+                    params![character, conversation, after_id, limit.clamp(1, 100_000) as i64],
+                    |row| Ok(json!({"role": row.get::<_, String>(0)?, "content": row.get::<_, String>(1)?})),
+                )
+                .map_err(e)?;
+            rows.extend(message_rows.collect::<Result<Vec<_>, _>>().map_err(e)?);
             Ok(rows)
         })?;
         Ok(v.iter()
