@@ -32,7 +32,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
                 for (key, child) in fields {
                     let normalized_key = match key.as_str() {
                         "$ref" => "ref",
-                        "$defs" => "defs",
+                        "$defs" | "definitions" => "defs",
                         other => other,
                     };
                     if !GEMINI_FUNCTION_SCHEMA_FIELDS.contains(&normalized_key) {
@@ -468,7 +468,7 @@ mod gemini_function_schema_tests {
                     "status": {
                         "anyOf": [
                             {"type": "string", "enum": ["ready", "busy"]},
-                            {"type": "null", "nullable": true}
+                            {"type": "string", "nullable": true}
                         ]
                     },
                     "items": {
