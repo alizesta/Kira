@@ -1772,6 +1772,28 @@
       ],
       "additionalProperties": false
     },
+    "providers.list_google_keys": {
+      "description": "List the stored Google AI Studio keys by position with a live status for each one. Key values and key suffixes are never returned.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "providers.remove_google_key": {
+      "description": "Remove one stored Google AI Studio key by the position returned from providers.list_google_keys. The other keys are kept.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "additionalProperties": false
+    },
     "vision.get_state": {
       "description": "Read Eye Mode, monitor, frame budget and Game Audio state.",
       "properties": {},
