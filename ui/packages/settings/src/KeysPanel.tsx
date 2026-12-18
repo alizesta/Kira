@@ -6,8 +6,8 @@ import { providerValidationMessage } from "./connection-test.js";
 import "./keys.css";
 
 type DialogMode = "add" | "edit";
-type KeyEntry = { index: number; state: string; validation: string; http_status?: number };
-type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown"; message: string };
+type KeyEntry = { index: number; enabled?: boolean; state: string; validation: string; http_status?: number };
+type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown" | "disabled"; message: string };
 
 const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
 
@@ -32,9 +32,11 @@ const Icon = ({ name, size = 14 }: { name: keyof typeof paths; size?: number }) 
     strokeWidth={name === "more" ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]} /></svg>;
 
-function Switch({ on, small, disabled, label }: { on: boolean; small?: boolean; disabled?: boolean; label: string }) {
+function Switch({ on, small, disabled, label, onClick }: {
+  on: boolean; small?: boolean; disabled?: boolean; label: string; onClick?: () => void;
+}) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} title={label}
-    className={small ? "kk-switch is-small" : "kk-switch"} disabled={disabled} />;
+    className={small ? "kk-switch is-small" : "kk-switch"} disabled={disabled} onClick={onClick} />;
 }
 
 /** One key per non-empty line, surrounding spaces removed. Order is kept: it is the try order. */
@@ -46,11 +48,12 @@ export function keysFromDraft(draft: string): string {
     .join("\n");
 }
 
-/** Maps one key's probe result to the row tone shown in the panel. */
-function toneFor(validation: string): KeyView["tone"] {
-  if (validation === "accepted") return "healthy";
-  if (validation === "rate_limited") return "paused";
-  if (validation === "rejected_by_provider" || validation === "unreachable") return "issue";
+/** Maps one key's state to the row tone shown in the panel. */
+function toneFor(entry: KeyEntry): KeyView["tone"] {
+  if (entry.enabled === false) return "disabled";
+  if (entry.validation === "accepted") return "healthy";
+  if (entry.validation === "rate_limited") return "paused";
+  if (entry.validation === "rejected_by_provider" || entry.validation === "unreachable") return "issue";
   return "unknown";
 }
 
@@ -67,8 +70,8 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const failure = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
 
   const toView = (entry: KeyEntry): KeyView => {
-    const tone = toneFor(entry.validation);
-    const message = providerValidationMessage(entry.validation, "Google / Gemini", entry.http_status, fa);
+    const tone = toneFor(entry);
+    const message = tone === "disabled" ? "" : providerValidationMessage(entry.validation, "Google / Gemini", entry.http_status, fa);
     return { ...entry, tone, message };
   };
 
@@ -140,6 +143,20 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     }
   };
 
+  // Switches one key on or off. A switched-off key is kept but never tried.
+  const toggleKey = async (index: number, enabled: boolean) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("providers.set_google_key_enabled", { index, enabled });
+      await refresh();
+    } catch (error) {
+      setStatus(failure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const healthyCount = keys.filter(k => k.tone === "healthy").length;
   const pausedCount = keys.filter(k => k.tone === "paused").length;
   const issueCount = keys.filter(k => k.tone === "issue").length;
@@ -203,12 +220,13 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           </div>}
           {open && keys.map(key => <div className="kk-card" key={key.index}>
             <div className="kk-key">
-              <Switch on small disabled label="Built-in, always on" />
+              <Switch on small={true} disabled={busy} label={`Key ${key.index} on or off`}
+                on={key.enabled !== false} onClick={() => void toggleKey(key.index, key.enabled === false)} />
               <span className={`kk-dot is-${key.tone}`} />
               <code>{`#${key.index}`}</code>
               <button type="button" className="kk-edit" onClick={editKeys}>Edit key</button>
               {key.tone === "paused" ? <span className="kk-pill is-paused">Paused by free limits</span>
-                : <span className="kk-muted">{key.tone === "issue" ? "invalid" : key.tone === "healthy" ? "healthy" : ""}</span>}
+                : <span className="kk-muted">{key.tone === "disabled" ? "off" : key.tone === "issue" ? "invalid" : key.tone === "healthy" ? "healthy" : ""}</span>}
               <span className="kk-time">{time}</span>
               <div className="kk-tools">
                 <button type="button" aria-label="Edit key" onClick={editKeys}><Icon name="pencil" size={12} /></button>
