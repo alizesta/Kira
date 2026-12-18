@@ -94,10 +94,10 @@ fn type_bounds_and_flow() {
 fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
-    assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Control);
+    assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.len(), 14);
-    assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Control);
-    assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Control);
+    assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
+    assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
 }
 
 #[test]
-fn process_and_window_capabilities_have_read_control_boundaries() {
+fn process_and_window_capabilities_have_read_and_approval_boundaries() {
     use kira_capability::catalogue::{Catalogue, Permission};
     let mut cat = Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
@@ -258,7 +258,7 @@ fn process_and_window_capabilities_have_read_control_boundaries() {
         assert_eq!(cat.get(id).unwrap().permission, Permission::Read);
     }
     let activate = cat.get("desktop.activate_window").unwrap();
-    assert_eq!(activate.permission, Permission::Control);
+    assert_eq!(activate.permission, Permission::Elevated);
     assert!(activate.args.iter().any(|arg| arg.name == "target_id" && arg.required));
     for id in ["desktop.close_window", "desktop.close_process"] {
         let capability = cat.get(id).unwrap();
