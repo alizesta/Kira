@@ -30,12 +30,13 @@ pub fn missing_key_error(
 }
 
 /// Several Google keys may be stored in the one Google credential, one per line.
-/// Blank lines and surrounding spaces are ignored. Order is preserved.
+/// Blank lines and surrounding spaces are ignored. A line that starts with `#` is a key the
+/// user has switched off; it is kept in storage but never tried. Order is preserved.
 fn split_keys(stored: &str) -> Vec<&str> {
     stored
         .lines()
         .map(str::trim)
-        .filter(|key| !key.is_empty())
+        .filter(|key| !key.is_empty() && !key.starts_with('#'))
         .collect()
 }
 
