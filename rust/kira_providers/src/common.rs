@@ -106,7 +106,7 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
                     })
                     && !["secret", "password", "token", "credential", "api_key", "apikey", "private_key"]
                         .iter().any(|marker| lower.contains(marker));
-                if safe && !field_paths.iter().any(|known: &String| known == field) {
+                if safe && !field_paths.iter().any(|known: &String| known.as_str() == field) {
                     field_paths.push(field.to_owned());
                     if field_paths.len() == 3 {
                         break;
