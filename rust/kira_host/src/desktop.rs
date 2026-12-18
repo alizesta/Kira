@@ -50,7 +50,10 @@ fn describe(id: &str) -> String {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
-        "desktop.open_app" => ". Opens only a fixed list: notepad, calculator, explorer, paint, downloads, documents",
+        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; it returns opaque target_id values and display names, not executable paths.",
+        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Use only a target_id from the latest desktop.discover_apps result. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
+        "desktop.open_app" => ". Legacy fixed fast path for notepad, calculator, explorer, paint, downloads and documents; owner approval is required.",
+
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
         "desktop.windows" => ". Lists bounded top-level windows with opaque target IDs, process IDs, visibility and bounded titles",
         "desktop.activate_window" => ". Activates only a target_id returned by the latest desktop.windows observation",
@@ -149,8 +152,10 @@ mod tests {
             "desktop_click",
             "desktop_close_process",
             "desktop_close_window",
+            "desktop_discover_apps",
             "desktop_drag",
             "desktop_key",
+            "desktop_launch_discovered_app",
             "desktop_open_app",
             "desktop_processes",
             "desktop_scroll",
