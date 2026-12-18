@@ -1194,6 +1194,12 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Commit پیاده‌سازی: `470ed19c2f34f2a4f0c5949731be421b13dc6082`.
 - **هنوز باز:** اجرای کامل `cargo test -p kira-host`، اصلاح و تأیید `cargo fmt` (شامل `chat_tools.rs` و Diffهای قبلی در crateهای دیگر)، سنجش p50/p95/p99 سربار Preflight، بررسی Root-Cause گزارش تاریخی `0xc0000005` و تست عملی روی نصب Windows. نتایج تست‌های محدود Windows ثبت‌شده در بخش بالا سبز هستند، اما به‌تنهایی معیارهای پذیرش کامل را پوشش نمی‌دهند. شناسه Commit/Workflow و لاگ Job تاریخی برای شکست `0xc0000005` هنوز مشخص نیست؛ بنابراین BUG-044 فعلاً باز می‌ماند.
 
+**اصلاح سربار مسیر عادی Chat — 2026-12-18**
+- `ToolContext` دیگر `ObservationPlan::resolve` را هنگام ساخت هر Turn اجرا و ذخیره نمی‌کند؛ مسیر زنده Chat از ابتدا Model-directed است و این Keyword Resolver را مصرف نمی‌کند.
+- Adapter قدیمی `preflight_observation` برای سازگاری تست‌ها/فراخوانی صریح حفظ شده، اما Intent را فقط هنگام فراخوانی خودش و به‌صورت Lazy resolve می‌کند. بنابراین Turn عادی دیگر هزینهٔ نرمال‌سازی و اسکن عبارت‌های فارسی/انگلیسی را نمی‌پردازد.
+- Commit: `1c08fe85e33d6757c1907474bb327ca0c6d981f4`.
+- تأیید منبع پس از Commit: فیلد و محاسبهٔ eager از `ToolContext` حذف شده و resolver فقط داخل Adapter باقی است. Build، تست و اندازه‌گیری latency اجرا نشده‌اند و **UNVERIFIED** می‌مانند.
+
 **پیشرفت پیاده‌سازی — 2026-12-17**
 - `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
 - `RuntimeDiagnosticsTools::open` فقط Capabilityهای انتخاب‌شده را در اختیار همان مسیر Authorizer/ExecutionBroker می‌گذارد؛ Preflight و Tool Call بعدی نتیجهٔ همسان را از Cache همان Turn می‌گیرند.
