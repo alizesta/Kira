@@ -115,6 +115,22 @@ impl ProjectStore {
         Self::view(&self.lock())
     }
 
+    /// Resolve the owner's currently selected project to its stored canonical directory.
+    /// A path whose canonical target changed after registration is rejected.
+    pub fn selected_workspace(&self) -> Result<PathBuf, String> {
+        let state = self.lock();
+        let selected = state.selected.as_deref().ok_or_else(|| "No project is selected".to_owned())?;
+        let project = state.projects.iter().find(|project| project.id == selected)
+            .ok_or_else(|| "The selected project is no longer registered".to_owned())?;
+        let stored = PathBuf::from(&project.path);
+        let canonical = std::fs::canonicalize(&stored)
+            .map_err(|_| "The selected project folder is unavailable".to_owned())?;
+        if !canonical.is_dir() || canonical != stored {
+            return Err("The selected project folder changed after registration".to_owned());
+        }
+        Ok(canonical)
+    }
+
     pub fn add(&self, path: &str, name: Option<&str>) -> Result<Value, IpcError> {
         let canonical = std::fs::canonicalize(path).map_err(|_| err("invalid_argument", "Folder does not exist"))?;
         if !canonical.is_dir() {
@@ -269,6 +285,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = ProjectStore::open(dir.path()).unwrap();
         assert_eq!(store.list()["projects"], json!([]));
+    }
+
+    #[test]
+    fn selected_workspace_returns_the_registered_canonical_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("project");
+        std::fs::create_dir(&workspace).unwrap();
+        let store = ProjectStore::open(dir.path()).unwrap();
+        store.add(workspace.to_str().unwrap(), Some("project")).unwrap();
+
+        assert_eq!(
+            store.selected_workspace().unwrap(),
+            std::fs::canonicalize(&workspace).unwrap()
+        );
+    }
+
+    #[test]
+    fn selected_workspace_fails_when_no_project_is_selected() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ProjectStore::open(dir.path()).unwrap();
+        assert!(store.selected_workspace().unwrap_err().contains("No project is selected"));
     }
 
     #[test]
