@@ -383,7 +383,7 @@ impl Controller {
         }
         let mut current = Vec::new();
         let mut seen = HashSet::new();
-        let mut output = String::from("applications: target_id|name\\n");
+        let mut output = String::from("applications: target_id|name\n");
         for target in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
             let name = safe_label(&target.display_name, 100);
             let key = target.locator.clone();
@@ -391,7 +391,7 @@ impl Controller {
                 continue;
             }
             let index = current.len() + 1;
-            output.push_str(&format!("app#{generation}-{index}|{name}\\n"));
+            output.push_str(&format!("app#{generation}-{index}|{name}\n"));
             current.push(AppLaunchTarget { display_name: name, locator: target.locator });
         }
         let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
