@@ -11,9 +11,9 @@ test("resolves only own registered page identifiers", () => {
   assert.equal(resolvePage(null), null);
 });
 
-test("navigation contains every user-facing page exactly once", () => {
+test("navigation shows the visible pages exactly once (Projects and Gallery are hidden for now)", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "memories", "projects", "gallery", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "voice", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
 });
 

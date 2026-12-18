@@ -1219,3 +1219,10 @@ html[data-kira-companion="true"] #root {
   .kira-chat-tool-progress__item { flex-wrap: wrap; }
   .kira-chat-tool-progress__name { max-width: min(13rem, 52vw); }
 }
+
+/* Sidebar: bigger conversation list, smaller navigation buttons, memory entry inside Settings. */
+.kira-conversation-list { min-height: 320px !important; max-height: none !important; }
+.kira-conversation-rail { min-height: 0 !important; }
+.kira-side > button { min-height: 36px !important; padding-block: 5px !important; font-size: 13px; }
+.kira-settings-memory { margin: 0 0 12px; }
+.kira-settings-memory button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 12px; color: white; background: color-mix(in srgb, var(--violet), transparent 60%); cursor: pointer; }
