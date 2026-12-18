@@ -1170,12 +1170,12 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "news":
       return <NewsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "skills":
-      return <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
-    case "help":
       return <>
-        <HelpDiagnosticsPanel client={props.client} fa={props.fa} />
+        <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />
         <McpStatusPanel client={props.client} fa={props.fa} />
       </>;
+    case "help":
+      return <HelpDiagnosticsPanel client={props.client} fa={props.fa} />;
     default:
       return null;
   }

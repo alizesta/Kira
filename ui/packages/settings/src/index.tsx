@@ -805,7 +805,7 @@ export function SettingsWorkspace({
   const style = { "--kira-settings-direction": direction } as CSSProperties;
 
   return <section className="kira-settings" dir={direction} style={style}>
-    <header className="kira-settings__header">
+    <header className="kira-settings__header" hidden={group === "connections"}>
       <div>
         <span className="kira-settings__eyebrow">KIRA · SETTINGS</span>
         <h1>{fa ? "تنظیمات کیرا" : "Kira settings"}</h1>

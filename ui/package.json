@@ -23,15 +23,16 @@
     "typecheck:ts": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.2.8",
     "@fontsource-variable/inter": "^5.1.0",
     "@kira/glass": "0.1.0",
     "@kira/i18n": "0.1.0",
+    "@kira/neon-icons": "0.1.0",
     "@kira/settings": "0.1.0",
+    "@kira/tokens": "0.1.0",
     "glisse": "1.0.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "@kira/neon-icons": "0.1.0",
-    "@kira/tokens": "0.1.0"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

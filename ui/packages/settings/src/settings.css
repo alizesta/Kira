@@ -687,4 +687,4 @@
   .kira-keys-count { margin-inline-start: 0; }
 }
 
-.kira-settings__toolbar[hidden] { display: none; }
+.kira-settings__header[hidden], .kira-settings__toolbar[hidden] { display: none; }
