@@ -95,8 +95,14 @@ impl DispatchMetadata {
             .filter(|id| !id.is_empty() && id.chars().count() <= 256)
             .map(str::to_owned)
             .unwrap_or_default();
-        let command = value.get("command").and_then(Value::as_str).map(str::to_owned);
-        Self { request_id, command }
+        let command = value
+            .get("command")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Self {
+            request_id,
+            command,
+        }
     }
 }
 
@@ -135,7 +141,8 @@ impl DispatchRegistry {
             let Some(oldest_completed) = oldest_completed else {
                 break;
             };
-            self.order.retain(|candidate| candidate != &oldest_completed);
+            self.order
+                .retain(|candidate| candidate != &oldest_completed);
             self.entries.remove(&oldest_completed);
         }
         self.order.push_back(key.clone());
@@ -183,7 +190,9 @@ impl HostDispatchPool {
     fn start(host: Arc<Host>) -> io::Result<Self> {
         Self::with_handler(
             Arc::new(
-                move |raw_json: String, metadata: DispatchMetadata, context: Arc<DispatchContext>| {
+                move |raw_json: String,
+                      metadata: DispatchMetadata,
+                      context: Arc<DispatchContext>| {
                     if context.should_stop() {
                         return dispatch_error(
                             &metadata,
@@ -434,9 +443,10 @@ impl HostDispatchPool {
             .registry
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        registry.entries.get(handle).is_some_and(|entry| {
-            entry.response.is_none() && !entry.context.is_finished()
-        })
+        registry
+            .entries
+            .get(handle)
+            .is_some_and(|entry| entry.response.is_none() && !entry.context.is_finished())
     }
 
     fn shutdown(&self) {
@@ -554,7 +564,11 @@ fn dispatch_error_with_state(
     response.to_string()
 }
 
-fn dispatch_timeout_response(metadata: &DispatchMetadata, handle: &str, still_running: bool) -> String {
+fn dispatch_timeout_response(
+    metadata: &DispatchMetadata,
+    handle: &str,
+    still_running: bool,
+) -> String {
     dispatch_error_with_state(
         metadata,
         "request_timeout",
@@ -1323,7 +1337,11 @@ mod host_dispatch_pool_tests {
         let metadata = super::DispatchMetadata::from_raw(raw);
         assert_eq!(metadata.request_id, "slow-1");
         assert_eq!(metadata.command.as_deref(), Some("chat.submit_message"));
-        assert!(!metadata.command.as_deref().unwrap_or("").contains("private"));
+        assert!(!metadata
+            .command
+            .as_deref()
+            .unwrap_or("")
+            .contains("private"));
 
         let malformed = super::DispatchMetadata::from_raw("not json");
         assert!(malformed.request_id.is_empty());
@@ -1364,13 +1382,21 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String
+                + Send
+                + Sync,
+        > = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
-                entered_tx.send(request.clone()).unwrap();
-                release_rx.lock().unwrap().recv().unwrap();
-                format!("handled:{request}")
-            })
+            Arc::new(
+                move |request: String,
+                      _metadata: super::DispatchMetadata,
+                      _context: Arc<super::DispatchContext>| {
+                    entered_tx.send(request.clone()).unwrap();
+                    release_rx.lock().unwrap().recv().unwrap();
+                    format!("handled:{request}")
+                },
+            )
         };
         let pool = HostDispatchPool::with_handler(handler, 1, 1).unwrap();
 
@@ -1407,12 +1433,20 @@ mod host_dispatch_pool_tests {
     #[test]
     fn bounded_pool_executes_independent_requests_on_distinct_workers() {
         let barrier = Arc::new(Barrier::new(3));
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String
+                + Send
+                + Sync,
+        > = {
             let barrier = Arc::clone(&barrier);
-            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
-                barrier.wait();
-                format!("handled:{request}")
-            })
+            Arc::new(
+                move |request: String,
+                      _metadata: super::DispatchMetadata,
+                      _context: Arc<super::DispatchContext>| {
+                    barrier.wait();
+                    format!("handled:{request}")
+                },
+            )
         };
         let pool = HostDispatchPool::with_handler(handler, 2, 2).unwrap();
         let first = pool.submit("one".to_owned()).unwrap();
@@ -1440,7 +1474,11 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String
+                + Send
+                + Sync,
+        > = {
             let release_rx = Arc::clone(&release_rx);
             Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
                 entered_tx.send(request.clone()).unwrap();
@@ -1477,25 +1515,27 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
+        > = {
             let calls = Arc::clone(&calls);
-            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<DispatchContext>| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                entered_tx.send(()).unwrap();
-                release_rx.lock().unwrap().recv().unwrap();
-                format!("handled:{request}")
-            })
+            Arc::new(
+                move |request: String,
+                      _metadata: super::DispatchMetadata,
+                      _context: Arc<DispatchContext>| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    entered_tx.send(()).unwrap();
+                    release_rx.lock().unwrap().recv().unwrap();
+                    format!("handled:{request}")
+                },
+            )
         };
         let pool = Arc::new(
-            HostDispatchPool::with_handler_and_timeout(
-                handler,
-                1,
-                2,
-                Duration::from_millis(80),
-            )
-            .unwrap(),
+            HostDispatchPool::with_handler_and_timeout(handler, 1, 2, Duration::from_millis(80))
+                .unwrap(),
         );
-        let raw = r#"{"request_id":"slow-1","command":"chat.submit_message","payload":{}}"#.to_owned();
+        let raw =
+            r#"{"request_id":"slow-1","command":"chat.submit_message","payload":{}}"#.to_owned();
 
         let pool_for_wait = Arc::clone(&pool);
         let raw_for_wait = raw.clone();
@@ -1533,22 +1573,22 @@ mod host_dispatch_pool_tests {
     fn timeout_signals_the_handler_cancellation_token() {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (cancelled_tx, cancelled_rx) = mpsc::channel();
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, context: Arc<DispatchContext>| {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
+        > = Arc::new(
+            move |_request: String,
+                  _metadata: super::DispatchMetadata,
+                  context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 while !context.is_cancelled() {
                     thread::sleep(Duration::from_millis(2));
                 }
                 cancelled_tx.send(()).unwrap();
                 "cancelled".to_owned()
-            });
-        let pool = HostDispatchPool::with_handler_and_timeout(
-            handler,
-            1,
-            1,
-            Duration::from_millis(60),
-        )
-        .unwrap();
+            },
+        );
+        let pool = HostDispatchPool::with_handler_and_timeout(handler, 1, 1, Duration::from_millis(60))
+                .unwrap();
         let response = dispatch_wait(
             &pool,
             r#"{"request_id":"cooperative","command":"x","payload":{}}"#.to_owned(),
@@ -1564,14 +1604,20 @@ mod host_dispatch_pool_tests {
     #[test]
     fn shutdown_cancels_active_handlers_and_drain_waits_until_non_cooperative_work_finishes() {
         let (entered_tx, entered_rx) = mpsc::channel();
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, context: Arc<DispatchContext>| {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
+        > =
+            Arc::new(
+            move |_request: String,
+                  _metadata: super::DispatchMetadata,
+                  context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 while !context.is_cancelled() {
                     thread::sleep(Duration::from_millis(2));
                 }
                 "cancelled-observed".to_owned()
-            });
+            },
+        );
         let pool = HostDispatchPool::with_handler(handler, 1, 1).unwrap();
         let active = pool
             .submit(r#"{"request_id":"cooperative","command":"x","payload":{}}"#.to_owned())
@@ -1587,12 +1633,18 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, _context: Arc<DispatchContext>| {
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
+        > =
+            Arc::new(
+            move |_request: String,
+                  _metadata: super::DispatchMetadata,
+                  _context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 "finished".to_owned()
-            });
+            },
+        );
         let pool = Arc::new(HostDispatchPool::with_handler(handler, 1, 1).unwrap());
         let active = pool
             .submit(r#"{"request_id":"non-cooperative","command":"x","payload":{}}"#.to_owned())
