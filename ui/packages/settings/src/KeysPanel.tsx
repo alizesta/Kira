@@ -8,6 +8,8 @@ import "./keys.css";
 type Check = { ok: boolean; validation: string; availability: string; message: string; time: string };
 type DialogMode = "add" | "edit";
 
+const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
+
 const paths = {
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
   plus: "M5 12h14M12 5v14",
@@ -27,7 +29,8 @@ const paths = {
   link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
   filter: "M3 6h18M7 12h10M10 18h4",
   refresh: "M3 12a9 9 0 0 1 9-9 9.8 9.8 0 0 1 6.7 2.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.8 9.8 0 0 1-6.7-2.7L3 16M8 16H3v5",
-  trash: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+  trash: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+  check: "M20 6 9 17l-5-5"
 };
 const Icon = ({ name, size = 14 }: { name: keyof typeof paths; size?: number }) =>
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -72,7 +75,6 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         ok, validation, time, availability: String(reply.availability ?? "unknown"),
         message: providerValidationMessage(validation, "Google / Gemini", http, fa)
       });
-      if (!ok) setOpen(true);
     } catch (error) {
       setCheck({ ok: false, validation: "unknown", availability: "unknown", message: failure(error), time });
     } finally {
@@ -120,6 +122,20 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     }
   };
 
+  // Removes every stored Google key. Uses the existing secret command with an empty value.
+  const clearKeys = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.call("settings.set_secret", { secret_key: "provider_api_key", provider_id: "google", value: "" });
+      await test();
+    } catch (error) {
+      setStatus(failure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const paused = check?.validation === "rate_limited";
   const issue = Boolean(check && !check.ok && !paused);
   const healthy = Boolean(check?.ok) && !paused;
@@ -128,6 +144,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const hasKey = check?.availability !== "not_configured";
   const addKeys = () => { setStatus(""); setDraft(""); setAdding("add"); };
   const editKeys = () => { setStatus(""); setDraft(""); setAdding("edit"); };
+  const openKeysPage = () => window.open(GOOGLE_KEYS_URL, "_blank", "noopener,noreferrer");
 
   const row = (key: string, sw: ReactNode, name: string, badge: ReactNode, state: ReactNode,
     expanded: boolean, onExpand: () => void, onMore: (event: ReactMouseEvent) => void, menuNode?: ReactNode) =>
@@ -165,11 +182,15 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
             <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
             menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); addKeys(); }}>
-                Add keys<Icon name="key" size={14} /></button>
+                Add another API key<Icon name="key" size={14} /></button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
                 Test models<Icon name="flask" size={14} /></button>
-              <a role="menuitem" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer"
-                onClick={() => setMenu(false)}>Get API key<Icon name="external" size={14} /></a>
+              <button type="button" role="menuitem" disabled title="Not available in Kira yet">
+                Add Custom Model<Icon name="sparkles" size={14} /></button>
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); openKeysPage(); }}>
+                Get API key<Icon name="external" size={14} /></button>
+              <button type="button" role="menuitem" disabled title="Not available in Kira yet">
+                Route via proxy<Icon name="check" size={14} /></button>
             </div>)}
           {open && <div className="kk-card">
             <div className="kk-key">
@@ -182,11 +203,14 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
               <span className="kk-time">{check?.time}</span>
               <div className="kk-tools">
                 <button type="button" aria-label="Edit key" onClick={editKeys}><Icon name="pencil" size={12} /></button>
+                <button type="button" aria-label="Open Google AI Studio" onClick={openKeysPage}><Icon name="link" size={12} /></button>
                 <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void test()}>
                   <Icon name="refresh" size={12} /></button>
+                <button type="button" aria-label="Remove key" disabled={busy || !hasKey} onClick={() => void clearKeys()}>
+                  <Icon name="trash" size={12} /></button>
               </div>
             </div>
-            {issue && check && <p className="kk-error"><Icon name="alert" />{check.message}</p>}
+            {(issue || paused) && check && <p className="kk-error" role="alert"><Icon name="alert" />{check.message}</p>}
           </div>}
         </section>
         {status && <p className="kk-error" role="status"><Icon name="alert" />{status}</p>}
