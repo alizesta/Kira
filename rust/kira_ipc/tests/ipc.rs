@@ -170,6 +170,56 @@ fn envelope_is_strict() {
 }
 
 #[test]
+fn dispatch_metadata_reuses_the_validated_command_without_changing_responses() {
+    let mut d = Dispatcher::new(reg());
+    d.register(
+        "chat.list_conversations",
+        Box::new(|_| Ok(json!({"items": []}))),
+    )
+    .unwrap();
+
+    let valid = req(json!({}));
+    let expected = d.dispatch_value(&valid);
+    let (actual, command) = d.dispatch_value_with_command(&valid);
+    assert_eq!(actual, expected);
+    assert_eq!(command.as_deref(), Some("chat.list_conversations"));
+
+    let invalid_payload = req(json!({"payload": {}}));
+    let (response, command) = d.dispatch_value_with_command(&invalid_payload);
+    assert_eq!(code(&response), "invalid_argument");
+    assert_eq!(command.as_deref(), Some("chat.list_conversations"));
+
+    let unknown = req(json!({"command": "missing.command"}));
+    let (response, command) = d.dispatch_value_with_command(&unknown);
+    assert_eq!(code(&response), "invalid_request");
+    assert_eq!(command, None);
+
+    let (response, command) = d.dispatch_value_with_command("not json");
+    assert_eq!(code(&response), "invalid_request");
+    assert_eq!(command, None);
+}
+
+#[test]
+fn dispatch_metadata_is_preserved_for_panics_and_closed_dispatchers() {
+    let mut d = Dispatcher::new(reg());
+    d.register(
+        "session.list",
+        Box::new(|_| -> Result<Value, IpcError> { panic!("private test panic") }),
+    )
+    .unwrap();
+
+    let raw = req(json!({"command": "session.list", "payload": {}}));
+    let (response, command) = d.dispatch_value_with_command(&raw);
+    assert_eq!(code(&response), "internal_error");
+    assert_eq!(command.as_deref(), Some("session.list"));
+
+    d.close();
+    let (response, command) = d.dispatch_value_with_command(&raw);
+    assert_eq!(code(&response), "bridge_closed");
+    assert_eq!(command.as_deref(), Some("session.list"));
+}
+
+#[test]
 fn scope_disagreement_is_rejected() {
     let mut d = Dispatcher::new(reg());
     d.register("chat.list_conversations", Box::new(|_| Ok(json!({}))))
