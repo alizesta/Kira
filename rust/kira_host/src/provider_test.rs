@@ -322,6 +322,7 @@ where
             let lines = stored_google_lines(&list_settings)?;
             let total = lines.len();
             let mut entries = Vec::with_capacity(total.min(MAX_LISTED_GOOGLE_KEYS));
+            let mut probed = 0usize;
             for (position, line) in lines.iter().take(MAX_LISTED_GOOGLE_KEYS).enumerate() {
                 if is_disabled(line) {
                     // Switched off: shown for control, never tested or tried.
@@ -334,7 +335,7 @@ where
                     }));
                     continue;
                 }
-                if position >= MAX_GOOGLE_KEYS_TO_PROBE {
+                if probed >= MAX_GOOGLE_KEYS_TO_PROBE {
                     entries.push(json!({
                         "index": position + 1,
                         "enabled": true,
@@ -345,6 +346,7 @@ where
                     continue;
                 }
                 let report = probe_google_key(key_text(line));
+                probed += 1;
                 entries.push(json!({
                     "index": position + 1,
                     "enabled": true,
