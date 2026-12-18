@@ -1736,3 +1736,30 @@ The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documente
 **Verification still required**
 - Run the Event Viewer tool on Windows and confirm both channels return structured results or explicit per-channel access failures.
 - Confirm redaction, cancellation and bounded output on the target Windows installation.
+
+### BUG-099 — Desktop cannot discover and launch installed Windows applications
+**Severity: Major | Priority: P1 | Status: CLAIMED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source**
+
+**Affected paths**
+- `rust/kira_desktop/src/controller.rs` — `OPEN_APPS` is a fixed six-entry allowlist; `Controller::open_app` rejects every other application.
+- `rust/kira_desktop/src/capabilities.rs` — `desktop.open_app` exposes the same fixed enum to the model.
+- `rust/kira_desktop/src/backend.rs` and `windows.rs` — the OS boundary only accepts fixed program names; there is no installed-app discovery or identity-bound launch operation.
+- `rust/kira_host/src/desktop.rs` — model-facing tool description repeats the fixed list.
+- `rust/kira_capability/src/authorize.rs` and `rust/kira_harness_core/src/lib.rs` — ordinary Control currently does not require explicit approval when the session is untainted.
+
+**Root cause**
+The Desktop Agent has process/window observation and a fixed application launcher, but no runtime capability to discover installed applications and resolve a natural-language goal to a concrete, verified launch target. The model is correctly told about the restrictive tool schema, so it refuses applications outside the list. Adding individual applications to the enum only moves the limitation.
+
+**Impact**
+Kira cannot independently use the user's installed Windows applications. A user asking for an application by its ordinary name receives an allowlist refusal instead of discovery, a scoped approval request and a verified launch attempt. The current Control policy also means ordinary desktop mutations can proceed without an explicit owner confirmation.
+
+**Required repair**
+1. Add bounded, read-only Windows application discovery from trusted OS registration sources (Start Menu shortcuts and registered application entries); return only sanitized display names, publisher/path provenance where safe, and opaque generation-scoped IDs. Do not expose arbitrary command lines, arguments, environment, registry data or file contents to the model.
+2. Add a separate launch capability that accepts only an opaque ID from the latest discovery result. Resolve and revalidate the exact target inside the Windows backend; never pass model/user text to a shell or command line. Reject stale IDs, malformed shortcuts, paths outside trusted discovery roots, and ambiguous matches.
+3. Keep discovery read-only. Treat launching an application as an externally visible OS side effect and require an explicit, per-action owner approval with a clear app identity before launch. Denial, timeout and missing approval must fail closed. Do not silently lower permission or reuse a broad session grant.
+4. Wire discovery and launch into the existing DesktopTools → Authorizer → ExecutionBroker → Chat tool loop and provide model-facing descriptions that teach the model to discover first, resolve ambiguity, request approval, launch, then verify via fresh process/window observation.
+5. Add deterministic fake-backend tests for bounded results, opaque/stale IDs, ambiguity, approval/denial and launch verification; add Windows-specific tests for Start Menu and registered-app discovery, shortcut target validation, cancellation and launch. Keep the existing fixed fast-path phrases separate; do not hardcode individual applications.
+6. End-to-end acceptance: with no app name or tool instruction in system prompts, a natural request to open an installed app such as Steam causes Kira to discover it, ask explicit approval naming the resolved app, launch only after approval, and verify the resulting process/window. Unknown or ambiguous apps must be reported accurately without guessing.
+
+**Security boundary**
+No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path or arguments, no elevation, no automatic force-kill, and no launch before explicit approval. Preserve existing kill switch, cancellation, bounded enumeration and current-session boundaries.
