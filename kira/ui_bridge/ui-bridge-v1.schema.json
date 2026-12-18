@@ -1015,27 +1015,11 @@
     "providers.set_routing_weights": {
       "type": "object",
       "properties": {
-        "reliability": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "speed": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "intelligence": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 100
-        }
+        "reliability": {"type": "number", "minimum": 0, "maximum": 100},
+        "speed": {"type": "number", "minimum": 0, "maximum": 100},
+        "intelligence": {"type": "number", "minimum": 0, "maximum": 100}
       },
-      "required": [
-        "reliability",
-        "speed",
-        "intelligence"
-      ],
+      "required": ["reliability", "speed", "intelligence"],
       "additionalProperties": false
     },
     "providers.set_failover": {
