@@ -13,6 +13,9 @@ pub struct FakeState {
     pub scrolls: Vec<i32>,
     pub opened: Vec<String>,
     pub processes: Vec<ProcessInfo>,
+    pub discovered_apps: Vec<AppLaunchTarget>,
+    pub launched_apps: Vec<String>,
+    pub fail_launch: bool,
     pub windows: Vec<WindowInfo>,
     pub activated_windows: Vec<String>,
     pub closed_windows: Vec<String>,
@@ -161,6 +164,20 @@ impl DesktopBackend for FakeBackend {
     }
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         self.state().opened.push(id.to_owned());
+        Ok(())
+    }
+    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        Ok(self.state().discovered_apps.iter().take(max).cloned().collect())
+    }
+    fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
+        let mut state = self.state();
+        if state.fail_launch {
+            return Err(BackendError::Failed("launch failed".into()));
+        }
+        if !state.discovered_apps.iter().any(|item| item == target) {
+            return Err(BackendError::Failed("application target is stale".into()));
+        }
+        state.launched_apps.push(target.display_name.clone());
         Ok(())
     }
     fn processes(&self, max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
