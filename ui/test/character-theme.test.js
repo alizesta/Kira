@@ -53,6 +53,26 @@ test("the app shell publishes the selected character on the theme root", async (
   assert.match(companion, /className="kira-companion-window"[^>]*data-kira-character=\{character.id \|\| "kira"\}/);
 });
 
+test("Mika and Ren chat surfaces use distinct dark character palettes", async () => {
+  const theme = await read("src/character-theme.css");
+  assert.ok(theme.includes('.kira-app[data-kira-character="mika"] .kira-chat-card'));
+  assert.ok(theme.includes("linear-gradient(180deg, #210b18 0%, #180a12 48%, #09060b 100%)"));
+  assert.ok(theme.includes('--kira-secondary: oklch(78% .14 350)'));
+  assert.ok(theme.includes('.kira-app[data-kira-character="ren"] .kira-chat-card'));
+  assert.ok(theme.includes("rgba(7, 91, 56, .38)"), "Ren chat should carry a dark emerald upper glow");
+  assert.ok(theme.includes("linear-gradient(0deg, #030406 0%, #200b17 29%, #0a2d1e 72%, #030a07 100%)"),
+    "Ren chat should transition from near-black through burgundy and emerald to near-black");
+});
+
+test("chat message and empty-state portraits follow the active character", async () => {
+  const chat = await read("src/chat/ChatWorkspace.jsx");
+  assert.match(chat, /function VirtualMessageList\([\s\S]*characterLabel = "kira"/);
+  assert.ok(chat.includes('label={message.character || characterLabel}'));
+  assert.ok(chat.includes('characterLabel={activeCharacterId || "kira"}'));
+  assert.equal(chat.split('label={activeCharacterId || "kira"}').length - 1, 2,
+    "both empty-state portraits should use the active character");
+});
+
 test("Ren news sentiment uses semantic burgundy and chalkboard-green styling", async () => {
   const page = await read("src/pages/AIWUPage.jsx");
   const theme = await read("src/character-theme.css");
