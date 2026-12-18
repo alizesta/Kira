@@ -28,14 +28,14 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     cat.register(cap("desktop.snapshot", Permission::Read, vec![], &[]))?;
     cat.register(cap(
         "desktop.click",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("name", true), s("role", false), i("ordinal"), i("x"), i("y")],
         &[],
     ))?;
-    cat.register(cap("desktop.key", Permission::Control, vec![s("key", true)], &[]))?;
+    cat.register(cap("desktop.key", Permission::Elevated, vec![s("key", true)], &[]))?;
     cat.register(cap(
         "desktop.drag",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("from", true), s("to", true)],
         &[],
     ))?;
@@ -43,7 +43,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     direction.allowed = vec!["up".into(), "down".into()];
     cat.register(cap(
         "desktop.scroll",
-        Permission::Control,
+        Permission::Elevated,
         vec![direction, i("amount")],
         &[],
     ))?;
@@ -61,7 +61,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     cat.register(cap("desktop.windows", Permission::Read, vec![], &[]))?;
     cat.register(cap(
         "desktop.activate_window",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("target_id", true)],
         &[],
     ))?;
@@ -79,7 +79,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     ))?;
     cat.register(cap(
         "desktop.type",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("name", true), s("role", false), i("ordinal"), s("text", true)],
         &[],
     ))
