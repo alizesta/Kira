@@ -112,6 +112,16 @@ impl KeySource for Key {
             .ok_or(CredentialAvailability::NotConfigured)
     }
 }
+impl GoogleKeySource for Key {
+    fn leases(&self) -> Result<Vec<SecretLease>, CredentialAvailability> {
+        self.0
+            .map(|value| vec![
+                SecretLease::new(value.as_bytes().to_vec())
+                    .expect("static provider test credential must satisfy SecretLease bounds")
+            ])
+            .ok_or(CredentialAvailability::NotConfigured)
+    }
+}
 
 const SSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Sa\"}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lam\"}]}}]}\n\n";
 
