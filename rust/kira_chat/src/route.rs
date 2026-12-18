@@ -32,6 +32,7 @@ pub struct PolicySettings {
     pub role_provider_allowlist: HashMap<String, Vec<String>>,
     pub role_route_models: HashMap<String, Vec<String>>,
     pub role_minimal_thinking: HashMap<String, bool>,
+    pub minimal_thinking: bool,
     pub manual_route_id: String,
     pub failover_enabled: bool,
 }
@@ -43,6 +44,7 @@ impl Default for PolicySettings {
             role_provider_allowlist: HashMap::new(),
             role_route_models: HashMap::new(),
             role_minimal_thinking: HashMap::new(),
+            minimal_thinking: false,
             manual_route_id: String::new(),
             failover_enabled: true,
         }
@@ -144,7 +146,9 @@ pub fn is_bounded_question(text: &str) -> bool {
         "which numbered element",
         "is it done",
         "step complete",
-        "finished",
+        "is it finished",
+        "are we finished",
+        "finished?",
         "done?",
         "complete?",
         "is it safe",
@@ -160,7 +164,6 @@ pub fn is_bounded_question(text: &str) -> bool {
         "مرحله تمام",
         "خطرناک",
         "خطر داره",
-        "امن",
         "تکمیل شد",
         "انجام شد",
         "چندمین عنصر",
@@ -185,8 +188,12 @@ pub fn is_bounded_question(text: &str) -> bool {
 }
 
 /// Get minimal_thinking setting for a role, with global default.
-pub fn minimal_thinking_for_role(settings: &PolicySettings, role: &str, global_default: bool) -> bool {
-    settings.role_minimal_thinking.get(role).copied().unwrap_or(global_default)
+pub fn minimal_thinking_for_role(settings: &PolicySettings, role: &str) -> bool {
+    settings
+        .role_minimal_thinking
+        .get(role)
+        .copied()
+        .unwrap_or(settings.minimal_thinking)
 }
 
 pub fn select(
@@ -291,7 +298,7 @@ pub fn select(
     // Compute minimal_thinking for each route based on settings and bounded question detection
     // The bounded question check should be done by the caller (chat loop) and passed via request.
     for r in &mut ordered {
-        r.minimal_thinking = minimal_thinking_for_role(settings, role, false);
+        r.minimal_thinking = minimal_thinking_for_role(settings, role);
     }
     let mut result: Vec<RouteDecision> = ordered
         .iter()
@@ -325,4 +332,87 @@ pub fn select(
             }),
     );
     (ordered, result)
+}
+
+
+#[cfg(test)]
+mod minimal_thinking_tests {
+    use super::*;
+
+    fn google_route(id: &str) -> Route {
+        Route {
+            id: id.into(),
+            provider: "google".into(),
+            model: "gemini-flash-lite-latest".into(),
+            kind: Kind::Cloud,
+            is_google: true,
+            supports_vision: false,
+            vision_enabled: false,
+            minimal_thinking: false,
+        }
+    }
+
+    fn select_for_role(settings: &PolicySettings, role: &str) -> Vec<Route> {
+        let routes = [google_route("google-fast")];
+        select(
+            &routes,
+            settings,
+            Query {
+                role,
+                ..Default::default()
+            },
+        )
+        .0
+    }
+
+    #[test]
+    fn global_default_and_role_overrides_are_applied_to_selected_routes() {
+        let mut settings = PolicySettings {
+            network_policy: CLOUD_PERMITTED.into(),
+            ..PolicySettings::default()
+        };
+        settings
+            .role_provider_allowlist
+            .insert("surface".into(), vec!["google".into()]);
+        settings
+            .role_provider_allowlist
+            .insert("deep".into(), vec!["google".into()]);
+        settings.minimal_thinking = true;
+
+        assert!(select_for_role(&settings, "surface")
+            .first()
+            .map(|route| route.minimal_thinking)
+            .unwrap_or(false));
+
+        settings
+            .role_minimal_thinking
+            .insert("surface".into(), false);
+        settings
+            .role_minimal_thinking
+            .insert("deep".into(), true);
+
+        assert!(!select_for_role(&settings, "surface")
+            .first()
+            .map(|route| route.minimal_thinking)
+            .unwrap_or(true));
+        assert!(select_for_role(&settings, "deep")
+            .first()
+            .map(|route| route.minimal_thinking)
+            .unwrap_or(false));
+    }
+
+    #[test]
+    fn bounded_question_fixtures_cover_persian_english_and_near_misses() {
+        let fixtures = [
+            ("Is the step done?", true),
+            ("Which numbered element is selected?", true),
+            ("آیا این مرحله انجام شد؟", true),
+            ("این کار خطرناک هست؟", true),
+            ("The project is unfinished.", false),
+            ("امنیت اطلاعات مهم است.", false),
+        ];
+        for (input, expected) in fixtures {
+            assert_eq!(is_bounded_question(input), expected, "{input}");
+        }
+    }
 }
