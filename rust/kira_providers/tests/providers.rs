@@ -57,6 +57,7 @@ fn route(model: &str) -> Route {
         is_google: false,
         supports_vision: false,
         vision_enabled: false,
+        minimal_thinking: false,
     }
 }
 
@@ -70,6 +71,7 @@ fn req() -> ModelRequest {
         ],
         replay_policy: kira_chat::retry::ReplayPolicy::Never,
         timeout: Duration::from_secs(5),
+        minimal_thinking: false,
     }
 }
 
@@ -266,6 +268,7 @@ fn vision_req() -> ModelRequest {
         messages: vec![m],
         replay_policy: kira_chat::retry::ReplayPolicy::Never,
         timeout: Duration::from_secs(5),
+        minimal_thinking: false,
     }
 }
 

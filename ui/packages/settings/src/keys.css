@@ -82,3 +82,18 @@
 .kkeys .kk-dialog h3 { font-size: 1rem; font-weight: 500; }
 .kkeys .kk-dialog input { height: 2rem; padding: 0 .625rem; border: 1px solid oklch(1 0 0 / 14%); border-radius: .5rem; background: transparent; }
 .kk-dialog > div { display: flex; justify-content: flex-end; gap: .5rem; }
+
+.kkeys textarea[data-secret="true"] { -webkit-text-security: disc; }
+.kk-usage { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--kk-line); border-radius: 1rem; background: var(--kk-card); }
+.kk-usage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; align-items: baseline; margin-bottom: .75rem; }
+.kkeys .kk-usage h2 { font-size: .95rem; font-weight: 600; }
+.kk-usage-stats { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .8rem; color: var(--kk-muted); }
+.kk-usage-stats b { color: var(--kk-fg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.kk-usage-bar { display: flex; gap: 2px; height: .6rem; border-radius: 99px; overflow: hidden; background: oklch(1 0 0 / 8%); }
+.kk-usage-bar i { display: block; min-width: 4px; }
+.kk-usage-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: .9rem; }
+.kkeys .kk-usage h3 { font-size: .7rem; font-weight: 500; letter-spacing: .03em; color: var(--kk-muted); margin-bottom: .4rem; }
+.kkeys .kk-usage p { display: flex; align-items: center; gap: .5rem; font-size: .8rem; padding: .15rem 0; }
+.kkeys .kk-usage p span { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--kk-muted); }
+.kkeys .kk-usage p i { width: .5rem; height: .5rem; border-radius: 50%; flex: none; }
+@media (max-width: 640px) { .kk-usage-cols { grid-template-columns: 1fr; } }

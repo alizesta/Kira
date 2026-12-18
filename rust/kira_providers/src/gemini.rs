@@ -43,6 +43,7 @@ fn split_keys(stored: &str) -> Vec<&str> {
 pub struct GeminiProvider {
     base_url: String,
     keys: Arc<dyn KeySource>,
+    usage: Arc<crate::usage::UsageLedger>,
 }
 
 impl GeminiProvider {
@@ -50,7 +51,13 @@ impl GeminiProvider {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             keys,
+            usage: crate::usage::shared(),
         }
+    }
+
+    /// Token counts the provider reported, per key label and model. Nothing is estimated.
+    pub fn usage(&self) -> Arc<crate::usage::UsageLedger> {
+        self.usage.clone()
     }
 }
 
@@ -59,8 +66,10 @@ fn read_stream(
     resp: ureq::Response,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(&str),
+    on_usage: &mut dyn FnMut(u64, u64),
 ) -> Result<TurnOutput, ProviderError> {
     let mut full = String::new();
+    let mut usage: Option<(u64, u64)> = None;
     let mut calls: Vec<ToolCall> = Vec::new();
     for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
         let Some(data) = line.strip_prefix("data:") else {
@@ -69,6 +78,9 @@ fn read_stream(
         let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
             ProviderError::new("bad_response", "provider sent an unreadable stream", true)
         })?;
+        if let Some(reported) = crate::usage::gemini_usage(&v) {
+            usage = Some(reported);
+        }
         if let Some(reason) = v["promptFeedback"]["blockReason"].as_str() {
             return Err(ProviderError::new(
                 "blocked",
@@ -100,6 +112,9 @@ fn read_stream(
         }
         Ok(false)
     })?;
+    if let Some((input, output)) = usage {
+        on_usage(input, output);
+    }
     if cancel.load(std::sync::atomic::Ordering::SeqCst) {
         calls.clear();
     }
@@ -201,6 +216,7 @@ impl ModelProvider for GeminiProvider {
         // because the refusal arrived before any answer text; every other error is returned as is.
         let mut last_error: Option<ProviderError> = None;
         for (index, key) in keys.iter().enumerate() {
+            let label = format!("google-key-{}", index + 1);
             let agent = guarded_agent(
                 &url,
                 q.timeout.min(std::time::Duration::from_secs(5)),
@@ -215,7 +231,12 @@ impl ModelProvider for GeminiProvider {
                 .send_json(body.clone())
                 .map_err(map_error);
             match sent {
-                Ok(resp) => return read_stream(resp, cancel, emit),
+                Ok(resp) => {
+                    let mut record = |input: u64, output: u64| {
+                        self.usage.record("google", &label, &route.model, input, output);
+                    };
+                    return read_stream(resp, cancel, emit, &mut record);
+                }
                 Err(error) if error.kind == "quota" && index + 1 < keys.len() => {
                     last_error = Some(error);
                 }

@@ -363,6 +363,13 @@ where
     )?;
 
     d.register(
+        "usage.summary",
+        Box::new(move |_r| {
+            let s = kira_providers::usage::shared().summary();
+            Ok(json!({"used": s.used, "by_provider": s.by_provider, "by_key": s.by_key}))
+        }),
+    )?;
+    d.register(
         "providers.test_connection",
         Box::new(move |r| {
             let id = r

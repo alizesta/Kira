@@ -1514,6 +1514,11 @@
       ],
       "additionalProperties": false
     },
+    "usage.summary": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
     "emotion.current": {
       "type": "object",
       "properties": {

@@ -42,7 +42,8 @@ test("Google Gemini key uses the built-in provider vault target and stays in the
   assert.match(source, /key === "google_api_key"\) return \{ secretKey: "provider_api_key", providerId: "google" \}/);
   assert.match(source, /spec\.key === "google_api_key"/);
   assert.match(keys, /secret_key: "provider_api_key", provider_id: "google"/);
-  assert.match(keys, /type="password"/);
+  assert.match(keys, /data-secret="true"/);
+  assert.match(await read("./keys.css"), /-webkit-text-security: disc/);
 });
 
 test("the Keys panel clears the draft before saving", async () => {

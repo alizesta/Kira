@@ -6,4 +6,5 @@ pub mod connection_test;
 pub mod credential;
 pub mod gemini;
 pub mod ollama;
+pub mod usage;
 pub mod openai;

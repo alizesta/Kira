@@ -7,6 +7,45 @@ import "./keys.css";
 
 type DialogMode = "add" | "edit";
 type KeyEntry = { index: number; enabled?: boolean; state: string; validation: string; http_status?: number };
+type UsageSummary = { used: number; by_provider: Record<string, number>; by_key: Record<string, number> };
+const USAGE_COLORS = ["#3b82f6", "#f97316", "#eab308", "#10b981", "#a855f7", "#ef4444"];
+const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
+
+function UsageChart({ usage, fa }: { usage: UsageSummary | null; fa: boolean }) {
+  const used = usage?.used ?? 0;
+  const keys = Object.entries(usage?.by_key ?? {}).sort((a, b) => b[1] - a[1]);
+  const providers = Object.entries(usage?.by_provider ?? {}).sort((a, b) => b[1] - a[1]);
+  const none = fa ? "بدون بودجه" : "No budget set";
+  const empty = fa ? "هنوز مصرفی ثبت نشده." : "No usage recorded yet.";
+  return <section className="kk-usage" aria-label={fa ? "مصرف توکن" : "Token usage"}>
+    <header className="kk-usage-head">
+      <h2>{fa ? "مصرف توکن" : "Token usage"}</h2>
+      <span className="kk-usage-stats">
+        <span>{fa ? "کل توکن‌ها" : "Total"}: <b>{none}</b></span>
+        <span>{fa ? "مصرف‌شده" : "Used"}: <b>{fmt(used)}</b></span>
+        <span>{fa ? "باقیمانده" : "Remaining"}: <b>{none}</b></span>
+      </span>
+    </header>
+    <div className="kk-usage-bar" role="img" aria-label={fa ? "نمودار مصرف به تفکیک کلید" : "Usage by key"}>
+      {used === 0 ? <i style={{ flex: 1, background: "oklch(1 0 0 / 10%)" }} /> :
+        keys.map(([label, tokens], i) => <i key={label} title={`${label}: ${fmt(tokens)}`}
+          style={{ flex: tokens, background: USAGE_COLORS[i % USAGE_COLORS.length] }} />)}
+    </div>
+    <div className="kk-usage-cols">
+      <div>
+        <h3>{fa ? "هر کلید" : "Per key"}</h3>
+        {keys.length === 0 ? <p>{empty}</p> : keys.map(([label, tokens], i) =>
+          <p key={label}><i style={{ background: USAGE_COLORS[i % USAGE_COLORS.length] }} />{label}<span>{fmt(tokens)}</span></p>)}
+      </div>
+      <div>
+        <h3>{fa ? "هر ارائه‌دهنده" : "Per provider"}</h3>
+        {providers.length === 0 ? <p>{empty}</p> : providers.map(([name, tokens], i) =>
+          <p key={name}><i style={{ background: USAGE_COLORS[i % USAGE_COLORS.length] }} />{name}<span>{fmt(tokens)}</span></p>)}
+      </div>
+    </div>
+  </section>;
+}
+
 type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown" | "disabled"; message: string };
 
 const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
@@ -67,6 +106,22 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const [total, setTotal] = useState(0);
   const [time, setTime] = useState("");
   const [status, setStatus] = useState("");
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+
+  const loadUsage = useCallback(async () => {
+    try {
+      const reply = (await client.call("usage.summary", {})) as UsageSummary;
+      setUsage(reply);
+    } catch {
+      setUsage(null);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void loadUsage();
+    const timer = window.setInterval(() => void loadUsage(), 20000);
+    return () => window.clearInterval(timer);
+  }, [loadUsage]);
   const failure = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
 
   const toView = (entry: KeyEntry): KeyView => {
@@ -185,6 +240,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
 
   return <div className="kkeys" dir="ltr" lang="en">
     <div className="kk-page">
+      <UsageChart usage={usage} fa={fa} />
       <header className="kk-head">
         <div className="kk-title">
           <h1>Keys</h1>
@@ -220,7 +276,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           </div>}
           {open && keys.map(key => <div className="kk-card" key={key.index}>
             <div className="kk-key">
-              <Switch on small={true} disabled={busy} label={`Key ${key.index} on or off`}
+              <Switch small={true} disabled={busy} label={`Key ${key.index} on or off`}
                 on={key.enabled !== false} onClick={() => void toggleKey(key.index, key.enabled === false)} />
               <span className={`kk-dot is-${key.tone}`} />
               <code>{`#${key.index}`}</code>
@@ -255,7 +311,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
             ? "One key per line. New keys are added to the keys already saved; keys you already have are ignored."
             : "One key per line. This replaces every key already saved."}
         </p>
-        <textarea rows={4} value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
+        <textarea rows={4} data-secret="true" value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
           placeholder={"AIza…\nAIza…"}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} />
         <div>
