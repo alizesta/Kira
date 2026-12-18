@@ -1794,6 +1794,25 @@
       ],
       "additionalProperties": false
     },
+    "providers.set_google_key_enabled": {
+      "description": "Switch one stored Google AI Studio key on or off by the position returned from providers.list_google_keys. A switched-off key is kept but never tried.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
     "vision.get_state": {
       "description": "Read Eye Mode, monitor, frame budget and Game Audio state.",
       "properties": {},
