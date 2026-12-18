@@ -40,7 +40,7 @@ pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
 }
 
 fn describe(id: &str) -> String {
-    let base = format!("Desktop capability {id} (subject to the existing owner authorization policy)");
+    let base = format!("Desktop capability {id} (read-only observations are allowed; every Windows mutation requires explicit owner approval)");
     let hint = match id {
         "desktop.click" => {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal; \
