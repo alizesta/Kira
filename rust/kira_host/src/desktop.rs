@@ -68,9 +68,12 @@ impl ToolFactory for DesktopTools {
             return None;
         }
         Some(concat!(
-            "For any request to open or start an installed application, use only desktop_open_app and pass the ordinary app display name in its app argument. ",
-            "Do not refer to legacy allowlists or ask the user to name an internal tool. This unified operation performs bounded trusted discovery, rejects ambiguous matches, ",
-            "and launches only the resolved installed-app target. It requires explicit owner approval before any launch attempt; do not claim success before approval. ",
+            "For every explicit single-step request to open an installed application, invoke desktop_open_app in this turn; do not substitute a conversational answer. ",
+            "For an explicit retry of the immediately preceding user app-launch request, invoke desktop_open_app again with the same app name. ",
+            "Never infer current ACL or permission state from previous turns, and never claim a tool was invoked unless a result from this turn confirms it. ",
+            "If no current-turn tool result exists, say no attempt was made instead of inventing an error or security diagnosis. ",
+            "Pass the ordinary app display name in the app argument. The operation performs bounded trusted discovery, rejects ambiguous matches, ",
+            "and launches only the resolved installed-app target after explicit per-action owner approval. Never claim success before approval and a successful result. ",
             "After success, verify with fresh desktop_processes and desktop_windows observations. If the target is missing, ambiguous, denied or fails to launch, report that exact outcome. ",
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments."
         ).into())
