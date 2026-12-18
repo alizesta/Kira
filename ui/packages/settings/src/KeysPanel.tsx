@@ -2,32 +2,27 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import type { SettingsDomainClient } from "./domain-client";
-import { connectionTestSucceeded, providerValidationMessage } from "./connection-test.js";
+import { providerValidationMessage } from "./connection-test.js";
 import "./keys.css";
 
-type Check = { ok: boolean; validation: string; availability: string; message: string; time: string };
 type DialogMode = "add" | "edit";
+type KeyEntry = { index: number; state: string; validation: string; http_status?: number };
+type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown"; message: string };
 
 const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
 
 const paths = {
-  download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
   plus: "M5 12h14M12 5v14",
-  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3",
   more: "M12 12h.01M19 12h.01M5 12h.01",
   down: "m6 9 6 6 6-6",
   right: "m9 18 6-6-6-6",
-  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",
   alert: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 8v4M12 16h.01",
   pencil: "M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z",
   key: "m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3M7.5 14a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z",
   flask: "M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.5a1 1 0 0 0 .9 1.5h12.8a1 1 0 0 0 .9-1.5L14.2 10.4a2 2 0 0 1-.2-.9V2M8.5 2h7M7 16h10",
   sparkles: "M9.9 15.5A2 2 0 0 0 8.5 14.1l-6.1-1.6a.5.5 0 0 1 0-1l6.1-1.6A2 2 0 0 0 9.9 8.5l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0Z",
   external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
-  layers: "m12 2 10 5-10 5L2 7l10-5ZM2 17l10 5 10-5M2 12l10 5 10-5",
-  copy: "M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
   link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
-  filter: "M3 6h18M7 12h10M10 18h4",
   refresh: "M3 12a9 9 0 0 1 9-9 9.8 9.8 0 0 1 6.7 2.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.8 9.8 0 0 1-6.7-2.7L3 16M8 16H3v5",
   trash: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
   check: "M20 6 9 17l-5-5"
@@ -37,11 +32,9 @@ const Icon = ({ name, size = 14 }: { name: keyof typeof paths; size?: number }) 
     strokeWidth={name === "more" ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]} /></svg>;
 
-function Switch({ on, small, disabled, label, onClick }: {
-  on: boolean; small?: boolean; disabled?: boolean; label: string; onClick?: () => void;
-}) {
+function Switch({ on, small, disabled, label }: { on: boolean; small?: boolean; disabled?: boolean; label: string }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} title={label}
-    className={small ? "kk-switch is-small" : "kk-switch"} disabled={disabled} onClick={onClick} />;
+    className={small ? "kk-switch is-small" : "kk-switch"} disabled={disabled} />;
 }
 
 /** One key per non-empty line, surrounding spaces removed. Order is kept: it is the try order. */
@@ -53,38 +46,53 @@ export function keysFromDraft(draft: string): string {
     .join("\n");
 }
 
+/** Maps one key's probe result to the row tone shown in the panel. */
+function toneFor(validation: string): KeyView["tone"] {
+  if (validation === "accepted") return "healthy";
+  if (validation === "rate_limited") return "paused";
+  if (validation === "rejected_by_provider" || validation === "unreachable") return "issue";
+  return "unknown";
+}
+
 export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<DialogMode | null>(null);
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [check, setCheck] = useState<Check | null>(null);
+  const [keys, setKeys] = useState<KeyView[]>([]);
+  const [total, setTotal] = useState(0);
+  const [time, setTime] = useState("");
   const [status, setStatus] = useState("");
   const failure = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
 
-  const test = useCallback(async () => {
+  const toView = (entry: KeyEntry): KeyView => {
+    const tone = toneFor(entry.validation);
+    const message = providerValidationMessage(entry.validation, "Google / Gemini", entry.http_status, fa);
+    return { ...entry, tone, message };
+  };
+
+  // Tests every stored key on its own through the Core and shows one row per key.
+  const refresh = useCallback(async () => {
     setBusy(true);
-    const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    setStatus("");
+    setTime(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
     try {
-      const reply = (await client.call("providers.test_connection", { provider_id: "google" })) as Record<string, unknown>;
-      const validation = String(reply.validation ?? "unknown");
-      const http = Number.isInteger(reply.http_status) ? reply.http_status as number : undefined;
-      const ok = connectionTestSucceeded(reply);
-      setCheck({
-        ok, validation, time, availability: String(reply.availability ?? "unknown"),
-        message: providerValidationMessage(validation, "Google / Gemini", http, fa)
-      });
+      const reply = (await client.call("providers.list_google_keys", {})) as {
+        keys?: KeyEntry[]; total?: number;
+      };
+      setKeys((reply.keys ?? []).map(toView));
+      setTotal(Number(reply.total ?? 0));
     } catch (error) {
-      setCheck({ ok: false, validation: "unknown", availability: "unknown", message: failure(error), time });
+      setStatus(failure(error));
     } finally {
       setBusy(false);
     }
   }, [client, fa]);
 
   useEffect(() => {
-    void test();
-  }, [test]);
+    void refresh();
+  }, [refresh]);
 
   useEffect(() => {
     if (!menu) return;
@@ -104,17 +112,13 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     try {
       if (adding === "add") {
         // Appends to the keys already stored; the Core keeps existing keys and skips duplicates.
-        const reply = (await client.call("providers.add_google_keys", { value })) as Record<string, unknown>;
-        if (reply.ok === false) throw new Error("Core rejected the keys.");
+        await client.call("providers.add_google_keys", { value });
       } else {
         // Edit key: replaces every stored key with exactly what is in the box.
-        const reply = (await client.call("settings.set_secret", {
-          secret_key: "provider_api_key", provider_id: "google", value
-        })) as Record<string, unknown>;
-        if (reply.success === false) throw new Error("Core rejected the keys.");
+        await client.call("settings.set_secret", { secret_key: "provider_api_key", provider_id: "google", value });
       }
       setAdding(null);
-      await test();
+      await refresh();
     } catch (error) {
       setStatus(failure(error));
     } finally {
@@ -122,13 +126,13 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     }
   };
 
-  // Removes every stored Google key. Uses the existing secret command with an empty value.
-  const clearKeys = async () => {
+  // Removes exactly one stored key by the position the Core listed it under.
+  const removeKey = async (index: number) => {
     setBusy(true);
     setStatus("");
     try {
-      await client.call("settings.set_secret", { secret_key: "provider_api_key", provider_id: "google", value: "" });
-      await test();
+      await client.call("providers.remove_google_key", { index });
+      await refresh();
     } catch (error) {
       setStatus(failure(error));
     } finally {
@@ -136,12 +140,14 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     }
   };
 
-  const paused = check?.validation === "rate_limited";
-  const issue = Boolean(check && !check.ok && !paused);
-  const healthy = Boolean(check?.ok) && !paused;
-  const tone = paused ? "paused" : issue ? "issue" : healthy ? "healthy" : "unknown";
-  const summary = paused ? "1 paused" : issue ? "1 issue" : healthy ? "1 healthy" : "checking";
-  const hasKey = check?.availability !== "not_configured";
+  const healthyCount = keys.filter(k => k.tone === "healthy").length;
+  const pausedCount = keys.filter(k => k.tone === "paused").length;
+  const issueCount = keys.filter(k => k.tone === "issue").length;
+  const groupTone = issueCount > 0 ? "issue" : pausedCount > 0 ? "paused" : healthyCount > 0 ? "healthy" : "unknown";
+  const summary = total === 0 ? "no key"
+    : issueCount > 0 ? `${issueCount} issue`
+    : pausedCount > 0 ? `${pausedCount} paused`
+    : `${healthyCount} healthy`;
   const addKeys = () => { setStatus(""); setDraft(""); setAdding("add"); };
   const editKeys = () => { setStatus(""); setDraft(""); setAdding("edit"); };
   const openKeysPage = () => window.open(GOOGLE_KEYS_URL, "_blank", "noopener,noreferrer");
@@ -150,7 +156,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     expanded: boolean, onExpand: () => void, onMore: (event: ReactMouseEvent) => void, menuNode?: ReactNode) =>
     <div className="kk-row" key={key}>
       {sw}
-      <span className="kk-name" onClick={onExpand}><h3>{name}</h3>{badge}<span className="kk-badge">1</span>{state}</span>
+      <span className="kk-name" onClick={onExpand}><h3>{name}</h3>{badge}<span className="kk-badge">{total}</span>{state}</span>
       <span className="kk-menu-wrap">
         <button type="button" className="kk-icon" aria-label={`${name} options`} aria-haspopup="menu"
           onClick={event => { event.stopPropagation(); onMore(event); }}><Icon name="more" /></button>
@@ -168,7 +174,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           <p>Provider credentials.</p>
         </div>
         <div className="kk-actions">
-          <button type="button" className="kk-btn" disabled={busy} onClick={() => void test()}>
+          <button type="button" className="kk-btn" disabled={busy} onClick={() => void refresh()}>
             {busy ? "Checking…" : "Check all"}
           </button>
           <button type="button" className="kk-btn is-primary" onClick={addKeys}><Icon name="plus" />Add key</button>
@@ -179,11 +185,11 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         <section className="kk-group">
           <h2>MODELS</h2>
           {row("google", <Switch on disabled label="Built-in, always on" />, "Google AI Studio", null,
-            <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
+            <span className={`kk-state is-${groupTone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
             menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); addKeys(); }}>
                 Add another API key<Icon name="key" size={14} /></button>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); void refresh(); }}>
                 Test models<Icon name="flask" size={14} /></button>
               <button type="button" role="menuitem" disabled title="Not available in Kira yet">
                 Add Custom Model<Icon name="sparkles" size={14} /></button>
@@ -192,26 +198,31 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
               <button type="button" role="menuitem" disabled title="Not available in Kira yet">
                 Route via proxy<Icon name="check" size={14} /></button>
             </div>)}
-          {open && <div className="kk-card">
+          {open && keys.length === 0 && <div className="kk-card">
+            <p className="kk-muted">No Google key is saved yet.</p>
+          </div>}
+          {open && keys.map(key => <div className="kk-card" key={key.index}>
             <div className="kk-key">
               <Switch on small disabled label="Built-in, always on" />
-              <span className={`kk-dot is-${tone}`} />
-              <code>{hasKey ? "••••••••" : "no key"}</code>
+              <span className={`kk-dot is-${key.tone}`} />
+              <code>{`#${key.index}`}</code>
               <button type="button" className="kk-edit" onClick={editKeys}>Edit key</button>
-              {paused ? <span className="kk-pill is-paused">Paused by free limits</span>
-                : <span className="kk-muted">{issue ? "invalid" : healthy ? "healthy" : ""}</span>}
-              <span className="kk-time">{check?.time}</span>
+              {key.tone === "paused" ? <span className="kk-pill is-paused">Paused by free limits</span>
+                : <span className="kk-muted">{key.tone === "issue" ? "invalid" : key.tone === "healthy" ? "healthy" : ""}</span>}
+              <span className="kk-time">{time}</span>
               <div className="kk-tools">
                 <button type="button" aria-label="Edit key" onClick={editKeys}><Icon name="pencil" size={12} /></button>
                 <button type="button" aria-label="Open Google AI Studio" onClick={openKeysPage}><Icon name="link" size={12} /></button>
-                <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void test()}>
+                <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void refresh()}>
                   <Icon name="refresh" size={12} /></button>
-                <button type="button" aria-label="Remove key" disabled={busy || !hasKey} onClick={() => void clearKeys()}>
-                  <Icon name="trash" size={12} /></button>
+                <button type="button" aria-label={`Remove key ${key.index}`} disabled={busy}
+                  onClick={() => void removeKey(key.index)}><Icon name="trash" size={12} /></button>
               </div>
             </div>
-            {(issue || paused) && check && <p className="kk-error" role="alert"><Icon name="alert" />{check.message}</p>}
-          </div>}
+            {(key.tone === "issue" || key.tone === "paused") && <p className="kk-error" role="alert">
+              <Icon name="alert" />{key.message}</p>}
+          </div>)}
+          {open && total > keys.length && <p className="kk-muted">Showing the first {keys.length} of {total} keys.</p>}
         </section>
         {status && <p className="kk-error" role="status"><Icon name="alert" />{status}</p>}
       </div>
