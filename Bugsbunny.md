@@ -1856,34 +1856,37 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 
 
 ### BUG-102 — Gemini rejects Kira chat turns because function schemas contain unsupported JSON Schema keywords
-**Severity: Major | Priority: P1 | Status: CLAIMED — GPT-6, 2026-12-18 | Confidence: High (confirmed production wiring + provider schema incompatibility; exact request correlation remains pending)**
+**Severity: Major | Priority: P1 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema mismatch confirmed; exact request correlation remains pending)**
 
 **Affected paths**
 - `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
 - `rust/kira_host/src/chat_tools.rs::KodeAgentToolPort::specs` — declares the `kode_agent_run` parameter schema with `minLength`, `maxLength` and `additionalProperties`.
-- `rust/kira_providers/src/gemini.rs::GeminiProvider::stream_turn` — sends every exposed tool schema directly as Gemini `FunctionDeclaration.parameters` without provider-specific normalization.
-- `rust/kira_host/src/chat.rs` / `rust/kira_chat/src/gateway.rs` — opens the composite tool surface for a chat turn and forwards the specifications to the selected provider.
+- `rust/kira_providers/src/gemini.rs::GeminiProvider::stream_turn` — sends every exposed tool schema as Gemini `FunctionDeclaration.parameters`.
+- `rust/kira_host/src/chat.rs` / `rust/kira_chat/src/gateway.rs` — open the composite tool surface for the chat turn and forward its specifications to the provider.
 
 **Root cause**
-The production Kira tool set includes `kode_agent_run` on ordinary chat turns, not only on coding requests. Its schema contains `minLength`, `maxLength` and `additionalProperties`. Google's Gemini Function Calling `parameters` schema supports a restricted OpenAPI subset; those three keywords are not in its supported attribute list. The Gemini adapter currently forwards the tool schema unchanged. A single unsupported keyword in any advertised function can make Google reject the entire generation request with `400 INVALID_ARGUMENT`, before it considers the user's prompt or executes a tool. This explains why ordinary questions and unrelated actions can fail together, not just Steam.
+The production Kira tool set includes `kode_agent_run` on ordinary chat turns, not only coding requests. Its schema contains `minLength`, `maxLength` and `additionalProperties`. Google's Gemini Function Calling `parameters` schema supports a restricted OpenAPI subset; those three keywords are not supported. The Gemini adapter originally forwarded tool schemas unchanged. A single unsupported function schema could therefore cause Google to reject the entire generation request with `400 INVALID_ARGUMENT`, before considering the user's prompt or executing a tool. This explains why ordinary questions and unrelated actions can fail together, not just Steam.
 
 **Impact**
-All Gemini-backed Kira turns that advertise this tool may fail at request validation. This is a provider request-contract defect, not a Steam-specific launcher failure, quota exhaustion, or a need for more API keys. The supplied error is consistent with the mismatch; the request ID/trace is still needed to correlate the exact runtime occurrence.
+Gemini-backed Kira turns advertising the tool set could fail at request validation. This is a provider request-contract defect, not a Steam-specific launcher failure, quota exhaustion, or a need for more API keys. The supplied error is consistent with this mismatch; the request ID/trace is still needed to correlate the exact runtime occurrence.
 
-**Required repair**
-1. Normalize all tool parameter schemas at the Gemini provider boundary to the documented supported schema subset, recursively removing unsupported JSON Schema attributes from every nested property, item and union branch. This must cover dynamic MCP-provided schemas as well as built-in tools.
-2. Keep application-side validation authoritative. In particular, retain the Kode runtime checks for non-empty task and `MAX_KODE_TASK_BYTES`; do not rely on model-facing schema keywords for enforcement.
-3. Add provider regression tests proving unsupported keywords are removed recursively, supported constraints such as types/required/enums/descriptions remain, and Kode limits are still enforced by execution.
-4. Verify a plain-text chat request succeeds while the complete Kira tool set is advertised, then verify an app-launch request reaches the desktop tool/approval flow.
-
-**Acceptance**
-- Gemini receives only schema attributes documented for `FunctionDeclaration.parameters` across all advertised tools.
-- A normal question no longer fails validation because an unrelated tool's schema contains unsupported keywords.
-- Steam launch reaches the existing `desktop_open_app` capability and normal owner approval path.
-- Kode rejects empty and oversized tasks at execution time even though `minLength`/`maxLength` are omitted from the Gemini schema.
-- Tests exercise built-in and nested MCP schema sanitization.
+**Source repair — GPT-6, 2026-12-18**
+- Added `gemini_function_schema` at the Gemini GenerateContent provider boundary. It recursively allows only the schema attributes documented for `FunctionDeclaration.parameters`, stripping unsupported fields (including `minLength`, `maxLength`, `additionalProperties`, `pattern`, `default`, `title`, and other unlisted keywords) from nested properties, items, union branches and definitions.
+- Normalized JSON Schema `$ref`/`$defs` and `definitions` to the GenerateContent API's `ref`/`defs` spellings and local reference paths.
+- Applied the sanitizer to every function declaration, including dynamic MCP-provided schemas; no tool is omitted to work around a bad declaration.
+- Preserved authoritative runtime validation. `KodeAgentToolPort::execute` still rejects empty tasks and tasks larger than `MAX_KODE_TASK_BYTES`; capability and MCP execution paths remain responsible for enforcing actual inputs.
+- Added three focused Rust unit tests: recursive removal of unsupported keywords, preservation of supported schema fields, and local reference normalization.
+- Changed: `rust/kira_providers/src/gemini.rs`.
+- Commits: `618676c`, `7d45f13`, `7158902`.
 
 **Verification**
-- Production registration and request construction confirmed by source inspection on `new-main`.
-- Google schema compatibility confirmed against the current Function Calling reference.
-- Runtime reproduction, Rust tests and Windows acceptance are not yet executed; agent execution remains prohibited by `AGENTS.md` until the tracker is finished.
+- Source re-read from `new-main`: Gemini maps every outgoing tool's `parameters` through the sanitizer; production bootstrap includes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
+- Official Gemini Function Calling documentation confirms the supported schema attribute list and states that remaining attributes are unsupported.
+- **UNVERIFIED:** Rust tests/build and Windows runtime tests were not executed; `AGENTS.md` prohibits agent-side builds/tests and GitHub Actions until the tracker is finished. The exact user failure still needs request-ID correlation and owner-side runtime acceptance.
+
+**Acceptance**
+1. Gemini receives only supported `FunctionDeclaration.parameters` schema fields for all built-in and MCP tools.
+2. A plain-text question succeeds with the complete Kira tool surface advertised.
+3. An app-launch request reaches `desktop_open_app` and the existing owner-approval flow.
+4. Kode still rejects empty and oversized tasks at execution time.
+5. The three new Rust schema regression tests pass on the owner-side Windows build.
