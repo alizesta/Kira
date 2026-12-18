@@ -161,10 +161,20 @@ impl KodeService {
 
     /// Runs one task to a terminal state. `approve(summary)` is asked for every elevated action.
     pub fn run(&self, t: &KodeTask, approve: &mut dyn FnMut(&str) -> bool) -> KodeOutcome {
+        if require_kira_character(&t.character).is_err() {
+            return KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned());
+        }
         if self.shutting_down.load(Ordering::Acquire) {
             return KodeOutcome::Cancelled;
         }
-        let workspace = match Workspace::open(&t.workspace) {
+        let workspace_path = match std::fs::canonicalize(&t.workspace) {
+            Ok(path) if path.is_dir() => path,
+            _ => return KodeOutcome::Failed("workspace is not usable".into()),
+        };
+        if !is_registered_project(&self.projects_file, &workspace_path) {
+            return KodeOutcome::Failed("workspace is not a registered project".into());
+        }
+        let workspace = match Workspace::open(&workspace_path) {
             Ok(w) => w,
             Err(_) => return KodeOutcome::Failed("workspace is not usable".into()),
         };
@@ -315,25 +325,10 @@ impl KodeService {
         task: &KodeTask,
         approve: &mut dyn FnMut(&str) -> bool,
     ) -> KodeOutcome {
-        if task.character != "kira" {
+        if require_kira_character(&task.character).is_err() {
             return KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned());
         }
-        let workspace = match std::fs::canonicalize(&task.workspace) {
-            Ok(path) if path.is_dir() => path,
-            _ => return KodeOutcome::Failed("workspace is not usable".to_owned()),
-        };
-        if !is_registered_project(&self.projects_file, &workspace) {
-            return KodeOutcome::Failed("workspace is not a registered project".to_owned());
-        }
-        let bound = KodeTask {
-            run_id: task.run_id.clone(),
-            character: "kira".to_owned(),
-            session: task.session.clone(),
-            workspace,
-            task: task.task.clone(),
-            cancel: Arc::clone(&task.cancel),
-        };
-        self.run(&bound, approve)
+        self.run(task, approve)
     }
 }
 
