@@ -6,6 +6,7 @@ import { connectionTestSucceeded, providerValidationMessage } from "./connection
 import "./keys.css";
 
 type Check = { ok: boolean; validation: string; availability: string; message: string; time: string };
+type DialogMode = "add" | "edit";
 
 const paths = {
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
@@ -51,7 +52,7 @@ export function keysFromDraft(draft: string): string {
 
 export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<DialogMode | null>(null);
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,16 +95,23 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
 
   const save = async () => {
     const value = keysFromDraft(draft);
-    if (!value) return;
+    if (!value || !adding) return;
     setDraft("");
     setBusy(true);
     setStatus("");
     try {
-      const reply = (await client.call("settings.set_secret", {
-        secret_key: "provider_api_key", provider_id: "google", value
-      })) as Record<string, unknown>;
-      if (reply.success === false) throw new Error("Core rejected the keys.");
-      setAdding(false);
+      if (adding === "add") {
+        // Appends to the keys already stored; the Core keeps existing keys and skips duplicates.
+        const reply = (await client.call("providers.add_google_keys", { value })) as Record<string, unknown>;
+        if (reply.ok === false) throw new Error("Core rejected the keys.");
+      } else {
+        // Edit key: replaces every stored key with exactly what is in the box.
+        const reply = (await client.call("settings.set_secret", {
+          secret_key: "provider_api_key", provider_id: "google", value
+        })) as Record<string, unknown>;
+        if (reply.success === false) throw new Error("Core rejected the keys.");
+      }
+      setAdding(null);
       await test();
     } catch (error) {
       setStatus(failure(error));
@@ -118,7 +126,8 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const tone = paused ? "paused" : issue ? "issue" : healthy ? "healthy" : "unknown";
   const summary = paused ? "1 paused" : issue ? "1 issue" : healthy ? "1 healthy" : "checking";
   const hasKey = check?.availability !== "not_configured";
-  const replace = () => { setStatus(""); setAdding(true); };
+  const addKeys = () => { setStatus(""); setDraft(""); setAdding("add"); };
+  const editKeys = () => { setStatus(""); setDraft(""); setAdding("edit"); };
 
   const row = (key: string, sw: ReactNode, name: string, badge: ReactNode, state: ReactNode,
     expanded: boolean, onExpand: () => void, onMore: (event: ReactMouseEvent) => void, menuNode?: ReactNode) =>
@@ -145,7 +154,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           <button type="button" className="kk-btn" disabled={busy} onClick={() => void test()}>
             {busy ? "Checking…" : "Check all"}
           </button>
-          <button type="button" className="kk-btn is-primary" onClick={replace}><Icon name="plus" />Add key</button>
+          <button type="button" className="kk-btn is-primary" onClick={addKeys}><Icon name="plus" />Add key</button>
         </div>
       </header>
 
@@ -155,7 +164,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           {row("google", <Switch on disabled label="Built-in, always on" />, "Google AI Studio", null,
             <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
             menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); replace(); }}>
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); addKeys(); }}>
                 Add keys<Icon name="key" size={14} /></button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
                 Test models<Icon name="flask" size={14} /></button>
@@ -167,12 +176,12 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
               <Switch on small disabled label="Built-in, always on" />
               <span className={`kk-dot is-${tone}`} />
               <code>{hasKey ? "••••••••" : "no key"}</code>
-              <button type="button" className="kk-edit" onClick={replace}>Edit key</button>
+              <button type="button" className="kk-edit" onClick={editKeys}>Edit key</button>
               {paused ? <span className="kk-pill is-paused">Paused by free limits</span>
                 : <span className="kk-muted">{issue ? "invalid" : healthy ? "healthy" : ""}</span>}
               <span className="kk-time">{check?.time}</span>
               <div className="kk-tools">
-                <button type="button" aria-label="Edit key" onClick={replace}><Icon name="pencil" size={12} /></button>
+                <button type="button" aria-label="Edit key" onClick={editKeys}><Icon name="pencil" size={12} /></button>
                 <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void test()}>
                   <Icon name="refresh" size={12} /></button>
               </div>
@@ -185,14 +194,19 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     </div>
 
     {adding && <div className="kk-overlay">
-      <div className="kk-dialog" role="dialog" aria-modal="true" aria-label="Add keys">
-        <h3>Add Google AI Studio keys</h3>
-        <p className="kk-muted">One key per line. Keys are tried in this order when one hits its free limit. Saving replaces the keys already stored.</p>
+      <div className="kk-dialog" role="dialog" aria-modal="true"
+        aria-label={adding === "add" ? "Add keys" : "Edit keys"}>
+        <h3>{adding === "add" ? "Add Google AI Studio keys" : "Edit Google AI Studio keys"}</h3>
+        <p className="kk-muted">
+          {adding === "add"
+            ? "One key per line. New keys are added to the keys already saved; keys you already have are ignored."
+            : "One key per line. This replaces every key already saved."}
+        </p>
         <textarea rows={4} value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
           placeholder={"AIza…\nAIza…"}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} />
         <div>
-          <button type="button" className="kk-btn" onClick={() => { setDraft(""); setAdding(false); }}>Cancel</button>
+          <button type="button" className="kk-btn" onClick={() => { setDraft(""); setAdding(null); }}>Cancel</button>
           <button type="button" className="kk-btn is-primary" disabled={busy || !keysFromDraft(draft)}
             onClick={() => void save()}>Save</button>
         </div>
