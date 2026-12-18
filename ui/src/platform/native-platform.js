@@ -50,10 +50,13 @@ export async function saveNativeFile(options = {}) {
 export async function requestNativeConfirmation(message) {
   const confirm = tauriApi()?.dialog?.confirm;
   if (typeof confirm !== "function") return undefined;
-  // This is an informational owner-consent prompt, not an application warning.
-  const result = await confirm(safeText(message, 4_000), {
+  const prompt = safeText(message, 4_000);
+  // Ordinary per-action approval is informational. The optional grant to bypass future
+  // confirmations is a materially broader permission and must remain a warning.
+  const standingAccess = prompt.includes("Standing access:") || prompt.includes("دسترسی دائمی:");
+  const result = await confirm(prompt, {
     title: "Kira",
-    kind: "info",
+    kind: standingAccess ? "warning" : "info",
   });
   if (typeof result !== "boolean") {
     throw new TypeError("The native approval dialog did not return a boolean.");
