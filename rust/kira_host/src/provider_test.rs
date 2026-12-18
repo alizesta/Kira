@@ -1,6 +1,8 @@
 //! `providers.test_connection` (SEC-002): tests one saved provider key on request.
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
+//! `providers.add_google_keys` appends keys to the stored Google credential; its reply carries
+//! counts only.
 use crate::providers::RouteRegistry;
 use crate::settings_runtime::SettingsHandle;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
@@ -15,6 +17,8 @@ use zeroize::Zeroizing;
 
 const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT: Duration = Duration::from_secs(8);
+/// Must equal `maxLength` of `providers.add_google_keys.value` in the bridge schema.
+const MAX_GOOGLE_KEYS_BYTES: usize = 2560;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Target {
@@ -56,6 +60,25 @@ fn first_key(stored: &str) -> &str {
         .map(str::trim)
         .find(|key| !key.is_empty())
         .unwrap_or("")
+}
+
+/// Appends `incoming` keys (one per line) to `existing`, keeping order and skipping any key that
+/// is already present. Returns the merged text and how many keys were new.
+fn merge_google_keys(existing: &str, incoming: &str) -> (String, usize) {
+    let mut before: Vec<&str> = Vec::new();
+    for line in existing.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if !before.contains(&line) {
+            before.push(line);
+        }
+    }
+    let mut merged: Vec<&str> = before.clone();
+    for line in incoming.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if !merged.contains(&line) {
+            merged.push(line);
+        }
+    }
+    let added = merged.len() - before.len();
+    (merged.join("\n"), added)
 }
 
 fn read_secret<A>(
@@ -106,6 +129,64 @@ pub fn register<A>(
 where
     A: SettingsAuthorizer + 'static,
 {
+    let add_settings = settings.clone();
+    d.register(
+        "providers.add_google_keys",
+        Box::new(move |r| {
+            let incoming = r
+                .payload
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if incoming.trim().is_empty() {
+                return Err(IpcError::new("invalid_payload", "value is required", false));
+            }
+            let existing = match add_settings.read_secret_lease_for_provider("google_api_key") {
+                Ok(Ok(lease)) => {
+                    let text = lease.as_str().map_err(|_| {
+                        IpcError::new(
+                            "credential_invalid_encoding",
+                            "stored credential is not valid UTF-8",
+                            false,
+                        )
+                    })?;
+                    Zeroizing::new(text.to_owned())
+                }
+                Ok(Err(SecretState::NotConfigured)) => Zeroizing::new(String::new()),
+                Ok(Err(_)) => {
+                    // Appending needs the current keys. Refuse rather than overwrite them.
+                    return Err(IpcError::new(
+                        "credential_needs_reentry",
+                        "The stored Google keys cannot be read. Use Edit key to save them again.",
+                        false,
+                    ));
+                }
+                Err(_) => {
+                    return Err(IpcError::new(
+                        "internal_error",
+                        "could not read the stored Google keys",
+                        true,
+                    ));
+                }
+            };
+            let (merged, added) = merge_google_keys(&existing, incoming);
+            if merged.len() > MAX_GOOGLE_KEYS_BYTES {
+                return Err(IpcError::new(
+                    "invalid_payload",
+                    "too many keys for one credential",
+                    false,
+                ));
+            }
+            let total = merged.lines().count();
+            let merged = Zeroizing::new(merged);
+            add_settings
+                .set_secret("provider_api_key", merged.as_bytes(), Some("google"))
+                .map_err(|_| {
+                    IpcError::new("internal_error", "could not save the Google keys", true)
+                })?;
+            Ok(json!({"added": added, "total": total}))
+        }),
+    )?;
     d.register(
         "providers.test_connection",
         Box::new(move |r| {
@@ -226,6 +307,27 @@ mod tests {
         assert_eq!(first_key("\n  gsk_first \ngsk_second\n"), "gsk_first");
         assert_eq!(first_key("gsk_only"), "gsk_only");
         assert_eq!(first_key(" \n\n"), "");
+    }
+
+    #[test]
+    fn adding_keys_keeps_existing_keys_and_skips_duplicates() {
+        let (merged, added) = merge_google_keys("key-a\nkey-b", "key-c\nkey-a\n\n key-d ");
+        assert_eq!(merged, "key-a\nkey-b\nkey-c\nkey-d");
+        assert_eq!(added, 2);
+    }
+
+    #[test]
+    fn adding_to_an_empty_credential_stores_only_the_new_keys() {
+        let (merged, added) = merge_google_keys("", "key-one\nkey-two");
+        assert_eq!(merged, "key-one\nkey-two");
+        assert_eq!(added, 2);
+    }
+
+    #[test]
+    fn adding_only_duplicates_changes_nothing() {
+        let (merged, added) = merge_google_keys("key-a\nkey-b", "key-b\nkey-a");
+        assert_eq!(merged, "key-a\nkey-b");
+        assert_eq!(added, 0);
     }
 
     #[test]
