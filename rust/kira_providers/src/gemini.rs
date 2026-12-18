@@ -10,8 +10,9 @@ use serde_json::{json, Value};
 fn minimal_thinking_config(model: &str) -> Option<Value> {
     let model = model.trim().to_ascii_lowercase();
     if model == "gemini-flash-lite-latest" || model.starts_with("gemini-3.5-flash-lite") {
-        // Gemini 3.5 Flash-Lite supports MINIMAL as its lowest reasoning level.
-        Some(json!({"thinkingLevel": "MINIMAL"}))
+        // Gemini 3.5 Flash-Lite defaults to MINIMAL. Omitting the explicit level also avoids
+        // requiring thought signatures that this adapter does not preserve in tool history.
+        None
     } else if model.starts_with("gemini-3.") || model.starts_with("gemini-4.") {
         // Some newer Flash/4.x models reject MINIMAL; LOW is their lowest supported tier.
         Some(json!({"thinkingLevel": "LOW"}))
@@ -281,10 +282,7 @@ mod minimal_thinking_config_tests {
 
     #[test]
     fn uses_model_generation_specific_thinking_parameters() {
-        assert_eq!(
-            minimal_thinking_config("gemini-flash-lite-latest"),
-            Some(json!({"thinkingLevel": "MINIMAL"}))
-        );
+        assert_eq!(minimal_thinking_config("gemini-flash-lite-latest"), None);
         assert_eq!(
             minimal_thinking_config("gemini-3.8-flash"),
             Some(json!({"thinkingLevel": "LOW"}))
