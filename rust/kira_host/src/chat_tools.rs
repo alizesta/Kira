@@ -9,6 +9,8 @@ use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
 use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
 use crate::device::ConsoleLog;
+use crate::kode::{KodeOutcome, KodeService, KodeTask};
+use crate::project::ProjectStore;
 use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
@@ -21,7 +23,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -99,6 +101,119 @@ impl WorkspaceTools {
     }
 }
 
+fn is_kira_character(character: &str) -> bool {
+    character == "kira"
+}
+
+const KODE_AGENT_TOOL_NAME: &str = "kode_agent_run";
+const MAX_KODE_TASK_BYTES: usize = 16 * 1024;
+static CHAT_KODE_RUN_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Exposes the full Kode agent as a native tool of the Kira character's own chat turn.
+/// Ren and Mika never receive this ToolPort; the Host IPC gate independently enforces the same rule.
+pub struct KodeAgentTools {
+    service: Arc<KodeService>,
+    projects: Arc<ProjectStore>,
+}
+
+impl KodeAgentTools {
+    pub fn new(service: Arc<KodeService>, projects: Arc<ProjectStore>) -> Self {
+        Self { service, projects }
+    }
+}
+
+struct KodeAgentToolPort {
+    service: Arc<KodeService>,
+    projects: Arc<ProjectStore>,
+    context: ToolContext,
+    approve: Approver,
+}
+
+impl ToolFactory for KodeAgentTools {
+    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
+        if !is_kira_character(&ctx.character) {
+            return None;
+        }
+        Some(Box::new(KodeAgentToolPort {
+            service: Arc::clone(&self.service),
+            projects: Arc::clone(&self.projects),
+            context: ctx,
+            approve,
+        }))
+    }
+
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        is_kira_character(&ctx.character).then(|| {
+            "For software engineering requests, delegate the actual coding task to kode_agent_run.              It operates only in the owner's currently selected registered project. The Kode agent              uses the existing capability Authorizer/ExecutionBroker; every elevated operation              still requires the owner's approval. Do not claim code changes unless the tool reports completion."
+                .to_owned()
+        })
+    }
+}
+
+impl ToolPort for KodeAgentToolPort {
+    fn specs(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: KODE_AGENT_TOOL_NAME.to_owned(),
+            description: "Run Kode, Kira's coding agent, on a task in the currently selected registered project. File and command actions use the normal capability authorization and owner-approval flow.".to_owned(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "task": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_KODE_TASK_BYTES,
+                        "description": "The coding task to execute in the selected project."
+                    }
+                },
+                "required": ["task"],
+                "additionalProperties": false
+            }),
+        }]
+    }
+
+    fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        if call.name != KODE_AGENT_TOOL_NAME {
+            return err("unknown tool");
+        }
+        if cancel.load(Ordering::Acquire) || self.context.cancel.load(Ordering::Acquire) {
+            return err("cancelled");
+        }
+        if !is_kira_character(&self.context.character) {
+            return err("Kode is restricted to the Kira character");
+        }
+        let Some(task) = call.arguments.get("task").and_then(Value::as_str) else {
+            return err("task must be a string");
+        };
+        let task = task.trim();
+        if task.is_empty() {
+            return err("task must not be empty");
+        }
+        if task.len() > MAX_KODE_TASK_BYTES {
+            return err("task is too large");
+        }
+        let workspace = match self.projects.selected_workspace() {
+            Ok(path) => path,
+            Err(reason) => return err(&reason),
+        };
+        let sequence = CHAT_KODE_RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+        let run_id = format!("{}_kode_{sequence}", wire_name(&self.context.run_id));
+        let request = KodeTask {
+            run_id,
+            character: "kira".to_owned(),
+            session: self.context.session.clone(),
+            workspace,
+            task: task.to_owned(),
+            cancel: Arc::clone(&self.context.cancel),
+        };
+        match self.service.run_registered_project(&request, &mut |summary| (self.approve)(summary)) {
+            KodeOutcome::Completed(output) => ToolResult { text: output, is_error: false },
+            KodeOutcome::Declined => err("The owner declined a Kode action."),
+            KodeOutcome::Cancelled => err("The Kode task was cancelled."),
+            KodeOutcome::Failed(reason) => err(&format!("Kode failed: {reason}")),
+        }
+    }
+}
+
 pub(crate) fn wire_name(id: &str) -> String {
     id.chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
@@ -133,7 +248,7 @@ pub(crate) fn spec_for(cap: &Capability) -> ToolSpec {
 
 impl ToolFactory for WorkspaceTools {
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
-        if ctx.character != "kira" {
+        if !is_kira_character(&ctx.character) {
             return None;
         }
         let workspace = Workspace::open(&self.workspace).ok()?;
