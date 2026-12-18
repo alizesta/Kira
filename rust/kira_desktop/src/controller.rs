@@ -1,6 +1,7 @@
 //! UIA-first targeting, unique resolution, revalidation before mutation, kill switch.
 use crate::backend::*;
 use crate::resolve::{self, Resolution};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -12,6 +13,9 @@ pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "
 
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
+/// Bound system-level enumeration before the model receives desktop metadata.
+pub const MAX_DESKTOP_RECORDS: usize = 128;
+const MAX_TARGET_ID_CHARS: usize = 32;
 /// How far outside the resolved element a model-supplied click point may lie (OPT-065).
 pub const POINT_SLACK_PX: i64 = 4;
 /// Single keys only; no modifier chords, so a model cannot synthesise shortcuts like Ctrl+Alt+Del.
@@ -71,6 +75,26 @@ fn be(e: BackendError) -> DesktopError {
     }
 }
 
+fn parse_target_index(target_id: &str, prefix: &str) -> Result<usize, DesktopError> {
+    if target_id.len() > MAX_TARGET_ID_CHARS {
+        return Err(DesktopError::NotFound);
+    }
+    let index = target_id
+        .strip_prefix(prefix)
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .ok_or(DesktopError::NotFound)?;
+    Ok(index - 1)
+}
+
+fn safe_label(value: &str, max_chars: usize) -> String {
+    value
+        .chars()
+        .filter(|ch| !ch.is_control() && *ch != '|')
+        .take(max_chars)
+        .collect()
+}
+
 fn near(rect: &Rect, x: i64, y: i64) -> bool {
     x >= i64::from(rect.left) - POINT_SLACK_PX
         && x <= i64::from(rect.right) + POINT_SLACK_PX
@@ -103,11 +127,20 @@ pub struct Controller {
     backend: Arc<dyn DesktopBackend>,
     kill: KillSwitch,
     last: Mutex<Option<Snap>>,
+    /// Target tokens are valid only for the most recent matching observation.
+    last_processes: Mutex<Vec<ProcessInfo>>,
+    last_windows: Mutex<Vec<WindowInfo>>,
 }
 
 impl Controller {
     pub fn new(backend: Arc<dyn DesktopBackend>, kill: KillSwitch) -> Self {
-        Self { backend, kill, last: Mutex::new(None) }
+        Self {
+            backend,
+            kill,
+            last: Mutex::new(None),
+            last_processes: Mutex::new(Vec::new()),
+            last_windows: Mutex::new(Vec::new()),
+        }
     }
 
     fn last(&self) -> MutexGuard<'_, Option<Snap>> {
@@ -320,6 +353,112 @@ impl Controller {
         }
         self.backend.open_app(&app).map_err(be)?;
         Ok(format!("opened {app}"))
+    }
+
+    /// Observe bounded process metadata and issue short-lived process target tokens.
+    /// Tokens are valid only until the next process observation on this Controller.
+    pub fn processes(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let observed = self.backend.processes(MAX_DESKTOP_RECORDS).map_err(be)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let mut current = Vec::new();
+        let mut seen = HashSet::new();
+        let mut output = String::from("processes: target_id|pid|name\\n");
+        for process in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
+            if process.pid == 0 || !seen.insert((process.pid, process.started_at)) {
+                continue;
+            }
+            let index = current.len() + 1;
+            let name = safe_label(&process.name, 128);
+            output.push_str(&format!("process#{index}|{}|{name}\\n", process.pid));
+            current.push(process);
+        }
+        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = current;
+        Ok(output)
+    }
+
+    /// Observe bounded top-level windows and issue short-lived window target tokens.
+    pub fn windows(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let observed = self.backend.windows(MAX_DESKTOP_RECORDS).map_err(be)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let mut current = Vec::new();
+        let mut seen = HashSet::new();
+        let mut output = String::from("windows: target_id|pid|visible|title\\n");
+        for window in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
+            if window.handle == 0 || window.pid == 0 || !seen.insert((window.handle, window.pid)) {
+                continue;
+            }
+            let index = current.len() + 1;
+            let title = safe_label(&window.title, 160);
+            output.push_str(&format!(
+                "window#{index}|{}|{}|{title}\\n",
+                window.pid,
+                window.visible
+            ));
+            current.push(window);
+        }
+        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = current;
+        Ok(output)
+    }
+
+    /// Focus a window selected from the most recent desktop_windows result.
+    pub fn activate_window(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let index = parse_target_index(target_id, "window#")?;
+        let window = self.last_windows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(index)
+            .cloned()
+            .ok_or(DesktopError::NotFound)?;
+        self.backend.activate_window(&window).map_err(be)?;
+        Ok(format!("activated window#{}", index + 1))
+    }
+
+    /// Gracefully close a window selected from the most recent desktop_windows result.
+    pub fn close_window(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let index = parse_target_index(target_id, "window#")?;
+        let window = self.last_windows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(index)
+            .cloned()
+            .ok_or(DesktopError::NotFound)?;
+        self.backend.close_window(&window, cancel).map_err(be)?;
+        self.last_windows.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(format!("closed window#{} and verified it disappeared", index + 1))
+    }
+
+    /// Gracefully close a process selected from the most recent desktop_processes result.
+    pub fn close_process(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let index = parse_target_index(target_id, "process#")?;
+        let process = self.last_processes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(index)
+            .cloned()
+            .ok_or(DesktopError::NotFound)?;
+        self.backend.close_process(&process, cancel).map_err(be)?;
+        self.last_processes.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.last_windows.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(format!("closed {} (pid {}) and verified process exit", safe_label(&process.name, 128), process.pid))
     }
 
     /// Drag between two uniquely resolved elements; both are revalidated right before input.
