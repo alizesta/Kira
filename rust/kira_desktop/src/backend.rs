@@ -69,12 +69,6 @@ pub trait DesktopBackend: Send + Sync {
         let _ = id;
         Err(BackendError::Unavailable)
     }
-    /// Gracefully close the window captured by the current foreground snapshot.
-    /// The backend must verify that the window is actually gone before returning success.
-    fn close_window(&self, window: &WindowId, cancel: &AtomicBool) -> Result<(), BackendError> {
-        let _ = (window, cancel);
-        Err(BackendError::Unavailable)
-    }
     /// Gracefully close one application from the controller's fixed allowlist.
     /// Implementations must verify exit and must never force-kill an arbitrary PID.
     fn close_app(&self, id: &str, cancel: &AtomicBool) -> Result<(), BackendError> {
