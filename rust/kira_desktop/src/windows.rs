@@ -3,7 +3,6 @@
 //! unresolvable (stale), never silently retargeted. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
-use std::collections::HashSet;
 use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -717,7 +716,8 @@ impl DesktopBackend for WindowsBackend {
         if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
             return Err(BackendError::Failed("Windows refused to activate the selected window".into()));
         }
-        if GetForegroundWindow() != hwnd {
+        // SAFETY: a read-only query of the foreground handle.
+        if unsafe { GetForegroundWindow() } != hwnd {
             return Err(BackendError::Failed("selected window did not become foreground".into()));
         }
         Ok(())
