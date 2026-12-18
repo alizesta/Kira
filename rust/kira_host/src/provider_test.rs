@@ -25,6 +25,8 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_GOOGLE_KEY_COUNT: usize = 1024;
 /// Must equal the `maximum` of the `index` fields of the Google key commands in the bridge schema.
 const MAX_LISTED_GOOGLE_KEYS: usize = MAX_GOOGLE_KEY_COUNT;
+/// Avoid issuing hundreds of network probes whenever the Keys page refreshes.
+const MAX_GOOGLE_KEYS_TO_PROBE: usize = 8;
 
 /// Preserve actionable, non-secret Settings failures at the Google-key IPC boundary.
 fn google_key_save_error(error: SettingsError) -> IpcError {
@@ -305,7 +307,7 @@ where
             if lines.len() > MAX_GOOGLE_KEY_COUNT {
                 return Err(IpcError::new("invalid_payload", "too many Google keys (maximum 1,024)", false));
             }
-            replace_settings.update_google_key_leases(|keys| {
+            replace_settings.replace_google_key_leases(|keys| {
                 *keys = lines.iter().map(|line| Zeroizing::new(line.as_bytes().to_vec())).collect();
                 Ok(())
             }).map_err(google_key_save_error)?;
@@ -328,6 +330,16 @@ where
                         "enabled": false,
                         "state": "disabled",
                         "validation": "disabled",
+                        "http_status": Value::Null,
+                    }));
+                    continue;
+                }
+                if position >= MAX_GOOGLE_KEYS_TO_PROBE {
+                    entries.push(json!({
+                        "index": position + 1,
+                        "enabled": true,
+                        "state": "not_tested",
+                        "validation": "unknown",
                         "http_status": Value::Null,
                     }));
                     continue;

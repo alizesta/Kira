@@ -1836,7 +1836,7 @@
       "additionalProperties": false
     },
     "providers.list_google_keys": {
-      "description": "List the stored Google AI Studio keys by position with a live status for each one. Key values and key suffixes are never returned.",
+      "description": "List Google AI Studio keys by position. The first eight enabled keys are probed; remaining keys are listed as not tested. Key values and suffixes are never returned.",
       "type": "object",
       "properties": {},
       "required": [],

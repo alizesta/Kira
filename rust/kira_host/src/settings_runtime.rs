@@ -1032,7 +1032,7 @@ where
     pub fn read_google_key_leases(&self) -> Result<Vec<kira_app::credentials::SecretLease>, SettingsError> {
         let vault = self.credential_vault.as_ref().ok_or(SettingsError::SecretVaultUnavailable)?.clone();
         let _writer = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
-        self.ensure_google_keyset_ready(vault.as_ref())?;
+        self.ensure_google_keyset_ready(vault.as_ref(), false)?;
         self.read_google_key_slots(vault.as_ref())
     }
 
@@ -1040,9 +1040,25 @@ where
         &self,
         update: impl FnOnce(&mut Vec<zeroize::Zeroizing<Vec<u8>>>) -> Result<T, SettingsError>,
     ) -> Result<T, SettingsError> {
+        self.update_google_key_leases_inner(update, false)
+    }
+
+    /// Explicit Edit-key replacement may recover an unreadable legacy DPAPI value.
+    pub fn replace_google_key_leases<T>(
+        &self,
+        update: impl FnOnce(&mut Vec<zeroize::Zeroizing<Vec<u8>>>) -> Result<T, SettingsError>,
+    ) -> Result<T, SettingsError> {
+        self.update_google_key_leases_inner(update, true)
+    }
+
+    fn update_google_key_leases_inner<T>(
+        &self,
+        update: impl FnOnce(&mut Vec<zeroize::Zeroizing<Vec<u8>>>) -> Result<T, SettingsError>,
+        allow_unreadable_legacy: bool,
+    ) -> Result<T, SettingsError> {
         let vault = self.credential_vault.as_ref().ok_or(SettingsError::SecretVaultUnavailable)?.clone();
         let _writer = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
-        self.ensure_google_keyset_ready(vault.as_ref())?;
+        self.ensure_google_keyset_ready(vault.as_ref(), allow_unreadable_legacy)?;
         let mut current = self.read_google_key_slots(vault.as_ref())?
             .into_iter().map(|lease| zeroize::Zeroizing::new(lease.as_bytes().to_vec())).collect::<Vec<_>>();
         let result = update(&mut current)?;
@@ -1094,7 +1110,7 @@ where
         Ok(result)
     }
 
-    fn ensure_google_keyset_ready(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<(), SettingsError> {
+    fn ensure_google_keyset_ready(&self, vault: &dyn kira_app::credentials::CredentialVault, allow_unreadable_legacy: bool) -> Result<(), SettingsError> {
         let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
         match vault.read(&marker) {
             Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => return Ok(()),
@@ -1116,6 +1132,7 @@ where
                 }
             }
             Err(SecretState::NotConfigured) => {}
+            Err(SecretState::NeedsReentry | SecretState::Unreadable) if allow_unreadable_legacy => {}
             Err(_) => return Err(SettingsError::SecretUnavailable),
         }
         let secret = kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec()).map_err(|_| SettingsError::SecretProtection)?;
