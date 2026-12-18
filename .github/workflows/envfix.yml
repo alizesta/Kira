@@ -24,24 +24,24 @@ jobs:
           a = "        command.spawn().map(|_| ()).map_err(fail)\n    }\n\n    fn user_took_control"
           assert s.count(a) == 1
           b = ('''        // Start the app with a minimal environment: no inherited secrets, only what Windows apps need.
-        command.env_clear();
-        for name in [
-            "SystemRoot", "windir", "SystemDrive", "COMSPEC", "PATHEXT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-            "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "ProgramFiles",
-            "ProgramFiles(x86)", "ProgramData", "PUBLIC", "ALLUSERSPROFILE",
-        ] {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
-''' + a)
-          p.write_text(s.replace(a, b), encoding="utf-8", newline="\\n")
-          t = Path("PROJECT_TRACKER.md"); lines = t.read_text(encoding="utf-8").split("\\n")
+          command.env_clear();
+          for name in [
+              "SystemRoot", "windir", "SystemDrive", "COMSPEC", "PATHEXT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+              "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "ProgramFiles",
+              "ProgramFiles(x86)", "ProgramData", "PUBLIC", "ALLUSERSPROFILE",
+          ] {
+              if let Some(value) = std::env.var_os(name) {
+                  command.env(name, value);
+              }
+          }
+          ''' + a)
+          p.write_text(s.replace(a, b), encoding="utf-8", newline="\n")
+          t = Path("PROJECT_TRACKER.md"); lines = t.read_text(encoding="utf-8").split("\n")
           i = next(n for n, l in enumerate(lines) if "**OPT-057 " in l)
           lines[i] += (" Claude 3, 2026-12-18: fixed a build blocker in `windows.rs::open_app`: the spawn had no `env_clear()`, so "
                        "`secret_env_audit` failed and `update_kira.bat` could not build. It now clears the environment and passes only a short "
                        "Windows allowlist. Audit passes on Linux; the Windows code is not compiled or run here.")
-          t.write_text("\\n".join(lines), encoding="utf-8", newline="\\n")
+          t.write_text("\n".join(lines), encoding="utf-8", newline="\n")
           PY
           (cd rust && cargo test -q --locked -p kira-dev-checks --test secret_env_audit)
           git config user.name "github-actions[bot]"
