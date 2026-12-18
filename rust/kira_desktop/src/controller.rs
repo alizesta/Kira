@@ -404,7 +404,7 @@ impl Controller {
 
     /// Launch only a target from the most recent discovery. Approval is enforced by the
     /// capability authorizer before this method is reached.
-    pub fn launch_discovered_app(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn launch_discovered_app(&self, target_id: &str, app_name: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -414,6 +414,9 @@ impl Controller {
             return Err(DesktopError::NotFound);
         }
         let target = state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        if app_name != target.display_name {
+            return Err(DesktopError::NotFound);
+        }
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
