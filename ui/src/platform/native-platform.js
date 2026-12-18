@@ -43,6 +43,23 @@ export async function saveNativeFile(options = {}) {
   return await save(options);
 }
 
+/**
+ * Request explicit owner confirmation through the Tauri dialog adapter.
+ * Returns undefined only when the native dialog API is unavailable.
+ */
+export async function requestNativeConfirmation(message) {
+  const confirm = tauriApi()?.dialog?.confirm;
+  if (typeof confirm !== "function") return undefined;
+  const result = await confirm(safeText(message, 4_000), {
+    title: "Kira",
+    kind: "warning",
+  });
+  if (typeof result !== "boolean") {
+    throw new TypeError("The native approval dialog did not return a boolean.");
+  }
+  return result;
+}
+
 export async function sendNativeNotification(title, body) {
   const notification = tauriApi()?.notification;
   if (typeof notification?.sendNotification !== "function") return false;
