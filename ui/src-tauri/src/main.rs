@@ -69,8 +69,35 @@ struct HostDispatchJob {
     key: String,
     queued_at: Instant,
     raw_json: String,
+    metadata: DispatchMetadata,
     response: SyncSender<String>,
     context: Arc<DispatchContext>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct DispatchMetadata {
+    request_id: String,
+    command: Option<String>,
+}
+
+impl DispatchMetadata {
+    fn from_raw(raw_json: &str) -> Self {
+        let Ok(value) = serde_json::from_str::<Value>(raw_json) else {
+            return Self::default();
+        };
+        Self::from_value(&value)
+    }
+
+    fn from_value(value: &Value) -> Self {
+        let request_id = value
+            .get("request_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty() && id.chars().count() <= 256)
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let command = value.get("command").and_then(Value::as_str).map(str::to_owned);
+        Self { request_id, command }
+    }
 }
 
 struct DispatchEntry {
@@ -149,15 +176,16 @@ struct HostDispatchPool {
     anonymous_sequence: std::sync::atomic::AtomicU64,
 }
 
-type DispatchHandler = Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync + 'static>;
+type DispatchHandler =
+    Arc<dyn Fn(String, DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync + 'static>;
 
 impl HostDispatchPool {
     fn start(host: Arc<Host>) -> io::Result<Self> {
         Self::with_handler(
-            Arc::new(move |raw_json: String, context: Arc<DispatchContext>| {
+            Arc::new(move |raw_json: String, metadata: DispatchMetadata, context: Arc<DispatchContext>| {
                 if context.should_stop() {
                     return dispatch_error(
-                        &raw_json,
+                        &metadata,
                         "request_cancelled",
                         "The Host request was cancelled before execution.",
                         true,
@@ -225,31 +253,35 @@ impl HostDispatchPool {
                         // UI-stall evidence: a request that waited for a free worker means every
                         // worker was busy with slow commands (pool saturation), not that this one was slow.
                         kira_host::dispatch_watch::record_slow_queue_wait(
-                            &job.raw_json,
+                            job.metadata.command.as_deref(),
                             job.queued_at.elapsed(),
                         );
 
                         let response = if worker_closing.load(Ordering::Acquire) {
                             dispatch_error(
-                                &job.raw_json,
+                                &job.metadata,
                                 "host_stopping",
                                 "The application is shutting down.",
                                 false,
                             )
                         } else if job.context.should_stop() {
                             dispatch_error(
-                                &job.raw_json,
+                                &job.metadata,
                                 "request_cancelled",
                                 "The Host request was cancelled before it started.",
                                 true,
                             )
                         } else {
                             match catch_unwind(AssertUnwindSafe(|| {
-                                worker_handler(job.raw_json.clone(), Arc::clone(&job.context))
+                                worker_handler(
+                                    job.raw_json.clone(),
+                                    job.metadata.clone(),
+                                    Arc::clone(&job.context),
+                                )
                             })) {
                                 Ok(response) => response,
                                 Err(_) => dispatch_error(
-                                    &job.raw_json,
+                                    &job.metadata,
                                     "request_worker_failed",
                                     "The request worker failed unexpectedly.",
                                     true,
@@ -293,14 +325,22 @@ impl HostDispatchPool {
     }
 
     fn submit(&self, raw_json: String) -> Result<Receiver<String>, DispatchSubmitError> {
+        let metadata = DispatchMetadata::from_raw(&raw_json);
+        self.submit_with_metadata(raw_json, metadata)
+    }
+
+    fn submit_with_metadata(
+        &self,
+        raw_json: String,
+        metadata: DispatchMetadata,
+    ) -> Result<Receiver<String>, DispatchSubmitError> {
         if self.closing.load(Ordering::Acquire) {
             return Err(DispatchSubmitError::Stopping);
         }
         let (response_sender, response_receiver) = sync_channel(1);
-        let parsed_handle = request_handle(&raw_json);
-        let has_request_handle = !parsed_handle.is_empty();
+        let has_request_handle = !metadata.request_id.is_empty();
         let key = if has_request_handle {
-            parsed_handle.clone()
+            metadata.request_id.clone()
         } else {
             format!(
                 "anon-{}",
@@ -316,7 +356,7 @@ impl HostDispatchPool {
             if let Some(existing) = registry.entries.get(&key) {
                 let response = match &existing.response {
                     Some(response) => response.clone(),
-                    None => dispatch_in_progress_response(&raw_json, &key),
+                    None => dispatch_in_progress_response(&metadata, &key),
                 };
                 let _ = response_sender.send(response);
                 return Ok(response_receiver);
@@ -347,6 +387,7 @@ impl HostDispatchPool {
             key: key.clone(),
             queued_at: Instant::now(),
             raw_json,
+            metadata,
             response: response_sender,
             context: Arc::clone(&context),
         });
@@ -480,41 +521,26 @@ impl Drop for HostDispatchPool {
     }
 }
 
-fn request_handle(raw_json: &str) -> String {
-    serde_json::from_str::<Value>(raw_json)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("request_id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty() && id.chars().count() <= 256)
-                .map(str::to_owned)
-        })
-        .unwrap_or_default()
-}
-
 fn dispatch_error(
-    raw_json: &str,
+    metadata: &DispatchMetadata,
     code: &'static str,
     message: &'static str,
     recoverable: bool,
 ) -> String {
-    let request_id = request_handle(raw_json);
     let error = IpcError::new(code, message, recoverable);
-    error_response(&request_id, &error).to_string()
+    error_response(&metadata.request_id, &error).to_string()
 }
 
 fn dispatch_error_with_state(
-    raw_json: &str,
+    metadata: &DispatchMetadata,
     code: &'static str,
     message: &'static str,
     recoverable: bool,
     handle: &str,
     still_running: bool,
 ) -> String {
-    let request_id = request_handle(raw_json);
     let error = IpcError::new(code, message, recoverable);
-    let mut response = error_response(&request_id, &error);
+    let mut response = error_response(&metadata.request_id, &error);
     if let Some(error) = response.get_mut("error").and_then(Value::as_object_mut) {
         error.insert("still_running".to_owned(), Value::Bool(still_running));
         error.insert(
@@ -525,9 +551,9 @@ fn dispatch_error_with_state(
     response.to_string()
 }
 
-fn dispatch_timeout_response(raw_json: &str, handle: &str, still_running: bool) -> String {
+fn dispatch_timeout_response(metadata: &DispatchMetadata, handle: &str, still_running: bool) -> String {
     dispatch_error_with_state(
-        raw_json,
+        metadata,
         "request_timeout",
         "The Host request exceeded its response deadline.",
         true,
@@ -536,9 +562,9 @@ fn dispatch_timeout_response(raw_json: &str, handle: &str, still_running: bool) 
     )
 }
 
-fn dispatch_in_progress_response(raw_json: &str, handle: &str) -> String {
+fn dispatch_in_progress_response(metadata: &DispatchMetadata, handle: &str) -> String {
     dispatch_error_with_state(
-        raw_json,
+        metadata,
         "request_in_progress",
         "The Host request is already running; wait for it to finish before retrying.",
         true,
@@ -551,12 +577,21 @@ fn dispatch_in_progress_response(raw_json: &str, handle: &str) -> String {
 /// the shared cancellation token is signalled and the reply carries the request handle
 /// so a retry with the same `request_id` is deduplicated instead of rerunning side effects.
 fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
-    let handle = request_handle(&raw_json);
-    let receiver = match pool.submit(raw_json.clone()) {
+    let metadata = DispatchMetadata::from_raw(&raw_json);
+    dispatch_wait_with_metadata(pool, raw_json, metadata)
+}
+
+fn dispatch_wait_with_metadata(
+    pool: &HostDispatchPool,
+    raw_json: String,
+    metadata: DispatchMetadata,
+) -> String {
+    let handle = metadata.request_id.clone();
+    let receiver = match pool.submit_with_metadata(raw_json, metadata.clone()) {
         Ok(receiver) => receiver,
         Err(DispatchSubmitError::QueueFull) => {
             return dispatch_error(
-                &raw_json,
+                &metadata,
                 "queue_full",
                 "The Host request queue is full; retry shortly.",
                 true,
@@ -564,7 +599,7 @@ fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
         }
         Err(DispatchSubmitError::Stopping) => {
             return dispatch_error(
-                &raw_json,
+                &metadata,
                 "host_stopping",
                 "The application is shutting down.",
                 false,
@@ -576,10 +611,10 @@ fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             pool.cancel(&handle);
             let still_running = pool.is_running(&handle);
-            dispatch_timeout_response(&raw_json, &handle, still_running)
+            dispatch_timeout_response(&metadata, &handle, still_running)
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => dispatch_error(
-            &raw_json,
+            &metadata,
             "request_worker_unavailable",
             "The Host request worker is unavailable.",
             true,
@@ -588,13 +623,26 @@ fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
 }
 
 async fn dispatch_host(pool: Arc<HostDispatchPool>, raw_json: String) -> String {
-    let fallback = raw_json.clone();
-    match tauri::async_runtime::spawn_blocking(move || dispatch_wait(&pool, raw_json)).await {
+    let metadata = DispatchMetadata::from_raw(&raw_json);
+    dispatch_host_with_metadata(pool, raw_json, metadata).await
+}
+
+async fn dispatch_host_with_metadata(
+    pool: Arc<HostDispatchPool>,
+    raw_json: String,
+    metadata: DispatchMetadata,
+) -> String {
+    let fallback = metadata.clone();
+    match tauri::async_runtime::spawn_blocking(move || {
+        dispatch_wait_with_metadata(&pool, raw_json, metadata)
+    })
+    .await
+    {
         Ok(response) => response,
         Err(_) => dispatch_error(
             &fallback,
             "request_worker_unavailable",
-            "The Host request worker is unavailable.",
+            "The request worker is unavailable.",
             true,
         ),
     }
@@ -639,9 +687,12 @@ async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<Strin
         "request_id": "companion-policy-active-character",
         "command": "settings.get",
         "payload": {"keys": ["active_character_id"]}
-    })
-    .to_string();
-    let response: Value = serde_json::from_str(&dispatch_host(pool, request).await).ok()?;
+    });
+    let metadata = DispatchMetadata::from_value(&request);
+    let response: Value = serde_json::from_str(
+        &dispatch_host_with_metadata(pool, request.to_string(), metadata).await,
+    )
+    .ok()?;
     if response.get("ok").and_then(Value::as_bool) != Some(true) {
         return None;
     }
@@ -651,23 +702,13 @@ async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<Strin
         .map(str::to_owned)
 }
 
-fn window_denied(raw_json: &str) -> String {
-    let request_id = serde_json::from_str::<Value>(raw_json)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("request_id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty() && id.chars().count() <= 256)
-                .map(str::to_owned)
-        })
-        .unwrap_or_default();
+fn window_denied(metadata: &DispatchMetadata) -> String {
     let error = IpcError::new(
         "window_forbidden",
         "This command is not available from the companion window.",
         false,
     );
-    error_response(&request_id, &error).to_string()
+    error_response(&metadata.request_id, &error).to_string()
 }
 
 /// Tauri requires an async command that borrows its inputs (`State<'_, _>`) to return a `Result`.
@@ -685,8 +726,9 @@ async fn kira_host_dispatch(
 
 async fn route_host_dispatch(pool: Arc<HostDispatchPool>, label: &str, raw_json: String) -> String {
     if raw_json.len() > 16 * 1024 * 1024 {
+        let metadata = DispatchMetadata::from_raw(&raw_json);
         return dispatch_error(
-            &raw_json,
+            &metadata,
             "request_too_large",
             "The Host request exceeds the 16 MiB input limit.",
             false,
@@ -697,8 +739,9 @@ async fn route_host_dispatch(pool: Arc<HostDispatchPool>, label: &str, raw_json:
         "companion" => {
             let request = match serde_json::from_str::<Value>(&raw_json) {
                 Ok(value) => value,
-                Err(_) => return window_denied(&raw_json),
+                Err(_) => return window_denied(&DispatchMetadata::default()),
             };
+            let metadata = DispatchMetadata::from_value(&request);
             let command = request.get("command").and_then(Value::as_str).unwrap_or("");
             let payload = request.get("payload").cloned().unwrap_or(Value::Null);
             let envelope_character = request.get("character_id").and_then(Value::as_str);
@@ -713,12 +756,15 @@ async fn route_host_dispatch(pool: Arc<HostDispatchPool>, label: &str, raw_json:
                 envelope_character,
                 active_character.as_deref(),
             ) {
-                dispatch_host(pool, raw_json).await
+                dispatch_host_with_metadata(pool, raw_json, metadata).await
             } else {
-                window_denied(&raw_json)
+                window_denied(&metadata)
             }
         }
-        _ => window_denied(&raw_json),
+        _ => {
+            let metadata = DispatchMetadata::from_raw(&raw_json);
+            window_denied(&metadata)
+        }
     }
 }
 
@@ -1268,13 +1314,26 @@ mod host_dispatch_pool_tests {
     use std::time::{Duration, Instant};
 
     #[test]
+    fn dispatch_metadata_extracts_deduplication_and_queue_fields_from_one_envelope_parse() {
+        let raw = r#"{"request_id":"slow-1","command":"chat.submit_message","payload":{"text":"private"}}"#;
+        let metadata = super::DispatchMetadata::from_raw(raw);
+        assert_eq!(metadata.request_id, "slow-1");
+        assert_eq!(metadata.command.as_deref(), Some("chat.submit_message"));
+        assert!(!metadata.command.as_deref().unwrap_or("").contains("private"));
+
+        let malformed = super::DispatchMetadata::from_raw("not json");
+        assert!(malformed.request_id.is_empty());
+        assert!(malformed.command.is_none());
+    }
+
+    #[test]
     fn bounded_pool_rejects_requests_when_workers_and_queue_are_full() {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
+            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
                 entered_tx.send(request.clone()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 format!("handled:{request}")
@@ -1315,9 +1374,9 @@ mod host_dispatch_pool_tests {
     #[test]
     fn bounded_pool_executes_independent_requests_on_distinct_workers() {
         let barrier = Arc::new(Barrier::new(3));
-        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let barrier = Arc::clone(&barrier);
-            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
+            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
                 barrier.wait();
                 format!("handled:{request}")
             })
@@ -1348,9 +1407,9 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, Arc<super::DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String + Send + Sync> = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String, _context: Arc<super::DispatchContext>| {
+            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
                 entered_tx.send(request.clone()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 format!("handled:{request}")
@@ -1385,9 +1444,9 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> = {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> = {
             let calls = Arc::clone(&calls);
-            Arc::new(move |request: String, _context: Arc<DispatchContext>| {
+            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<DispatchContext>| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 entered_tx.send(()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
@@ -1441,8 +1500,8 @@ mod host_dispatch_pool_tests {
     fn timeout_signals_the_handler_cancellation_token() {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (cancelled_tx, cancelled_rx) = mpsc::channel();
-        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, context: Arc<DispatchContext>| {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 while !context.is_cancelled() {
                     thread::sleep(Duration::from_millis(2));
@@ -1472,8 +1531,8 @@ mod host_dispatch_pool_tests {
     #[test]
     fn shutdown_cancels_active_handlers_and_drain_waits_until_non_cooperative_work_finishes() {
         let (entered_tx, entered_rx) = mpsc::channel();
-        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, context: Arc<DispatchContext>| {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 while !context.is_cancelled() {
                     thread::sleep(Duration::from_millis(2));
@@ -1495,8 +1554,8 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Arc::new(Mutex::new(release_rx));
-        let handler: Arc<dyn Fn(String, Arc<DispatchContext>) -> String + Send + Sync> =
-            Arc::new(move |_request: String, _context: Arc<DispatchContext>| {
+        let handler: Arc<dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync> =
+            Arc::new(move |_request: String, _metadata: super::DispatchMetadata, _context: Arc<DispatchContext>| {
                 entered_tx.send(()).unwrap();
                 release_rx.lock().unwrap().recv().unwrap();
                 "finished".to_owned()
