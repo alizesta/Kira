@@ -1,7 +1,7 @@
 //! OPT-053: bounded local fast path and validated action dispatch.
 //!
-//! * `parse_fast_command` matches only exact, low-risk, read-only phrases. Anything else returns
-//!   `None` and falls through to the model unchanged.
+//! * `parse_fast_command` matches bounded local commands and single-step app launches; everything
+//!   else falls through to the model. App launches still use the normal authorizer and owner approval.
 //! * `dispatch_actions` validates the whole batch (at most `MAX_BATCH`) before running anything,
 //!   runs actions strictly in order, stops at the first failure or failed post-condition, and never
 //!   retries. Mutating actions are never skipped past a failure.
