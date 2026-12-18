@@ -9,6 +9,8 @@ pub const MAX_SCROLL_NOTCHES: u32 = 10;
 
 /// Programs and folders `open_app` may start. Adding one is an owner decision.
 pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
+/// Applications that can be closed by name. Entries map to fixed backend-owned identities.
+pub const CLOSE_APPS: &[&str] = &["wallpaper_engine"];
 
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
@@ -320,6 +322,39 @@ impl Controller {
         }
         self.backend.open_app(&app).map_err(be)?;
         Ok(format!("opened {app}"))
+    }
+
+    /// Close the window in the latest snapshot, only if it is still the foreground window.
+    /// The backend must confirm that the window handle has actually disappeared.
+    pub fn close_window(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let window = self
+            .last()
+            .as_ref()
+            .ok_or(DesktopError::NoSnapshot)?
+            .window
+            .clone();
+        let foreground = self.backend.foreground().map_err(be)?;
+        if foreground.handle != window.handle || foreground.pid != window.pid {
+            return Err(DesktopError::Stale("focus or process changed"));
+        }
+        self.backend.close_window(&window, cancel).map_err(be)?;
+        Ok("closed the foreground window".into())
+    }
+
+    /// Close only a fixed named application. No model-supplied PID or executable path is accepted.
+    pub fn close_app(&self, app: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let app = app.to_ascii_lowercase();
+        if !CLOSE_APPS.contains(&app.as_str()) {
+            return Err(DesktopError::AppNotAllowed);
+        }
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        self.backend.close_app(&app, cancel).map_err(be)?;
+        Ok(format!("closed {app} and verified process exit"))
     }
 
     /// Drag between two uniquely resolved elements; both are revalidated right before input.
