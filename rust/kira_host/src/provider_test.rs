@@ -1,7 +1,7 @@
 //! `providers.test_connection` (SEC-002): tests one saved provider key on request.
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
-//! `providers.add_google_keys` appends keys to the stored Google credential; its reply carries
+//! `providers.add_google_keys` appends keys to independent Google vault entries; its reply carries
 //! counts only. `providers.list_google_keys` tests each enabled stored key on its own and returns
 //! position, enabled flag, state and HTTP status. `providers.remove_google_key` removes one key by
 //! position. `providers.set_google_key_enabled` switches one key on or off. A switched-off key is

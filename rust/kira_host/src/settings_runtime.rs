@@ -1047,13 +1047,13 @@ where
             if key.len() > kira_app::credentials::MAX_CREDENTIAL_BYTES { return Err(SettingsError::SecretTooLong); }
             if std::str::from_utf8(key).is_err() { return Err(SettingsError::SecretProtection); }
         }
-        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::with_capacity(1024);
+        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::new();
         for index in 1..=1024 {
             let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
             match vault.read(&target) {
                 Ok(lease) if lease.as_bytes() == b"\0KIRA_GOOGLE_SLOT_DELETED_V1" => previous.push(None),
                 Ok(lease) => previous.push(Some(zeroize::Zeroizing::new(lease.as_bytes().to_vec()))),
-                Err(kira_app::credentials::CredentialVaultError::NotFound) => previous.push(None),
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => break,
                 Err(error) => return Err(map_google_vault_error(error)),
             }
         }
@@ -1069,15 +1069,17 @@ where
                 .and_then(|_| vault.read(&target).map_err(map_google_vault_error))
                 .and_then(|lease| if lease.as_bytes() == value { Ok(()) } else { Err(SettingsError::SecretProtection) });
             if let Err(error) = write {
+                written = index;
+                let mut rollback_failed = false;
                 for rollback in (1..=written).rev() {
                     if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(rollback) {
                         match previous.get(rollback - 1).and_then(Option::as_ref) {
-                            Some(old) => if let Ok(secret) = kira_app::credentials::SecretBytes::new(old.to_vec()) { let _ = vault.store(&target, secret); },
-                            None => { let _ = vault.remove(&target); }
+                            Some(old) => if let Ok(secret) = kira_app::credentials::SecretBytes::new(old.to_vec()) { if vault.store(&target, secret).is_err() { rollback_failed = true; } } else { rollback_failed = true; },
+                            None => { if vault.remove(&target).is_err() { rollback_failed = true; } }
                         }
                     }
                 }
-                return Err(error);
+                return Err(if rollback_failed { SettingsError::SecretProtection } else { error });
             }
             written = index;
         }
@@ -1090,7 +1092,11 @@ where
     fn ensure_google_keyset_ready(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<(), SettingsError> {
         let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
         match vault.read(&marker) {
-            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => return Ok(()),
+            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => {
+                let legacy = kira_app::credentials::CredentialTarget::builtin(kira_app::credentials::BuiltinCredentialKind::Google);
+                let _ = vault.remove(&legacy);
+                return Ok(());
+            },
             Ok(_) => return Err(SettingsError::SecretProtection),
             Err(kira_app::credentials::CredentialVaultError::NotFound) => {}
             Err(error) => return Err(map_google_vault_error(error)),
@@ -1116,10 +1122,8 @@ where
         let verified = vault.read(&marker).map_err(map_google_vault_error)?;
         if verified.as_bytes() != b"KIRA_GOOGLE_KEYSET_V1" { return Err(SettingsError::SecretProtection); }
         let legacy = kira_app::credentials::CredentialTarget::builtin(kira_app::credentials::BuiltinCredentialKind::Google);
-        match vault.remove(&legacy) {
-            Ok(()) | Err(kira_app::credentials::CredentialVaultError::NotFound) => Ok(()),
-            Err(error) => Err(map_google_vault_error(error)),
-        }
+        let _ = vault.remove(&legacy);
+        Ok(())
     }
 
     fn read_google_key_slots(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<Vec<kira_app::credentials::SecretLease>, SettingsError> {
@@ -1129,7 +1133,7 @@ where
             match vault.read(&target) {
                 Ok(lease) if lease.as_bytes() == b"\0KIRA_GOOGLE_SLOT_DELETED_V1" => {}
                 Ok(lease) => keys.push(lease),
-                Err(kira_app::credentials::CredentialVaultError::NotFound) => {}
+                Err(kira_app::credentials::CredentialVaultError::NotFound) => break,
                 Err(error) => return Err(map_google_vault_error(error)),
             }
         }

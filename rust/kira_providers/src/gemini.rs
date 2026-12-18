@@ -71,7 +71,7 @@ pub struct GeminiProvider {
 }
 
 impl GeminiProvider {
-    pub fn new(base_url: &str, keys: Arc<dyn KeySource>) -> Self {
+    pub fn new(base_url: &str, keys: Arc<dyn GoogleKeySource>) -> Self {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             keys,
