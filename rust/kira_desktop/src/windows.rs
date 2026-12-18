@@ -67,7 +67,7 @@ fn collect_shortcuts(
             collect_shortcuts(&path, root, depth + 1, visited, output, max);
             continue;
         }
-        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk")) {
+        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk")) {
             continue;
         }
         let Ok(canonical) = path.canonicalize() else { continue; };
@@ -103,7 +103,7 @@ fn validate_shortcut_locator(locator: &str) -> Result<PathBuf, BackendError> {
     let path = PathBuf::from(locator);
     let canonical = path.canonicalize().map_err(fail)?;
     if !canonical.is_file()
-        || !canonical.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk"))
     {
         return Err(BackendError::Failed("application shortcut is no longer valid".into()));
     }
