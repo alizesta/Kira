@@ -12,7 +12,6 @@ pub struct FakeState {
     pub typed: Vec<String>,
     pub scrolls: Vec<i32>,
     pub opened: Vec<String>,
-    pub closed_windows: Vec<WindowId>,
     pub closed_apps: Vec<String>,
     pub fail_close: bool,
     pub releases: u32,
@@ -90,21 +89,6 @@ impl DesktopBackend for FakeBackend {
     }
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         self.state().opened.push(id.to_owned());
-        Ok(())
-    }
-    fn close_window(&self, window: &WindowId, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
-        if cancel.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(BackendError::Failed("cancelled".into()));
-        }
-        let mut state = self.state();
-        if state.fail_close {
-            return Err(BackendError::Failed("close was not confirmed".into()));
-        }
-        if state.window.as_ref().is_none_or(|current| current.handle != window.handle || current.pid != window.pid) {
-            return Err(BackendError::Failed("window identity changed".into()));
-        }
-        state.closed_windows.push(window.clone());
-        state.window = None;
         Ok(())
     }
     fn close_app(&self, id: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
