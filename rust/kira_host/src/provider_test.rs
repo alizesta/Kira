@@ -49,6 +49,15 @@ fn target_for(provider_id: &str, user_provider: Option<(String, bool)>) -> Optio
     })
 }
 
+/// Several Google keys may be stored one per line. A connection test checks the first one.
+fn first_key(stored: &str) -> &str {
+    stored
+        .lines()
+        .map(str::trim)
+        .find(|key| !key.is_empty())
+        .unwrap_or("")
+}
+
 fn read_secret<A>(
     settings: &SettingsHandle<A>,
     key_name: &str,
@@ -120,13 +129,14 @@ where
             let secret = read_secret(&settings, &secret_field);
             let report = match secret {
                 Ok(lease) => {
-                    let key = lease.as_str().map_err(|_| {
+                    let stored = lease.as_str().map_err(|_| {
                         IpcError::new(
                             "credential_invalid_encoding",
                             "stored credential is not valid UTF-8",
                             false,
                         )
                     })?;
+                    let key = first_key(stored);
                     let bearer = target
                         .bearer
                         .then(|| Zeroizing::new(format!("Bearer {key}")));
@@ -209,6 +219,13 @@ mod tests {
     fn unknown_provider_has_no_target() {
         assert!(target_for("custom-missing", None).is_none());
         assert!(target_for("ollama", None).is_none());
+    }
+
+    #[test]
+    fn first_key_skips_blank_lines_and_never_returns_several_keys() {
+        assert_eq!(first_key("\n  gsk_first \ngsk_second\n"), "gsk_first");
+        assert_eq!(first_key("gsk_only"), "gsk_only");
+        assert_eq!(first_key(" \n\n"), "");
     }
 
     #[test]
