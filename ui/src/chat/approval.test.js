@@ -2,37 +2,32 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { requestOwnerApproval } from "./approval.js";
 
-test("awaits the Tauri dialog Promise and returns its boolean", async () => {
+test("awaits the native platform confirmation and returns its boolean", async () => {
   const calls = [];
-  const dialog = {
-    confirm: async (...args) => {
-      calls.push(args);
-      return true;
-    },
+  const nativeConfirm = async (...args) => {
+    calls.push(args);
+    return true;
   };
-  assert.equal(await requestOwnerApproval("Run desktop action?", { dialog }), true);
-  assert.deepEqual(calls, [[
-    "Run desktop action?",
-    { title: "Kira", kind: "warning" },
-  ]]);
+  assert.equal(await requestOwnerApproval("Run desktop action?", { nativeConfirm }), true);
+  assert.deepEqual(calls, [["Run desktop action?"]]);
 });
 
-test("forwards both approval and denial from the asynchronous Tauri dialog", async () => {
+test("forwards both approval and denial from the native dialog", async () => {
   assert.equal(
-    await requestOwnerApproval("approve?", { dialog: { confirm: async () => true } }),
+    await requestOwnerApproval("approve?", { nativeConfirm: async () => true }),
     true,
   );
   assert.equal(
-    await requestOwnerApproval("deny?", { dialog: { confirm: async () => false } }),
+    await requestOwnerApproval("deny?", { nativeConfirm: async () => false }),
     false,
   );
 });
 
-test("uses synchronous browser confirm only when the Tauri dialog is unavailable", async () => {
+test("uses synchronous browser confirm only when the native dialog is unavailable", async () => {
   const seen = [];
   assert.equal(
     await requestOwnerApproval("browser approval?", {
-      dialog: undefined,
+      nativeConfirm: async () => undefined,
       browserConfirm: message => { seen.push(message); return true; },
     }),
     true,
@@ -40,26 +35,34 @@ test("uses synchronous browser confirm only when the Tauri dialog is unavailable
   assert.deepEqual(seen, ["browser approval?"]);
 });
 
-test("does not coerce a non-boolean result into approval", async () => {
+test("does not coerce a non-boolean native or browser result into approval", async () => {
   for (const value of [{ approved: true }, "true", null, 1]) {
     await assert.rejects(
+      requestOwnerApproval("Run desktop action?", { nativeConfirm: async () => value }),
+      /did not return a boolean/,
+    );
+    await assert.rejects(
       requestOwnerApproval("Run desktop action?", {
-        dialog: { confirm: async () => value },
+        nativeConfirm: async () => undefined,
+        browserConfirm: () => value,
       }),
       /did not return a boolean/,
     );
   }
 });
 
-test("dialog failures propagate so the caller can report and fail closed", async () => {
+test("native dialog failures propagate and fail closed", async () => {
   await assert.rejects(
     requestOwnerApproval("Run desktop action?", {
-      dialog: { confirm: async () => { throw new Error("dialog failed"); } },
+      nativeConfirm: async () => { throw new Error("dialog failed"); },
     }),
     /dialog failed/,
   );
   await assert.rejects(
-    requestOwnerApproval("Run desktop action?", { dialog: undefined, browserConfirm: undefined }),
+    requestOwnerApproval("Run desktop action?", {
+      nativeConfirm: async () => undefined,
+      browserConfirm: undefined,
+    }),
     /dialog is unavailable/,
   );
 });
