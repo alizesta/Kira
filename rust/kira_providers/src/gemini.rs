@@ -29,6 +29,16 @@ pub fn missing_key_error(
     })
 }
 
+/// Several Google keys may be stored in the one Google credential, one per line.
+/// Blank lines and surrounding spaces are ignored. Order is preserved.
+fn split_keys(stored: &str) -> Vec<&str> {
+    stored
+        .lines()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .collect()
+}
+
 pub struct GeminiProvider {
     base_url: String,
     keys: Arc<dyn KeySource>,
@@ -41,6 +51,58 @@ impl GeminiProvider {
             keys,
         }
     }
+}
+
+/// Reads one successful streaming response into text and tool calls.
+fn read_stream(
+    resp: ureq::Response,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(&str),
+) -> Result<TurnOutput, ProviderError> {
+    let mut full = String::new();
+    let mut calls: Vec<ToolCall> = Vec::new();
+    for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
+        let Some(data) = line.strip_prefix("data:") else {
+            return Ok(false);
+        };
+        let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
+            ProviderError::new("bad_response", "provider sent an unreadable stream", true)
+        })?;
+        if let Some(reason) = v["promptFeedback"]["blockReason"].as_str() {
+            return Err(ProviderError::new(
+                "blocked",
+                &format!("prompt blocked: {reason}"),
+                false,
+            ));
+        }
+        for part in v["candidates"][0]["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(t) = part["text"].as_str().filter(|t| !t.is_empty()) {
+                full.push_str(t);
+                emit(t);
+            }
+            if let Some(name) = part["functionCall"]["name"].as_str() {
+                let args = &part["functionCall"]["args"];
+                calls.push(ToolCall {
+                    id: crate::common::synthetic_call_id(),
+                    name: name.to_string(),
+                    arguments: if args.is_null() {
+                        json!({})
+                    } else {
+                        args.clone()
+                    },
+                });
+            }
+        }
+        Ok(false)
+    })?;
+    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+        calls.clear();
+    }
+    Ok(TurnOutput { text: full, calls })
 }
 
 impl ModelProvider for GeminiProvider {
@@ -77,6 +139,13 @@ impl ModelProvider for GeminiProvider {
             "stored provider credential is not valid UTF-8",
             false,
         ))?;
+        let keys = split_keys(key_text);
+        if keys.is_empty() {
+            return Err(missing_key_error(
+                crate::credential::CredentialAvailability::NotConfigured,
+                "Google",
+            ));
+        }
         let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
@@ -127,62 +196,37 @@ impl ModelProvider for GeminiProvider {
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
             self.base_url, route.model
         );
-        let agent = guarded_agent(
-            &url,
-            q.timeout.min(std::time::Duration::from_secs(5)),
-            q.timeout,
-            true,
-            true,
-        )?;
-        // header, never the query string: URLs end up in logs and error text
-        let resp = agent
-            .post(&url)
-            .set("x-goog-api-key", key_text)
-            .send_json(body)
-            .map_err(map_error)?;
-        let mut full = String::new();
-        let mut calls: Vec<ToolCall> = Vec::new();
-        for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
-            let Some(data) = line.strip_prefix("data:") else {
-                return Ok(false);
-            };
-            let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
-                ProviderError::new("bad_response", "provider sent an unreadable stream", true)
-            })?;
-            if let Some(reason) = v["promptFeedback"]["blockReason"].as_str() {
-                return Err(ProviderError::new(
-                    "blocked",
-                    &format!("prompt blocked: {reason}"),
-                    false,
-                ));
-            }
-            for part in v["candidates"][0]["content"]["parts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
-                if let Some(t) = part["text"].as_str().filter(|t| !t.is_empty()) {
-                    full.push_str(t);
-                    emit(t);
+        // Keys are tried in stored order. Only a quota refusal moves on to the next key, and only
+        // because the refusal arrived before any answer text; every other error is returned as is.
+        let mut last_error: Option<ProviderError> = None;
+        for (index, key) in keys.iter().enumerate() {
+            let agent = guarded_agent(
+                &url,
+                q.timeout.min(std::time::Duration::from_secs(5)),
+                q.timeout,
+                true,
+                true,
+            )?;
+            // header, never the query string: URLs end up in logs and error text
+            let sent = agent
+                .post(&url)
+                .set("x-goog-api-key", key)
+                .send_json(body.clone())
+                .map_err(map_error);
+            match sent {
+                Ok(resp) => return read_stream(resp, cancel, emit),
+                Err(error) if error.kind == "quota" && index + 1 < keys.len() => {
+                    last_error = Some(error);
                 }
-                if let Some(name) = part["functionCall"]["name"].as_str() {
-                    let args = &part["functionCall"]["args"];
-                    calls.push(ToolCall {
-                        id: crate::common::synthetic_call_id(),
-                        name: name.to_string(),
-                        arguments: if args.is_null() {
-                            json!({})
-                        } else {
-                            args.clone()
-                        },
-                    });
-                }
+                Err(error) => return Err(error),
             }
-            Ok(false)
-        })?;
-        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
-            calls.clear();
         }
-        Ok(TurnOutput { text: full, calls })
+        Err(last_error.unwrap_or_else(|| {
+            ProviderError::new(
+                crate::credential::KIND_NOT_CONFIGURED,
+                "API key is not configured",
+                false,
+            )
+        }))
     }
 }
