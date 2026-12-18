@@ -1298,3 +1298,7 @@ html[data-kira-companion="true"] #root {
 
 /* Conversation rows: much narrower. */
 .kira-conversation-row { max-width: 150px !important; }
+
+/* Conversation items: narrow in width, aligned to the start (not stretched to the full column). */
+.kira-conversation-list { align-items: flex-start !important; }
+.kira-conversation-row { width: 150px !important; max-width: 150px !important; flex: 0 0 auto !important; }
