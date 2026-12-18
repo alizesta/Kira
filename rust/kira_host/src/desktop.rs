@@ -50,8 +50,8 @@ fn describe(id: &str) -> String {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
-        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; it returns opaque target_id values and display names, not executable paths.",
-        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Use the exact app_name and target_id from the latest desktop.discover_apps result. Preserve duplicate names as ambiguous and ask the user to choose. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
+        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; it returns opaque target_id values and display names, not executable paths; duplicate display names remain separate so ambiguity can be resolved.",
+        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Pass the exact app_name and target_id from the latest desktop.discover_apps result. Preserve duplicate names as ambiguous and ask the user to choose. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
         "desktop.open_app" => ". Legacy fixed fast path for notepad, calculator, explorer, paint, downloads and documents; owner approval is required.",
 
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
@@ -255,6 +255,18 @@ mod tests {
         for name in ["desktop_activate_window", "desktop_close_window", "desktop_close_process"] {
             assert!(names.iter().any(|candidate| candidate == name));
         }
+    }
+
+    #[test]
+    fn desktop_guidance_requires_discovery_approval_and_post_launch_verification() {
+        let tools = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
+        let guidance = tools.system_guidance(&ctx()).expect("desktop guidance");
+        assert!(guidance.contains("desktop_discover_apps"));
+        assert!(guidance.contains("desktop_launch_discovered_app"));
+        assert!(guidance.contains("explicit owner approval"));
+        assert!(guidance.contains("desktop_processes"));
+        assert!(guidance.contains("desktop_windows"));
+        assert!(describe("desktop.launch_discovered_app").contains("app_name"));
     }
 
     #[test]
