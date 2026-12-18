@@ -60,6 +60,30 @@ function UsageChart({ usage, fa }: { usage: UsageSummary | null; fa: boolean }) 
   </section>;
 }
 
+function RoutingStrategy({ fa }: { fa: boolean }) {
+  const items: [string, string][] = [
+    ["manual", fa ? "دستی" : "Manual"],
+    ["balanced", fa ? "متعادل" : "Balanced"],
+    ["smartest", fa ? "هوشمندترین" : "Smartest"],
+    ["fastest", fa ? "سریع‌ترین" : "Fastest"],
+    ["reliable", fa ? "قابل‌اعتمادترین" : "Most reliable"],
+    ["custom", fa ? "سفارشی" : "Custom"],
+    ["decision", fa ? "تصمیم" : "Decision"],
+  ];
+  const soon = fa ? "هنوز پشتیبانی نمی‌شود" : "Not available yet";
+  return <section className="kk-routing" aria-label={fa ? "استراتژی مسیریابی" : "Routing strategy"}>
+    <header className="kk-routing-head">
+      <h2>{fa ? "استراتژی مسیریابی" : "Routing strategy"}</h2>
+      <span className="kk-routing-note">{fa ? "فعلاً فقط حالت دستی فعال است." : "Only Manual routing is active for now."}</span>
+    </header>
+    <div className="kk-segments kk-routing-tabs" role="group">
+      {items.map(([id, label]) => <button type="button" key={id} aria-selected={id === "manual"}
+        disabled={id !== "manual"} title={id === "manual" ? undefined : soon}>{label}</button>)}
+    </div>
+    <p className="kk-routing-note">{fa ? "درخواست‌ها به مدلی می‌روند که خودت انتخاب کرده‌ای." : "Requests go to the model you choose yourself."}</p>
+  </section>;
+}
+
 type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown" | "disabled"; message: string };
 
 const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
@@ -265,6 +289,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   return <div className="kkeys" dir="ltr" lang="en">
     <div className="kk-page">
       <UsageChart usage={usage} fa={fa} />
+      <RoutingStrategy fa={fa} />
       <header className="kk-head">
         <div className="kk-title">
           <h1>Keys</h1>

@@ -101,3 +101,11 @@
 .kk-usage-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kkeys .kk-usage-note { color: var(--kk-muted); font-size: .7rem; margin-top: .4rem; }
 @media (max-width: 900px) { .kk-usage-cols { grid-template-columns: 1fr; } }
+
+.kk-routing { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--kk-line); border-radius: 1rem; background: var(--kk-card); }
+.kk-routing-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; align-items: baseline; margin-bottom: .75rem; }
+.kkeys .kk-routing h2 { font-size: .95rem; font-weight: 600; }
+.kkeys .kk-routing-note { font-size: .75rem; color: var(--kk-muted); }
+.kkeys .kk-routing-tabs { display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; }
+.kkeys .kk-routing-tabs button:disabled { opacity: .6; }
+.kkeys .kk-routing p { margin-top: .6rem; }
