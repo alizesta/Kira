@@ -838,7 +838,7 @@ impl ChatService {
                 &character_id,
                 &session_id,
                 &conversation,
-                json!({"compaction_id": event_id}),
+                json!({"compaction_id": event_id.clone()}),
             );
             match service.compact_conversation(&character_id, &conversation) {
                 Ok((message_id, input_tokens, output_tokens)) => {
