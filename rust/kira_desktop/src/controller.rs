@@ -456,6 +456,9 @@ impl Controller {
             return Err(DesktopError::NotFound);
         }
         let window = state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
         // Keep the observed-target cache locked until the OS validates and activates the same
         // HWND/PID/process generation. A concurrent snapshot cannot retarget this operation.
         self.backend.activate_window(&window).map_err(be)?;
