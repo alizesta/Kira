@@ -654,6 +654,13 @@ impl kira_host::chat_tools::ToolFactory for AskFactory {
 
 struct RuntimeEvidenceFactory(Arc<std::sync::Mutex<Vec<String>>>);
 impl kira_host::chat_tools::ToolFactory for RuntimeEvidenceFactory {
+    fn system_guidance(
+        &self,
+        _: &kira_host::chat_tools::ToolContext,
+    ) -> Option<String> {
+        Some("Decide from meaning; do not depend on trigger words.".into())
+    }
+
     fn open(
         &self,
         _: kira_host::chat_tools::ToolContext,
