@@ -371,10 +371,19 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let needle = requested.to_lowercase();
-        let matches: Vec<AppLaunchTarget> = observed.into_iter()
-            .filter(|target| target.display_name.to_lowercase().contains(&needle))
+        let exact: Vec<AppLaunchTarget> = observed.iter()
+            .filter(|target| target.display_name.trim().eq_ignore_ascii_case(requested))
             .take(2)
+            .cloned()
             .collect();
+        let matches: Vec<AppLaunchTarget> = if exact.is_empty() {
+            observed.into_iter()
+                .filter(|target| target.display_name.to_lowercase().contains(&needle))
+                .take(2)
+                .collect()
+        } else {
+            exact
+        };
         match matches.as_slice() {
             [target] => {
                 self.backend.launch_discovered_app(target).map_err(be)?;
