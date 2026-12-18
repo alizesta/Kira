@@ -1274,10 +1274,6 @@ html[data-kira-companion="true"] #root {
 /* Left column: the people box sits at the bottom. */
 .kira-side-people { margin-top: auto; }
 
-/* Mood card: fills its box; only the wave moves up and down. */
-.kira-mood-card { display: flex; flex-direction: column; }
-.kira-mood-card .kira-mood-row { flex: 1 1 auto; display: flex; min-height: 0; }
-.kira-mood-card .kira-wave { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; }
 
 /* Window buttons: same visual size for —, □ and ×. */
 .kira-titlebar-actions button { font-size: 15px !important; line-height: 1 !important; display: inline-flex; align-items: center; justify-content: center; }
@@ -1292,9 +1288,6 @@ html[data-kira-companion="true"] #root {
 .kira-message-viewport::-webkit-scrollbar-thumb { background: rgba(192, 132, 252, .45); border-radius: 8px; }
 .kira-message-viewport::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }
 
-/* Mood wave: give the svg a real height so it is drawn. */
-.kira-mood-card .kira-mood-row { display: block !important; }
-.kira-mood-card .kira-wave { display: block; width: 100%; height: 72px !important; }
 
 /* Conversation rows: much narrower. */
 .kira-conversation-row { max-width: 150px !important; }
@@ -1317,3 +1310,6 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .kira-app .kira-chat-workspace,
 .kira-app .kira-chat-main,
 .kira-app .kira-chat-side-rail { max-width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Mood wave: spans the full width of its card at its natural size (the card does not stretch). */
+.kira-mood-card .kira-wave { width: 100%; }
