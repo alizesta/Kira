@@ -5,6 +5,7 @@ use crate::backend::*;
 use crate::controller::KillSwitch;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
+use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
