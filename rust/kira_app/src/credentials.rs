@@ -157,6 +157,24 @@ mod tests {
     }
 
     #[test]
+    fn google_key_slots_are_independent_bounded_targets() {
+        assert_eq!(
+            CredentialTarget::google_key_slot(1).unwrap().as_str(),
+            "kira:provider:google:key:0001"
+        );
+        assert_eq!(
+            CredentialTarget::google_key_slot(1024).unwrap().as_str(),
+            "kira:provider:google:key:1024"
+        );
+        assert_eq!(
+            CredentialTarget::google_keyset_marker().as_str(),
+            "kira:provider:google:keyset:v1"
+        );
+        assert_eq!(CredentialTarget::google_key_slot(0), Err(CredentialVaultError::InvalidTarget));
+        assert_eq!(CredentialTarget::google_key_slot(1025), Err(CredentialVaultError::InvalidTarget));
+    }
+
+    #[test]
     fn credential_targets_are_validated_and_namespaced() {
         assert_eq!(
             CredentialTarget::provider("My-Provider_2").unwrap().as_str(),

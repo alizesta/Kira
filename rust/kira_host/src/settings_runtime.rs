@@ -1016,6 +1016,11 @@ where
         self.with_mutation(|s| s.migrate_legacy_secrets(vault))
     }
     pub fn secret_state(&self, key: &str) -> Result<SecretState, SettingsError> {
+        if key == "google_api_key" {
+            return self.read_google_key_leases().map(|keys| {
+                if keys.is_empty() { SecretState::NotConfigured } else { SecretState::Readable }
+            });
+        }
         match self.read_secret_lease_for_provider(key)? {
             Ok(_lease) => Ok(SecretState::Readable),
             Err(state) => Ok(state),

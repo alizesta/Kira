@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT: Duration = Duration::from_secs(8);
-/// Must equal `maxLength` of `providers.add_google_keys.value` in the bridge schema.
+/// Maximum number of independently stored Google API keys.
 const MAX_GOOGLE_KEY_COUNT: usize = 1024;
 /// Must equal the `maximum` of the `index` fields of the Google key commands in the bridge schema.
 const MAX_LISTED_GOOGLE_KEYS: usize = MAX_GOOGLE_KEY_COUNT;
@@ -33,6 +33,11 @@ fn google_key_save_error(error: SettingsError) -> IpcError {
         E::SecretTooLong => IpcError::new(
             "credential_too_large",
             "One Google API key exceeds Windows Credential Manager's 2,560-byte per-entry limit. Shorten or replace that key.",
+            false,
+        ),
+        E::TooManyKeys => IpcError::new(
+            "too_many_google_keys",
+            "Kira supports up to 1,024 Google API keys under the single Google provider.",
             false,
         ),
         E::SecretVaultUnavailable => IpcError::new(
