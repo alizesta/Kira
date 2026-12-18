@@ -12,7 +12,7 @@ use kira_app::session::{SessionContext, SessionHandle};
 use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPort, TurnExtra};
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
 use kira_chat::retry::ReplayPolicy;
-use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
+use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolPort, ToolResult};
 use kira_chat::gateway::{ToolCall, ToolExchange};
 use kira_chat::queue::{
     ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission,
