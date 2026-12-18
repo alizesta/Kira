@@ -1226,3 +1226,10 @@ html[data-kira-companion="true"] #root {
 .kira-side > button { min-height: 36px !important; padding-block: 5px !important; font-size: 13px; }
 .kira-settings-memory { margin: 0 0 12px; }
 .kira-settings-memory button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 12px; color: white; background: color-mix(in srgb, var(--violet), transparent 60%); cursor: pointer; }
+
+/* Left column fills the window height; the conversation section takes the free space. */
+.kira-side { height: calc(100vh - 24px) !important; min-height: 0 !important; display: flex; flex-direction: column; overflow: hidden; }
+#kira-side-conversations { display: flex; flex: 1 1 auto; min-height: 0; }
+.kira-conversation-rail { flex: 1 1 auto !important; min-height: 420px !important; max-height: none !important; }
+.kira-conversation-list { min-height: 300px !important; }
+.kira-side-people { flex: 0 0 auto; }
