@@ -7,7 +7,7 @@ use kira_chat::route::{Kind, Route};
 use kira_chat::gateway::{ModelProvider, ModelRequest, RouteLimits};
 use kira_chat::retry::ProviderError;
 use kira_providers::credential::{CredentialAvailability, SecretLease};
-use kira_providers::gemini::{GeminiProvider, KeySource};
+use kira_providers::gemini::{GeminiProvider, GoogleKeySource, KeySource};
 use kira_providers::ollama::OllamaProvider;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
@@ -507,18 +507,24 @@ fn register_crud(
     )
 }
 
-/// One request-scoped lookup; availability is returned by the same fetch.
+/// One request-scoped lookup for a single non-Google provider credential.
 pub(crate) type SecretLookup = Arc<
     dyn Fn(&str) -> Result<SecretLease, CredentialAvailability> + Send + Sync,
 >;
+/// Google keys are separate leases; no combined credential can exceed the vault entry limit.
+pub(crate) type GoogleKeysLookup = Arc<
+    dyn Fn() -> Result<Vec<SecretLease>, CredentialAvailability> + Send + Sync,
+>;
 
 struct GoogleKey {
-    secret: SecretLookup,
+    keys: GoogleKeysLookup,
 }
 
-impl KeySource for GoogleKey {
-    fn lease(&self) -> Result<SecretLease, CredentialAvailability> {
-        (self.secret)("google").and_then(non_empty_lease)
+impl GoogleKeySource for GoogleKey {
+    fn leases(&self) -> Result<Vec<SecretLease>, CredentialAvailability> {
+        (self.keys)().and_then(|keys| {
+            if keys.is_empty() { Err(CredentialAvailability::NotConfigured) } else { Ok(keys) }
+        })
     }
 }
 
@@ -556,10 +562,11 @@ impl ProviderSwitch {
         gemini_url: &str,
         registry: Arc<RouteRegistry>,
         secret: SecretLookup,
+        google_keys: GoogleKeysLookup,
     ) -> Self {
         Self {
             ollama: OllamaProvider::new(ollama_url),
-            gemini: GeminiProvider::new(gemini_url, Arc::new(GoogleKey { secret: secret.clone() })),
+            gemini: GeminiProvider::new(gemini_url, Arc::new(GoogleKey { keys: google_keys })),
             registry,
             secret,
         }

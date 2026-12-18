@@ -29,13 +29,17 @@ use std::io::BufReader;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-/// Resolves exactly one request-scoped secret lease. Availability is returned by the
-/// same lookup; callers must not issue a second status/decrypt request.
+/// Resolves one request-scoped secret for OpenAI-compatible and Anthropic providers.
 pub trait KeySource: Send + Sync {
     fn lease(&self) -> Result<crate::credential::SecretLease, crate::credential::CredentialAvailability>;
 }
 
-/// Converts the one failed lookup into a typed ProviderError without looking up the key again.
+/// Google resolves a set of independent Credential Manager entries.
+pub trait GoogleKeySource: Send + Sync {
+    fn leases(&self) -> Result<Vec<crate::credential::SecretLease>, crate::credential::CredentialAvailability>;
+}
+
+/// Converts a failed lookup into a typed ProviderError without looking up the key again.
 pub fn missing_key_error(
     availability: crate::credential::CredentialAvailability,
     provider: &str,
@@ -62,7 +66,7 @@ fn split_keys(stored: &str) -> Vec<&str> {
 
 pub struct GeminiProvider {
     base_url: String,
-    keys: Arc<dyn KeySource>,
+    keys: Arc<dyn GoogleKeySource>,
     usage: Arc<crate::usage::UsageLedger>,
 }
 
@@ -162,20 +166,20 @@ impl ModelProvider for GeminiProvider {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> Result<TurnOutput, ProviderError> {
-        let key = self.keys.lease()
+        let key_leases = self.keys.leases()
             .map_err(|availability| missing_key_error(availability, "Google"))?;
-        if key.is_empty() {
-            return Err(missing_key_error(
-                crate::credential::CredentialAvailability::NotConfigured,
-                "Google",
-            ));
+        let mut keys: Vec<&str> = Vec::with_capacity(key_leases.len());
+        for lease in &key_leases {
+            let text = std::str::from_utf8(lease.as_bytes()).map_err(|_| ProviderError::new(
+                "credential_invalid_encoding",
+                "stored Google credential is not valid UTF-8",
+                false,
+            ))?;
+            let key = text.trim();
+            if !key.is_empty() && !key.starts_with('#') {
+                keys.push(key);
+            }
         }
-        let key_text = key.as_str().map_err(|_| ProviderError::new(
-            "credential_invalid_encoding",
-            "stored provider credential is not valid UTF-8",
-            false,
-        ))?;
-        let keys = split_keys(key_text);
         if keys.is_empty() {
             return Err(missing_key_error(
                 crate::credential::CredentialAvailability::NotConfigured,

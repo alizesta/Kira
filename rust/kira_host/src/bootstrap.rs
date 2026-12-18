@@ -410,6 +410,16 @@ impl Host {
             crate::providers::reconcile_provider_settings(&route_registry, &settings_handle);
         // SEC-020: drop credentials/journal entries that no provider metadata owns any more.
         let _ = settings_handle.reconcile_orphan_credentials();
+        let google_key_settings = settings_handle.clone();
+        let google_keys: crate::providers::GoogleKeysLookup = Arc::new(move || {
+            use kira_providers::credential::CredentialAvailability;
+            match google_key_settings.read_google_key_leases() {
+                Ok(keys) if keys.is_empty() => Err(CredentialAvailability::NotConfigured),
+                Ok(keys) => Ok(keys),
+                Err(kira_app::settings::SettingsError::SecretUnavailable) => Err(CredentialAvailability::UnreadableForThisUser),
+                Err(_) => Err(CredentialAvailability::VaultUnavailable),
+            }
+        });
         let secret_settings = settings_handle.clone();
         let secret: crate::providers::SecretLookup = Arc::new(move |id| {
             use kira_app::settings::SecretState;
@@ -431,7 +441,7 @@ impl Host {
         let route_limits_registry = route_registry.clone();
         let gateway = Arc::new(
             ModelGateway::new(
-                Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret)),
+                Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret, google_keys)),
                 Arc::new(ProviderRuntimeState::new()),
                 Arc::new(SystemMonotonic::default()),
                 GatewayConfig::default(),
