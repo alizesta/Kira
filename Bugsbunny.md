@@ -1629,3 +1629,35 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 2. اجرای زندهٔ فهرست Process/Window و بررسی PID reuse، Activate، close یک Window، close یک Process، برنامهٔ بدون Window، Save prompt و timeout.
 3. تأیید از UI که Chat عادی وضعیت Tool، انتظار Approval، success/error و لغو را نشان می‌دهد؛ تست‌های JS اضافه شده‌اند اما اجرا نشده‌اند.
 4. تنها پس از این verification، وضعیت Bug به resolved و Tracker به completed تغییر کند.
+
+
+### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
+**Severity: Critical | Priority: P0 | Status: FIXED IN SOURCE / UNVERIFIED | Confidence: Confirmed from production startup log and current source**
+
+**Affected paths**
+- `rust/kira_host/src/chat.rs` — `ChatService::register` registers `chat.compact_session`.
+- `ui/src/chat/ChatWorkspace.jsx` — `/compact` invokes `chat.compact_session` with `session_id`, `character_id` and `conversation_id`.
+- `rust/kira_ipc/src/dispatch.rs` — `Dispatcher::register` rejects every handler absent from the canonical registry.
+- `kira/ui_bridge/ui-bridge-v1.schema.json` — canonical command/event contract.
+- `ui/src/bridge/contracts.ts` — generated TypeScript contract.
+
+**Root cause**
+The production Host registers `chat.compact_session`, but the canonical `x-kira-commands` omitted it. `Dispatcher::register` therefore returns the exact startup error `chat.compact_session is not in the v1 contract`; bootstrap fails before the desktop host can start. The same feature publishes `session_compaction_started`, `session_compacted` and `session_compaction_failed`, which were also absent from the canonical event list.
+
+**Impact**
+Kira desktop cannot start at all. This is not a user settings corruption issue and does not require deleting or resetting `settings.json`.
+
+**Source repair**
+- Added the bounded, closed payload contract for `chat.compact_session` with required `session_id`, `character_id` and `conversation_id`.
+- Added the three emitted compaction events to the canonical v1 event list.
+- Regenerated `ui/src/bridge/contracts.ts`.
+- Added Rust schema regression coverage for command presence, event presence, valid payload, missing required scope and rejected extra fields.
+- Added UI parity regression coverage for the command payload and event union.
+
+**Acceptance**
+1. `cargo test -p kira-ipc` passes, including the new contract regression.
+2. `npm test -- --test-name-pattern=manual` (or the repository's equivalent focused Node test invocation) and `npm run contracts:check` pass from `ui/`.
+3. Windows `cargo build -p kira-desktop -p kira-host` succeeds and Kira reaches the UI without the startup contract error.
+4. A manual `/compact` request is accepted and emits the started + terminal compaction event.
+
+**Verification:** NOT RUN. Per `AGENTS.md`, local builds/tests and GitHub Actions are prohibited until tracker completion. Windows startup and live compaction acceptance remain owner-side checks.
