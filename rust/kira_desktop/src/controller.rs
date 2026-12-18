@@ -61,7 +61,7 @@ impl DesktopError {
             Self::UserTookControl => "user took control; action stopped and nothing is held".into(),
             Self::TooLong => "text too long".into(),
             Self::BadKey => "key not allowed".into(),
-            Self::AppNotAllowed => "app not on the allowed list".into(),
+            Self::AppNotAllowed => "no trusted installed application matched that name".into(),
             Self::BadScroll => "scroll needs direction up or down and 1 to 10 notches".into(),
             Self::RawCoordinates => "raw coordinates refused; describe the target by name".into(),
             Self::Backend(m) => m.clone(),
