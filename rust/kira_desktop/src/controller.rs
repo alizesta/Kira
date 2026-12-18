@@ -137,6 +137,7 @@ pub struct Controller {
     /// Each enumeration gets a monotonic generation; old model-visible ids never alias new targets.
     last_processes: Mutex<(u64, Vec<ProcessInfo>)>,
     last_windows: Mutex<(u64, Vec<WindowInfo>)>,
+    last_apps: Mutex<(u64, Vec<AppLaunchTarget>)>,
     next_observation_id: AtomicU64,
 }
 
@@ -148,6 +149,7 @@ impl Controller {
             last: Mutex::new(None),
             last_processes: Mutex::new((0, Vec::new())),
             last_windows: Mutex::new((0, Vec::new())),
+            last_apps: Mutex::new((0, Vec::new())),
             next_observation_id: AtomicU64::new(1),
         }
     }
@@ -362,6 +364,61 @@ impl Controller {
         }
         self.backend.open_app(&app).map_err(be)?;
         Ok(format!("opened {app}"))
+    }
+
+    /// Discover bounded installed-app targets and issue generation-scoped opaque IDs.
+    /// A later discovery invalidates every earlier app ID.
+    pub fn discover_apps(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        {
+            let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
+            *state = (generation, Vec::new());
+        }
+        let observed = self.backend.discover_apps(MAX_DESKTOP_RECORDS).map_err(be)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let mut current = Vec::new();
+        let mut seen = HashSet::new();
+        let mut output = String::from("applications: target_id|name\\n");
+        for target in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
+            let name = safe_label(&target.display_name, 100);
+            let key = name.to_lowercase();
+            if name.is_empty() || target.locator.is_empty() || !seen.insert(key) {
+                continue;
+            }
+            let index = current.len() + 1;
+            output.push_str(&format!("app#{generation}-{index}|{name}\\n"));
+            current.push(AppLaunchTarget { display_name: name, locator: target.locator });
+        }
+        let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::Stale("a newer application discovery superseded this result"));
+        }
+        *state = (generation, current);
+        Ok(output)
+    }
+
+    /// Launch only a target from the most recent discovery. Approval is enforced by the
+    /// capability authorizer before this method is reached.
+    pub fn launch_discovered_app(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let (generation, index) = parse_target_token(target_id, "app#")?;
+        let state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::NotFound);
+        }
+        let target = state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        self.backend.launch_discovered_app(&target).map_err(be)?;
+        Ok(format!("launched {} from the latest application discovery", safe_label(&target.display_name, 100)))
     }
 
     /// Observe bounded process metadata and issue short-lived process target tokens.
