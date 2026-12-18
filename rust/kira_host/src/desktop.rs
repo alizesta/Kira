@@ -1,6 +1,6 @@
 //! Desktop control tools (OPT-052) on the one Authorizer + ExecutionBroker, plus the `desktop.kill`
-//! IPC command. Mutating capabilities are `Control`, so the owner's approval is required; the model
-//! cannot approve itself. Without a backend (non-Windows) no tools are offered.
+//! IPC command. Routine UI input follows the existing Control policy; closing a window or process is
+//! Elevated and requires explicit owner approval. Without a backend (non-Windows) no tools are offered.
 use crate::chat_tools::{spec_for, wire_name, Approver, CapabilityToolPort, ToolContext, ToolFactory};
 use kira_chat::tools::ToolPort;
 use kira_capability::authorize::{AuthContext, Authorizer};
@@ -40,7 +40,7 @@ pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
 }
 
 fn describe(id: &str) -> String {
-    let base = format!("Desktop control {id} (acts need owner approval)");
+    let base = format!("Desktop capability {id} (subject to the existing owner authorization policy)");
     let hint = match id {
         "desktop.click" => {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal; \
