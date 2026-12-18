@@ -37,9 +37,6 @@ pub struct Element {
     pub secure: bool,
 }
 
-/// A process observed in the current interactive Windows session.
-/// started_at is the process creation FILETIME used to detect PID reuse.
-#[derive(Clone, Debug, Eq, PartialEq)]
 /// An application discovered from a trusted OS registration source. The locator is
 /// private to the backend/controller and is never exposed to the model.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,6 +45,9 @@ pub struct AppLaunchTarget {
     pub locator: String,
 }
 
+/// A process observed in the current interactive Windows session.
+/// started_at is the process creation FILETIME used to detect PID reuse.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProcessInfo {
     pub pid: u32,
     pub name: String,
