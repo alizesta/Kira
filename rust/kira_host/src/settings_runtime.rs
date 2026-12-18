@@ -1056,6 +1056,7 @@ where
         update: impl FnOnce(&mut Vec<zeroize::Zeroizing<Vec<u8>>>) -> Result<T, SettingsError>,
         allow_unreadable_legacy: bool,
     ) -> Result<T, SettingsError> {
+        self.with_mutation(|service| service.authorize_secret_write("provider_api_key", Some("google")))?;
         let vault = self.credential_vault.as_ref().ok_or(SettingsError::SecretVaultUnavailable)?.clone();
         let _writer = self.writer_order.lock().map_err(|_| SettingsError::LockPoisoned)?;
         self.ensure_google_keyset_ready(vault.as_ref(), allow_unreadable_legacy)?;

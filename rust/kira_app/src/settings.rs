@@ -1054,6 +1054,16 @@ where
         })
     }
 
+    /// Authorizes a typed credential write without changing the stored secret.
+    pub fn authorize_secret_write(
+        &self,
+        key: &str,
+        provider_id: Option<&str>,
+    ) -> Result<(), SettingsError> {
+        let (field, _) = self.resolve_secret_target(key, provider_id)?;
+        self.authorizer.authorize(&field, SettingsOperation::WriteSecret)
+    }
+
     /// Writes credentials to the typed OS vault. The Settings document retains only a
     /// migration tombstone/empty legacy field; it never receives new ciphertext.
     pub fn set_secret_with_vault(
