@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isEditableKeyboardTarget } from "./native-keyboard.js";
-import { chooseNativeDirectory } from "./native-platform.js";
+import { chooseNativeDirectory, requestNativeConfirmation } from "./native-platform.js";
 
 test("page-number shortcuts are blocked while typing in editable controls", () => {
   assert.equal(isEditableKeyboardTarget({ tagName: "TEXTAREA" }), true);
@@ -32,6 +32,56 @@ test("native folder picker treats cancellation as no selection", async () => {
   globalThis.window = { __TAURI__: { dialog: { open: async () => null } } };
   try {
     assert.equal(await chooseNativeDirectory(), null);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("native owner confirmation awaits the Tauri dialog and preserves boolean denial", async () => {
+  const previous = globalThis.window;
+  const calls = [];
+  globalThis.window = {
+    __TAURI__: {
+      dialog: {
+        confirm: async (...args) => {
+          calls.push(args);
+          return false;
+        },
+      },
+    },
+  };
+  try {
+    assert.equal(await requestNativeConfirmation("Run code?"), false);
+    assert.deepEqual(calls, [[
+      "Run code?",
+      { title: "Kira", kind: "warning" },
+    ]]);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("native owner confirmation reports an unavailable dialog without pretending approval", async () => {
+  const previous = globalThis.window;
+  globalThis.window = { __TAURI__: {} };
+  try {
+    assert.equal(await requestNativeConfirmation("Run code?"), undefined);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("native owner confirmation rejects non-boolean dialog results", async () => {
+  const previous = globalThis.window;
+  globalThis.window = { __TAURI__: { dialog: { confirm: async () => ({ approved: true }) } } };
+  try {
+    await assert.rejects(
+      requestNativeConfirmation("Run code?"),
+      /did not return a boolean/,
+    );
   } finally {
     if (previous === undefined) delete globalThis.window;
     else globalThis.window = previous;
