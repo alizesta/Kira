@@ -378,8 +378,8 @@ impl Host {
         }
         let store = Arc::new(SqliteChatStore::open(&chat_path)?);
         let events = hub.subscribe();
-        // Built-in routes. Local (Ollama) routes are intentionally not offered; Google is the only
-        // built-in provider. User-added providers are appended from the route registry.
+        // The ONLY chat route offered to the planner: Google. Local (Ollama) routes are not
+        // offered, and user-added provider routes are not offered either (see the planner below).
         let table = Arc::new(vec![
             Route {
                     minimal_thinking: false,
@@ -439,7 +439,6 @@ impl Host {
             .with_route_limits(Arc::new(move |route_id| route_limits_registry.route_limits(route_id))),
         );
         let table_for_planner = table.clone();
-        let planner_registry = route_registry.clone();
         let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
         let planner: Arc<Planner> = Arc::new(move |_character| {
             // read per turn so a changed setting applies to the next request; unknown = local_only
@@ -451,10 +450,10 @@ impl Host {
                 network_policy: override_policy.clone().or(stored).unwrap_or_default(),
                 ..PolicySettings::default()
             };
-            let mut routes = table_for_planner.as_ref().clone();
-            routes.extend(planner_registry.user_routes());
-            let mut allowed = vec!["google".to_owned()];
-            allowed.extend(routes.iter().map(|r| r.provider.clone()));
+            // Only the built-in Google route. User-added provider routes are deliberately not
+            // merged here, so no other provider can be selected until this is changed in code.
+            let routes = table_for_planner.as_ref().clone();
+            let allowed = vec!["google".to_owned()];
             settings
                 .role_provider_allowlist
                 .insert("surface".into(), allowed);
