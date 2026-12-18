@@ -415,6 +415,33 @@
       ],
       "additionalProperties": false
     },
+    "chat.compact_session": {
+      "description": "Start a manual compaction of the active conversation for the authorized session.",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "conversation_id"
+      ],
+      "additionalProperties": false
+    },
     "chat.archive_conversation": {
       "type": "object",
       "properties": {
@@ -988,11 +1015,27 @@
     "providers.set_routing_weights": {
       "type": "object",
       "properties": {
-        "reliability": {"type": "number", "minimum": 0, "maximum": 100},
-        "speed": {"type": "number", "minimum": 0, "maximum": 100},
-        "intelligence": {"type": "number", "minimum": 0, "maximum": 100}
+        "reliability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "intelligence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
       },
-      "required": ["reliability", "speed", "intelligence"],
+      "required": [
+        "reliability",
+        "speed",
+        "intelligence"
+      ],
       "additionalProperties": false
     },
     "providers.set_failover": {
@@ -2403,7 +2446,10 @@
     "chat.activity",
     "chat.code_output",
     "game_audio.state",
-    "game_audio.error"
+    "game_audio.error",
+    "session_compaction_started",
+    "session_compacted",
+    "session_compaction_failed"
   ],
   "x-kira-decisions": {
     "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",
