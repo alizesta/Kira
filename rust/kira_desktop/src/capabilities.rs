@@ -49,7 +49,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     ))?;
     let mut app = s("app", true);
     app.allowed = crate::controller::OPEN_APPS.iter().map(|a| (*a).to_owned()).collect();
-    cat.register(cap("desktop.discover_apps", Permission::Read, vec![], &[]))?;
+    cat.register(cap("desktop.discover_apps", Permission::Read, vec![s("query", false)], &[]))?;
     cat.register(cap(
         "desktop.launch_discovered_app",
         Permission::Elevated,
@@ -142,7 +142,7 @@ impl Adapter for DesktopAdapter {
                 };
                 self.ctl.scroll(need("direction")?, amount, cancel)
             }
-            "desktop.discover_apps" => self.ctl.discover_apps(cancel),
+            "desktop.discover_apps" => self.ctl.discover_apps(arg(args, "query"), cancel),
             "desktop.launch_discovered_app" => self.ctl.launch_discovered_app(need("target_id")?, need("app_name")?, cancel),
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
             "desktop.processes" => self.ctl.processes(cancel),
