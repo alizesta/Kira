@@ -1519,7 +1519,7 @@ mod runtime_diagnostics_tool_tests {
     }
 
     #[test]
-    fn model_can_select_runtime_evidence_without_keyword_trigger_phrases() {
+    fn runtime_evidence_tools_are_exposed_and_executable_without_keyword_triggers() {
         let service = DiagnosticsRuntimeService::new();
         let diagnostics = service.handle();
         let mut runtime = kira_app::RuntimeBuilder::new()
@@ -1547,7 +1547,7 @@ mod runtime_diagnostics_tool_tests {
         assert!(exposed.contains(&"kira_windows_event_logs".to_owned()));
         assert!(exposed.contains(&"kira_provider_logs".to_owned()));
 
-        // A semantically selected tool call is authorized on the same indirect user wording.
+        // A model-proposed tool call is authorized even when the user's wording has no diagnostic keywords.
         let result = port.execute(
             &ToolCall {
                 id: "model-selected-health".to_owned(),
