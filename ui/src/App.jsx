@@ -88,6 +88,9 @@ const fontScaleOptions = [
 
 // The performance indicator is kept, but shown as a slim strip so it does not take the top of the shell.
 const perfStripStyle = {
+  width: "fit-content",
+  maxWidth: 240,
+  marginInlineStart: "auto",
   height: 22,
   maxHeight: 22,
   overflow: "hidden",
@@ -96,6 +99,20 @@ const perfStripStyle = {
   padding: 0,
   margin: 0
 };
+
+// Short status line under each character's name. It rotates every three hours. Memory-based lines come later.
+const PRESENCE_LINES = {
+  kira: [["تنها نیستی.", "You are not alone."], ["امروز کنارت هستم.", "I am here with you today."], ["یه قهوه بخور و نفس بکش.", "Take a breath and a coffee."]],
+  ren: [["همیشه یه راه پیدا می‌کنیم.", "We always find a way."], ["کمی استراحت کن.", "Rest a little."]],
+  mika: [["دلم برای حرف زدن تنگ شده.", "I miss talking with you."], ["بیا یه چیز قشنگ بسازیم.", "Let's make something nice."]]
+};
+function presenceLine(id, fa) {
+  const lines = PRESENCE_LINES[id] || [];
+  if (lines.length === 0) return "";
+  const slot = Math.floor(Date.now() / (3 * 60 * 60 * 1000));
+  const pair = lines[slot % lines.length];
+  return fa ? pair[0] : pair[1];
+}
 
 // Pulls the sidebar up so it starts at the top edge of the window, above the old header row.
 const sidebarStyle = { marginTop: -30 };
@@ -216,7 +233,7 @@ function AppContent() {
           <h4>{fa ? "افراد" : "Quick People"}</h4>
           {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button" data-character={name.toLowerCase()}
             onClick={() => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id: name.toLowerCase() } }); }}>
-            <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {fa ? "آنلاین" : "Online"}</em></small>
+            <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {presenceLine(name.toLowerCase(), fa)}</em></small>
           </button>)}
         </div>
       </GlassSurface>

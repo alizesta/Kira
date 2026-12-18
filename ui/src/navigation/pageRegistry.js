@@ -15,8 +15,6 @@ export const NAVIGATION_ITEMS = Object.freeze([
   Object.freeze({ id: "aiwu", kind: "page", icon: "aiwu", label: { fa: "AIWU", en: "AIWU" } }),
   Object.freeze({ id: "chat", kind: "page", icon: "chat", label: PAGE_REGISTRY.chat.label }),
   Object.freeze({ id: "memories", kind: "page", icon: "memories", label: PAGE_REGISTRY.memories.label }),
-  Object.freeze({ id: "projects", kind: "page", icon: "projects", label: PAGE_REGISTRY.projects.label }),
-  Object.freeze({ id: "gallery", kind: "page", icon: "gallery", label: PAGE_REGISTRY.gallery.label }),
   Object.freeze({ id: "voice", kind: "page", icon: "voice", label: PAGE_REGISTRY.voice.label }),
   Object.freeze({ id: "settings", kind: "page", icon: "settings", label: PAGE_REGISTRY.settings.label })
 ]);

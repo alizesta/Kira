@@ -1847,25 +1847,28 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     </aside>, sideSlot)}
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
-      <header className="kira-chat-header">
-        <div><h1>{greetingTitle} <Icon name="heart" /></h1><p>{text.greeting}</p></div>
-        <div className="kira-chat-header-actions">
-          <button className="kira-chat-companion-button" type="button"
-            disabled={typeof window.kiraShell?.toggleCompanion !== "function"}
-            title={fa ? "نمایش همراه شناور" : "Show floating companion"}
-            aria-label={fa ? "نمایش همراه شناور" : "Show floating companion"}
-            onClick={async () => {
-              try { await window.kiraShell?.toggleCompanion?.(); }
-              catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-            }}>
-            <Icon name="user-round" /><span>{fa ? "همراه شناور" : "Companion"}</span>
-          </button>
-        </div>
-      </header>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
-        <GlassSurface className="kira-chat-card">
+        <GlassSurface className="kira-chat-card" onScrollCapture={event => {
+          // Reaching the top of the message list loads the older page automatically.
+          if (event.target.scrollTop < 60 && hasMoreMessages && !loadingOlderMessages) void loadOlderMessages();
+        }}>
+          <header className="kira-chat-header">
+            <div><h1>{greetingTitle} <Icon name="heart" /></h1><p>{text.greeting}</p></div>
+            <div className="kira-chat-header-actions">
+              <button className="kira-chat-companion-button" type="button"
+                disabled={typeof window.kiraShell?.toggleCompanion !== "function"}
+                title={fa ? "نمایش همراه شناور" : "Show floating companion"}
+                aria-label={fa ? "نمایش همراه شناور" : "Show floating companion"}
+                onClick={async () => {
+                  try { await window.kiraShell?.toggleCompanion?.(); }
+                  catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+                }}>
+                <Icon name="user-round" /><span>{fa ? "همراه شناور" : "Companion"}</span>
+              </button>
+            </div>
+          </header>
           <div className="kira-chat-toolbar">
             <span className="kira-today">{fa ? "امروز" : "Today"}</span>
             {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { setFindOpen(false); setFind(""); } }} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
@@ -1874,11 +1877,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
-          {hasMoreMessages && <div className="kira-history-load-older">
-            <button type="button" disabled={loadingOlderMessages} onClick={() => void loadOlderMessages()}>
-              {loadingOlderMessages ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "بارگذاری پیام‌های قدیمی‌تر" : "Load older messages")}
-            </button>
-          </div>}
           {messages.length === 0 && kodeOutputs.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
@@ -1967,8 +1965,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
         </div>
       </GlassSurface>
-      <MoodCard fa={fa} moodName={moodName} moodSub={moodSub} level={moodLevel} />
-      <Quote fa={fa} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
     <Dialog open={Boolean(conversationMenuTarget)} title={text.conversationOptions}
