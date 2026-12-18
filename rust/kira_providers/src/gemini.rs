@@ -147,7 +147,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
                         }
                     }
                     1 => {
-                        let kind = types.pop().unwrap_or_default();
+                        let kind = types[0].clone();
                         output.insert("type".to_owned(), Value::String(kind.clone()));
                         match kind.as_str() {
                             "object" => {
@@ -261,10 +261,10 @@ fn gemini_function_declaration(tool: &ToolSpec) -> Value {
     let empty_object = schema.get("type").and_then(Value::as_str) == Some("object")
         && schema.get("properties").and_then(Value::as_object).map_or(true, |p| p.is_empty())
         && schema.get("required").and_then(Value::as_array).map_or(true, |r| r.is_empty())
-        && !schema.contains_key("anyOf")
-        && !schema.contains_key("ref")
-        && !schema.contains_key("defs")
-        && !schema.contains_key("items");
+        && schema.get("anyOf").is_none()
+        && schema.get("ref").is_none()
+        && schema.get("defs").is_none()
+        && schema.get("items").is_none();
     let has_schema_fields = schema.as_object().map_or(false, |fields| !fields.is_empty());
     if has_schema_fields && !empty_object {
         declaration["parameters"] = schema;
@@ -516,13 +516,7 @@ impl ModelProvider for GeminiProvider {
         }
         let mut body = json!({"systemInstruction": {"parts": [{"text": q.system_prompt}]}, "contents": contents});
         if !tools.is_empty() {
-            let decls: Vec<Value> = tools
-                .iter()
-                .map(|t| {
-                    json!({"name": t.name, "description": t.description,
-                    "parameters": gemini_function_schema(&t.schema)})
-                })
-                .collect();
+            let decls: Vec<Value> = tools.iter().map(gemini_function_declaration).collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);
         }
         if q.minimal_thinking || route.minimal_thinking {
