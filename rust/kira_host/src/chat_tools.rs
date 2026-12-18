@@ -40,8 +40,7 @@ pub struct ToolContext {
     pub run_id: String,
     pub user_text: String,
     pub cancel: Arc<AtomicBool>,
-    /// Intent is resolved exactly once when the per-turn context is created.
-    observation_plan: Option<Arc<ObservationPlan>>,
+    /// Per-turn cache shared by model tool calls and the legacy explicit preflight adapter.
     /// Per-turn cache shared by preflight and subsequent model tool calls.
     pub observation_cache: ObservationCache,
 }
@@ -54,20 +53,14 @@ impl ToolContext {
         user_text: String,
         cancel: Arc<AtomicBool>,
     ) -> Self {
-        let observation_plan = ObservationPlan::resolve(&user_text).map(Arc::new);
         Self {
             character,
             session,
             run_id,
             user_text,
             cancel,
-            observation_plan,
             observation_cache: Arc::new(Mutex::new(HashMap::new())),
         }
-    }
-
-    fn observation_plan(&self) -> Option<&ObservationPlan> {
-        self.observation_plan.as_deref()
     }
 }
 
@@ -1014,7 +1007,10 @@ impl ToolFactory for RuntimeDiagnosticsTools {
     }
 
     fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
-        let plan = ctx.observation_plan()?;
+        // The live Chat path is model-directed and does not use keyword preflight.
+        // Keep this legacy adapter lazy for explicit callers/tests so ordinary turns
+        // never pay for the obsolete intent resolver.
+        let plan = ObservationPlan::resolve(&ctx.user_text)?;
         let port = self.open(ctx.clone(), Arc::new(|_| false))?;
         let mut observations = Vec::with_capacity(plan.sources.len());
         let mut cached_results = Vec::with_capacity(plan.sources.len());
