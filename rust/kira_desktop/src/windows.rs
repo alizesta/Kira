@@ -303,6 +303,7 @@ pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
 
 const MAX_PROCESS_SCAN: usize = 4096;
 const MAX_PROCESS_WINDOWS: usize = 256;
+const MAX_WINDOW_SCAN: usize = 4096;
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
@@ -387,6 +388,8 @@ struct WindowEnumState {
     only_pid: Option<u32>,
     max: usize,
     include_empty_titles: bool,
+    visited: usize,
+    scan_limit_exceeded: bool,
     windows: Vec<WindowInfo>,
 }
 
@@ -394,7 +397,15 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
     // SAFETY: EnumWindows invokes this callback synchronously with the non-null pointer supplied
     // by enumerate_windows; the stack-owned state outlives the complete enumeration call.
     let state = unsafe { &mut *(data.0 as *mut WindowEnumState) };
-    if state.windows.len() >= state.max || !unsafe { IsWindow(hwnd) }.as_bool() {
+    if state.windows.len() >= state.max {
+        return BOOL(0);
+    }
+    if state.visited >= MAX_WINDOW_SCAN {
+        state.scan_limit_exceeded = true;
+        return BOOL(0);
+    }
+    state.visited += 1;
+    if !unsafe { IsWindow(hwnd) }.as_bool() {
         return BOOL(1);
     }
 
@@ -446,6 +457,8 @@ fn enumerate_windows(
         only_pid,
         max: max.min(MAX_PROCESS_WINDOWS),
         include_empty_titles,
+        visited: 0,
+        scan_limit_exceeded: false,
         windows: Vec::new(),
     };
     // SAFETY: callback is synchronous and data points to state which remains live until return.
@@ -455,6 +468,11 @@ fn enumerate_windows(
             LPARAM((&mut state as *mut WindowEnumState) as isize),
         )
         .map_err(fail)?;
+    }
+    if state.scan_limit_exceeded {
+        return Err(BackendError::Failed(
+            "window enumeration exceeded its safety bound".into(),
+        ));
     }
     Ok(state.windows)
 }
