@@ -5,6 +5,25 @@ use kira_chat::gateway::{
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
+
+/// Choose a thinking control supported by the selected Gemini model generation.
+fn minimal_thinking_config(model: &str) -> Option<Value> {
+    let model = model.trim().to_ascii_lowercase();
+    if model == "gemini-flash-lite-latest" || model.starts_with("gemini-3.5-flash-lite") {
+        // Gemini 3.5 Flash-Lite supports MINIMAL as its lowest reasoning level.
+        Some(json!({"thinkingLevel": "MINIMAL"}))
+    } else if model.starts_with("gemini-3.") || model.starts_with("gemini-4.") {
+        // Some newer Flash/4.x models reject MINIMAL; LOW is their lowest supported tier.
+        Some(json!({"thinkingLevel": "LOW"}))
+    } else if model.starts_with("gemini-2.5-flash") && !model.contains("pro") {
+        // thinkingBudget=0 is the supported opt-out for Gemini 2.5 Flash variants only.
+        Some(json!({"thinkingBudget": 0}))
+    } else {
+        // Do not send an unsupported thinking parameter to unknown/Pro model families.
+        None
+    }
+}
+
 use std::io::BufReader;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -204,9 +223,10 @@ impl ModelProvider for GeminiProvider {
                 .collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);
         }
-        // Add thinking config for minimal thinking mode
         if q.minimal_thinking || route.minimal_thinking {
-            body["generationConfig"] = json!({"thinkingConfig": {"thinkingBudget": 0}});
+            if let Some(thinking_config) = minimal_thinking_config(&route.model) {
+                body["generationConfig"] = json!({"thinkingConfig": thinking_config});
+            }
         }
         let url = format!(
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
@@ -250,5 +270,34 @@ impl ModelProvider for GeminiProvider {
                 false,
             )
         }))
+    }
+}
+
+
+#[cfg(test)]
+mod minimal_thinking_config_tests {
+    use super::minimal_thinking_config;
+    use serde_json::json;
+
+    #[test]
+    fn uses_model_generation_specific_thinking_parameters() {
+        assert_eq!(
+            minimal_thinking_config("gemini-flash-lite-latest"),
+            Some(json!({"thinkingLevel": "MINIMAL"}))
+        );
+        assert_eq!(
+            minimal_thinking_config("gemini-3.8-flash"),
+            Some(json!({"thinkingLevel": "LOW"}))
+        );
+        assert_eq!(
+            minimal_thinking_config("gemini-4-hydrogen"),
+            Some(json!({"thinkingLevel": "LOW"}))
+        );
+        assert_eq!(
+            minimal_thinking_config("gemini-2.5-flash"),
+            Some(json!({"thinkingBudget": 0}))
+        );
+        assert_eq!(minimal_thinking_config("gemini-2.5-pro"), None);
+        assert_eq!(minimal_thinking_config("unknown-model"), None);
     }
 }
