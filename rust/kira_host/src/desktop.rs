@@ -69,10 +69,15 @@ impl ToolFactory for DesktopTools {
         if ctx.character != "kira" || self.controller.is_none() {
             return None;
         }
-        Some(
-            "For any request to open or start an installed application, do not assume a fixed allowlist.              First call desktop_discover_apps, match the user's intended app against the returned display names,              and ask the user to clarify if there are multiple plausible matches. Then call              desktop_launch_discovered_app with only the matching opaque target_id. This launch is an              externally visible Windows action and requires explicit owner approval; never claim it ran              before approval. After approval and launch, call fresh desktop_processes and desktop_windows              observations to verify that the application appeared. If it is absent, report the actual              launch/verification failure; do not invent a fallback or run a shell command."
-                .into(),
-        )
+        Some(concat!(
+            "For any request to open or start an installed application, do not assume a fixed allowlist. ",
+            "First call desktop_discover_apps and match the user's intended app against returned display names. ",
+            "If multiple apps plausibly match, ask the user to clarify. Then call desktop_launch_discovered_app ",
+            "with only the matching opaque target_id. Launching is an externally visible Windows action and ",
+            "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
+            "desktop_processes and desktop_windows observations to verify the application appeared. If absent, ",
+            "report the actual launch/verification failure. Never run a shell command or invent a fallback."
+        ).into()
     }
 
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
@@ -181,7 +186,7 @@ mod tests {
         }, &cancel);
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
-        assert!(summaries.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|s| s.contains("elevated")));
+        assert_eq!(summaries.lock().unwrap_or_else(|e| e.into_inner()).len(), 1, "launch must request owner approval exactly once");
 
         let denied_backend = FakeBackend::default();
         denied_backend.state().discovered_apps.push(AppLaunchTarget {
