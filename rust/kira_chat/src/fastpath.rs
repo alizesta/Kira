@@ -209,7 +209,7 @@ pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Optio
     }
     let current = history.iter().rposition(|message| {
         message.role == "user" && message.content.trim() == text.trim()
-    })?;
+    }).unwrap_or(history.len());
     let previous_user = history[..current].iter().rev()
         .find(|message| message.role == "user")?;
     let previous_phrase = normalize(&previous_user.content)?;
@@ -641,6 +641,13 @@ mod tests {
             Message::new("user", "دوباره امتحان کن"),
         ];
         assert!(parse_fast_command_with_history("دوباره امتحان کن", &unrelated).is_none());
+        let interrupted = vec![
+            Message::new("user", "استیم رو باز کن"),
+            Message::new("assistant", "درخواست قبلی با خطا متوقف شد."),
+        ];
+        let retry_without_current_turn_in_history =
+            parse_fast_command_with_history("دوباره امتحان کن", &interrupted).unwrap();
+        assert_eq!(retry_without_current_turn_in_history.arguments["app"], "استیم");
         assert!(parse_fast_command_with_history("دوباره امتحان کن", &[]).is_none());
     }
 
