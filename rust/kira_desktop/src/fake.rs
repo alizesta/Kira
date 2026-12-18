@@ -103,7 +103,7 @@ impl DesktopBackend for FakeBackend {
     }
     fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
         let mut state = self.state();
-        let Some(current) = state.windows.iter().find(|item| item.handle == window.handle && item.pid == window.pid) else {
+        let Some(current) = state.windows.iter().find(|item| item.handle == window.handle && item.pid == window.pid && item.started_at == window.started_at) else {
             return Err(BackendError::Failed("window identity changed".into()));
         };
         let entry = format!("{}:{}", current.handle, current.pid);
@@ -118,7 +118,7 @@ impl DesktopBackend for FakeBackend {
         if state.fail_close {
             return Err(BackendError::Failed("window close was not confirmed".into()));
         }
-        let Some(index) = state.windows.iter().position(|item| item.handle == window.handle && item.pid == window.pid) else {
+        let Some(index) = state.windows.iter().position(|item| item.handle == window.handle && item.pid == window.pid && item.started_at == window.started_at) else {
             return Err(BackendError::Failed("window identity changed".into()));
         };
         state.closed_windows.push(format!("{}:{}", window.handle, window.pid));
