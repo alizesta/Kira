@@ -371,7 +371,13 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
-        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        {
+            let mut state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+            if state.0 >= generation {
+                return Err(DesktopError::Stale("a newer process observation superseded this request"));
+            }
+            *state = (generation, Vec::new());
+        }
         let observed = self.backend.processes(MAX_DESKTOP_RECORDS).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
@@ -388,7 +394,11 @@ impl Controller {
             output.push_str(&format!("process#{generation}-{index}|{}|{name}\n", process.pid));
             current.push(process);
         }
-        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (generation, current);
+        let mut state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::Stale("a newer process observation superseded this result"));
+        }
+        *state = (generation, current);
         Ok(output)
     }
 
@@ -398,7 +408,13 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
-        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        {
+            let mut state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+            if state.0 >= generation {
+                return Err(DesktopError::Stale("a newer window observation superseded this request"));
+            }
+            *state = (generation, Vec::new());
+        }
         let observed = self.backend.windows(MAX_DESKTOP_RECORDS).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
@@ -421,7 +437,11 @@ impl Controller {
             ));
             current.push(window);
         }
-        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (generation, current);
+        let mut state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::Stale("a newer window observation superseded this result"));
+        }
+        *state = (generation, current);
         Ok(output)
     }
 
@@ -431,13 +451,13 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let (generation, index) = parse_target_token(target_id, "window#")?;
-        let window = {
-            let state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
-            if state.0 != generation {
-                return Err(DesktopError::NotFound);
-            }
-            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
-        };
+        let state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::NotFound);
+        }
+        let window = state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        // Keep the observed-target cache locked until the OS validates and activates the same
+        // HWND/PID/process generation. A concurrent snapshot cannot retarget this operation.
         self.backend.activate_window(&window).map_err(be)?;
         Ok(format!("activated {target_id}"))
     }
@@ -448,15 +468,14 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let (generation, index) = parse_target_token(target_id, "window#")?;
-        let window = {
-            let state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
-            if state.0 != generation {
-                return Err(DesktopError::NotFound);
-            }
-            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
-        };
+        let mut state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 != generation {
+            return Err(DesktopError::NotFound);
+        }
+        let window = state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        // Serialize observation/close so the short-lived target id cannot be replaced mid-action.
         self.backend.close_window(&window, cancel).map_err(be)?;
-        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        *state = (0, Vec::new());
         Ok(format!("closed {target_id} and verified it disappeared"))
     }
 
@@ -466,16 +485,17 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         let (generation, index) = parse_target_token(target_id, "process#")?;
-        let process = {
-            let state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
-            if state.0 != generation {
-                return Err(DesktopError::NotFound);
-            }
-            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
-        };
+        let mut process_state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+        if process_state.0 != generation {
+            return Err(DesktopError::NotFound);
+        }
+        let process = process_state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        let mut window_state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+        // Keep both observations locked while closing: neither a replacement process list nor
+        // a replacement window list may race this process-generation-checked operation.
         self.backend.close_process(&process, cancel).map_err(be)?;
-        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
-        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        *process_state = (0, Vec::new());
+        *window_state = (0, Vec::new());
         Ok(format!(
             "closed {} (pid {}) and verified process exit",
             safe_label(&process.name, 128),
