@@ -4,7 +4,7 @@
 //! Provider drivers are adapters behind `ModelProvider`; they own no route manager.
 use crate::context::Message;
 use crate::retry::{decide_with_policy, ProviderError, ReplayPolicy};
-use crate::route::{Route, is_bounded_question, minimal_thinking_for_role};
+use crate::route::Route;
 use crate::state::{ProviderRuntimeState, QuotaBlock};
 use kira_core::kernel::MonotonicClock;
 use std::sync::atomic::{AtomicBool, Ordering};
