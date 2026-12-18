@@ -2,7 +2,9 @@
 //! The reply carries only the provider id, the credential state code and the HTTP status.
 //! It never contains the key, the URL, request headers or any response body.
 //! `providers.add_google_keys` appends keys to the stored Google credential; its reply carries
-//! counts only.
+//! counts only. `providers.list_google_keys` tests each stored key on its own and returns position,
+//! state and HTTP status; `providers.remove_google_key` removes one key by position. Neither
+//! returns key material or any part of it.
 use crate::providers::RouteRegistry;
 use crate::settings_runtime::SettingsHandle;
 use kira_app::settings::{SecretState, SettingsAuthorizer};
@@ -19,6 +21,8 @@ const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1bet
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// Must equal `maxLength` of `providers.add_google_keys.value` in the bridge schema.
 const MAX_GOOGLE_KEYS_BYTES: usize = 2560;
+/// Must equal the `maximum` of `providers.remove_google_key.index` in the bridge schema.
+const MAX_LISTED_GOOGLE_KEYS: usize = 8;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Target {
@@ -81,6 +85,17 @@ fn merge_google_keys(existing: &str, incoming: &str) -> (String, usize) {
     (merged.join("\n"), added)
 }
 
+/// Removes the key at 1-based `position`, keeping the order of the others. `None` when the
+/// position is outside the list.
+fn remove_key_at(keys: &[String], position: usize) -> Option<Vec<String>> {
+    if position == 0 || position > keys.len() {
+        return None;
+    }
+    let mut remaining = keys.to_vec();
+    remaining.remove(position - 1);
+    Some(remaining)
+}
+
 fn read_secret<A>(
     settings: &SettingsHandle<A>,
     key_name: &str,
@@ -96,6 +111,41 @@ where
         // `Readable` is never returned for a missing read; fail closed if the contract is violated.
         Ok(Err(SecretState::Readable)) => Err(CredentialAvailability::VaultUnavailable),
         Ok(Ok(lease)) => Ok(lease),
+    }
+}
+
+/// The stored Google keys, one entry per non-empty line, in stored order.
+fn stored_google_keys<A>(settings: &SettingsHandle<A>) -> Result<Vec<String>, IpcError>
+where
+    A: SettingsAuthorizer + 'static,
+{
+    match settings.read_secret_lease_for_provider("google_api_key") {
+        Ok(Ok(lease)) => {
+            let text = lease.as_str().map_err(|_| {
+                IpcError::new(
+                    "credential_invalid_encoding",
+                    "stored credential is not valid UTF-8",
+                    false,
+                )
+            })?;
+            Ok(text
+                .lines()
+                .map(str::trim)
+                .filter(|key| !key.is_empty())
+                .map(str::to_owned)
+                .collect())
+        }
+        Ok(Err(SecretState::NotConfigured)) => Ok(Vec::new()),
+        Ok(Err(_)) => Err(IpcError::new(
+            "credential_needs_reentry",
+            "The stored Google keys cannot be read. Use Edit key to save them again.",
+            false,
+        )),
+        Err(_) => Err(IpcError::new(
+            "internal_error",
+            "could not read the stored Google keys",
+            true,
+        )),
     }
 }
 
@@ -118,6 +168,18 @@ fn reply(report: &ConnectionReport) -> Value {
         "availability": report.availability.map(CredentialAvailability::code),
         "validation": report.validation.code(),
         "http_status": report.http_status,
+    })
+}
+
+/// Tests one Google key on its own and reports status only.
+fn probe_google_key(key: &str) -> ConnectionReport {
+    probe(&ConnectionProbe {
+        provider: "google",
+        url: GOOGLE_MODELS_URL,
+        auth_header: Some(("x-goog-api-key", key)),
+        timeout: TIMEOUT,
+        allow_loopback: false,
+        allow_public_https: true,
     })
 }
 
@@ -187,6 +249,51 @@ where
             Ok(json!({"added": added, "total": total}))
         }),
     )?;
+
+    let list_settings = settings.clone();
+    d.register(
+        "providers.list_google_keys",
+        Box::new(move |_r| {
+            let keys = stored_google_keys(&list_settings)?;
+            let total = keys.len();
+            let mut entries = Vec::with_capacity(total.min(MAX_LISTED_GOOGLE_KEYS));
+            for (position, key) in keys.iter().take(MAX_LISTED_GOOGLE_KEYS).enumerate() {
+                let report = probe_google_key(key);
+                entries.push(json!({
+                    "index": position + 1,
+                    "state": legacy_state(&report),
+                    "validation": report.validation.code(),
+                    "http_status": report.http_status,
+                }));
+            }
+            Ok(json!({"keys": entries, "total": total, "listed": entries.len()}))
+        }),
+    )?;
+
+    let remove_settings = settings.clone();
+    d.register(
+        "providers.remove_google_key",
+        Box::new(move |r| {
+            let index = r
+                .payload
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| IpcError::new("invalid_payload", "index is required", false))?;
+            let keys = stored_google_keys(&remove_settings)?;
+            let remaining = remove_key_at(&keys, index).ok_or_else(|| {
+                IpcError::new("invalid_payload", "no stored key has that index", false)
+            })?;
+            let text = Zeroizing::new(remaining.join("\n"));
+            remove_settings
+                .set_secret("provider_api_key", text.as_bytes(), Some("google"))
+                .map_err(|_| {
+                    IpcError::new("internal_error", "could not save the Google keys", true)
+                })?;
+            Ok(json!({"removed": true, "remaining": remaining.len()}))
+        }),
+    )?;
+
     d.register(
         "providers.test_connection",
         Box::new(move |r| {
@@ -328,6 +435,27 @@ mod tests {
         let (merged, added) = merge_google_keys("key-a\nkey-b", "key-b\nkey-a");
         assert_eq!(merged, "key-a\nkey-b");
         assert_eq!(added, 0);
+    }
+
+    #[test]
+    fn removing_a_key_keeps_the_others_in_order() {
+        let keys = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        assert_eq!(
+            remove_key_at(&keys, 2),
+            Some(vec!["a".to_owned(), "c".to_owned()])
+        );
+        assert_eq!(
+            remove_key_at(&keys, 1),
+            Some(vec!["b".to_owned(), "c".to_owned()])
+        );
+    }
+
+    #[test]
+    fn removing_an_out_of_range_position_is_refused() {
+        let keys = vec!["a".to_owned()];
+        assert_eq!(remove_key_at(&keys, 0), None);
+        assert_eq!(remove_key_at(&keys, 2), None);
+        assert_eq!(remove_key_at(&[], 1), None);
     }
 
     #[test]
