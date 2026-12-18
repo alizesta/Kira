@@ -422,6 +422,17 @@ impl DesktopBackend for WindowsBackend {
         if let Some(argument) = argument {
             command.arg(argument);
         }
+        // Start the app with a minimal environment: no inherited secrets, only what Windows apps need.
+command.env_clear();
+for name in [
+    "SystemRoot", "windir", "SystemDrive", "COMSPEC", "PATHEXT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+    "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "ProgramFiles",
+    "ProgramFiles(x86)", "ProgramData", "PUBLIC", "ALLUSERSPROFILE",
+] {
+    if let Some(value) = std::env.var_os(name) {
+        command.env(name, value);
+    }
+}
         command.spawn().map(|_| ()).map_err(fail)
     }
 
