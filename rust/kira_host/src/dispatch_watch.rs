@@ -7,18 +7,17 @@ use std::time::Duration;
 /// A command or queue wait at or above this is worth a telemetry record.
 pub const SLOW_THRESHOLD: Duration = Duration::from_millis(750);
 
-/// Safe, bounded command name from a raw v1 envelope (`unparsed` when it cannot be read).
-pub fn command_name(raw: &str) -> String {
-    let name = serde_json::from_str::<serde_json::Value>(raw)
-        .ok()
-        .and_then(|value| value["command"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| "unparsed".to_owned());
+/// Safe, bounded command name supplied by the request metadata.
+fn safe_command_name(command: Option<&str>) -> String {
+    let Some(name) = command else {
+        return "unparsed".to_owned();
+    };
     let safe = name.len() <= 64
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if safe {
-        name
+        name.to_owned()
     } else {
         "invalid_command_name".to_owned()
     }
@@ -50,9 +49,9 @@ pub fn record_slow_handler(command: &str, elapsed: Duration) {
 }
 
 /// The request sat in the dispatch queue before a worker picked it up (pool saturation).
-pub fn record_slow_queue_wait(raw: &str, waited: Duration) {
+pub fn record_slow_queue_wait(command: Option<&str>, waited: Duration) {
     if is_slow(waited) {
-        record(&command_name(raw), "slow_queue_wait", waited);
+        record(&safe_command_name(command), "slow_queue_wait", waited);
     }
 }
 
@@ -61,16 +60,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn command_name_is_bounded_and_payload_free() {
-        let raw = r#"{"command":"voice.status","payload":{"secret":"x"}}"#;
-        assert_eq!(command_name(raw), "voice.status");
-        assert_eq!(command_name("not json"), "unparsed");
+    fn queued_command_metadata_is_bounded_and_payload_free() {
+        assert_eq!(safe_command_name(Some("voice.status")), "voice.status");
+        assert_eq!(safe_command_name(None), "unparsed");
         assert_eq!(
-            command_name(r#"{"command":"a b; rm"}"#),
+            safe_command_name(Some("a b; rm")),
             "invalid_command_name"
         );
-        let long = format!(r#"{{"command":"{}"}}"#, "a".repeat(65));
-        assert_eq!(command_name(&long), "invalid_command_name");
+        assert_eq!(
+            safe_command_name(Some(&"a".repeat(65))),
+            "invalid_command_name"
+        );
     }
 
     #[test]
