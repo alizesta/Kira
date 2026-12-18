@@ -1313,3 +1313,7 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 
 /* Mood wave: spans the full width of its card at its natural size (the card does not stretch). */
 .kira-mood-card .kira-wave { width: 100%; }
+
+/* Conversation item: full width of the list, half the previous height (no stretching). */
+.kira-conversation-row { width: 100% !important; max-width: none !important; flex: 0 0 auto !important; height: 46px !important; }
+.kira-conversation-select { height: 46px !important; width: 100%; }
