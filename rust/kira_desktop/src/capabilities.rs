@@ -1,4 +1,4 @@
-//! Typed capabilities. Mutations are `Control` so the Authorizer's approval/intent rules apply;
+//! Typed capabilities. Every OS mutation is `Elevated` and requires explicit owner approval;
 //! the model cannot approve itself.
 use crate::controller::{Controller, DesktopError};
 use kira_capability::authorize::Args;
