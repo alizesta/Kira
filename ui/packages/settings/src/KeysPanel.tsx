@@ -40,6 +40,15 @@ function Switch({ on, small, disabled, label, onClick }: {
     className={small ? "kk-switch is-small" : "kk-switch"} disabled={disabled} onClick={onClick} />;
 }
 
+/** One key per non-empty line, surrounding spaces removed. Order is kept: it is the try order. */
+export function keysFromDraft(draft: string): string {
+  return draft
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+    .join("\n");
+}
+
 export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -84,7 +93,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   }, [menu]);
 
   const save = async () => {
-    const value = draft.trim();
+    const value = keysFromDraft(draft);
     if (!value) return;
     setDraft("");
     setBusy(true);
@@ -93,7 +102,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
       const reply = (await client.call("settings.set_secret", {
         secret_key: "provider_api_key", provider_id: "google", value
       })) as Record<string, unknown>;
-      if (reply.success === false) throw new Error("Core rejected the key.");
+      if (reply.success === false) throw new Error("Core rejected the keys.");
       setAdding(false);
       await test();
     } catch (error) {
@@ -147,7 +156,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
             <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
             menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); replace(); }}>
-                Add another API key<Icon name="key" size={14} /></button>
+                Add keys<Icon name="key" size={14} /></button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
                 Test models<Icon name="flask" size={14} /></button>
               <a role="menuitem" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer"
@@ -176,13 +185,15 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     </div>
 
     {adding && <div className="kk-overlay">
-      <div className="kk-dialog" role="dialog" aria-modal="true" aria-label="Add key">
-        <h3>Add Google AI Studio key</h3>
-        <input type="password" autoComplete="new-password" value={draft} autoFocus aria-label="Google API key"
-          placeholder="API key" onChange={(event: ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)} />
+      <div className="kk-dialog" role="dialog" aria-modal="true" aria-label="Add keys">
+        <h3>Add Google AI Studio keys</h3>
+        <p className="kk-muted">One key per line. Keys are tried in this order when one hits its free limit. Saving replaces the keys already stored.</p>
+        <textarea rows={4} value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
+          placeholder={"AIza…\nAIza…"}
+          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} />
         <div>
           <button type="button" className="kk-btn" onClick={() => { setDraft(""); setAdding(false); }}>Cancel</button>
-          <button type="button" className="kk-btn is-primary" disabled={busy || !draft.trim()}
+          <button type="button" className="kk-btn is-primary" disabled={busy || !keysFromDraft(draft)}
             onClick={() => void save()}>Save</button>
         </div>
       </div>
