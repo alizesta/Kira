@@ -20,6 +20,7 @@ import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
 import { codingStopOutcome } from "./coding-contract.js";
+import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
 import { refreshCharacterNews } from "./news-refresh.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
 
@@ -440,6 +441,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
+  const [toolProgress, setToolProgress] = useState([]);
+  const [toolProgressRequestId, setToolProgressRequestId] = useState("");
   const [streamingText, setStreamingTextRaw] = useState("");
   const streamBufferRef = useRef("");
   const streamFrameRef = useRef(0);
@@ -805,6 +808,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           setBusy(false);
           setActiveRequestId("");
           requestIdRef.current = "";
+          setToolProgressRequestId("");
+          setToolProgress(current => finishToolProgress(current, "cancelled"));
           flushStreamBuffer();
           void refreshAndClearStreamingText(completedGeneration);
         }
@@ -817,6 +822,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
+        setToolProgressRequestId("");
+        setToolProgress(current => finishToolProgress(current, "failed"));
         flushStreamBuffer();
         // EventHub dropped events; reload all active read models instead of trusting partial deltas.
         void loadWorkspace().finally(() => {
@@ -845,20 +852,56 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (type === "chat.code_output") {
         const payload = event.payload || {};
         const outputText = String(payload.text || "").trim();
-        if (payload.kind === "approval" && payload.run_id) {
-          const approved = window.confirm(outputText || "Kode approval");
+        const runId = String(payload.run_id || "").trim();
+        const chatToolEvent = ["tool_call", "tool_result", "tool_error", "approval"].includes(String(payload.kind || ""));
+        const isCurrentChatTool = Boolean(runId && (
+          runId === requestIdRef.current || runId === toolProgressRequestId
+        ));
+        if (chatToolEvent && isCurrentChatTool) {
+          setToolProgress(current => updateToolProgress(current, {
+            kind: String(payload.kind || ""),
+            name: String(payload.text || ""),
+            eventId: String(event.event_id || "")
+          }));
+        }
+        if (payload.kind === "approval" && runId) {
+          const isChatApproval = runId === requestIdRef.current || runId === toolProgressRequestId;
+          const approved = window.confirm(outputText || "Kira tool approval");
           const approvalCharacter = String(eventCharacter || activeCharacterRef.current || "kira");
           const approvalSession = String(eventSession || activeSessionRef.current || "");
-          if (approvalSession) {
+          if (!approvalSession) {
+            setError(fa
+              ? "شناسهٔ نشست برای ارسال تأیید ابزار در دسترس نیست."
+              : "The session id for tool approval is unavailable.");
+            if (isChatApproval) setToolProgress(current => finishToolProgress(current, "failed"));
+          } else {
             void call("coding.approve", {
               session_id: approvalSession,
               character_id: approvalCharacter,
-              run_id: String(payload.run_id),
+              run_id: runId,
               approved
-            }, approvalCharacter).catch(() => {});
+            }, approvalCharacter).then(result => {
+              if (result !== true) throw new Error("The Host did not accept the tool approval.");
+            }).catch(cause => {
+              const detail = cause instanceof Error ? cause.message : String(cause);
+              setError(fa
+                ? `ارسال تأیید ابزار ناموفق بود: ${detail}`
+                : `Could not deliver the tool approval: ${detail}`);
+              if (isChatApproval) {
+                setToolProgress(current => finishToolProgress(current, "failed"));
+                void call("chat.cancel_request", {
+                  request_id: runId,
+                  partial_status: "interrupted"
+                }, approvalCharacter).catch(cancelCause => {
+                  const cancelDetail = cancelCause instanceof Error ? cancelCause.message : String(cancelCause);
+                  setStatusMessage(fa
+                    ? `لغو درخواست پس از شکست تأیید هم ناموفق بود: ${cancelDetail}`
+                    : `The Chat request could not be cancelled after approval delivery failed: ${cancelDetail}`);
+                });
+              }
+            });
           }
         }
-        const runId = String(payload.run_id || "").trim();
         const pendingAnchor = pendingKodeAnchorRef.current;
         const eventCharacterId = String(eventCharacter || activeCharacterRef.current || "");
         const eventSessionId = String(eventSession || activeSessionRef.current || "");
@@ -887,7 +930,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           }]);
         }
       }
-      if (type === "request_started" || type === "request_submitted") setBusy(true);
+      if (type === "request_started" || type === "request_submitted") {
+        const requestId = String(event.request_id || event.payload?.request_id || "").trim();
+        if (requestId) {
+          requestIdRef.current = requestId;
+          setActiveRequestId(requestId);
+          setToolProgressRequestId(requestId);
+        }
+        setBusy(true);
+      }
       // A request emits message_saved for both its user and assistant rows. The terminal
       // event performs one authoritative reload; refreshing on each save duplicates work
       // and can temporarily render the persisted reply beside its still-visible stream.
@@ -911,6 +962,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setBusy(false);
         setActiveRequestId("");
         requestIdRef.current = "";
+        setToolProgressRequestId("");
+        if (type === "request_failed") {
+          setToolProgress(current => finishToolProgress(current, "failed"));
+        } else if (type === "request_cancelled") {
+          setToolProgress(current => finishToolProgress(current, "cancelled"));
+        }
         flushStreamBuffer();
         void refreshAndClearStreamingText(completedGeneration);
         if (type === "request_failed") {
@@ -1237,6 +1294,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setDraft("");
       streamGenerationRef.current += 1;
       setBusy(true);
+      setToolProgress([]);
+      setToolProgressRequestId("");
+      requestIdRef.current = "";
+      setActiveRequestId("");
       setStreamingText("");
       streamSequence.current = 0;
       if (kodeMatch && activeCharacterRef.current === "kira") {
@@ -1286,12 +1347,18 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (requestId) {
         setActiveRequestId(requestId);
         requestIdRef.current = requestId;
+        setToolProgressRequestId(requestId);
       } else {
         setBusy(false);
+        setToolProgressRequestId("");
         await refreshActiveConversation();
       }
     } catch (cause) {
       setBusy(false);
+      setActiveRequestId("");
+      requestIdRef.current = "";
+      setToolProgressRequestId("");
+      setToolProgress(current => finishToolProgress(current, "failed"));
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
       if (kodeUserMessageId) {
         setLocalMessages(current => current.filter(item => item.id !== kodeUserMessageId));
@@ -1419,6 +1486,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setPendingEditTurn(null);
       streamGenerationRef.current += 1;
       setBusy(true);
+      setToolProgress([]);
+      setToolProgressRequestId("");
+      requestIdRef.current = "";
+      setActiveRequestId("");
       setStreamingText("");
       streamSequence.current = 0;
       const result = await call("chat.submit_message", {
@@ -1439,8 +1510,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (requestId) {
         setActiveRequestId(requestId);
         requestIdRef.current = requestId;
+        setToolProgressRequestId(requestId);
       } else {
         setBusy(false);
+        setToolProgressRequestId("");
         await refreshActiveConversation();
       }
     } catch (cause) {
@@ -1797,6 +1870,26 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           </div>}
           {messages.length === 0 && kodeOutputs.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+          {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
+            <strong>{fa ? "فعالیت ابزارهای کیرا" : "Kira tool activity"}</strong>
+            <div className="kira-chat-tool-progress__items">
+              {toolProgress.slice(-5).map(item => {
+                const labels = {
+                  running: fa ? "در حال اجرا" : "Running",
+                  approval: fa ? "در انتظار تأیید" : "Waiting for approval",
+                  success: fa ? "انجام شد" : "Completed",
+                  error: fa ? "خطا" : "Failed",
+                  failed: fa ? "درخواست ناموفق" : "Request failed",
+                  cancelled: fa ? "لغو شد" : "Cancelled"
+                };
+                return <div className={`kira-chat-tool-progress__item is-${item.status}`} key={item.id}>
+                  <span className="kira-chat-tool-progress__dot" aria-hidden="true" />
+                  <span className="kira-chat-tool-progress__name">{item.name}</span>
+                  <small>{labels[item.status] || item.status}</small>
+                </div>;
+              })}
+            </div>
+          </div>}
           {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
