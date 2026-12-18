@@ -855,15 +855,13 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 };
                 json!({
                     "self_model": self_model,
-                    "scope": "This running Kira desktop process and its own app-data diagnostics only.",
+                    "scope": "This running Kira process, selected Windows OS event channels, and allowlisted local provider logs.",
                     "available": [
                         {"tool": "kira_console_logs", "source": "bounded in-memory command-failure console", "available": true},
                         {"tool": "kira_diagnostics_health", "source": "live Rust health probes and metrics", "available": true},
                         {"tool": "kira_telemetry_logs", "source": "diagnostics/telemetry.jsonl", "available": telemetry_available},
                         {"tool": "kira_crash_evidence", "source": "diagnostics/crash-evidence.jsonl", "available": crash_available},
-                        {"tool": "kira_startup_error", "source": "diagnostics/startup-error.log", "available": startup_error_available}
-                    ],
-                    "available": [
+                        {"tool": "kira_startup_error", "source": "diagnostics/startup-error.log", "available": startup_error_available},
                         {"tool": "kira_windows_event_logs", "source": "Windows Event Viewer Application and System channels", "available": cfg!(windows)},
                         {"tool": "kira_provider_logs", "source": "allowlisted local Ollama logs under %LOCALAPPDATA%\\Ollama", "available": crate::external_diagnostics::local_provider_logs_available()}
                     ],
