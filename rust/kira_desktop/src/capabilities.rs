@@ -1,6 +1,7 @@
 //! Typed capabilities. Every OS mutation is `Elevated` and requires explicit owner approval;
 //! the model cannot approve itself.
 use crate::controller::{Controller, DesktopError};
+use crate::raw::RawInput;
 use kira_capability::authorize::Args;
 use kira_capability::broker::{Adapter, AdapterError};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission};
@@ -25,6 +26,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         a
     };
     let i = |n: &str| ArgSpec::new(n, ArgType::Int, false);
+    let ri = |n: &str| ArgSpec::new(n, ArgType::Int, true);
     cat.register(cap("desktop.snapshot", Permission::Read, vec![], &[]))?;
     cat.register(cap(
         "desktop.click",
@@ -76,17 +78,53 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         Permission::Elevated,
         vec![s("name", true), s("role", false), i("ordinal"), s("text", true)],
         &[],
-    ))
+    ))?;
+    // Absolute-coordinate screen control (see `raw`): every action is Elevated and owner-approved.
+    cat.register(cap("desktop.screen", Permission::Read, vec![], &[]))?;
+    cat.register(cap("desktop.mouse_move", Permission::Elevated, vec![ri("x"), ri("y")], &[]))?;
+    let mut button = s("button", false);
+    button.allowed = vec!["left".into(), "right".into(), "middle".into()];
+    cat.register(cap(
+        "desktop.mouse_click",
+        Permission::Elevated,
+        vec![ri("x"), ri("y"), button, i("count")],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.mouse_drag",
+        Permission::Elevated,
+        vec![ri("from_x"), ri("from_y"), ri("to_x"), ri("to_y")],
+        &[],
+    ))?;
+    cat.register(cap("desktop.key_combo", Permission::Elevated, vec![s("keys", true)], &[]))?;
+    cat.register(cap("desktop.type_text", Permission::Elevated, vec![s("text", true)], &[]))
 }
 
 pub struct DesktopAdapter {
     ctl: Arc<Controller>,
+    raw: Option<Arc<RawInput>>,
 }
 
 impl DesktopAdapter {
     pub fn new(ctl: Arc<Controller>) -> Self {
-        Self { ctl }
+        Self { ctl, raw: None }
     }
+
+    /// Enables the absolute-coordinate screen tools; without it they report `Unavailable`.
+    pub fn with_raw(mut self, raw: Arc<RawInput>) -> Self {
+        self.raw = Some(raw);
+        self
+    }
+
+    fn raw(&self) -> Result<&RawInput, AdapterError> {
+        self.raw.as_deref().ok_or(AdapterError::Unavailable)
+    }
+}
+
+fn int(args: &Args, k: &str) -> Result<i64, AdapterError> {
+    args.get(k)
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| AdapterError::Failed(format!("missing or invalid {k}")))
 }
 
 fn arg<'a>(args: &'a Args, k: &str) -> Option<&'a str> {
@@ -144,6 +182,31 @@ impl Adapter for DesktopAdapter {
             "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel),
             "desktop.key" => self.ctl.press_key(need("key")?, cancel),
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
+            "desktop.screen" => self.raw()?.screen(),
+            "desktop.mouse_move" => self.raw()?.move_pointer(int(args, "x")?, int(args, "y")?, cancel),
+            "desktop.mouse_click" => {
+                let count = match args.get("count") {
+                    None => 1,
+                    Some(v) => v
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| AdapterError::Failed("count must be 1 to 3".into()))?,
+                };
+                self.raw()?.click_at(
+                    int(args, "x")?,
+                    int(args, "y")?,
+                    arg(args, "button").unwrap_or("left"),
+                    count,
+                    cancel,
+                )
+            }
+            "desktop.mouse_drag" => self.raw()?.drag_between(
+                (int(args, "from_x")?, int(args, "from_y")?),
+                (int(args, "to_x")?, int(args, "to_y")?),
+                cancel,
+            ),
+            "desktop.key_combo" => self.raw()?.key_combo(need("keys")?, cancel),
+            "desktop.type_text" => self.raw()?.type_text(need("text")?, cancel),
             _ => return Err(AdapterError::Unavailable),
         };
         r.map_err(|e| AdapterError::Failed(e.message()))

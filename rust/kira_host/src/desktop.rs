@@ -14,6 +14,7 @@ use kira_capability::catalogue::Catalogue;
 use kira_desktop::backend::DesktopBackend;
 use kira_desktop::capabilities::{register, DesktopAdapter, BACKEND};
 use kira_desktop::controller::{Controller, KillSwitch};
+use kira_desktop::raw::{RawInput, ScreenBackend};
 use kira_ipc::dispatch::Dispatcher;
 use serde_json::json;
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ pub const STANDING_ACCESS_PROMPT: &str = concat!(
 
 pub struct DesktopTools {
     controller: Option<Arc<Controller>>,
+    raw: Option<Arc<RawInput>>,
     kill: KillSwitch,
     standing: Arc<AtomicBool>,
     offered: Arc<AtomicBool>,
@@ -42,8 +44,13 @@ pub struct DesktopTools {
 impl DesktopTools {
     pub fn new(backend: Option<Arc<dyn DesktopBackend>>, kill: KillSwitch) -> Self {
         let tripwire = kill.clone();
+        let raw = backend
+            .as_ref()
+            .and_then(|_| screen_backend(&kill))
+            .map(|screen| Arc::new(RawInput::new(screen, kill.clone())));
         Self {
             controller: backend.map(|b| Arc::new(Controller::new(b, kill))),
+            raw,
             kill: tripwire,
             standing: Arc::new(AtomicBool::new(false)),
             offered: Arc::new(AtomicBool::new(false)),
@@ -99,6 +106,19 @@ pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
     }
 }
 
+/// Absolute-coordinate input for this platform; `None` where desktop control does not exist.
+pub fn screen_backend(kill: &KillSwitch) -> Option<Arc<dyn ScreenBackend>> {
+    #[cfg(windows)]
+    {
+        Some(Arc::new(kira_desktop::windows_raw::WindowsScreen::new(kill.clone())))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = kill;
+        None
+    }
+}
+
 fn describe(id: &str) -> String {
     let base = format!("Desktop capability {id} (read-only observations are allowed; every Windows mutation requires explicit owner approval)");
     let hint = match id {
@@ -112,6 +132,12 @@ fn describe(id: &str) -> String {
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
         "desktop.open_app" => ". Unified application launcher. Give the installed application's ordinary display name (for example, Steam). The backend discovers it from trusted Windows sources, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
 
+        "desktop.screen" => ". Returns the virtual screen origin and size in pixels; coordinates for the mouse tools must lie inside it",
+        "desktop.mouse_move" => ". Moves the pointer to absolute screen x,y without clicking. Requires explicit owner approval",
+        "desktop.mouse_click" => ". Clicks at absolute screen x,y. button left (default), right or middle; count 1 to 3 (2 = double click). Requires explicit owner approval",
+        "desktop.mouse_drag" => ". Drags with the left button from from_x,from_y to to_x,to_y (absolute screen coordinates). Requires explicit owner approval",
+        "desktop.key_combo" => ". Presses a key combination in the focused window: up to four modifiers (ctrl, shift, alt, win) then one key (a letter, digit, F1-F12, enter, tab, escape, arrows...), for example ctrl+c or alt+f4. Requires explicit owner approval",
+        "desktop.type_text" => ". Types text into whichever window currently has focus (no element is targeted); click the field first. Requires explicit owner approval",
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
         "desktop.windows" => ". Lists bounded top-level windows with opaque target IDs, process IDs, visibility and bounded titles",
         "desktop.activate_window" => ". Activates only a target_id returned by the latest desktop.windows observation",
@@ -135,7 +161,11 @@ impl ToolFactory for DesktopTools {
             "Pass the ordinary app display name in the app argument. The operation performs bounded trusted discovery, rejects ambiguous matches, ",
             "and launches only the resolved installed-app target after explicit per-action owner approval. Never claim success before approval and a successful result. ",
             "After success, verify with fresh desktop_processes and desktop_windows observations. If the target is missing, ambiguous, denied or fails to launch, report that exact outcome. ",
-            "Never use shell commands, PowerShell, executable paths or model-supplied arguments."
+            "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",
+            "For explicit requests to move or click the mouse, drag, press keys or type, use desktop_mouse_move, desktop_mouse_click, ",
+            "desktop_mouse_drag, desktop_key_combo and desktop_type_text with absolute screen coordinates (desktop_screen gives the size; ",
+            "desktop_snapshot lists element names) and never claim you lack mouse or keyboard control. ",
+            "For a relative request like moving the pointer up, read the position you last used or the screen size, then choose explicit coordinates."
         ).into())
     }
 
@@ -162,7 +192,11 @@ impl ToolFactory for DesktopTools {
         }
         specs.sort_by(|a, b| a.name.cmp(&b.name));
         let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
-        if !broker.register(BACKEND, Arc::new(DesktopAdapter::new(Arc::clone(controller)))) {
+        let mut adapter = DesktopAdapter::new(Arc::clone(controller));
+        if let Some(raw) = &self.raw {
+            adapter = adapter.with_raw(Arc::clone(raw));
+        }
+        if !broker.register(BACKEND, Arc::new(adapter)) {
             return None;
         }
         Some(Box::new(CapabilityToolPort {
@@ -379,11 +413,17 @@ mod tests {
             "desktop_close_window",
             "desktop_drag",
             "desktop_key",
+            "desktop_key_combo",
+            "desktop_mouse_click",
+            "desktop_mouse_drag",
+            "desktop_mouse_move",
             "desktop_open_app",
             "desktop_processes",
+            "desktop_screen",
             "desktop_scroll",
             "desktop_snapshot",
             "desktop_type",
+            "desktop_type_text",
             "desktop_windows",
         ]);
         let mut other = ctx();
