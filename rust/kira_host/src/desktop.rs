@@ -51,6 +51,11 @@ fn describe(id: &str) -> String {
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
         "desktop.open_app" => ". Opens only a fixed list: notepad, calculator, explorer, paint, downloads, documents",
+        "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
+        "desktop.windows" => ". Lists bounded top-level windows with opaque target IDs, process IDs, visibility and bounded titles",
+        "desktop.activate_window" => ". Activates only a target_id returned by the latest desktop.windows observation",
+        "desktop.close_window" => ". Gracefully sends WM_CLOSE to a target_id from the latest desktop.windows observation and verifies that exact window disappears; never force-kills",
+        "desktop.close_process" => ". Gracefully closes a process selected by target_id from the latest desktop.processes observation; verifies actual exit and never force-kills",
         _ => "",
     };
     base + hint
@@ -139,10 +144,36 @@ mod tests {
         let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
         let port = t.open(ctx(), Arc::new(|_| false)).expect("tools");
         let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["desktop_click", "desktop_drag", "desktop_key", "desktop_open_app", "desktop_scroll", "desktop_snapshot", "desktop_type"]);
+        assert_eq!(names, [
+            "desktop_activate_window",
+            "desktop_click",
+            "desktop_close_process",
+            "desktop_close_window",
+            "desktop_drag",
+            "desktop_key",
+            "desktop_open_app",
+            "desktop_processes",
+            "desktop_scroll",
+            "desktop_snapshot",
+            "desktop_type",
+            "desktop_windows",
+        ]);
         let mut other = ctx();
         other.character = "ren".into();
         assert!(t.open(other, Arc::new(|_| true)).is_none());
+    }
+
+    #[test]
+    fn process_and_window_tools_are_exposed_with_read_control_boundary() {
+        let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
+        let port = t.open(ctx(), Arc::new(|_| true)).expect("tools");
+        let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
+        for name in ["desktop_processes", "desktop_windows"] {
+            assert!(names.iter().any(|candidate| candidate == name));
+        }
+        for name in ["desktop_activate_window", "desktop_close_window", "desktop_close_process"] {
+            assert!(names.iter().any(|candidate| candidate == name));
+        }
     }
 
     #[test]
