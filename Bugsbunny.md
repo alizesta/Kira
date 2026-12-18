@@ -1705,3 +1705,21 @@ The production Chat path appended `preflight_observation` output before calling 
 
 **Known boundary**
 Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
+
+
+### BUG-098 — Windows Event Viewer query used an unsupported wevtutil format value
+**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / WINDOWS VERIFICATION PENDING | Confidence: Confirmed against Microsoft wevtutil documentation**
+
+**Affected path**
+- `rust/kira_host/src/external_diagnostics.rs`
+
+**Root cause**
+The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documented `wevtutil qe /f` values are `XML` and `Text`; `RenderedText` is not a supported value for this command. As a result, a Windows Event Viewer read could fail even though the diagnostic tool was exposed correctly.
+
+**Source repair**
+- Changed the argument to `/f:Text`, which is supported by `wevtutil qe`.
+- Kept the channel allowlist fixed to `Application` and `System`; no user/model-controlled command arguments were introduced.
+
+**Verification still required**
+- Run the Event Viewer tool on Windows and confirm both channels return structured results or explicit per-channel access failures.
+- Confirm redaction, cancellation and bounded output on the target Windows installation.
