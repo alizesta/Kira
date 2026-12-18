@@ -47,16 +47,10 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         vec![direction, i("amount")],
         &[],
     ))?;
-    let mut app = s("app", true);
-    app.allowed = crate::controller::OPEN_APPS.iter().map(|a| (*a).to_owned()).collect();
-    cat.register(cap("desktop.discover_apps", Permission::Read, vec![s("query", false)], &[]))?;
-    cat.register(cap(
-        "desktop.launch_discovered_app",
-        Permission::Elevated,
-        vec![s("target_id", true), s("app_name", true)],
-        &[],
-    ))?;
-    cat.register(cap("desktop.open_app", Permission::Elevated, vec![app], &[]))?;
+    // One public launcher replaces the old fixed allowlist and the separate
+    // discover/launch model tools. Discovery remains internal and read-only; this
+    // single externally visible operation is approval-gated before any OS action.
+    cat.register(cap("desktop.open_app", Permission::Elevated, vec![s("app", true)], &[]))?;
     cat.register(cap("desktop.processes", Permission::Read, vec![], &[]))?;
     cat.register(cap("desktop.windows", Permission::Read, vec![], &[]))?;
     cat.register(cap(
@@ -142,8 +136,6 @@ impl Adapter for DesktopAdapter {
                 };
                 self.ctl.scroll(need("direction")?, amount, cancel)
             }
-            "desktop.discover_apps" => self.ctl.discover_apps(arg(args, "query"), cancel),
-            "desktop.launch_discovered_app" => self.ctl.launch_discovered_app(need("target_id")?, need("app_name")?, cancel),
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
             "desktop.processes" => self.ctl.processes(cancel),
             "desktop.windows" => self.ctl.windows(cancel),
