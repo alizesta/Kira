@@ -1,5 +1,5 @@
 // Layout follows the Keys page of FreeLLMAPI (MIT, (c) 2026 Tashfeen Ahmed).
-import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import type { SettingsDomainClient } from "./domain-client";
 import { connectionTestSucceeded, providerValidationMessage } from "./connection-test.js";
@@ -19,7 +19,17 @@ const paths = {
   right: "m9 18 6-6-6-6",
   clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",
   alert: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 8v4M12 16h.01",
-  pencil: "M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z"
+  pencil: "M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z",
+  key: "m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3M7.5 14a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z",
+  flask: "M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.5a1 1 0 0 0 .9 1.5h12.8a1 1 0 0 0 .9-1.5L14.2 10.4a2 2 0 0 1-.2-.9V2M8.5 2h7M7 16h10",
+  sparkles: "M9.9 15.5A2 2 0 0 0 8.5 14.1l-6.1-1.6a.5.5 0 0 1 0-1l6.1-1.6A2 2 0 0 0 9.9 8.5l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0Z",
+  external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  layers: "m12 2 10 5-10 5L2 7l10-5ZM2 17l10 5 10-5M2 12l10 5 10-5",
+  copy: "M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+  link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+  filter: "M3 6h18M7 12h10M10 18h4",
+  refresh: "M3 12a9 9 0 0 1 9-9 9.8 9.8 0 0 1 6.7 2.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.8 9.8 0 0 1-6.7-2.7L3 16M8 16H3v5",
+  trash: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
 };
 const Icon = ({ name, size = 14 }: { name: keyof typeof paths; size?: number }) =>
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -36,6 +46,7 @@ function Switch({ on, small, disabled, label, onClick }: {
 export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -74,6 +85,15 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
       })
       .catch(error => setStatus(failure(error)));
   }, [client, test]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(false);
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("click", close); window.removeEventListener("keydown", esc); };
+  }, [menu]);
 
   const toggle = async (key: string) => {
     const value = !flags[key];
@@ -120,11 +140,15 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const replace = () => { setStatus(""); setAdding(true); };
 
   const row = (key: string, sw: ReactNode, name: string, badge: ReactNode, state: ReactNode,
-    expanded: boolean, onExpand: () => void, onMore: () => void) =>
+    expanded: boolean, onExpand: () => void, onMore: (event: ReactMouseEvent) => void, menuNode?: ReactNode) =>
     <div className="kk-row" key={key}>
       {sw}
       <span className="kk-name" onClick={onExpand}><h3>{name}</h3>{badge}<span className="kk-badge">1</span>{state}</span>
-      <button type="button" className="kk-icon" aria-label={`${name} options`} onClick={onMore}><Icon name="more" /></button>
+      <span className="kk-menu-wrap">
+        <button type="button" className="kk-icon" aria-label={`${name} options`} aria-haspopup="menu"
+          onClick={event => { event.stopPropagation(); onMore(event); }}><Icon name="more" /></button>
+        {menuNode}
+      </span>
       <button type="button" className="kk-icon kk-muted" aria-expanded={expanded} aria-label={`${name} details`}
         onClick={onExpand}><Icon name={expanded ? "down" : "right"} size={16} /></button>
     </div>;
@@ -191,18 +215,36 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         {googleVisible && <section className="kk-group">
           <h2>MODELS</h2>
           {row("google", <Switch on disabled label="Built-in, always on" />, "Google AI Studio", null,
-            <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), replace)}
+            <span className={`kk-state is-${tone}`}>{summary}</span>, open, () => setOpen(v => !v), () => setMenu(v => !v),
+            menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); replace(); }}>
+                Add another API key<Icon name="key" size={14} /></button>
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); void test(); }}>
+                Test models<Icon name="flask" size={14} /></button>
+              <button type="button" role="menuitem" aria-disabled="true" title="Not available yet">
+                Add Custom Model<Icon name="sparkles" size={14} /></button>
+              <a role="menuitem" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer"
+                onClick={() => setMenu(false)}>Get API key<Icon name="external" size={14} /></a>
+              <button type="button" role="menuitem" aria-disabled="true" title="Not available yet">Route via proxy</button>
+            </div>)}
           {open && <div className="kk-card">
             <div className="kk-key">
               <Switch on small disabled label="Built-in, always on" />
               <span className={`kk-dot is-${tone}`} />
               <code>{hasKey ? "••••••••" : "no key"}</code>
-              <span className="kk-muted">Google / Gemini</span>
-              <span className="kk-muted">{issue ? "invalid" : paused ? "paused" : healthy ? "healthy" : ""}</span>
+              <button type="button" className="kk-edit" onClick={replace}>Edit key</button>
+              {paused ? <span className="kk-pill is-paused">Paused by free limits</span>
+                : <span className="kk-muted">{issue ? "invalid" : healthy ? "healthy" : ""}</span>}
               <span className="kk-time">{check?.time}</span>
-              <button type="button" className="kk-icon kk-hover" aria-label="Replace key" onClick={replace}>
-                <Icon name="pencil" size={12} />
-              </button>
+              <div className="kk-tools">
+                <button type="button" aria-label="Edit key" onClick={replace}><Icon name="pencil" size={12} /></button>
+                {(["layers", "copy", "link", "filter"] as const).map(name =>
+                  <button type="button" key={name} aria-disabled="true" title="Not available yet" aria-label={name}>
+                    <Icon name={name} size={12} /></button>)}
+                <button type="button" data-tip="Check now" aria-label="Check now" disabled={busy} onClick={() => void test()}>
+                  <Icon name="refresh" size={12} /></button>
+                <button type="button" aria-disabled="true" title="Not available yet" aria-label="Delete"><Icon name="trash" size={12} /></button>
+              </div>
             </div>
             {issue && check && <p className="kk-error"><Icon name="alert" />{check.message}</p>}
           </div>}

@@ -56,15 +56,26 @@
 .kkeys .kk-switch.is-small { width: 24px; height: 14px; }
 .kkeys .kk-switch.is-small::after { top: 1px; width: 12px; height: 12px; }
 .kkeys .kk-switch.is-small[aria-checked="true"]::after { left: 11px; }
-.kk-card { border: 1px solid var(--kk-line); border-radius: 1rem; background: var(--kk-card); margin-top: -1rem; overflow: hidden; }
+.kk-card { border: 1px solid var(--kk-line); border-radius: 1rem; background: var(--kk-card); margin-top: -1rem; }
 .kk-key { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .75rem 1rem .75rem 2.625rem; font-size: .75rem; }
 .kk-key code { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .kk-muted { color: var(--kk-muted); }
-.kk-time { margin-left: auto; margin-right: 8rem; font-size: 11px; color: var(--kk-muted); }
-.kkeys .kk-hover { opacity: 0; position: absolute; right: 0; }
-.kk-key { position: relative; }
-.kkeys .kk-key .kk-hover { right: 1rem; }
-.kk-key:hover .kk-hover, .kk-hover:focus-visible { opacity: 1; }
+.kk-time { margin-left: auto; font-size: 11px; color: var(--kk-muted); }
+.kkeys .kk-edit { font-size: .75rem; color: var(--kk-muted); }
+.kkeys .kk-edit:hover { color: var(--kk-fg); text-decoration: underline; text-underline-offset: 2px; }
+.kk-pill { display: inline-flex; align-items: center; padding: .125rem .5rem; border-radius: 1rem; font-size: 11px; font-weight: 500; }
+.kk-pill.is-paused { background: oklch(0.83 0.19 84 / 15%); color: oklch(0.88 0.16 92); }
+.kk-tools { display: flex; align-items: center; gap: .125rem; opacity: 0; transition: opacity .15s; }
+.kk-key:hover .kk-tools, .kk-tools:focus-within { opacity: 1; }
+.kkeys .kk-tools button { position: relative; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: .375rem; color: var(--kk-muted); }
+.kkeys .kk-tools button:hover { background: oklch(0.22 0 0); color: var(--kk-fg); }
+.kkeys .kk-tools button[aria-disabled="true"] { opacity: .45; }
+.kkeys [data-tip]:hover::after { content: attr(data-tip); position: absolute; z-index: 5; bottom: calc(100% + 8px); right: 0; padding: .375rem .75rem; border-radius: .5rem; background: oklch(0.96 0 0); color: oklch(0.18 0 0); font-size: .875rem; white-space: nowrap; }
+.kk-menu-wrap { position: relative; }
+.kk-menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; width: 13rem; padding: .25rem; border: 1px solid var(--kk-line); border-radius: .75rem; background: var(--kk-card); box-shadow: 0 8px 24px oklch(0 0 0 / 40%); }
+.kkeys .kk-menu button, .kkeys .kk-menu a { display: flex; align-items: center; justify-content: space-between; gap: .5rem; width: 100%; padding: .375rem .5rem; border-radius: .5rem; font-size: .875rem; color: var(--kk-fg); text-decoration: none; text-align: left; }
+.kkeys .kk-menu button:hover, .kkeys .kk-menu a:hover { background: oklch(0.24 0 0); }
+.kkeys .kk-menu [aria-disabled="true"] { opacity: .5; cursor: default; }
 .kkeys .kk-error { display: flex; align-items: center; gap: .5rem; padding: 0 1rem .75rem 2rem; font-size: .75rem; color: oklch(0.71 0.19 22); }
 .kk-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: oklch(0 0 0 / 60%); }
 .kk-dialog { display: grid; gap: 1rem; width: min(26rem, 100%); padding: 1.25rem; border: 1px solid var(--kk-line); border-radius: .75rem; background: var(--kk-card); }
