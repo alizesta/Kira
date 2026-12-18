@@ -73,7 +73,7 @@ impl ToolFactory for DesktopTools {
             "For any request to open or start an installed application, do not assume a fixed allowlist. ",
             "First call desktop_discover_apps and match the user's intended app against returned display names. ",
             "If multiple apps plausibly match, ask the user to clarify. Then call desktop_launch_discovered_app ",
-            "with only the matching opaque target_id. Launching is an externally visible Windows action and ",
+            "with the exact returned app_name and matching opaque target_id. Launching is an externally visible Windows action and ",
             "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
             "desktop_processes and desktop_windows observations to verify the application appeared. If absent, ",
             "report the actual launch/verification failure. Never run a shell command or invent a fallback."
@@ -182,7 +182,7 @@ mod tests {
         let launch = port.execute(&ToolCall {
             id: "launch".into(),
             name: "desktop_launch_discovered_app".into(),
-            arguments: json!({"target_id": target_id}),
+            arguments: json!({"target_id": target_id, "app_name": "Steam"}),
         }, &cancel);
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
