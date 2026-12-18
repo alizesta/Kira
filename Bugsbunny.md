@@ -1204,6 +1204,13 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - **باز مانده در زمان ثبت پیشرفت اولیه:** `cargo fmt`، تست‌های کامل Rust و Integration، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. شواهد اجرای محدود Windows در بخش «شواهد اجرای Windows» ثبت شده است؛ تست کامل crate و معیارهای باقی‌مانده هنوز تأیید نشده‌اند.
 
 
+**ممیزی مجدد مسیر زنده و شواهد CI — 2026-12-18، HEAD `b1ba2a7c95d148956bf41ab5a830d0e136c4b113`**
+- مسیر واقعی Chat اکنون Model-directed است: `ChatService` ابزارهای `RuntimeDiagnosticsTools` را از Factory باز می‌کند، راهنمای Self-Observation را به System Prompt می‌افزاید و همان ToolPort را مستقیماً به `run_tool_loop` می‌دهد. `RuntimeDiagnosticsTools::open` ابزارهای Diagnostics را در هر Turn در دسترس مدل می‌گذارد؛ انتخاب منبع با مدل است و از Keyword Gate عبور نمی‌کند. تست منبعی `runtime_evidence_tools_are_exposed_and_executable_without_keyword_triggers` این قرارداد را پوشش می‌دهد.
+- نکتهٔ مهم: `ChatService` در مسیر زنده `preflight_observation` را فراخوانی نمی‌کند. بااین‌حال `ToolContext::new` هنوز `ObservationPlan::resolve` را محاسبه می‌کند و پیاده‌سازی Preflight/EvidenceEnvelope قدیمی در `chat_tools.rs` باقی است؛ این مسیر در حال حاضر در Chat زنده مصرف نمی‌شود. بنابراین اندازه‌گیری «Preflight p50/p95/p99» معیار معناداری برای مسیر فعلی نیست؛ باید یا مسیر قدیمی حذف/بازتعریف شود یا معیار اندازه‌گیری به latency واقعی tool-call در Model loop تغییر کند. هیچ تغییری در این طراحی بدون آزمون و تأیید مالک اعمال نشده است.
+- Run تاریخی CI اکنون مشخص است: `50335084601`، commit `a3412d098febbca0db7f87b20635e16018e66efd`. Job ویندوز ۲۲۶ تست Unit را با موفقیت گذراند؛ شکست در Integration `bootstrap` و تست `a_user_added_local_route_serves_the_turn_through_the_openai_driver` رخ داد: assertion با پیام `the custom route did not answer`. سپس process با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خارج شد. خود تست در HEAD فعلی نیز وجود دارد (`rust/kira_host/tests/bootstrap.rs`، حوالی خط 629)، پس یادداشت قبلی مبنی بر نبودن آن در HEAD نادرست بود.
+- لاگ موجود علت پاسخ‌ندادن Custom route را مشخص نمی‌کند و Access Violation پس از panic ثبت شده؛ از این شواهد نمی‌توان آن را علت اصلی مستقل یا مرتبط با Self-Observation دانست. Root-Cause قطعی هنوز **UNVERIFIED** است. این تست به تغییرات Provider/Route مربوط است و خارج از محدودهٔ اصلاح BUG-044 باقی می‌ماند.
+- طبق `AGENTS.md`، اجرای مجدد GitHub Actions تا تکمیل همهٔ Tracker tasks ممنوع است؛ در این مرحله هیچ CI یا تست تازه‌ای اجرا نشده است.
+
 ### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
 **شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
 
