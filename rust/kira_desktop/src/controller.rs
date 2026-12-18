@@ -15,6 +15,8 @@ pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
 /// Bound system-level enumeration before the model receives desktop metadata.
 pub const MAX_DESKTOP_RECORDS: usize = 128;
+/// Maximum Start Menu candidates scanned before query filtering and the model-facing result cap.
+pub const MAX_APP_DISCOVERY_CANDIDATES: usize = 4096;
 const MAX_TARGET_ID_CHARS: usize = 32;
 /// How far outside the resolved element a model-supplied click point may lie (OPT-065).
 pub const POINT_SLACK_PX: i64 = 4;
@@ -368,7 +370,7 @@ impl Controller {
 
     /// Discover bounded installed-app targets and issue generation-scoped opaque IDs.
     /// A later discovery invalidates every earlier app ID.
-    pub fn discover_apps(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn discover_apps(&self, query: Option<&str>, cancel: &AtomicBool) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -377,14 +379,17 @@ impl Controller {
             let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
             *state = (generation, Vec::new());
         }
-        let observed = self.backend.discover_apps(MAX_DESKTOP_RECORDS).map_err(be)?;
+        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
+        let query = query.map(str::trim).filter(|value| !value.is_empty()).map(str::to_lowercase);
         let mut current = Vec::new();
         let mut seen = HashSet::new();
         let mut output = String::from("applications: target_id|name\n");
-        for target in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
+        for target in observed.into_iter().filter(|target| {
+            query.as_ref().map_or(true, |needle| target.display_name.to_lowercase().contains(needle))
+        }).take(MAX_DESKTOP_RECORDS) {
             let name = safe_label(&target.display_name, 100);
             let key = target.locator.clone();
             if name.is_empty() || target.locator.is_empty() || !seen.insert(key) {
