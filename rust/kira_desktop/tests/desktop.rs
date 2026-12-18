@@ -212,9 +212,12 @@ fn process_and_window_capabilities_have_read_control_boundaries() {
     for id in ["desktop.processes", "desktop.windows"] {
         assert_eq!(cat.get(id).unwrap().permission, Permission::Read);
     }
-    for id in ["desktop.activate_window", "desktop.close_window", "desktop.close_process"] {
+    let activate = cat.get("desktop.activate_window").unwrap();
+    assert_eq!(activate.permission, Permission::Control);
+    assert!(activate.args.iter().any(|arg| arg.name == "target_id" && arg.required));
+    for id in ["desktop.close_window", "desktop.close_process"] {
         let capability = cat.get(id).unwrap();
-        assert_eq!(capability.permission, Permission::Control);
+        assert_eq!(capability.permission, Permission::Elevated);
         assert!(capability.args.iter().any(|arg| arg.name == "target_id" && arg.required));
     }
 }
