@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
-use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
+use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
@@ -80,36 +80,110 @@ fn automation() -> Result<IUIAutomation, BackendError> {
     }
 }
 
-fn walk(window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError> {
+/// Time budget for one snapshot walk. A big browser tree must not stall the turn.
+const SNAPSHOT_BUDGET: std::time::Duration = std::time::Duration::from_millis(600);
+/// Deepest level followed; real UIs are far shallower and this stops runaway trees.
+const MAX_DEPTH: usize = 40;
+/// Elements visited (kept or skipped) per walk, so a tree of hidden nodes cannot spin forever.
+const MAX_VISITED: usize = 4000;
+
+struct Walk<'a> {
+    auto: &'a IUIAutomation,
+    walker: &'a IUIAutomationTreeWalker,
+    deadline: std::time::Instant,
+    max: usize,
+    visited: usize,
+    out: Vec<Element>,
+}
+
+fn interactive(role: &str) -> bool {
+    !matches!(role, "text" | "other")
+}
+
+/// True when the element at the centre of `el` is `el` itself or one of its descendants.
+/// Any failure keeps the element: only a positive "something else is on top" drops it.
+fn on_top(w: &Walk<'_>, el: &IUIAutomationElement, r: &RECT) -> bool {
+    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    // SAFETY: plain COM calls on interfaces we own.
+    unsafe {
+        let Ok(mut hit) = w.auto.ElementFromPoint(POINT { x: cx, y: cy }) else { return true };
+        for _ in 0..8 {
+            if w.auto.CompareElements(&hit, el).map(|b| b.as_bool()).unwrap_or(true) {
+                return true;
+            }
+            match w.walker.GetParentElement(&hit) {
+                Ok(parent) => hit = parent,
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+}
+
+fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
+    // SAFETY: plain COM calls on interfaces we own; every failure just skips the element.
+    unsafe {
+        let mut child = w.walker.GetFirstChildElement(el).ok();
+        while let Some(c) = child {
+            if w.out.len() >= w.max || w.visited >= MAX_VISITED || std::time::Instant::now() >= w.deadline {
+                return;
+            }
+            w.visited += 1;
+            // An offscreen element hides its whole subtree from the user: skip both.
+            let offscreen = c.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(false);
+            if !offscreen {
+                let r: RECT = c.CurrentBoundingRectangle().unwrap_or_default();
+                let ct = c.CurrentControlType().map(|x| x.0).unwrap_or(0);
+                let role = role(ct);
+                let sized = r.right > r.left && r.bottom > r.top;
+                if sized && (!interactive(role) || on_top(w, &c, &r)) {
+                    let name = c.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+                    let enabled = c.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
+                    let password = c.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+                    // Fail closed: an edit whose password flag is unreadable is treated as secure.
+                    let unreadable = ct == UIA_EDIT_CONTROL_TYPE && c.CurrentIsPassword().is_err();
+                    let i = w.out.len();
+                    w.out.push(Element {
+                        id: format!("{i}:{role}:{name}"),
+                        role: role.into(),
+                        name,
+                        rect: Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+                        enabled,
+                        secure: password || unreadable,
+                    });
+                }
+                if depth < MAX_DEPTH {
+                    visit(w, &c, depth + 1);
+                }
+            }
+            child = w.walker.GetNextSiblingElement(&c).ok();
+        }
+    }
+}
+
+/// Bounded walk of the control view: node cap, time budget, offscreen and covered controls
+/// dropped. `budget` is longer for revalidation so ids stay stable between snapshot and use.
+fn walk_with(window: &WindowId, max: usize, budget: std::time::Duration) -> Result<Vec<Element>, BackendError> {
     let auto = automation()?;
     // SAFETY: plain COM calls on interfaces we own; every failure maps to BackendError.
     unsafe {
         let root = auto.ElementFromHandle(HWND(window.handle as isize)).map_err(fail)?;
-        let cond = auto.CreateTrueCondition().map_err(fail)?;
-        let all = root.FindAll(TreeScope_Descendants, &cond).map_err(fail)?;
-        let n = all.Length().map_err(fail)?.max(0) as usize;
-        let mut out = Vec::new();
-        for i in 0..n.min(max) {
-            let el = all.GetElement(i as i32).map_err(fail)?;
-            let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
-            let ct = el.CurrentControlType().map(|c| c.0).unwrap_or(0);
-            let r: RECT = el.CurrentBoundingRectangle().unwrap_or_default();
-            let enabled = el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
-            let password = el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
-            // Fail closed: an edit whose password flag is unreadable is treated as secure.
-            let unreadable = ct == UIA_EDIT_CONTROL_TYPE && el.CurrentIsPassword().is_err();
-            let role = role(ct);
-            out.push(Element {
-                id: format!("{i}:{role}:{name}"),
-                role: role.into(),
-                name,
-                rect: Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-                enabled,
-                secure: password || unreadable,
-            });
-        }
-        Ok(out)
+        let walker = auto.ControlViewWalker().map_err(fail)?;
+        let mut w = Walk {
+            auto: &auto,
+            walker: &walker,
+            deadline: std::time::Instant::now() + budget,
+            max,
+            visited: 0,
+            out: Vec::new(),
+        };
+        visit(&mut w, &root, 0);
+        Ok(w.out)
     }
+}
+
+fn walk(window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError> {
+    walk_with(window, max, SNAPSHOT_BUDGET)
 }
 
 fn send(inputs: &[INPUT]) -> Result<(), BackendError> {
@@ -234,7 +308,7 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError> {
-        Ok(walk(window, crate::controller::MAX_NODES)?.into_iter().find(|e| e.id == id))
+        Ok(walk_with(window, crate::controller::MAX_NODES, std::time::Duration::from_millis(1500))?.into_iter().find(|e| e.id == id))
     }
 
     fn click(&self, x: i32, y: i32) -> Result<(), BackendError> {
