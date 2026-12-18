@@ -1,27 +1,28 @@
-function tauriDialog() {
-  return typeof window === "undefined" ? undefined : /** @type {any} */ (window).__TAURI__?.dialog;
-}
+import { requestNativeConfirmation } from "../platform/native-platform.js";
 
 /**
  * Ask the owner to approve an elevated action.
  *
- * Tauri v2's dialog plugin is asynchronous and returns Promise<boolean>.
- * Browser confirm remains a synchronous fallback outside the Tauri host.
+ * Native Tauri access stays behind the platform adapter. Browser confirm is
+ * retained only for non-Tauri environments where the native dialog is absent.
  */
 export async function requestOwnerApproval(
   message,
-  { dialog = tauriDialog(), browserConfirm = globalThis.confirm } = {},
+  { nativeConfirm = requestNativeConfirmation, browserConfirm = globalThis.confirm } = {},
 ) {
   const text = String(message ?? "");
-  let result;
-  if (typeof dialog?.confirm === "function") {
-    result = await dialog.confirm(text, { title: "Kira", kind: "warning" });
-  } else if (typeof browserConfirm === "function") {
-    result = browserConfirm(text);
-  } else {
-    throw new TypeError("The owner approval dialog is unavailable.");
+  const nativeResult = await nativeConfirm(text);
+  if (nativeResult !== undefined) {
+    if (typeof nativeResult !== "boolean") {
+      throw new TypeError("The owner approval dialog did not return a boolean.");
+    }
+    return nativeResult;
   }
 
+  if (typeof browserConfirm !== "function") {
+    throw new TypeError("The owner approval dialog is unavailable.");
+  }
+  const result = browserConfirm(text);
   if (typeof result !== "boolean") {
     throw new TypeError("The owner approval dialog did not return a boolean.");
   }
