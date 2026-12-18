@@ -1270,7 +1270,6 @@ html[data-kira-companion="true"] #root {
 
 /* Message scrollbar: no arrow buttons, so the track reaches the top and bottom. */
 .kira-message-viewport::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-.kira-message-viewport { scrollbar-width: thin; }
 
 /* Left column: the people box sits at the bottom. */
 .kira-side-people { margin-top: auto; }
@@ -1286,3 +1285,16 @@ html[data-kira-companion="true"] #root {
 
 /* Conversation items: narrower. */
 .kira-conversation-row { max-width: 200px; }
+
+/* Message scrollbar: a plain thin track, no arrow buttons (Chromium ignores ::-webkit-scrollbar-button when scrollbar-width is set). */
+.kira-message-viewport::-webkit-scrollbar { width: 8px; }
+.kira-message-viewport::-webkit-scrollbar-track { background: transparent; }
+.kira-message-viewport::-webkit-scrollbar-thumb { background: rgba(192, 132, 252, .45); border-radius: 8px; }
+.kira-message-viewport::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }
+
+/* Mood wave: give the svg a real height so it is drawn. */
+.kira-mood-card .kira-mood-row { display: block !important; }
+.kira-mood-card .kira-wave { display: block; width: 100%; height: 72px !important; }
+
+/* Conversation rows: much narrower. */
+.kira-conversation-row { max-width: 150px !important; }

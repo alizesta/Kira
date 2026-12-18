@@ -1886,7 +1886,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         {filteredConversations.map((item, index) => {
           const id = conversationIdOf(item);
           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
-          return <div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} key={id || index} role="listitem">
+          return <React.Fragment key={id || index}><div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} role="listitem">
             <button type="button" className="kira-conversation-select" disabled={isBusy} aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
               <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
@@ -1899,7 +1899,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{item?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setArchiveTarget(id); closeConversationMenu(); }}><Icon name="clip" /><span>{fa ? "بایگانی" : "Archive"}</span></button>
             <button type="button" role="menuitem" className="is-danger" disabled={isBusy} onClick={() => { setDeleteTarget(id); closeConversationMenu(); }}><Icon name="close" /><span>{fa ? "سطل" : "Trash"}</span></button>
-          </div>}
+          </div>}</React.Fragment>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
       </div>
