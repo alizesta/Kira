@@ -10,6 +10,8 @@ pub struct FakeState {
     pub keys: Vec<String>,
     pub drags: Vec<((i32, i32), (i32, i32))>,
     pub typed: Vec<String>,
+    pub scrolls: Vec<i32>,
+    pub opened: Vec<String>,
     pub releases: u32,
     /// Runs on every `click`/`type_text` before it is recorded (to simulate races).
     pub fail_input: bool,
@@ -73,6 +75,18 @@ impl DesktopBackend for FakeBackend {
             return Err(BackendError::Failed("input failed".into()));
         }
         s.drags.push((from, to));
+        Ok(())
+    }
+    fn scroll(&self, notches: i32) -> Result<(), BackendError> {
+        let mut s = self.state();
+        if s.fail_input {
+            return Err(BackendError::Failed("input failed".into()));
+        }
+        s.scrolls.push(notches);
+        Ok(())
+    }
+    fn open_app(&self, id: &str) -> Result<(), BackendError> {
+        self.state().opened.push(id.to_owned());
         Ok(())
     }
     fn release_all(&self) -> Result<(), BackendError> {

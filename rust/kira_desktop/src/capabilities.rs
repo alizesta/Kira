@@ -39,6 +39,17 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         vec![s("from", true), s("to", true)],
         &[],
     ))?;
+    let mut direction = s("direction", true);
+    direction.allowed = vec!["up".into(), "down".into()];
+    cat.register(cap(
+        "desktop.scroll",
+        Permission::Control,
+        vec![direction, i("amount")],
+        &[],
+    ))?;
+    let mut app = s("app", true);
+    app.allowed = crate::controller::OPEN_APPS.iter().map(|a| (*a).to_owned()).collect();
+    cat.register(cap("desktop.open_app", Permission::Control, vec![app], &[]))?;
     cat.register(cap(
         "desktop.type",
         Permission::Control,
@@ -94,6 +105,17 @@ impl Adapter for DesktopAdapter {
             "desktop.type" => {
                 self.ctl.type_target(need("name")?, arg(args, "role"), ordinal(args)?, need("text")?, cancel)
             }
+            "desktop.scroll" => {
+                let amount = match args.get("amount") {
+                    None => 3,
+                    Some(v) => v
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| AdapterError::Failed(DesktopError::BadScroll.message()))?,
+                };
+                self.ctl.scroll(need("direction")?, amount, cancel)
+            }
+            "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
             "desktop.key" => self.ctl.press_key(need("key")?, cancel),
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
             _ => return Err(AdapterError::Unavailable),

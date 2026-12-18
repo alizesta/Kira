@@ -28,6 +28,21 @@ fn table(phrase: &str) -> Option<(&'static str, Value)> {
         "show logs" | "console logs" | "show console logs" | "لاگ ها" | "نمایش لاگ ها" | "لاگ کنسول" => {
             Some(("kira_console_logs", json!({"limit": 50})))
         }
+        "scroll down" | "page down" | "اسکرول پایین" | "برو پایین" | "پایین" => {
+            Some(("desktop_scroll", json!({"direction": "down", "amount": 3})))
+        }
+        "scroll up" | "page up" | "اسکرول بالا" | "برو بالا" | "بالا" => {
+            Some(("desktop_scroll", json!({"direction": "up", "amount": 3})))
+        }
+        "open notepad" | "notepad" | "نوت پد" | "باز کن نوت پد" => {
+            Some(("desktop_open_app", json!({"app": "notepad"})))
+        }
+        "open calculator" | "calculator" | "ماشین حساب" | "باز کن ماشین حساب" => {
+            Some(("desktop_open_app", json!({"app": "calculator"})))
+        }
+        "open downloads" | "downloads" | "دانلود ها" | "باز کن دانلود ها" => {
+            Some(("desktop_open_app", json!({"app": "downloads"})))
+        }
         _ => None,
     }
 }
@@ -462,6 +477,19 @@ mod tests {
         assert!(parse_fast_command("how is my health today").is_none());
         assert!(parse_fast_command("").is_none());
         assert!(parse_fast_command(&"status ".repeat(20)).is_none());
+    }
+
+    #[test]
+    fn desktop_phrases_map_to_bounded_calls_and_near_misses_go_to_the_model() {
+        let c = parse_fast_command("please scroll down").unwrap();
+        assert_eq!((c.name.as_str(), c.arguments["direction"].as_str()), ("desktop_scroll", Some("down")));
+        let c = parse_fast_command("اسکرول بالا").unwrap();
+        assert_eq!(c.arguments["direction"], "up");
+        let c = parse_fast_command("ماشین حساب").unwrap();
+        assert_eq!((c.name.as_str(), c.arguments["app"].as_str()), ("desktop_open_app", Some("calculator")));
+        for no in ["scroll down and click save", "open cmd", "open notepad then type hi", "اسکرول پایین و بعد کلیک کن", "scroll down 50"] {
+            assert!(parse_fast_command(no).is_none(), "{no}");
+        }
     }
 
     #[test]

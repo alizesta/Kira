@@ -10,7 +10,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPRO
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos};
 
@@ -316,6 +316,39 @@ impl DesktopBackend for WindowsBackend {
         let up = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
         self.kira_button_down.store(false, Ordering::SeqCst);
         result.and(up)
+    }
+
+    fn scroll(&self, notches: i32) -> Result<(), BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        // One notch is WHEEL_DELTA (120). Positive mouseData scrolls UP, so "down" is negative.
+        let delta = notches.saturating_mul(-120);
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        send(&[input])
+    }
+
+    fn open_app(&self, id: &str) -> Result<(), BackendError> {
+        // Fixed table: no user or model text ever reaches the command line.
+        let (program, argument): (&str, Option<&str>) = match id {
+            "notepad" => ("notepad.exe", None),
+            "calculator" => ("calc.exe", None),
+            "paint" => ("mspaint.exe", None),
+            "explorer" => ("explorer.exe", None),
+            "downloads" => ("explorer.exe", Some("shell:Downloads")),
+            "documents" => ("explorer.exe", Some("shell:Personal")),
+            _ => return Err(BackendError::Failed("app not allowed".into())),
+        };
+        let mut command = std::process::Command::new(program);
+        if let Some(argument) = argument {
+            command.arg(argument);
+        }
+        command.spawn().map(|_| ()).map_err(fail)
     }
 
     fn user_took_control(&self) -> Result<bool, BackendError> {

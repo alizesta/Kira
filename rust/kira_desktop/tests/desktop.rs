@@ -95,7 +95,7 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Control);
-    assert_eq!(cat.len(), 5);
+    assert_eq!(cat.len(), 7);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Control);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Control);
 }
@@ -173,4 +173,47 @@ fn a_failing_takeover_probe_fails_closed_and_clearing_it_resumes() {
     c.click("OK", None, &nc()).unwrap();
     assert_eq!(fb.state().clicks.len(), 1);
     assert!(DesktopError::UserTookControl.message().contains("user took control"));
+}
+
+#[test]
+fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
+    let (fb, c, k) = setup(vec![]);
+    // No snapshot is needed; direction sets the sign and the pointer is not moved.
+    assert_eq!(c.scroll("down", 3, &nc()).unwrap(), "scrolled down 3");
+    assert_eq!(c.scroll("up", 1, &nc()).unwrap(), "scrolled up 1");
+    assert_eq!(fb.state().scrolls, vec![3, -1]);
+    assert!(fb.state().clicks.is_empty());
+    for (dir, n) in [("left", 1), ("down", 0), ("down", 11)] {
+        assert_eq!(c.scroll(dir, n, &nc()), Err(DesktopError::BadScroll), "{dir} {n}");
+    }
+    assert_eq!(fb.state().scrolls.len(), 2, "refused scrolls reach no backend");
+    // Only the fixed list opens; anything else is refused before the backend.
+    assert_eq!(c.open_app("Notepad", &nc()).unwrap(), "opened notepad");
+    for bad in ["cmd", "powershell", "notepad.exe", "..\\evil", ""] {
+        assert_eq!(c.open_app(bad, &nc()), Err(DesktopError::AppNotAllowed), "{bad}");
+    }
+    assert_eq!(fb.state().opened, vec!["notepad".to_owned()]);
+    // Kill switch, cancel and takeover stop scrolling like every other input.
+    k.trip();
+    assert_eq!(c.scroll("down", 1, &nc()), Err(DesktopError::Interrupted));
+    assert_eq!(c.open_app("notepad", &nc()), Err(DesktopError::Interrupted));
+    k.reset();
+    fb.state().user_took_control = true;
+    assert_eq!(c.scroll("down", 1, &nc()), Err(DesktopError::UserTookControl));
+    assert_eq!(fb.state().scrolls.len(), 2);
+}
+
+#[test]
+fn scroll_and_open_app_capabilities_are_registered_as_control_with_closed_arguments() {
+    use kira_capability::catalogue::{Catalogue, Permission};
+    let mut cat = Catalogue::new();
+    kira_desktop::capabilities::register(&mut cat).unwrap();
+    let scroll = cat.get("desktop.scroll").expect("scroll registered");
+    let open = cat.get("desktop.open_app").expect("open_app registered");
+    assert!(scroll.permission == Permission::Control && open.permission == Permission::Control);
+    let allowed = |c: &kira_capability::catalogue::Capability, name: &str| {
+        c.args.iter().find(|a| a.name == name).map(|a| a.allowed.clone()).unwrap_or_default()
+    };
+    assert_eq!(allowed(scroll, "direction"), vec!["up".to_owned(), "down".to_owned()]);
+    assert_eq!(allowed(open, "app").len(), kira_desktop::controller::OPEN_APPS.len());
 }

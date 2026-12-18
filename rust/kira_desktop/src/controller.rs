@@ -4,6 +4,12 @@ use crate::resolve::{self, Resolution};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// Largest single scroll, in wheel notches.
+pub const MAX_SCROLL_NOTCHES: u32 = 10;
+
+/// Programs and folders `open_app` may start. Adding one is an owner decision.
+pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
+
 pub const MAX_NODES: usize = 400;
 pub const MAX_TYPE_CHARS: usize = 500;
 /// How far outside the resolved element a model-supplied click point may lie (OPT-065).
@@ -27,6 +33,10 @@ pub enum DesktopError {
     UserTookControl,
     TooLong,
     BadKey,
+    /// `open_app` was asked for something outside the fixed allowlist.
+    AppNotAllowed,
+    /// A scroll direction other than up/down, or an amount outside 1..=MAX_SCROLL_NOTCHES.
+    BadScroll,
     /// A click point that does not belong to the resolved target.
     RawCoordinates,
     Backend(String),
@@ -45,6 +55,8 @@ impl DesktopError {
             Self::UserTookControl => "user took control; action stopped and nothing is held".into(),
             Self::TooLong => "text too long".into(),
             Self::BadKey => "key not allowed".into(),
+            Self::AppNotAllowed => "app not on the allowed list".into(),
+            Self::BadScroll => "scroll needs direction up or down and 1 to 10 notches".into(),
             Self::RawCoordinates => "raw coordinates refused; describe the target by name".into(),
             Self::Backend(m) => m.clone(),
         }
@@ -280,6 +292,34 @@ impl Controller {
         }
         self.guarded(cancel, || self.backend.key(&key))?;
         Ok(format!("pressed {key}"))
+    }
+
+    /// Scroll at the current pointer position. No snapshot is needed and the pointer does not
+    /// move; the kill switch and takeover guard still apply.
+    pub fn scroll(&self, direction: &str, notches: u32, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let sign = match direction {
+            "down" => 1,
+            "up" => -1,
+            _ => return Err(DesktopError::BadScroll),
+        };
+        if !(1..=MAX_SCROLL_NOTCHES).contains(&notches) {
+            return Err(DesktopError::BadScroll);
+        }
+        self.guarded(cancel, || self.backend.scroll(sign * notches as i32))?;
+        Ok(format!("scrolled {direction} {notches}"))
+    }
+
+    /// Start one program or folder from `OPEN_APPS`. Nothing outside the list is ever started.
+    pub fn open_app(&self, app: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let app = app.to_ascii_lowercase();
+        if !OPEN_APPS.contains(&app.as_str()) {
+            return Err(DesktopError::AppNotAllowed);
+        }
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        self.backend.open_app(&app).map_err(be)?;
+        Ok(format!("opened {app}"))
     }
 
     /// Drag between two uniquely resolved elements; both are revalidated right before input.

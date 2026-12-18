@@ -57,6 +57,18 @@ pub trait DesktopBackend: Send + Sync {
     fn key(&self, key: &str) -> Result<(), BackendError>;
     /// Left-button drag from one point to another; the button is always released.
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
+    /// Turn the mouse wheel at the current pointer position; positive notches scroll down.
+    /// The pointer is not moved (OPT-057).
+    fn scroll(&self, notches: i32) -> Result<(), BackendError> {
+        let _ = notches;
+        Err(BackendError::Unavailable)
+    }
+    /// Start one program or folder from the fixed `controller::OPEN_APPS` allowlist. The
+    /// controller validates the id; backends must still refuse anything they do not know.
+    fn open_app(&self, id: &str) -> Result<(), BackendError> {
+        let _ = id;
+        Err(BackendError::Unavailable)
+    }
     /// Release any held key or mouse button. Must be safe to call at any time.
     fn release_all(&self) -> Result<(), BackendError>;
     /// True when the user has moved the pointer away from where Kira last put it, or holds a
