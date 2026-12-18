@@ -634,6 +634,45 @@ impl kira_host::chat_tools::ToolFactory for AskFactory {
     }
 }
 
+struct ScrollFactory(Arc<std::sync::Mutex<Vec<String>>>);
+impl kira_host::chat_tools::ToolFactory for ScrollFactory {
+    fn open(
+        &self,
+        _: kira_host::chat_tools::ToolContext,
+        _: kira_host::chat_tools::Approver,
+    ) -> Option<Box<dyn kira_chat::tools::ToolPort>> {
+        struct Port(Arc<std::sync::Mutex<Vec<String>>>);
+        impl kira_chat::tools::ToolPort for Port {
+            fn specs(&self) -> Vec<ToolSpec> {
+                vec![ToolSpec { name: "desktop_scroll".into(), description: "d".into(), schema: json!({"type": "object"}) }]
+            }
+            fn execute(&self, c: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
+                self.0.lock().unwrap().push(format!("{} {}", c.name, c.arguments));
+                kira_chat::tools::ToolResult { text: "scrolled".into(), is_error: false }
+            }
+        }
+        Some(Box::new(Port(self.0.clone())))
+    }
+}
+
+#[test]
+fn known_desktop_phrases_run_without_the_model_and_unknown_ones_reach_it() {
+    let r = rig(4);
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    r.chat.set_tools(Arc::new(ScrollFactory(calls.clone())));
+    let sid = open(&r);
+    submit(&r, &sid, "اسکرول پایین");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert!(calls.lock().unwrap()[0].starts_with("desktop_scroll") && calls.lock().unwrap()[0].contains("down"));
+    assert!(!saved(&r).last().unwrap().1.starts_with("echo:"), "the model must not answer a fast-path turn");
+    // a compound or unknown phrase is never matched: it goes to the model unchanged
+    submit(&r, &sid, "scroll down and click save");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 1, "no extra tool call");
+    assert_eq!(saved(&r).last().unwrap().1, "echo:scroll down and click save");
+}
+
 #[test]
 fn chat_turn_runs_a_tool_after_owner_approval() {
     let r = rig(4);
