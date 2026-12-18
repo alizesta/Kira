@@ -6,6 +6,73 @@ use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
 
+/// Gemini GenerateContent accepts only its documented OpenAPI schema subset for
+/// FunctionDeclaration.parameters. Tool providers (especially MCP) may supply full
+/// JSON Schema with keywords Gemini rejects; strip those at this provider boundary.
+/// Runtime capability/MCP validation remains authoritative and is not weakened.
+fn gemini_function_schema(schema: &Value) -> Value {
+    const SUPPORTED: &[&str] = &[
+        "type",
+        "nullable",
+        "required",
+        "format",
+        "description",
+        "properties",
+        "items",
+        "enum",
+        "anyOf",
+        // GenerateContent uses the unprefixed spellings for local definitions.
+        "ref",
+        "defs",
+    ];
+
+    fn normalize(value: &Value) -> Value {
+        match value {
+            Value::Object(fields) => {
+                let mut output = serde_json::Map::new();
+                for (key, child) in fields {
+                    let normalized_key = match key.as_str() {
+                        "$ref" => "ref",
+                        "$defs" => "defs",
+                        other => other,
+                    };
+                    if !SUPPORTED.contains(&normalized_key) {
+                        continue;
+                    }
+                    let normalized_value = match normalized_key {
+                        "properties" | "defs" => match child {
+                            Value::Object(children) => Value::Object(
+                                children
+                                    .iter()
+                                    .map(|(name, schema)| (name.clone(), normalize(schema)))
+                                    .collect(),
+                            ),
+                            _ => continue,
+                        },
+                        "items" => match child {
+                            Value::Object(_) | Value::Array(_) => normalize(child),
+                            _ => continue,
+                        },
+                        "anyOf" => match child {
+                            Value::Array(variants) => Value::Array(
+                                variants.iter().map(normalize).collect(),
+                            ),
+                            _ => continue,
+                        },
+                        _ => child.clone(),
+                    };
+                    output.insert(normalized_key.to_owned(), normalized_value);
+                }
+                Value::Object(output)
+            }
+            Value::Array(values) => Value::Array(values.iter().map(normalize).collect()),
+            _ => value.clone(),
+        }
+    }
+
+    normalize(schema)
+}
+
 /// Choose a thinking control supported by the selected Gemini model generation.
 fn minimal_thinking_config(model: &str) -> Option<Value> {
     let model = model.trim().to_ascii_lowercase();
@@ -254,7 +321,7 @@ impl ModelProvider for GeminiProvider {
                 .iter()
                 .map(|t| {
                     json!({"name": t.name, "description": t.description,
-                    "parameters": t.schema})
+                    "parameters": gemini_function_schema(&t.schema)})
                 })
                 .collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);
@@ -309,6 +376,130 @@ impl ModelProvider for GeminiProvider {
     }
 }
 
+
+#[cfg(test)]
+mod gemini_function_schema_tests {
+    use super::gemini_function_schema;
+    use serde_json::json;
+
+    #[test]
+    fn removes_unsupported_schema_keywords_recursively() {
+        let input = json!({
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Coding task"
+                },
+                "nested": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "label": {
+                            "type": "string",
+                            "pattern": "^[a-z]+$",
+                            "default": "safe"
+                        }
+                    },
+                    "required": ["label"]
+                }
+            },
+            "required": ["task"],
+            "additionalProperties": false
+        });
+
+        assert_eq!(
+            gemini_function_schema(&input),
+            json!({
+                "type": "object",
+                "properties": {
+                    "task": {
+                        "type": "string",
+                        "description": "Coding task"
+                    },
+                    "nested": {
+                        "type": "object",
+                        "properties": {
+                            "label": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["label"]
+                    }
+                },
+                "required": ["task"]
+            })
+        );
+    }
+
+    #[test]
+    fn preserves_supported_union_array_and_enum_schema_fields() {
+        let input = json!({
+            "type": "object",
+            "properties": {
+                "status": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["ready", "busy"], "title": "Status"},
+                        {"type": "null", "nullable": true}
+                    ]
+                },
+                "items": {
+                    "type": "array",
+                    "items": {"type": "integer", "format": "int64", "maximum": 10}
+                }
+            },
+            "required": ["status"]
+        });
+
+        assert_eq!(
+            gemini_function_schema(&input),
+            json!({
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "anyOf": [
+                            {"type": "string", "enum": ["ready", "busy"]},
+                            {"type": "null", "nullable": true}
+                        ]
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {"type": "integer", "format": "int64"}
+                    }
+                },
+                "required": ["status"]
+            })
+        );
+    }
+
+    #[test]
+    fn converts_json_schema_references_to_generate_content_spellings() {
+        let input = json!({
+            "type": "object",
+            "properties": {
+                "name": {"$ref": "#/$defs/name"}
+            },
+            "$defs": {
+                "name": {"type": "string", "maxLength": 40}
+            }
+        });
+
+        assert_eq!(
+            gemini_function_schema(&input),
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": {"ref": "#/defs/name"}
+                },
+                "defs": {
+                    "name": {"type": "string"}
+                }
+            })
+        );
+    }
+}
 
 #[cfg(test)]
 mod minimal_thinking_config_tests {
