@@ -24,6 +24,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
         match value {
             Value::Object(fields) => {
                 let mut output = serde_json::Map::new();
+                let mut nullable_from_any_of = false;
                 for (key, child) in fields {
                     let normalized_key = match key.as_str() {
                         "$ref" => "ref",
@@ -51,9 +52,14 @@ fn gemini_function_schema(schema: &Value) -> Value {
                                     fields.len() == 1 && fields.get("nullable") == Some(&Value::Bool(true))
                                 });
                                 if normalized.iter().any(is_null) {
-                                    output.insert("nullable".to_owned(), Value::Bool(true));
+                                    nullable_from_any_of = true;
                                 }
-                                Value::Array(normalized.into_iter().filter(|variant| !is_null(variant)).collect())
+                                let remaining: Vec<Value> = normalized.into_iter()
+                                    .filter(|variant| !is_null(variant)).collect();
+                                if remaining.is_empty() {
+                                    continue;
+                                }
+                                Value::Array(remaining)
                             }
                             _ => continue,
                         },
@@ -110,6 +116,9 @@ fn gemini_function_schema(schema: &Value) -> Value {
                     output.insert(normalized_key.to_owned(), normalized_value);
                 }
 
+                if nullable_from_any_of {
+                    output.insert("nullable".to_owned(), Value::Bool(true));
+                }
                 let declared_type = output.remove("type");
                 let mut types: Vec<String> = Vec::new();
                 let mut nullable = output.get("nullable") == Some(&Value::Bool(true));
@@ -140,10 +149,30 @@ fn gemini_function_schema(schema: &Value) -> Value {
                 }
                 match types.len() {
                     0 => {
-                        if output.get("properties").and_then(Value::as_object).map_or(false, |p| !p.is_empty()) {
+                        let has_properties = output.get("properties").and_then(Value::as_object)
+                            .map_or(false, |properties| !properties.is_empty());
+                        if has_properties {
                             output.insert("type".to_owned(), Value::String("object".to_owned()));
+                            if let (Some(required), Some(properties)) = (
+                                output.get("required").and_then(Value::as_array).cloned(),
+                                output.get("properties").and_then(Value::as_object),
+                            ) {
+                                let required: Vec<Value> = required.into_iter().filter(|name| {
+                                    name.as_str().map_or(false, |name| properties.contains_key(name))
+                                }).collect();
+                                if required.is_empty() {
+                                    output.remove("required");
+                                } else {
+                                    output.insert("required".to_owned(), Value::Array(required));
+                                }
+                            }
                         } else if output.contains_key("items") {
+                            output.remove("properties");
+                            output.remove("required");
                             output.insert("type".to_owned(), Value::String("array".to_owned()));
+                        } else {
+                            output.remove("properties");
+                            output.remove("required");
                         }
                     }
                     1 => {
