@@ -355,17 +355,42 @@ impl Controller {
         Ok(format!("scrolled {direction} {notches}"))
     }
 
-    /// Start one program or folder from `OPEN_APPS`. Nothing outside the list is ever started.
+    /// Unified application launcher: discover the requested installed app, reject ambiguity,
+    /// then launch the single trusted target. The capability boundary obtains owner approval
+    /// before this method runs; the legacy fixed launcher remains a fallback for its six entries.
     pub fn open_app(&self, app: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
-        let app = app.to_ascii_lowercase();
-        if !OPEN_APPS.contains(&app.as_str()) {
+        let requested = app.trim();
+        if requested.is_empty() || requested.chars().count() > 200 {
             return Err(DesktopError::AppNotAllowed);
         }
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        self.backend.open_app(&app).map_err(be)?;
-        Ok(format!("opened {app}"))
+        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES).map_err(be)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let needle = requested.to_lowercase();
+        let matches: Vec<AppLaunchTarget> = observed.into_iter()
+            .filter(|target| target.display_name.to_lowercase().contains(&needle))
+            .take(2)
+            .collect();
+        match matches.as_slice() {
+            [target] => {
+                self.backend.launch_discovered_app(target).map_err(be)?;
+                Ok(format!("launched {}", safe_label(&target.display_name, 100)))
+            }
+            [_, _] => Err(DesktopError::Ambiguous(matches.len())),
+            [] => {
+                let legacy = requested.to_ascii_lowercase();
+                if OPEN_APPS.contains(&legacy.as_str()) {
+                    self.backend.open_app(&legacy).map_err(be)?;
+                    Ok(format!("opened {legacy} using the legacy launcher"))
+                } else {
+                    Err(DesktopError::AppNotAllowed)
+                }
+            }
+        }
     }
 
     /// Discover bounded installed-app targets and issue generation-scoped opaque IDs.
