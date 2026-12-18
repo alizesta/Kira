@@ -310,6 +310,24 @@ fn gemini_function_declaration(tool: &ToolSpec) -> Value {
     declaration
 }
 
+/// Gemini 3+/thinking models return a `thoughtSignature` on a functionCall part and reject the
+/// follow-up request (HTTP 400 INVALID_ARGUMENT) if it is not echoed back. ToolCall has no field
+/// for it, so it travels inside the call id as `<id>|<signature>`.
+const SIGNATURE_SEPARATOR: char = '|';
+
+fn encode_call_id(base: &str, signature: Option<&str>) -> String {
+    match signature {
+        Some(signature) => format!("{base}{SIGNATURE_SEPARATOR}{signature}"),
+        None => base.to_owned(),
+    }
+}
+
+fn signature_from_call_id(id: &str) -> Option<&str> {
+    id.split_once(SIGNATURE_SEPARATOR)
+        .map(|(_, signature)| signature)
+        .filter(|signature| !signature.is_empty())
+}
+
 /// Choose a thinking control supported by the selected Gemini model generation.
 fn minimal_thinking_config(model: &str) -> Option<Value> {
     let model = model.trim().to_ascii_lowercase();
@@ -456,8 +474,9 @@ fn read_stream(
             }
             if let Some(name) = part["functionCall"]["name"].as_str() {
                 let args = &part["functionCall"]["args"];
+                let signature = part["thoughtSignature"].as_str().filter(|s| !s.is_empty());
                 calls.push(ToolCall {
-                    id: crate::common::synthetic_call_id(),
+                    id: encode_call_id(&crate::common::synthetic_call_id(), signature),
                     name: name.to_string(),
                     arguments: if args.is_null() {
                         json!({})
@@ -539,7 +558,14 @@ impl ModelProvider for GeminiProvider {
         if !history.is_empty() {
             let calls: Vec<Value> = history
                 .iter()
-                .map(|h| json!({"functionCall": {"name": h.call.name, "args": h.call.arguments}}))
+                .map(|h| {
+                    let mut part =
+                        json!({"functionCall": {"name": h.call.name, "args": h.call.arguments}});
+                    if let Some(signature) = signature_from_call_id(&h.call.id) {
+                        part["thoughtSignature"] = json!(signature);
+                    }
+                    part
+                })
                 .collect();
             contents.push(json!({"role": "model", "parts": calls}));
             let results: Vec<Value> = history
@@ -607,6 +633,23 @@ impl ModelProvider for GeminiProvider {
     }
 }
 
+#[cfg(test)]
+mod thought_signature_tests {
+    use super::{encode_call_id, signature_from_call_id};
+
+    #[test]
+    fn signature_round_trips_through_call_id() {
+        let id = encode_call_id("call_1", Some("abc123=="));
+        assert_eq!(signature_from_call_id(&id), Some("abc123=="));
+    }
+
+    #[test]
+    fn call_id_without_signature_has_none() {
+        let id = encode_call_id("call_1", None);
+        assert_eq!(id, "call_1");
+        assert_eq!(signature_from_call_id(&id), None);
+    }
+}
 
 #[cfg(test)]
 mod gemini_function_schema_tests {
