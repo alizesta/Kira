@@ -226,7 +226,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     return { ...entry, tone, message };
   };
 
-  // Tests every stored key on its own through the Core and shows one row per key.
+  // Lists every stored key; the Core probes only the first eight enabled keys per refresh.
   const refresh = useCallback(async () => {
     setBusy(true);
     setStatus("");
