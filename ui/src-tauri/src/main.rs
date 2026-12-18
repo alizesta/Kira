@@ -1639,8 +1639,7 @@ mod host_dispatch_pool_tests {
         let release_rx = Arc::new(Mutex::new(release_rx));
         let handler: Arc<
             dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
-        > =
-            Arc::new(
+        > = Arc::new(
             move |_request: String,
                   _metadata: super::DispatchMetadata,
                   _context: Arc<DispatchContext>| {
