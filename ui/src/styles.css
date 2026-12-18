@@ -1260,3 +1260,22 @@ html[data-kira-companion="true"] #root {
 
 /* Smaller message text. */
 .kira-message__bubble { font-size: 13.5px !important; line-height: 1.6; }
+
+/* Window buttons: smaller. */
+.kira-titlebar-actions button { width: 34px !important; height: 26px !important; }
+.kira-titlebar-actions svg { width: 11px !important; height: 11px !important; }
+
+/* Chat and right column start at the same top as the left column. */
+.kira-chat-workspace, .kira-chat-main, .kira-chat-side-rail { margin-top: -30px; }
+
+/* Message scrollbar: no arrow buttons, so the track reaches the top and bottom. */
+.kira-message-viewport::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.kira-message-viewport { scrollbar-width: thin; }
+
+/* Left column: the people box sits at the bottom. */
+.kira-side-people { margin-top: auto; }
+
+/* Mood card: fills its box; only the wave moves up and down. */
+.kira-mood-card { display: flex; flex-direction: column; }
+.kira-mood-card .kira-mood-row { flex: 1 1 auto; display: flex; min-height: 0; }
+.kira-mood-card .kira-wave { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; }

@@ -2004,7 +2004,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
                   void addFiles(pastedFiles);
                 }
               }} />
-            <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}><Icon name="smile" /></button>
             <button className={`kira-composer-tool${desktopKill ? " is-stop" : ""}`} type="button" onClick={toggleDesktopKill} aria-pressed={desktopKill} title={desktopKill ? (fa ? "کنترل دسکتاپ متوقف است (Ctrl+Alt+Pause)" : "Desktop control stopped (Ctrl+Alt+Pause)") : (fa ? "توقف اضطراری کنترل دسکتاپ (Ctrl+Alt+Pause)" : "Emergency stop for desktop control (Ctrl+Alt+Pause)")} aria-label={fa ? "توقف اضطراری کنترل دسکتاپ" : "Desktop control kill switch"}><Icon name="stop" /></button>
             {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
               <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
