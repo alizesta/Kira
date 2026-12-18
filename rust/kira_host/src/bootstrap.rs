@@ -448,8 +448,31 @@ impl Host {
                 .and_then(|v| v.as_str().map(String::from));
             let mut settings = PolicySettings {
                 network_policy: override_policy.clone().or(stored).unwrap_or_default(),
+                minimal_thinking: sh
+                    .get("minimal_thinking", None)
+                    .ok()
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false),
                 ..PolicySettings::default()
             };
+            // Per-role values are tri-state: "inherit" preserves the global setting,
+            // while "on"/"off" explicitly override it for that role.
+            for role in ["surface", "deep", "reflection", "memory"] {
+                let key = format!("role_minimal_thinking.{role}");
+                let override_value = sh
+                    .get(&key, None)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned));
+                match override_value.as_deref() {
+                    Some("on") => {
+                        settings.role_minimal_thinking.insert(role.to_owned(), true);
+                    }
+                    Some("off") => {
+                        settings.role_minimal_thinking.insert(role.to_owned(), false);
+                    }
+                    _ => {}
+                }
+            }
             // Only the built-in Google route. User-added provider routes are deliberately not
             // merged here, so no other provider can be selected until this is changed in code.
             let routes = table_for_planner.as_ref().clone();
