@@ -1279,3 +1279,10 @@ html[data-kira-companion="true"] #root {
 .kira-mood-card { display: flex; flex-direction: column; }
 .kira-mood-card .kira-mood-row { flex: 1 1 auto; display: flex; min-height: 0; }
 .kira-mood-card .kira-wave { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; }
+
+/* Window buttons: same visual size for —, □ and ×. */
+.kira-titlebar-actions button { font-size: 15px !important; line-height: 1 !important; display: inline-flex; align-items: center; justify-content: center; }
+.kira-titlebar-actions button.is-close { font-size: 19px !important; }
+
+/* Conversation items: narrower. */
+.kira-conversation-row { max-width: 200px; }
