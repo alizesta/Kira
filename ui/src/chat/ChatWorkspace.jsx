@@ -1968,10 +1968,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               })}
             </div>
           </div>}
-          {isBusy && <div className="kira-typing" role="status" aria-live="polite">
-            <span className="kira-typing__label">{characterName} {fa ? "در حال نوشتن" : "is typing"}</span>
-            <i className="kira-typing__dots" aria-hidden="true"><b /><b /><b /></i>
-          </div>}
+          {isBusy && <p className="kira-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>

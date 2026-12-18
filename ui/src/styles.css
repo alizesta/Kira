@@ -1252,3 +1252,11 @@ html[data-kira-companion="true"] #root {
 .kira-conversation-accordion button:hover { background: color-mix(in srgb, var(--violet), transparent 80%); }
 .kira-conversation-accordion button.is-danger { color: #fca5a5; }
 .kira-conversation-accordion svg { width: 13px; height: 13px; flex: 0 0 auto; }
+
+/* "Kira is typing": no box, the glow sits on the text itself. */
+.kira-typing-text { margin: 2px 16px; font-size: 12px; font-weight: 600; letter-spacing: .2px; color: #d8c4ff; text-shadow: 0 0 10px rgba(190, 151, 255, .55); animation: kira-typing-text-glow 1.8s ease-in-out infinite; }
+@keyframes kira-typing-text-glow { 0%, 100% { opacity: .65; text-shadow: 0 0 6px rgba(190,151,255,.3); } 50% { opacity: 1; text-shadow: 0 0 14px rgba(232,214,255,.9); } }
+@media (prefers-reduced-motion: reduce) { .kira-typing-text { animation: none; } }
+
+/* Smaller message text. */
+.kira-message__bubble { font-size: 13.5px !important; line-height: 1.6; }
