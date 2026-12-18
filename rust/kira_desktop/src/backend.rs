@@ -69,12 +69,6 @@ pub trait DesktopBackend: Send + Sync {
         let _ = id;
         Err(BackendError::Unavailable)
     }
-    /// Gracefully close one application from the controller's fixed allowlist.
-    /// Implementations must verify exit and must never force-kill an arbitrary PID.
-    fn close_app(&self, id: &str, cancel: &AtomicBool) -> Result<(), BackendError> {
-        let _ = (id, cancel);
-        Err(BackendError::Unavailable)
-    }
     /// Release any held key or mouse button. Must be safe to call at any time.
     fn release_all(&self) -> Result<(), BackendError>;
     /// True when the user has moved the pointer away from where Kira last put it, or holds a
