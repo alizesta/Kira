@@ -9,7 +9,7 @@
 //! key material or any part of it.
 use crate::providers::RouteRegistry;
 use crate::settings_runtime::SettingsHandle;
-use kira_app::settings::{SecretState, SettingsAuthorizer};
+use kira_app::settings::{SecretState, SettingsAuthorizer, SettingsError};
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_providers::connection_test::{probe, ConnectionProbe, ConnectionReport};
@@ -25,6 +25,58 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_GOOGLE_KEYS_BYTES: usize = 2560;
 /// Must equal the `maximum` of the `index` fields of the Google key commands in the bridge schema.
 const MAX_LISTED_GOOGLE_KEYS: usize = 8;
+
+/// Preserve actionable, non-secret Settings failures at the Google-key IPC boundary.
+fn google_key_save_error(error: SettingsError) -> IpcError {
+    use SettingsError as E;
+    match error {
+        E::SecretTooLong => IpcError::new(
+            "credential_too_large",
+            "The combined Google key list exceeds Windows Credential Manager's 2,560-byte per-entry limit. Remove unused keys before adding more.",
+            false,
+        ),
+        E::SecretVaultUnavailable => IpcError::new(
+            "credential_store_unavailable",
+            "Windows Credential Manager could not complete the Google-key write for this Windows user. Check the signed-in Windows account and retry.",
+            true,
+        ),
+        E::SecretProtection => IpcError::new(
+            "credential_write_unverified",
+            "Kira could not verify the Google credential after writing it. Reload the key list before retrying.",
+            true,
+        ),
+        E::SecretUnavailable => IpcError::new(
+            "credential_unavailable",
+            "The existing Google credential cannot be read, so Kira refused to replace it. Use Edit key to re-enter the keys.",
+            false,
+        ),
+        E::ConcurrentUpdate => IpcError::new(
+            "settings_conflict",
+            "Google keys changed during this operation. Reload the key list and retry.",
+            true,
+        ),
+        E::NotReady => IpcError::new(
+            "not_ready",
+            "Secure settings are not ready yet. Retry after Kira finishes starting.",
+            true,
+        ),
+        E::Unauthorized => IpcError::new(
+            "permission_denied",
+            "Kira is not authorized to change the Google credentials.",
+            false,
+        ),
+        E::Persistence | E::AtomicReplace | E::Serialization | E::CorruptDocument => IpcError::new(
+            "settings_persistence",
+            "Kira could not commit the Google credential settings. Reload the key list before retrying.",
+            true,
+        ),
+        _ => IpcError::new(
+            "credential_save_failed",
+            "The Google credential write failed. Reload the key list and retry; credential values are never included in diagnostics.",
+            true,
+        ),
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Target {
@@ -183,7 +235,7 @@ where
     settings
         .set_secret("provider_api_key", text.as_bytes(), Some("google"))
         .map(|_| ())
-        .map_err(|_| IpcError::new("internal_error", "could not save the Google keys", true))
+        .map_err(google_key_save_error)
 }
 
 fn legacy_state(report: &ConnectionReport) -> &'static str {
@@ -272,7 +324,7 @@ where
             if merged.len() > MAX_GOOGLE_KEYS_BYTES {
                 return Err(IpcError::new(
                     "invalid_payload",
-                    "too many keys for one credential",
+                    "The combined Google key list exceeds Windows Credential Manager per-entry capacity (2,560 bytes). Existing keys were left unchanged.",
                     false,
                 ));
             }
@@ -280,9 +332,7 @@ where
             let merged = Zeroizing::new(merged);
             add_settings
                 .set_secret("provider_api_key", merged.as_bytes(), Some("google"))
-                .map_err(|_| {
-                    IpcError::new("internal_error", "could not save the Google keys", true)
-                })?;
+                .map_err(google_key_save_error)?;
             Ok(json!({"added": added, "total": total}))
         }),
     )?;
@@ -465,6 +515,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_key_save_errors_explain_vault_and_capacity_failures_without_secret_data() {
+        let vault = google_key_save_error(SettingsError::SecretVaultUnavailable);
+        assert_eq!(vault.code, "credential_store_unavailable");
+        assert!(vault.message.contains("Windows Credential Manager"));
+        assert!(!vault.message.contains("api_key"));
+
+        let oversized = google_key_save_error(SettingsError::SecretTooLong);
+        assert_eq!(oversized.code, "credential_too_large");
+        assert!(oversized.message.contains("2,560-byte"));
+
+        let conflict = google_key_save_error(SettingsError::ConcurrentUpdate);
+        assert_eq!(conflict.code, "settings_conflict");
+        assert!(conflict.recoverable);
+    }
 
     #[test]
     fn models_url_covers_v1_openai_and_plain_bases() {
