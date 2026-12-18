@@ -50,7 +50,7 @@ fn describe(id: &str) -> String {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
-        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; it returns opaque target_id values and display names, not executable paths; duplicate display names remain separate so ambiguity can be resolved.",
+        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; pass the user-specified app name as query when available. It returns opaque target_id values and display names, not executable paths; duplicate display names remain separate so ambiguity can be resolved.",
         "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Pass the exact app_name and target_id from the latest desktop.discover_apps result. Preserve duplicate names as ambiguous and ask the user to choose. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
         "desktop.open_app" => ". Legacy fixed fast path for notepad, calculator, explorer, paint, downloads and documents; owner approval is required.",
 
@@ -71,7 +71,7 @@ impl ToolFactory for DesktopTools {
         }
         Some(concat!(
             "For any request to open or start an installed application, do not assume a fixed allowlist. ",
-            "First call desktop_discover_apps and match the user's intended app against returned display names. ",
+            "First call desktop_discover_apps with a query derived from the requested app name when one is given; otherwise enumerate without a query. Match the intended app against returned display names. ",
             "If multiple apps plausibly match, ask the user to clarify. Then call desktop_launch_discovered_app ",
             "with the exact returned app_name and matching opaque target_id; the Host displays app_name in the approval prompt. Launching is an externally visible Windows action and ",
             "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
@@ -174,7 +174,7 @@ mod tests {
         let discovery = port.execute(&ToolCall {
             id: "discover".into(),
             name: "desktop_discover_apps".into(),
-            arguments: json!({}),
+            arguments: json!({"query": "Steam"}),
         }, &cancel);
         assert!(!discovery.is_error);
         let target_id = discovery.text.lines().find(|line| line.ends_with("|Steam"))
