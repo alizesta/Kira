@@ -1184,6 +1184,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - توضیح Coverage فایل Startup Error با مسیر واقعی هماهنگ شد: `%LOCALAPPDATA%/ProjectKira/diagnostics/startup-error.log` و در نبود `LOCALAPPDATA` مسیر Temp سیستم؛ این فایل جدا از Data Directory قابل‌انتخاب Kira است.
 - Commit پیاده‌سازی: `470ed19c2f34f2a4f0c5949731be421b13dc6082`.
 - **هنوز باز و UNVERIFIED:** اجرای تست‌های Rust و Integration روی Windows، `cargo fmt`، سنجش p50/p95/p99 سربار Preflight و بررسی Root-Cause گزارش تاریخی `0xc0000005`. شناسه Commit/Workflow و لاگ Job تاریخی برای آن شکست در اطلاعات موجود مشخص نیست. طبق `AGENTS.md` تست محلی و GitHub Actions در این مرحله مجاز نیست؛ بنابراین BUG-044 بسته یا سبز اعلام نمی‌شود.
+
 **پیشرفت پیاده‌سازی — 2026-12-17**
 - `ObservationPlan` اکنون در `ToolContext::new` فقط یک‌بار ساخته می‌شود؛ Intentهای فارسی/انگلیسی با مرزبندی واژه و نشانه‌گذاری نرمال‌شده به منابع محدود نگاشت می‌شوند. Chat عادی، Capabilityهای Diagnostics را باز نمی‌کند.
 - `RuntimeDiagnosticsTools::open` فقط Capabilityهای انتخاب‌شده را در اختیار همان مسیر Authorizer/ExecutionBroker می‌گذارد؛ Preflight و Tool Call بعدی نتیجهٔ همسان را از Cache همان Turn می‌گیرند.
