@@ -370,6 +370,8 @@ impl Host {
         // Legacy ciphertext is preserved and marked for re-entry, never decrypted; failures
         // remain non-fatal and never log secret material.
         let _ = settings_handle.migrate_legacy_secrets(credential_vault.as_ref());
+        // Migrate the old combined Google credential once during startup, not on every request.
+        let _ = settings_handle.read_google_key_leases();
 
         // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
         let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);

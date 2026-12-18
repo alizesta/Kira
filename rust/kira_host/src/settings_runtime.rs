@@ -1097,11 +1097,7 @@ where
     fn ensure_google_keyset_ready(&self, vault: &dyn kira_app::credentials::CredentialVault) -> Result<(), SettingsError> {
         let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
         match vault.read(&marker) {
-            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => {
-                let legacy = kira_app::credentials::CredentialTarget::builtin(kira_app::credentials::BuiltinCredentialKind::Google);
-                let _ = vault.remove(&legacy);
-                return Ok(());
-            },
+            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => return Ok(()),
             Ok(_) => return Err(SettingsError::SecretProtection),
             Err(kira_app::credentials::CredentialVaultError::NotFound) => {}
             Err(error) => return Err(map_google_vault_error(error)),
