@@ -113,6 +113,7 @@ function toneFor(entry: KeyEntry): KeyView["tone"] {
 export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<DialogMode | null>(null);
+  const [several, setSeveral] = useState(false);
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -234,8 +235,17 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     : issueCount > 0 ? `${issueCount} issue`
     : pausedCount > 0 ? `${pausedCount} paused`
     : `${healthyCount} healthy`;
-  const addKeys = () => { setStatus(""); setDraft(""); setAdding("add"); };
-  const editKeys = () => { setStatus(""); setDraft(""); setAdding("edit"); };
+  const enteredCount = keysFromDraft(draft) ? keysFromDraft(draft).split("\n").length : 0;
+  const saveLabel = adding === "edit" ? "Save"
+    : several ? (enteredCount > 1 ? `Add ${enteredCount} keys` : "Add keys")
+    : "Add key";
+  const addKeys = () => { setStatus(""); setDraft(""); setSeveral(false); setAdding("add"); };
+  const editKeys = () => { setStatus(""); setDraft(""); setSeveral(false); setAdding("edit"); };
+  const toggleSeveral = () => {
+    // Going back to one key keeps only the first line typed so far.
+    if (several) setDraft(draft.split(/\r?\n/)[0] ?? "");
+    setSeveral(v => !v);
+  };
   const openKeysPage = () => window.open(GOOGLE_KEYS_URL, "_blank", "noopener,noreferrer");
 
   const row = (key: string, sw: ReactNode, name: string, badge: ReactNode, state: ReactNode,
@@ -319,19 +329,29 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     {adding && <div className="kk-overlay">
       <div className="kk-dialog" role="dialog" aria-modal="true"
         aria-label={adding === "add" ? "Add keys" : "Edit keys"}>
-        <h3>{adding === "add" ? "Add Google AI Studio keys" : "Edit Google AI Studio keys"}</h3>
+        <div className="kk-dialog-head">
+          <h3>{adding === "add" ? "Add Google AI Studio key" : "Edit Google AI Studio keys"}</h3>
+          {adding === "add" && <button type="button" className="kk-link" onClick={toggleSeveral}>
+            {several ? "Paste one" : "Paste several"}</button>}
+        </div>
         <p className="kk-muted">
           {adding === "add"
-            ? "One key per line. New keys are added to the keys already saved; keys you already have are ignored."
+            ? several
+              ? "One key per line. New keys are added to the keys already saved; keys you already have are ignored."
+              : "The key is added to the keys already saved."
             : "One key per line. This replaces every key already saved."}
         </p>
-        <textarea rows={4} data-secret="true" value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
-          placeholder={"AIza…\nAIza…"}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} />
+        {several || adding === "edit"
+          ? <textarea rows={4} data-secret="true" value={draft} autoFocus aria-label="Google API keys" autoComplete="off" spellCheck={false}
+              placeholder={"Paste API keys, one per line…"}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)} />
+          : <input type="text" data-secret="true" value={draft} autoFocus aria-label="Google API key" autoComplete="off" spellCheck={false}
+              placeholder="Paste API key…"
+              onChange={(event: ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)} />}
         <div>
           <button type="button" className="kk-btn" onClick={() => { setDraft(""); setAdding(null); }}>Cancel</button>
           <button type="button" className="kk-btn is-primary" disabled={busy || !keysFromDraft(draft)}
-            onClick={() => void save()}>Save</button>
+            onClick={() => void save()}>{saveLabel}</button>
         </div>
       </div>
     </div>}
