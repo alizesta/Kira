@@ -1,6 +1,11 @@
 //! Desktop control tools (OPT-052) on the one Authorizer + ExecutionBroker, plus the `desktop.kill`
 //! IPC command. Routine UI input follows the existing Control policy; closing a window or process is
 //! Elevated and requires explicit owner approval. Without a backend (non-Windows) no tools are offered.
+//!
+//! Standing access (OPT-072): after the owner approves a desktop action, a second one-time prompt
+//! offers to stop asking for desktop actions. While granted, the approval callback of every desktop
+//! tool port answers from the grant. The grant is process-local, never persisted, and is revoked
+//! as soon as the kill switch is seen tripped (which also re-arms the offer).
 use crate::chat_tools::{spec_for, wire_name, Approver, CapabilityToolPort, ToolContext, ToolFactory};
 use kira_chat::tools::ToolPort;
 use kira_capability::authorize::{AuthContext, Authorizer};
@@ -12,16 +17,71 @@ use kira_desktop::controller::{Controller, KillSwitch};
 use kira_ipc::dispatch::Dispatcher;
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+/// Shown once after an approved desktop action. OK grants standing access; Cancel keeps asking.
+pub const STANDING_ACCESS_PROMPT: &str = concat!(
+    "Standing access: allow Kira to use your mouse and keyboard for ALL desktop actions \
+     (click, type, keys, drag, scroll, open apps, close windows and processes) without asking \
+     each time? It stays on until you press the kill button or Ctrl+Alt+Pause, or restart Kira. \
+     OK = allow, Cancel = keep asking.\n\n",
+    "دسترسی دائمی: اجازه می‌دهی کیرا بدون پرسیدن دوباره از موس و کیبورد برای همهٔ کارهای دسکتاپ \
+     (کلیک، تایپ، کلید، کشیدن، اسکرول، باز کردن برنامه، بستن پنجره و پردازش) استفاده کند؟ \
+     تا وقتی دکمهٔ توقف اضطراری یا Ctrl+Alt+Pause را بزنی یا کیرا را ببندی فعال می‌ماند. \
+     تأیید = بله، انصراف = هر بار بپرس."
+);
 
 pub struct DesktopTools {
     controller: Option<Arc<Controller>>,
+    kill: KillSwitch,
+    standing: Arc<AtomicBool>,
+    offered: Arc<AtomicBool>,
 }
 
 impl DesktopTools {
     pub fn new(backend: Option<Arc<dyn DesktopBackend>>, kill: KillSwitch) -> Self {
-        Self { controller: backend.map(|b| Arc::new(Controller::new(b, kill))) }
+        let tripwire = kill.clone();
+        Self {
+            controller: backend.map(|b| Arc::new(Controller::new(b, kill))),
+            kill: tripwire,
+            standing: Arc::new(AtomicBool::new(false)),
+            offered: Arc::new(AtomicBool::new(false)),
+        }
     }
+
+    /// True while the owner's standing desktop access is granted.
+    pub fn standing_access(&self) -> bool {
+        self.standing.load(Ordering::SeqCst)
+    }
+}
+
+/// Wraps one desktop port's owner-approval callback with the standing grant. A tripped kill
+/// switch revokes the grant and re-arms the offer; the grant never reaches other tool families.
+fn with_standing_access(
+    inner: Approver,
+    standing: Arc<AtomicBool>,
+    offered: Arc<AtomicBool>,
+    kill: KillSwitch,
+) -> Approver {
+    Arc::new(move |summary| {
+        if kill.tripped() {
+            standing.store(false, Ordering::SeqCst);
+            offered.store(false, Ordering::SeqCst);
+        } else if standing.load(Ordering::SeqCst) {
+            return true;
+        }
+        if !inner(summary) {
+            return false;
+        }
+        if !kill.tripped()
+            && !offered.swap(true, Ordering::SeqCst)
+            && inner(STANDING_ACCESS_PROMPT)
+        {
+            standing.store(true, Ordering::SeqCst);
+        }
+        true
+    })
 }
 
 /// The OS backend for this platform; `None` where desktop control does not exist.
@@ -84,6 +144,12 @@ impl ToolFactory for DesktopTools {
         if ctx.character != "kira" {
             return None;
         }
+        let approve = with_standing_access(
+            approve,
+            Arc::clone(&self.standing),
+            Arc::clone(&self.offered),
+            self.kill.clone(),
+        );
         let mut cat = Catalogue::new();
         register(&mut cat).ok()?;
         let mut specs = Vec::new();
@@ -167,7 +233,7 @@ mod tests {
         let tools = DesktopTools::new(Some(Arc::new(backend.clone())), KillSwitch::default());
         let port = tools.open(ctx(), Arc::new(move |summary| {
             captured.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
-            true
+            summary != STANDING_ACCESS_PROMPT
         })).expect("desktop tools");
         let cancel = AtomicBool::new(false);
         let launch = port.execute(&ToolCall {
@@ -177,8 +243,15 @@ mod tests {
         }, &cancel);
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
-        assert_eq!(summaries.lock().unwrap_or_else(|e| e.into_inner()).len(), 1, "launch must request owner approval exactly once");
-        assert!(summaries.lock().unwrap_or_else(|e| e.into_inner())[0].contains("Steam"), "approval must identify the app by display name");
+        {
+            let seen = summaries.lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(
+                seen.iter().filter(|s| s.as_str() != STANDING_ACCESS_PROMPT).count(),
+                1,
+                "launch must request owner approval exactly once"
+            );
+            assert!(seen[0].contains("Steam"), "approval must identify the app by display name");
+        }
 
         let denied_backend = FakeBackend::default();
         denied_backend.state().discovered_apps.push(AppLaunchTarget {
@@ -194,6 +267,98 @@ mod tests {
         }, &cancel);
         assert!(denied.is_error);
         assert!(denied_backend.state().launched_apps.is_empty(), "denial must prevent the OS action");
+        assert!(!denied_tools.standing_access(), "a denied action never offers or grants standing access");
+    }
+
+    fn two_app_backend() -> FakeBackend {
+        use kira_desktop::backend::AppLaunchTarget;
+        let backend = FakeBackend::default();
+        for name in ["Steam", "Notepad"] {
+            backend.state().discovered_apps.push(AppLaunchTarget {
+                display_name: name.into(),
+                locator: "trusted-start-menu-shortcut".into(),
+            });
+        }
+        backend
+    }
+
+    fn launch(port: &dyn ToolPort, app: &str) -> kira_chat::tools::ToolResult {
+        use kira_chat::gateway::ToolCall;
+        port.execute(&ToolCall {
+            id: format!("open-{app}"),
+            name: "desktop_open_app".into(),
+            arguments: json!({ "app": app }),
+        }, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn standing_access_stops_per_action_prompts_once_granted() {
+        use std::sync::Mutex;
+        let backend = two_app_backend();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&seen);
+        let tools = DesktopTools::new(Some(Arc::new(backend.clone())), KillSwitch::default());
+        let port = tools.open(ctx(), Arc::new(move |summary| {
+            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
+            true
+        })).expect("desktop tools");
+        assert!(!launch(port.as_ref(), "Steam").is_error);
+        assert!(tools.standing_access());
+        let after_first = seen.lock().unwrap_or_else(|e| e.into_inner()).len();
+        assert_eq!(after_first, 2, "one action prompt plus the standing-access offer");
+        assert!(!launch(port.as_ref(), "Notepad").is_error);
+        assert_eq!(
+            seen.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            after_first,
+            "no prompt while standing access is granted"
+        );
+        assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned(), "Notepad".to_owned()]);
+    }
+
+    #[test]
+    fn declining_the_offer_keeps_per_action_approval_and_does_not_ask_again() {
+        use std::sync::Mutex;
+        let backend = two_app_backend();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&seen);
+        let tools = DesktopTools::new(Some(Arc::new(backend)), KillSwitch::default());
+        let port = tools.open(ctx(), Arc::new(move |summary| {
+            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
+            summary != STANDING_ACCESS_PROMPT
+        })).expect("desktop tools");
+        assert!(!launch(port.as_ref(), "Steam").is_error);
+        assert!(!tools.standing_access());
+        assert!(!launch(port.as_ref(), "Notepad").is_error);
+        let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(seen.len(), 3, "action, offer, then only the second action");
+        assert_eq!(seen.iter().filter(|s| s.as_str() == STANDING_ACCESS_PROMPT).count(), 1);
+    }
+
+    #[test]
+    fn a_tripped_kill_switch_revokes_standing_access_and_rearms_the_offer() {
+        use std::sync::Mutex;
+        let backend = two_app_backend();
+        let kill = KillSwitch::default();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&seen);
+        let tools = DesktopTools::new(Some(Arc::new(backend)), kill.clone());
+        let port = tools.open(ctx(), Arc::new(move |summary| {
+            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
+            true
+        })).expect("desktop tools");
+        assert!(!launch(port.as_ref(), "Steam").is_error);
+        assert!(tools.standing_access());
+        kill.trip();
+        let before = seen.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let _ = launch(port.as_ref(), "Notepad");
+        assert!(!tools.standing_access(), "the kill switch revokes the grant");
+        assert!(
+            seen.lock().unwrap_or_else(|e| e.into_inner()).len() > before,
+            "with the grant revoked the owner is asked again"
+        );
+        kill.reset();
+        let _ = launch(port.as_ref(), "Notepad");
+        assert!(tools.standing_access(), "the offer is made again after a revocation");
     }
 
     #[test]
