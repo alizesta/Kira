@@ -4,6 +4,7 @@
 use crate::backend::*;
 use crate::controller::KillSwitch;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -24,10 +25,107 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, WM_CLOSE,
+    IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, SW_SHOWNORMAL, WM_CLOSE,
 };
+
+
+const MAX_APP_SCAN_VISITED: usize = 4096;
+const MAX_APP_SCAN_DEPTH: usize = 6;
+
+fn start_menu_roots() -> Vec<PathBuf> {
+    ["APPDATA", "PROGRAMDATA"]
+        .into_iter()
+        .filter_map(|key| std::env::var_os(key))
+        .map(PathBuf::from)
+        .map(|base| base.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))
+        .collect()
+}
+
+fn collect_shortcuts(
+    directory: &Path,
+    root: &Path,
+    depth: usize,
+    visited: &mut usize,
+    output: &mut Vec<AppLaunchTarget>,
+    max: usize,
+) {
+    if depth > MAX_APP_SCAN_DEPTH || *visited >= MAX_APP_SCAN_VISITED || output.len() >= max {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else { return; };
+    for entry in entries {
+        if *visited >= MAX_APP_SCAN_VISITED || output.len() >= max { break; }
+        *visited += 1;
+        let Ok(entry) = entry else { continue; };
+        let Ok(kind) = entry.file_type() else { continue; };
+        let path = entry.path();
+        if kind.is_dir() {
+            collect_shortcuts(&path, root, depth + 1, visited, output, max);
+            continue;
+        }
+        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk")) {
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else { continue; };
+        if !canonical.starts_with(root) { continue; }
+        let Some(stem) = canonical.file_stem().and_then(|name| name.to_str()) else { continue; };
+        let display_name: String = stem.chars()
+            .filter(|ch| !ch.is_control() && *ch != '|' && *ch != '\\n')
+            .take(100)
+            .collect();
+        if display_name.is_empty() { continue; }
+        output.push(AppLaunchTarget {
+            display_name,
+            locator: canonical.to_string_lossy().into_owned(),
+        });
+    }
+}
+
+fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
+    let mut output = Vec::new();
+    let mut visited = 0usize;
+    for root in start_menu_roots() {
+        if output.len() >= max || visited >= MAX_APP_SCAN_VISITED { break; }
+        let Ok(canonical_root) = root.canonicalize() else { continue; };
+        if !canonical_root.is_dir() { continue; }
+        collect_shortcuts(&canonical_root, &canonical_root, 0, &mut visited, &mut output, max);
+    }
+    output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+    output.dedup_by(|a, b| a.display_name.eq_ignore_ascii_case(&b.display_name));
+    Ok(output)
+}
+
+fn validate_shortcut_locator(locator: &str) -> Result<PathBuf, BackendError> {
+    let path = PathBuf::from(locator);
+    let canonical = path.canonicalize().map_err(fail)?;
+    if !canonical.is_file()
+        || !canonical.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+    {
+        return Err(BackendError::Failed("application shortcut is no longer valid".into()));
+    }
+    let trusted = start_menu_roots().into_iter().filter_map(|root| root.canonicalize().ok())
+        .any(|root| canonical.starts_with(root));
+    if !trusted {
+        return Err(BackendError::Failed("application shortcut is outside trusted Start Menu roots".into()));
+    }
+    Ok(canonical)
+}
+
+fn launch_shortcut(path: &Path) -> Result<(), BackendError> {
+    use windows::core::PCWSTR;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: both strings are NUL-terminated and remain alive for the synchronous ShellExecuteW call.
+    let result = unsafe {
+        ShellExecuteW(HWND(0), PCWSTR::null(), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    if result.0 as isize <= 32 {
+        return Err(BackendError::Failed("Windows could not launch the discovered application shortcut".into()));
+    }
+    Ok(())
+}
 
 const UIA_EDIT_CONTROL_TYPE: i32 = 50004;
 
@@ -538,6 +636,18 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
 }
 
 impl DesktopBackend for WindowsBackend {
+    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        discover_start_menu_apps(max.min(crate::controller::MAX_DESKTOP_RECORDS))
+    }
+
+    fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        let path = validate_shortcut_locator(&target.locator)?;
+        launch_shortcut(&path)
+    }
+
     fn foreground(&self) -> Result<WindowId, BackendError> {
         // SAFETY: `GetForegroundWindow` returns a window handle or null (checked); `pid` and
         // the 256-element UTF-16 buffer are valid for the duration of the Win32 calls, and
