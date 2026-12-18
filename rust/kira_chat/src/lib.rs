@@ -9,5 +9,6 @@ pub mod latency;
 pub mod queue;
 pub mod retry;
 pub mod route;
+pub mod strategy;
 pub mod state;
 pub mod tools;
