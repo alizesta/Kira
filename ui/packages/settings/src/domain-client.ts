@@ -1,6 +1,6 @@
 export type DomainCommand =
   | "usage.summary"
-  | "providers.list_google_keys" | "providers.add_google_keys" | "providers.remove_google_key" | "providers.set_google_key_enabled"
+  | "providers.list_google_keys" | "providers.add_google_keys" | "providers.replace_google_keys" | "providers.remove_google_key" | "providers.set_google_key_enabled"
   | "vision.live_status" | "vision.start_live" | "vision.stop_live"
   | "character.list" | "character.get" | "character.create" | "character.update"
   | "character.delete" | "character.set_active"
