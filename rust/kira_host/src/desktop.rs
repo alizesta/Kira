@@ -54,8 +54,8 @@ fn describe(id: &str) -> String {
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
         "desktop.windows" => ". Lists bounded top-level windows with opaque target IDs, process IDs, visibility and bounded titles",
         "desktop.activate_window" => ". Activates only a target_id returned by the latest desktop.windows observation",
-        "desktop.close_window" => ". Gracefully sends WM_CLOSE to a target_id from the latest desktop.windows observation and verifies that exact window disappears; never force-kills",
-        "desktop.close_process" => ". Gracefully closes a process selected by target_id from the latest desktop.processes observation; verifies actual exit and never force-kills",
+        "desktop.close_window" => ". Requires explicit owner approval. Gracefully sends WM_CLOSE to a target_id from the latest desktop.windows observation and verifies that exact window disappears; never force-kills",
+        "desktop.close_process" => ". Requires explicit owner approval. Gracefully closes a process selected by target_id from the latest desktop.processes observation; verifies actual exit and never force-kills",
         _ => "",
     };
     base + hint
