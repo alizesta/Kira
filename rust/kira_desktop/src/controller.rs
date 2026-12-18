@@ -12,6 +12,9 @@ pub const MAX_SCROLL_NOTCHES: u32 = 10;
 pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
 
 pub const MAX_NODES: usize = 400;
+/// Whole-screen scan limits: windows read per scan and elements listed per window.
+pub const SCAN_MAX_WINDOWS: usize = 6;
+pub const SCAN_MAX_ELEMENTS: usize = 60;
 pub const MAX_TYPE_CHARS: usize = 500;
 /// Bound system-level enumeration before the model receives desktop metadata.
 pub const MAX_DESKTOP_RECORDS: usize = 128;
@@ -104,6 +107,18 @@ fn safe_label(value: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Windows that look like password managers, banking or wallets are never read by a screen scan.
+fn is_sensitive_title(title: &str) -> bool {
+    let t = title.to_lowercase();
+    ["keepass", "bitwarden", "1password", "lastpass", "password", "bank", "wallet"].iter().any(|k| t.contains(k))
+}
+
+/// Centre point and size, so the model can aim absolute-coordinate tools at the element.
+fn position(rect: &Rect) -> String {
+    let (x, y) = rect.center();
+    format!("{x},{y}|{}x{}", rect.right - rect.left, rect.bottom - rect.top)
+}
+
 fn near(rect: &Rect, x: i64, y: i64) -> bool {
     x >= i64::from(rect.left) - POINT_SLACK_PX
         && x <= i64::from(rect.right) + POINT_SLACK_PX
@@ -173,9 +188,46 @@ impl Controller {
             .collect();
         let mut out = format!("window pid={} title={}\n", window.pid, window.title);
         for e in &elements {
-            out.push_str(&format!("{}|{}|{}\n", e.id, e.role, e.name));
+            out.push_str(&format!("{}|{}|{}|{}\n", e.id, e.role, e.name, position(&e.rect)));
         }
         *self.last() = Some(Snap { window, elements });
+        Ok(out)
+    }
+
+    /// Whole-screen map: visible top-level windows (front first), each with its interactive
+    /// elements and screen positions. Secure controls and sensitive-looking windows are left out.
+    pub fn scan(&self, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        let windows = self.backend.windows(MAX_DESKTOP_RECORDS).map_err(be)?;
+        let mut out = String::from(
+            "screen scan, front window first. Lines: role|name|centre x,y|size WxH; use the centre with desktop_mouse_click\n",
+        );
+        let mut shown = 0;
+        for w in windows.into_iter().filter(|w| w.visible && w.handle != 0 && !w.title.trim().is_empty()) {
+            if shown >= SCAN_MAX_WINDOWS {
+                break;
+            }
+            if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+                return Err(DesktopError::Interrupted);
+            }
+            let title = safe_label(&w.title, 120);
+            shown += 1;
+            if is_sensitive_title(&title) {
+                out.push_str("window|(hidden: sensitive window)\n");
+                continue;
+            }
+            let id = WindowId { handle: w.handle, pid: w.pid, title: w.title.clone() };
+            // A window that cannot be read right now is listed by title only.
+            out.push_str(&format!("window|{title}\n"));
+            let Ok(elements) = self.backend.snapshot(&id, SCAN_MAX_ELEMENTS) else {
+                continue;
+            };
+            for e in elements.iter().filter(|e| !e.secure && !e.rect.is_empty()).take(SCAN_MAX_ELEMENTS) {
+                out.push_str(&format!("{}|{}|{}\n", e.role, safe_label(&e.name, 80), position(&e.rect)));
+            }
+        }
         Ok(out)
     }
 

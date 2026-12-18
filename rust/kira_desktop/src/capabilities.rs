@@ -81,6 +81,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     ))?;
     // Absolute-coordinate screen control (see `raw`): every action is Elevated and owner-approved.
     cat.register(cap("desktop.screen", Permission::Read, vec![], &[]))?;
+    cat.register(cap("desktop.scan", Permission::Read, vec![], &[]))?;
     cat.register(cap("desktop.mouse_move", Permission::Elevated, vec![ri("x"), ri("y")], &[]))?;
     let mut button = s("button", false);
     button.allowed = vec!["left".into(), "right".into(), "middle".into()];
@@ -183,6 +184,7 @@ impl Adapter for DesktopAdapter {
             "desktop.key" => self.ctl.press_key(need("key")?, cancel),
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
             "desktop.screen" => self.raw()?.screen(),
+            "desktop.scan" => self.ctl.scan(cancel),
             "desktop.mouse_move" => self.raw()?.move_pointer(int(args, "x")?, int(args, "y")?, cancel),
             "desktop.mouse_click" => {
                 let count = match args.get("count") {

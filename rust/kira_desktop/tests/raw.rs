@@ -1,5 +1,5 @@
 //! Absolute-coordinate input: screen bounds, chord parsing, kill switch and button mapping.
-use kira_desktop::backend::{BackendError, Rect};
+use kira_desktop::backend::{BackendError, Element, Rect, WindowInfo};
 use kira_desktop::controller::{DesktopError, KillSwitch};
 use kira_desktop::raw::{parse_chord, MouseButton, RawInput, ScreenBackend};
 use std::sync::atomic::AtomicBool;
@@ -97,4 +97,39 @@ fn chords_are_normalised_and_unknown_shapes_are_rejected() {
     input.key_combo("ctrl+c", &AtomicBool::new(false)).expect("combo");
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(rec.chords, [vec!["ctrl".to_owned(), "c".to_owned()]]);
+}
+
+#[test]
+fn scan_lists_windows_with_positions_and_hides_sensitive_ones() {
+    use kira_desktop::controller::Controller;
+    use kira_desktop::fake::FakeBackend;
+    let backend = FakeBackend::default();
+    {
+        let mut s = backend.state();
+        for (handle, title) in [(1u64, "Notepad"), (2u64, "KeePass vault")] {
+            s.windows.push(WindowInfo { handle, pid: 10 + handle as u32, started_at: 1, title: title.into(), visible: true });
+        }
+        s.elements.push(Element {
+            id: "e1".into(),
+            role: "Button".into(),
+            name: "Save".into(),
+            rect: Rect { left: 100, top: 200, right: 140, bottom: 220 },
+            enabled: true,
+            secure: false,
+        });
+        s.elements.push(Element {
+            id: "e2".into(),
+            role: "Edit".into(),
+            name: "Secret".into(),
+            rect: Rect { left: 0, top: 0, right: 10, bottom: 10 },
+            enabled: true,
+            secure: true,
+        });
+    }
+    let controller = Controller::new(Arc::new(backend), KillSwitch::default());
+    let map = controller.scan(&AtomicBool::new(false)).expect("scan");
+    assert!(map.contains("window|Notepad"));
+    assert!(map.contains("Button|Save|120,210|40x20"), "{map}");
+    assert!(map.contains("hidden: sensitive window"));
+    assert!(!map.contains("Secret") && !map.contains("KeePass"));
 }
