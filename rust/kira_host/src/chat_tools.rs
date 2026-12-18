@@ -338,17 +338,6 @@ impl ObservationSource {
         ToolCall { id: id.to_owned(), name: name.to_owned(), arguments }
     }
 
-    fn capability_id(self) -> &'static str {
-        match self {
-            Self::CapabilityInventory => "kira.runtime.capabilities",
-            Self::ConsoleLogs => "kira.console.logs",
-            Self::Telemetry => "kira.telemetry.logs",
-            Self::CrashEvidence => "kira.crash.evidence",
-            Self::Health => "kira.diagnostics.health",
-            Self::StartupError => "kira.startup.error",
-        }
-    }
-
     fn name(self) -> &'static str {
         match self {
             Self::CapabilityInventory => "capability_inventory",
