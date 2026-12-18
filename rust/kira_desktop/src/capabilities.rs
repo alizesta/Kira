@@ -60,13 +60,13 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     ))?;
     cat.register(cap(
         "desktop.close_window",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("target_id", true)],
         &[],
     ))?;
     cat.register(cap(
         "desktop.close_process",
-        Permission::Control,
+        Permission::Elevated,
         vec![s("target_id", true)],
         &[],
     ))?;
