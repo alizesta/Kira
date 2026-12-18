@@ -1558,6 +1558,30 @@ mod runtime_diagnostics_tool_tests {
         );
         assert!(!result.is_error, "model-selected read must not be blocked by keyword intent: {}", result.text);
 
+        let event_logs = port.execute(
+            &ToolCall {
+                id: "model-selected-event-logs".to_owned(),
+                name: "kira_windows_event_logs".to_owned(),
+                arguments: json!({"limit": 4}),
+            },
+            &AtomicBool::new(false),
+        );
+        assert!(!event_logs.is_error, "Event Viewer read must return a structured result: {}", event_logs.text);
+        let event_payload: Value = serde_json::from_str(&event_logs.text).expect("Event Viewer JSON");
+        assert_eq!(event_payload["source"], "windows_event_viewer");
+
+        let provider_logs = port.execute(
+            &ToolCall {
+                id: "model-selected-provider-logs".to_owned(),
+                name: "kira_provider_logs".to_owned(),
+                arguments: json!({"limit": 4}),
+            },
+            &AtomicBool::new(false),
+        );
+        assert!(!provider_logs.is_error, "provider log read must return a structured result: {}", provider_logs.text);
+        let provider_payload: Value = serde_json::from_str(&provider_logs.text).expect("provider logs JSON");
+        assert_eq!(provider_payload["source"], "local_provider_logs");
+
         runtime.shutdown();
     }
 }
