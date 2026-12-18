@@ -1299,6 +1299,9 @@ html[data-kira-companion="true"] #root {
 /* Conversation rows: much narrower. */
 .kira-conversation-row { max-width: 150px !important; }
 
-/* Conversation items: narrow in width, aligned to the start (not stretched to the full column). */
-.kira-conversation-list { align-items: flex-start !important; }
-.kira-conversation-row { width: 150px !important; max-width: 150px !important; flex: 0 0 auto !important; }
+
+/* Conversation items: height halved; width is back to the previous value. */
+.kira-conversation-select { padding: 2px 6px !important; min-height: 0 !important; line-height: 1.2; }
+.kira-conversation-row { min-height: 0 !important; }
+.kira-conversation-archive { height: 18px !important; width: 20px !important; }
+.kira-conversation-glyph { font-size: 10px; }
