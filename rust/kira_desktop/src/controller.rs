@@ -2,7 +2,7 @@
 use crate::backend::*;
 use crate::resolve::{self, Resolution};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Largest single scroll, in wheel notches.
@@ -75,16 +75,23 @@ fn be(e: BackendError) -> DesktopError {
     }
 }
 
-fn parse_target_index(target_id: &str, prefix: &str) -> Result<usize, DesktopError> {
+fn parse_target_token(target_id: &str, prefix: &str) -> Result<(u64, usize), DesktopError> {
     if target_id.len() > MAX_TARGET_ID_CHARS {
         return Err(DesktopError::NotFound);
     }
-    let index = target_id
-        .strip_prefix(prefix)
-        .and_then(|raw| raw.parse::<usize>().ok())
+    let raw = target_id.strip_prefix(prefix).ok_or(DesktopError::NotFound)?;
+    let (generation, index) = raw.split_once('-').ok_or(DesktopError::NotFound)?;
+    let generation = generation
+        .parse::<u64>()
+        .ok()
         .filter(|value| *value > 0)
         .ok_or(DesktopError::NotFound)?;
-    Ok(index - 1)
+    let index = index
+        .parse::<usize>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or(DesktopError::NotFound)?;
+    Ok((generation, index - 1))
 }
 
 fn safe_label(value: &str, max_chars: usize) -> String {
@@ -127,9 +134,10 @@ pub struct Controller {
     backend: Arc<dyn DesktopBackend>,
     kill: KillSwitch,
     last: Mutex<Option<Snap>>,
-    /// Target tokens are valid only for the most recent matching observation.
-    last_processes: Mutex<Vec<ProcessInfo>>,
-    last_windows: Mutex<Vec<WindowInfo>>,
+    /// Each enumeration gets a monotonic generation; old model-visible ids never alias new targets.
+    last_processes: Mutex<(u64, Vec<ProcessInfo>)>,
+    last_windows: Mutex<(u64, Vec<WindowInfo>)>,
+    next_observation_id: AtomicU64,
 }
 
 impl Controller {
@@ -138,8 +146,9 @@ impl Controller {
             backend,
             kill,
             last: Mutex::new(None),
-            last_processes: Mutex::new(Vec::new()),
-            last_windows: Mutex::new(Vec::new()),
+            last_processes: Mutex::new((0, Vec::new())),
+            last_windows: Mutex::new((0, Vec::new())),
+            next_observation_id: AtomicU64::new(1),
         }
     }
 
@@ -361,6 +370,8 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
+        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
         let observed = self.backend.processes(MAX_DESKTOP_RECORDS).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
@@ -374,10 +385,10 @@ impl Controller {
             }
             let index = current.len() + 1;
             let name = safe_label(&process.name, 128);
-            output.push_str(&format!("process#{index}|{}|{name}\n", process.pid));
+            output.push_str(&format!("process#{generation}-{index}|{}|{name}\n", process.pid));
             current.push(process);
         }
-        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = current;
+        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (generation, current);
         Ok(output)
     }
 
@@ -386,6 +397,8 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
+        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
         let observed = self.backend.windows(MAX_DESKTOP_RECORDS).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
@@ -394,19 +407,21 @@ impl Controller {
         let mut seen = HashSet::new();
         let mut output = String::from("windows: target_id|pid|visible|title\n");
         for window in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
-            if window.handle == 0 || window.pid == 0 || !seen.insert((window.handle, window.pid)) {
+            if window.handle == 0 || window.pid == 0
+                || !seen.insert((window.handle, window.pid, window.started_at))
+            {
                 continue;
             }
             let index = current.len() + 1;
             let title = safe_label(&window.title, 160);
             output.push_str(&format!(
-                "window#{index}|{}|{}|{title}\n",
+                "window#{generation}-{index}|{}|{}|{title}\n",
                 window.pid,
                 window.visible
             ));
             current.push(window);
         }
-        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = current;
+        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (generation, current);
         Ok(output)
     }
 
@@ -415,15 +430,16 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let index = parse_target_index(target_id, "window#")?;
-        let window = self.last_windows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(index)
-            .cloned()
-            .ok_or(DesktopError::NotFound)?;
+        let (generation, index) = parse_target_token(target_id, "window#")?;
+        let window = {
+            let state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+            if state.0 != generation {
+                return Err(DesktopError::NotFound);
+            }
+            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
+        };
         self.backend.activate_window(&window).map_err(be)?;
-        Ok(format!("activated window#{}", index + 1))
+        Ok(format!("activated {target_id}"))
     }
 
     /// Gracefully close a window selected from the most recent desktop_windows result.
@@ -431,16 +447,17 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let index = parse_target_index(target_id, "window#")?;
-        let window = self.last_windows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(index)
-            .cloned()
-            .ok_or(DesktopError::NotFound)?;
+        let (generation, index) = parse_target_token(target_id, "window#")?;
+        let window = {
+            let state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
+            if state.0 != generation {
+                return Err(DesktopError::NotFound);
+            }
+            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
+        };
         self.backend.close_window(&window, cancel).map_err(be)?;
-        self.last_windows.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        Ok(format!("closed window#{} and verified it disappeared", index + 1))
+        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        Ok(format!("closed {target_id} and verified it disappeared"))
     }
 
     /// Gracefully close a process selected from the most recent desktop_processes result.
@@ -448,17 +465,22 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let index = parse_target_index(target_id, "process#")?;
-        let process = self.last_processes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(index)
-            .cloned()
-            .ok_or(DesktopError::NotFound)?;
+        let (generation, index) = parse_target_token(target_id, "process#")?;
+        let process = {
+            let state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+            if state.0 != generation {
+                return Err(DesktopError::NotFound);
+            }
+            state.1.get(index).cloned().ok_or(DesktopError::NotFound)?
+        };
         self.backend.close_process(&process, cancel).map_err(be)?;
-        self.last_processes.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.last_windows.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        Ok(format!("closed {} (pid {}) and verified process exit", safe_label(&process.name, 128), process.pid))
+        *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        *self.last_windows.lock().unwrap_or_else(|e| e.into_inner()) = (0, Vec::new());
+        Ok(format!(
+            "closed {} (pid {}) and verified process exit",
+            safe_label(&process.name, 128),
+            process.pid
+        ))
     }
 
     /// Drag between two uniquely resolved elements; both are revalidated right before input.
