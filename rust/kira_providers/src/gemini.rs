@@ -8,17 +8,12 @@ use serde_json::{json, Value};
 
 /// FunctionDeclaration.parameters supports only this documented GenerateContent subset.
 const GEMINI_FUNCTION_SCHEMA_FIELDS: &[&str] = &[
-    "type",
-    "nullable",
-    "required",
-    "format",
-    "description",
-    "properties",
-    "items",
-    "enum",
-    "anyOf",
-    "ref",
-    "defs",
+    "type", "nullable", "required", "format", "description", "properties", "items",
+    "enum", "anyOf", "ref", "defs",
+];
+
+const GEMINI_SCHEMA_TYPES: &[&str] = &[
+    "string", "number", "integer", "boolean", "array", "object",
 ];
 
 /// Tool providers (especially MCP) may supply full JSON Schema with keywords Gemini rejects.
@@ -41,10 +36,7 @@ fn gemini_function_schema(schema: &Value) -> Value {
                     let normalized_value = match normalized_key {
                         "properties" | "defs" => match child {
                             Value::Object(children) => Value::Object(
-                                children
-                                    .iter()
-                                    .map(|(name, schema)| (name.clone(), normalize(schema)))
-                                    .collect(),
+                                children.iter().map(|(name, schema)| (name.clone(), normalize(schema))).collect(),
                             ),
                             _ => continue,
                         },
@@ -53,22 +45,201 @@ fn gemini_function_schema(schema: &Value) -> Value {
                             _ => continue,
                         },
                         "anyOf" => match child {
-                            Value::Array(variants) => Value::Array(
-                                variants.iter().map(normalize).collect(),
-                            ),
+                            Value::Array(variants) => {
+                                let normalized: Vec<Value> = variants.iter().map(normalize).collect();
+                                let is_null = |variant: &Value| variant.as_object().map_or(false, |fields| {
+                                    fields.len() == 1 && fields.get("nullable") == Some(&Value::Bool(true))
+                                });
+                                if normalized.iter().any(is_null) {
+                                    output.insert("nullable".to_owned(), Value::Bool(true));
+                                }
+                                Value::Array(normalized.into_iter().filter(|variant| !is_null(variant)).collect())
+                            }
                             _ => continue,
                         },
                         "ref" => match child.as_str() {
                             Some(reference) => Value::String(
-                                reference
-                                    .replace("#/$defs/", "#/defs/")
-                                    .replace("#/definitions/", "#/defs/"),
+                                reference.replace("#/$defs/", "#/defs/").replace("#/definitions/", "#/defs/"),
                             ),
+                            None => continue,
+                        },
+                        "required" => match child.as_array() {
+                            Some(values) => {
+                                let names: Vec<Value> = values.iter()
+                                    .filter(|value| value.as_str().map_or(false, |name| !name.is_empty()))
+                                    .cloned().collect();
+                                if names.is_empty() { continue; }
+                                Value::Array(names)
+                            }
+                            None => continue,
+                        },
+                        "enum" => match child.as_array() {
+                            Some(values) => {
+                                let values: Vec<Value> = values.iter().filter_map(|item| {
+                                    if let Some(text) = item.as_str() {
+                                        Some(Value::String(text.to_owned()))
+                                    } else if let Some(number) = item.as_i64() {
+                                        Some(Value::String(number.to_string()))
+                                    } else if let Some(number) = item.as_u64() {
+                                        Some(Value::String(number.to_string()))
+                                    } else if let Some(number) = item.as_f64() {
+                                        Some(Value::String(number.to_string()))
+                                    } else {
+                                        item.as_bool().map(|value| Value::String(value.to_string()))
+                                    }
+                                }).collect();
+                                if values.is_empty() { continue; }
+                                Value::Array(values)
+                            }
+                            None => continue,
+                        },
+                        "nullable" => match child.as_bool() {
+                            Some(value) => Value::Bool(value),
+                            None => continue,
+                        },
+                        "type" => match child {
+                            Value::String(_) | Value::Array(_) => child.clone(),
+                            _ => continue,
+                        },
+                        "description" | "format" => match child.as_str() {
+                            Some(value) => Value::String(value.to_owned()),
                             None => continue,
                         },
                         _ => child.clone(),
                     };
                     output.insert(normalized_key.to_owned(), normalized_value);
+                }
+
+                let declared_type = output.remove("type");
+                let mut types: Vec<String> = Vec::new();
+                let mut nullable = output.get("nullable") == Some(&Value::Bool(true));
+                match declared_type {
+                    Some(Value::String(kind)) => {
+                        if kind == "null" {
+                            nullable = true;
+                        } else if GEMINI_SCHEMA_TYPES.contains(&kind.as_str()) {
+                            types.push(kind);
+                        }
+                    }
+                    Some(Value::Array(kinds)) => {
+                        for kind in kinds.iter().filter_map(Value::as_str) {
+                            if kind == "null" {
+                                nullable = true;
+                            } else if GEMINI_SCHEMA_TYPES.contains(&kind)
+                                && !types.iter().any(|known| known == kind)
+                            {
+                                types.push(kind.to_owned());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+
+                if nullable {
+                    output.insert("nullable".to_owned(), Value::Bool(true));
+                }
+                match types.len() {
+                    0 => {
+                        if output.get("properties").and_then(Value::as_object).map_or(false, |p| !p.is_empty()) {
+                            output.insert("type".to_owned(), Value::String("object".to_owned()));
+                        } else if output.contains_key("items") {
+                            output.insert("type".to_owned(), Value::String("array".to_owned()));
+                        }
+                    }
+                    1 => {
+                        let kind = types.pop().unwrap_or_default();
+                        output.insert("type".to_owned(), Value::String(kind.clone()));
+                        match kind.as_str() {
+                            "object" => {
+                                output.remove("items");
+                                output.remove("format");
+                                let has_properties = output.get("properties").and_then(Value::as_object)
+                                    .map_or(false, |properties| !properties.is_empty());
+                                if !has_properties {
+                                    output.remove("properties");
+                                    output.remove("required");
+                                } else if let (Some(required), Some(properties)) = (
+                                    output.get("required").and_then(Value::as_array).cloned(),
+                                    output.get("properties").and_then(Value::as_object),
+                                ) {
+                                    let required: Vec<Value> = required.into_iter().filter(|name| {
+                                        name.as_str().map_or(false, |name| properties.contains_key(name))
+                                    }).collect();
+                                    if required.is_empty() {
+                                        output.remove("required");
+                                    } else {
+                                        output.insert("required".to_owned(), Value::Array(required));
+                                    }
+                                }
+                            }
+                            "array" => {
+                                output.remove("properties");
+                                output.remove("required");
+                                output.remove("format");
+                            }
+                            "string" => {
+                                output.remove("properties");
+                                output.remove("required");
+                                output.remove("items");
+                            }
+                            "integer" | "number" => {
+                                output.remove("properties");
+                                output.remove("required");
+                                output.remove("items");
+                            }
+                            _ => {
+                                output.remove("properties");
+                                output.remove("required");
+                                output.remove("items");
+                                output.remove("format");
+                            }
+                        }
+                    }
+                    _ => {
+                        let properties = output.remove("properties");
+                        let required = output.remove("required");
+                        let items = output.remove("items");
+                        let format = output.remove("format");
+                        let original_any_of = output.remove("anyOf");
+                        let mut branches = Vec::with_capacity(types.len());
+                        for kind in types {
+                            let mut branch = serde_json::Map::new();
+                            branch.insert("type".to_owned(), Value::String(kind.clone()));
+                            match kind.as_str() {
+                                "object" => {
+                                    if let Some(Value::Object(properties)) = properties.as_ref() {
+                                        if !properties.is_empty() {
+                                            branch.insert("properties".to_owned(), Value::Object(properties.clone()));
+                                            if let Some(Value::Array(required)) = required.as_ref() {
+                                                let required: Vec<Value> = required.iter().filter(|name| {
+                                                    name.as_str().map_or(false, |name| properties.contains_key(name))
+                                                }).cloned().collect();
+                                                if !required.is_empty() {
+                                                    branch.insert("required".to_owned(), Value::Array(required));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                "array" => {
+                                    if let Some(items) = items.as_ref() {
+                                        branch.insert("items".to_owned(), items.clone());
+                                    }
+                                }
+                                "string" => {
+                                    if let Some(format) = format.as_ref() {
+                                        branch.insert("format".to_owned(), format.clone());
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if let Some(any_of) = original_any_of.as_ref() {
+                                branch.insert("anyOf".to_owned(), any_of.clone());
+                            }
+                            branches.push(Value::Object(branch));
+                        }
+                        output.insert("anyOf".to_owned(), Value::Array(branches));
+                    }
                 }
                 Value::Object(output)
             }
@@ -78,6 +249,27 @@ fn gemini_function_schema(schema: &Value) -> Value {
     }
 
     normalize(schema)
+}
+
+/// Build one Gemini declaration. Parameters may be omitted for a zero-argument tool.
+fn gemini_function_declaration(tool: &ToolSpec) -> Value {
+    let mut declaration = json!({
+        "name": tool.name,
+        "description": tool.description,
+    });
+    let schema = gemini_function_schema(&tool.schema);
+    let empty_object = schema.get("type").and_then(Value::as_str) == Some("object")
+        && schema.get("properties").and_then(Value::as_object).map_or(true, |p| p.is_empty())
+        && schema.get("required").and_then(Value::as_array).map_or(true, |r| r.is_empty())
+        && !schema.contains_key("anyOf")
+        && !schema.contains_key("ref")
+        && !schema.contains_key("defs")
+        && !schema.contains_key("items");
+    let has_schema_fields = schema.as_object().map_or(false, |fields| !fields.is_empty());
+    if has_schema_fields && !empty_object {
+        declaration["parameters"] = schema;
+    }
+    declaration
 }
 
 /// Choose a thinking control supported by the selected Gemini model generation.
@@ -386,7 +578,8 @@ impl ModelProvider for GeminiProvider {
 
 #[cfg(test)]
 mod gemini_function_schema_tests {
-    use super::gemini_function_schema;
+    use super::{gemini_function_declaration, gemini_function_schema};
+    use kira_chat::gateway::ToolSpec;
     use serde_json::json;
 
     #[test]
@@ -506,6 +699,89 @@ mod gemini_function_schema_tests {
             })
         );
     }
+    #[test]
+    fn converts_nullable_object_and_property_types_from_json_schema_unions() {
+        let input = json!({
+            "type": ["object", "null"],
+            "properties": {
+                "enabled": { "type": ["boolean", "null"] }
+            },
+            "required": []
+        });
+        assert_eq!(gemini_function_schema(&input), json!({
+            "type": "object",
+            "nullable": true,
+            "properties": {
+                "enabled": { "type": "boolean", "nullable": true }
+            }
+        }));
+    }
+
+    #[test]
+    fn converts_multiple_non_null_types_to_supported_any_of_branches() {
+        let input = json!({
+            "type": ["object", "string", "null"],
+            "properties": { "name": { "type": "string" } },
+            "required": ["name", "missing"]
+        });
+        assert_eq!(gemini_function_schema(&input), json!({
+            "nullable": true,
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": { "name": { "type": "string" } },
+                    "required": ["name"]
+                },
+                { "type": "string" }
+            ]
+        }));
+    }
+
+    #[test]
+    fn removes_empty_object_constraints_and_omits_parameters_for_no_argument_tools() {
+        let schema = gemini_function_schema(&json!({
+            "type": "object",
+            "properties": {},
+            "required": []
+        }));
+        assert_eq!(schema, json!({"type": "object"}));
+        let tool = ToolSpec {
+            name: "health_check".into(),
+            description: "Check health".into(),
+            schema,
+        };
+        let declaration = gemini_function_declaration(&tool);
+        assert!(declaration.get("parameters").is_none());
+
+        let with_parameters = ToolSpec {
+            name: "open_app".into(),
+            description: "Open an installed application".into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "app": { "type": "string" } },
+                "required": ["app"]
+            }),
+        };
+        assert_eq!(
+            gemini_function_declaration(&with_parameters)["parameters"]["required"],
+            json!(["app"])
+        );
+    }
+
+    #[test]
+    fn normalizes_non_string_enum_values_to_generate_content_strings() {
+        let input = json!({
+            "type": "object",
+            "properties": {
+                "mode": { "type": "integer", "enum": [1, 2, 3] }
+            }
+        });
+        assert_eq!(
+            gemini_function_schema(&input)["properties"]["mode"]["enum"],
+            json!(["1", "2", "3"])
+        );
+    }
+
 }
 
 #[cfg(test)]
