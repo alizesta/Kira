@@ -7,23 +7,30 @@ import "./keys.css";
 
 type DialogMode = "add" | "edit";
 type KeyEntry = { index: number; enabled?: boolean; state: string; validation: string; http_status?: number };
-type UsageSummary = { used: number; by_provider: Record<string, number>; by_key: Record<string, number> };
+type UsageModel = { model: string; requests_day: number; requests_month: number; tokens_month: number;
+  rpd: number | null; monthly_cap: number | null; avg_is_estimate: boolean };
+type UsageSummary = { used: number; by_provider: Record<string, number>; by_key: Record<string, number>;
+  monthly_cap: number | null; models: UsageModel[] };
 const USAGE_COLORS = ["#3b82f6", "#f97316", "#eab308", "#10b981", "#a855f7", "#ef4444"];
 const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
 
 function UsageChart({ usage, fa }: { usage: UsageSummary | null; fa: boolean }) {
   const used = usage?.used ?? 0;
-  const keys = Object.entries(usage?.by_key ?? {}).sort((a, b) => b[1] - a[1]);
-  const providers = Object.entries(usage?.by_provider ?? {}).sort((a, b) => b[1] - a[1]);
-  const none = fa ? "بدون بودجه" : "No budget set";
+  const cap = usage?.monthly_cap ?? null;
+  const remaining = cap === null ? null : Math.max(cap - used, 0);
+  const keys = Object.entries(usage?.by_key ?? {}).sort((x, y) => y[1] - x[1]);
+  const providers = Object.entries(usage?.by_provider ?? {}).sort((x, y) => y[1] - x[1]);
+  const models = usage?.models ?? [];
+  const unknown = fa ? "نامشخص" : "unknown";
   const empty = fa ? "هنوز مصرفی ثبت نشده." : "No usage recorded yet.";
-  return <section className="kk-usage" aria-label={fa ? "مصرف توکن" : "Token usage"}>
+  const estimated = models.some(m => m.avg_is_estimate);
+  return <section className="kk-usage" aria-label={fa ? "مصرف توکن ماهانه" : "Monthly token usage"}>
     <header className="kk-usage-head">
-      <h2>{fa ? "مصرف توکن" : "Token usage"}</h2>
+      <h2>{fa ? "مصرف توکن ماهانه" : "Monthly token usage"}</h2>
       <span className="kk-usage-stats">
-        <span>{fa ? "کل توکن‌ها" : "Total"}: <b>{none}</b></span>
-        <span>{fa ? "مصرف‌شده" : "Used"}: <b>{fmt(used)}</b></span>
-        <span>{fa ? "باقیمانده" : "Remaining"}: <b>{none}</b></span>
+        <span>{fa ? "سقف ماهانه (تخمینی)" : "Monthly cap (est.)"}: <b>{cap === null ? unknown : fmt(cap)}</b></span>
+        <span>{fa ? "مصرف‌شده (۳۰ روز)" : "Used (30 days)"}: <b>{fmt(used)}</b></span>
+        <span>{fa ? "باقیمانده" : "Remaining"}: <b>{remaining === null ? unknown : fmt(remaining)}</b></span>
       </span>
     </header>
     <div className="kk-usage-bar" role="img" aria-label={fa ? "نمودار مصرف به تفکیک کلید" : "Usage by key"}>
@@ -41,6 +48,13 @@ function UsageChart({ usage, fa }: { usage: UsageSummary | null; fa: boolean }) 
         <h3>{fa ? "هر ارائه‌دهنده" : "Per provider"}</h3>
         {providers.length === 0 ? <p>{empty}</p> : providers.map(([name, tokens], i) =>
           <p key={name}><i style={{ background: USAGE_COLORS[i % USAGE_COLORS.length] }} />{name}<span>{fmt(tokens)}</span></p>)}
+      </div>
+      <div>
+        <h3>{fa ? "هر مدل (درخواست امروز / سقف روزانه)" : "Per model (requests today / daily cap)"}</h3>
+        {models.length === 0 ? <p>{empty}</p> : models.map(m =>
+          <p key={m.model}><i style={{ background: "oklch(0.7 0.17 162)" }} />{m.model}
+            <span>{m.requests_day} / {m.rpd ?? unknown}</span></p>)}
+        {estimated && <p className="kk-usage-note">{fa ? "میانگین هر درخواست هنوز اندازه‌گیری نشده؛ ۵ هزار توکن فرض شده." : "Average per request not measured yet; 5,000 tokens assumed."}</p>}
       </div>
     </div>
   </section>;

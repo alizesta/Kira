@@ -366,7 +366,28 @@ where
         "usage.summary",
         Box::new(move |_r| {
             let s = kira_providers::usage::shared().summary();
-            Ok(json!({"used": s.used, "by_provider": s.by_provider, "by_key": s.by_key}))
+            let models: Vec<Value> = s
+                .models
+                .iter()
+                .map(|m| {
+                    json!({
+                        "model": m.model,
+                        "requests_day": m.requests_day,
+                        "requests_month": m.requests_month,
+                        "tokens_month": m.tokens_month,
+                        "rpd": m.rpd,
+                        "monthly_cap": m.monthly_cap,
+                        "avg_is_estimate": m.avg_is_estimate,
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "used": s.used,
+                "by_provider": s.by_provider,
+                "by_key": s.by_key,
+                "monthly_cap": s.monthly_cap,
+                "models": models,
+            }))
         }),
     )?;
     d.register(
