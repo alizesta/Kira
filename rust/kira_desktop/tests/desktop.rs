@@ -111,7 +111,7 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
         AppLaunchTarget { display_name: "Steam".into(), locator: "duplicate".into() },
         AppLaunchTarget { display_name: "Paint".into(), locator: "trusted-shortcut-2".into() },
     ];
-    let first = c.discover_apps(&nc()).unwrap();
+    let first = c.discover_apps(None, &nc()).unwrap();
     assert!(first.contains("|Steam"));
     assert!(first.contains("|Paint"));
     assert_eq!(first.lines().filter(|line| line.ends_with("|Steam")).count(), 2, "same-name shortcuts remain visible so the model can ask which one");
