@@ -3,16 +3,32 @@
 //! unresolvable (stale), never silently retargeted. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
+use std::collections::HashSet;
+use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{
+    CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, WaitForSingleObject,
+    PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
+};
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, WM_CLOSE,
+};
 
 const UIA_EDIT_CONTROL_TYPE: i32 = 50004;
 
@@ -285,6 +301,216 @@ pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
     spawned.is_ok() && rx.recv().unwrap_or(false)
 }
 
+const MAX_PROCESS_SCAN: usize = 4096;
+const MAX_PROCESS_WINDOWS: usize = 256;
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+struct OwnedHandle(HANDLE);
+
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        // SAFETY: this wrapper uniquely owns the handle returned by a Win32 API.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+fn process_session(pid: u32) -> Result<u32, BackendError> {
+    let mut session = 0u32;
+    // SAFETY: session is a valid writable output buffer.
+    unsafe { ProcessIdToSessionId(pid, &mut session).map_err(fail)? };
+    Ok(session)
+}
+
+fn current_session() -> Result<(u32, u32), BackendError> {
+    // SAFETY: GetCurrentProcessId has no pointer parameters.
+    let pid = unsafe { GetCurrentProcessId() };
+    Ok((pid, process_session(pid)?))
+}
+
+fn open_query_process(pid: u32) -> Result<OwnedHandle, BackendError> {
+    // Query rights are sufficient for process identity; synchronize is used only to wait
+    // for a graceful exit. No process-termination right is requested.
+    let handle = unsafe {
+        OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE, false, pid).map_err(fail)?
+    };
+    Ok(OwnedHandle(handle))
+}
+
+fn creation_time(handle: HANDLE) -> Result<u64, BackendError> {
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: all FILETIME values are writable outputs; handle remains owned by caller.
+    unsafe {
+        GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user).map_err(fail)?;
+    }
+    Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
+fn is_same_process_session(pid: u32, expected_session: u32) -> bool {
+    process_session(pid).is_ok_and(|session| session == expected_session)
+}
+
+fn is_process_still_running(handle: HANDLE) -> Result<bool, BackendError> {
+    // SAFETY: handle is a live process handle opened with PROCESS_SYNCHRONIZE.
+    let result = unsafe { WaitForSingleObject(handle, 0) };
+    match result.0 {
+        0x0000_0000 => Ok(false), // WAIT_OBJECT_0
+        0x0000_0102 => Ok(true),  // WAIT_TIMEOUT
+        _ => Err(BackendError::Failed("could not verify process exit".into())),
+    }
+}
+
+fn window_matches(window: &WindowInfo) -> bool {
+    let hwnd = HWND(window.handle as isize);
+    if !unsafe { IsWindow(hwnd) }.as_bool() {
+        return false;
+    }
+    let mut actual_pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut actual_pid)) };
+    if actual_pid != window.pid {
+        return false;
+    }
+    open_query_process(actual_pid)
+        .and_then(|handle| creation_time(handle.0))
+        .is_ok_and(|started_at| started_at == window.started_at)
+}
+
+struct WindowEnumState {
+    session_id: u32,
+    current_pid: u32,
+    only_pid: Option<u32>,
+    max: usize,
+    include_empty_titles: bool,
+    windows: Vec<WindowInfo>,
+}
+
+unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
+    // SAFETY: EnumWindows invokes this callback synchronously with the non-null pointer supplied
+    // by enumerate_windows; the stack-owned state outlives the complete enumeration call.
+    let state = unsafe { &mut *(data.0 as *mut WindowEnumState) };
+    if state.windows.len() >= state.max || !unsafe { IsWindow(hwnd) }.as_bool() {
+        return BOOL(1);
+    }
+
+    let mut pid = 0u32;
+    // SAFETY: pid is a valid writable output; hwnd is supplied by EnumWindows.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid == 0 || pid == state.current_pid || state.only_pid.is_some_and(|expected| expected != pid) {
+        return BOOL(1);
+    }
+    if !is_same_process_session(pid, state.session_id) {
+        return BOOL(1);
+    }
+    let Ok(process) = open_query_process(pid) else {
+        return BOOL(1);
+    };
+    let Ok(started_at) = creation_time(process.0) else {
+        return BOOL(1);
+    };
+
+    let mut title_buf = [0u16; 512];
+    // SAFETY: title_buf is writable and hwnd was supplied by EnumWindows.
+    let title_len = unsafe { GetWindowTextW(hwnd, &mut title_buf) }.max(0) as usize;
+    let title = String::from_utf16_lossy(&title_buf[..title_len.min(title_buf.len())]);
+    let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
+    if title.is_empty() && !visible && !state.include_empty_titles {
+        return BOOL(1);
+    }
+
+    state.windows.push(WindowInfo {
+        handle: hwnd.0 as u64,
+        pid,
+        started_at,
+        title,
+        visible,
+    });
+    BOOL(1)
+}
+
+fn enumerate_windows(
+    session_id: u32,
+    current_pid: u32,
+    only_pid: Option<u32>,
+    max: usize,
+    include_empty_titles: bool,
+) -> Result<Vec<WindowInfo>, BackendError> {
+    let mut state = WindowEnumState {
+        session_id,
+        current_pid,
+        only_pid,
+        max: max.min(MAX_PROCESS_WINDOWS),
+        include_empty_titles,
+        windows: Vec::new(),
+    };
+    // SAFETY: callback is synchronous and data points to state which remains live until return.
+    unsafe {
+        EnumWindows(
+            Some(collect_window),
+            LPARAM((&mut state as *mut WindowEnumState) as isize),
+        )
+        .map_err(fail)?;
+    }
+    Ok(state.windows)
+}
+
+fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
+    if max == 0 {
+        return Ok(Vec::new());
+    }
+    let (current_pid, current_session) = current_session()?;
+    // SAFETY: process enumeration is read-only; snapshot ownership is closed below.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map_err(fail)? };
+    let _snapshot_guard = OwnedHandle(snapshot);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: entry is writable and dwSize is initialized as required by Tool Help.
+    unsafe { Process32FirstW(snapshot, &mut entry).map_err(fail)? };
+
+    let mut result = Vec::new();
+    let mut visited = 0usize;
+    loop {
+        visited += 1;
+        if visited > MAX_PROCESS_SCAN {
+            return Err(BackendError::Failed("process enumeration exceeded its safety bound".into()));
+        }
+
+        let pid = entry.th32ProcessID;
+        if pid != 0 && pid != current_pid && is_same_process_session(pid, current_session) {
+            if let Ok(process) = open_query_process(pid) {
+                if let Ok(started_at) = creation_time(process.0) {
+                    let end = entry
+                        .szExeFile
+                        .iter()
+                        .position(|unit| *unit == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                    result.push(ProcessInfo { pid, name, started_at });
+                }
+            }
+        }
+        if result.len() >= max {
+            break;
+        }
+        match unsafe { Process32NextW(snapshot, &mut entry) } {
+            Ok(()) => {}
+            Err(error) if error.code().0 == 0x8007_0012u32 as i32 => break, // ERROR_NO_MORE_FILES
+            Err(_) => {
+                return Err(BackendError::Failed(
+                    "could not finish enumerating the process snapshot".into(),
+                ));
+            }
+        }
+    }
+    Ok(result)
+}
+
 impl DesktopBackend for WindowsBackend {
     fn foreground(&self) -> Result<WindowId, BackendError> {
         // SAFETY: `GetForegroundWindow` returns a window handle or null (checked); `pid` and
@@ -434,6 +660,134 @@ impl DesktopBackend for WindowsBackend {
             }
         }
         command.spawn().map(|_| ()).map_err(fail)
+    }
+
+    fn processes(&self, max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
+        enumerate_processes(max.min(crate::controller::MAX_DESKTOP_RECORDS))
+    }
+
+    fn windows(&self, max: usize) -> Result<Vec<WindowInfo>, BackendError> {
+        let (current_pid, session_id) = current_session()?;
+        enumerate_windows(
+            session_id,
+            current_pid,
+            None,
+            max.min(crate::controller::MAX_DESKTOP_RECORDS),
+            false,
+        )
+    }
+
+    fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
+        if !window_matches(window) {
+            return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
+        }
+        let (_, session_id) = current_session()?;
+        if !is_same_process_session(window.pid, session_id) {
+            return Err(BackendError::Failed("window is outside the current interactive session".into()));
+        }
+        let hwnd = HWND(window.handle as isize);
+        // SAFETY: hwnd was revalidated against HWND, PID and process creation time.
+        if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+            return Err(BackendError::Failed("Windows refused to activate the selected window".into()));
+        }
+        if GetForegroundWindow() != hwnd {
+            return Err(BackendError::Failed("selected window did not become foreground".into()));
+        }
+        Ok(())
+    }
+
+    fn close_window(&self, window: &WindowInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+        if cancel.load(Ordering::Acquire) || self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        if !window_matches(window) {
+            return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
+        }
+        let (_, session_id) = current_session()?;
+        if !is_same_process_session(window.pid, session_id) {
+            return Err(BackendError::Failed("window is outside the current interactive session".into()));
+        }
+        let hwnd = HWND(window.handle as isize);
+        // WM_CLOSE asks the owning application to close gracefully; no process termination API
+        // is used. Success requires the exact HWND/PID/process-generation tuple to disappear.
+        unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+        let deadline = Instant::now() + CLOSE_GRACE;
+        loop {
+            if cancel.load(Ordering::Acquire) || self.kill.tripped() {
+                return Err(BackendError::Failed("window close interrupted".into()));
+            }
+            if !window_matches(window) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(BackendError::Failed(
+                    "the application did not close the selected window before the deadline".into(),
+                ));
+            }
+            std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    fn close_process(&self, process: &ProcessInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+        if cancel.load(Ordering::Acquire) || self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        let (_, current_session) = current_session()?;
+        if !is_same_process_session(process.pid, current_session) {
+            return Err(BackendError::Failed("process is outside the current interactive session".into()));
+        }
+        let handle = open_query_process(process.pid)?;
+        if creation_time(handle.0)? != process.started_at {
+            return Err(BackendError::Failed("process identity changed; refresh desktop_processes".into()));
+        }
+        if !is_process_still_running(handle.0)? {
+            return Ok(());
+        }
+
+        let windows = enumerate_windows(
+            current_session,
+            unsafe { GetCurrentProcessId() },
+            Some(process.pid),
+            MAX_PROCESS_WINDOWS,
+            true,
+        )?;
+        if windows.is_empty() {
+            return Err(BackendError::Failed(
+                "the process has no closeable top-level window; no force termination was attempted".into(),
+            ));
+        }
+
+        for window in windows {
+            if cancel.load(Ordering::Acquire) || self.kill.tripped() {
+                return Err(BackendError::Failed(
+                    "process close interrupted; the process was not force-killed".into(),
+                ));
+            }
+            if window.started_at != process.started_at || !window_matches(&window) {
+                return Err(BackendError::Failed("window/process identity changed during close".into()));
+            }
+            let hwnd = HWND(window.handle as isize);
+            // SAFETY: each HWND is checked against the same PID and process generation first.
+            unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+        }
+
+        let deadline = Instant::now() + CLOSE_GRACE;
+        loop {
+            if cancel.load(Ordering::Acquire) || self.kill.tripped() {
+                return Err(BackendError::Failed(
+                    "process close interrupted; the process was not force-killed".into(),
+                ));
+            }
+            if !is_process_still_running(handle.0)? {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(BackendError::Failed(
+                    "the process did not exit after graceful close; no force termination was attempted".into(),
+                ));
+            }
+            std::thread::sleep(POLL_INTERVAL);
+        }
     }
 
     fn user_took_control(&self) -> Result<bool, BackendError> {
