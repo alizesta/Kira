@@ -74,7 +74,7 @@ fn collect_shortcuts(
         if !canonical.starts_with(root) { continue; }
         let Some(stem) = canonical.file_stem().and_then(|name| name.to_str()) else { continue; };
         let display_name: String = stem.chars()
-            .filter(|ch| !ch.is_control() && *ch != '|' && *ch != '\\n')
+            .filter(|ch| !ch.is_control() && *ch != '|' && *ch != '\n')
             .take(100)
             .collect();
         if display_name.is_empty() { continue; }
