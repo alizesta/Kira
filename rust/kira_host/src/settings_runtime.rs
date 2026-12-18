@@ -1081,7 +1081,6 @@ where
         }
         let last_previous = previous.iter().rposition(Option::is_some).unwrap_or(0);
         let write_count = current.len().max(last_previous);
-        let mut written = 0usize;
         for index in 1..=write_count {
             let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
             let value: &[u8] = if index <= current.len() { current[index - 1].as_slice() } else { b"\0KIRA_GOOGLE_SLOT_DELETED_V1" };
@@ -1091,9 +1090,8 @@ where
                 .and_then(|_| vault.read(&target).map_err(map_google_vault_error))
                 .and_then(|lease| if lease.as_bytes() == value { Ok(()) } else { Err(SettingsError::SecretProtection) });
             if let Err(error) = write {
-                written = index;
                 let mut rollback_failed = false;
-                for rollback in (1..=written).rev() {
+                for rollback in (1..=index).rev() {
                     if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(rollback) {
                         match previous.get(rollback - 1).and_then(Option::as_ref) {
                             Some(old) => if let Ok(secret) = kira_app::credentials::SecretBytes::new(old.to_vec()) { if vault.store(&target, secret).is_err() { rollback_failed = true; } } else { rollback_failed = true; },
@@ -1103,7 +1101,6 @@ where
                 }
                 return Err(if rollback_failed { SettingsError::SecretProtection } else { error });
             }
-            written = index;
         }
         for index in current.len() + 1..=last_previous {
             if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(index) { let _ = vault.remove(&target); }
