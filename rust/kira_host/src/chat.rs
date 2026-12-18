@@ -807,6 +807,9 @@ impl ChatService {
             .map_err(|_| bad("Invalid character"))?;
         let session = SessionId::new(get("session_id").unwrap_or_default().to_owned())
             .map_err(|_| bad("Invalid session"))?;
+        // Keep event identifiers before moving the typed IDs into the authorized scope.
+        let character_id = character.as_str().to_owned();
+        let session_id = session.as_str().to_owned();
         let scope = SessionContext {
             character,
             session,
@@ -824,25 +827,23 @@ impl ChatService {
             .with(|manager| manager.owns_conversation(&scope, &conversation_id))
             .map_err(|_| bad("Unknown conversation"))?;
 
-        let character = character.as_str().to_owned();
-        let session = session.as_str().to_owned();
         let compaction_id = format!("compact-{}", self.counter.fetch_add(1, Ordering::Relaxed));
         let service = Arc::clone(self);
         let event_id = compaction_id.clone();
         let task = Box::new(move || {
             service.publish_compaction_event(
                 "session_compaction_started",
-                &character,
-                &session,
+                &character_id,
+                &session_id,
                 &conversation,
                 json!({"compaction_id": event_id}),
             );
-            match service.compact_conversation(&character, &conversation) {
+            match service.compact_conversation(&character_id, &conversation) {
                 Ok((message_id, input_tokens, output_tokens)) => {
                     service.publish_compaction_event(
                         "session_compacted",
-                        &character,
-                        &session,
+                        &character_id,
+                        &session_id,
                         &conversation,
                         json!({
                             "compaction_id": event_id,
@@ -856,8 +857,8 @@ impl ChatService {
                 Err(error) => {
                     service.publish_compaction_event(
                         "session_compaction_failed",
-                        &character,
-                        &session,
+                        &character_id,
+                        &session_id,
                         &conversation,
                         json!({"compaction_id": event_id, "message": error}),
                     );
