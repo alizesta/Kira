@@ -260,6 +260,13 @@ fn gemini_function_schema(schema: &Value) -> Value {
                                         branch.insert("format".to_owned(), format.clone());
                                     }
                                 }
+                                "integer" | "number" => {
+                                    if let Some(Value::String(format)) = format.as_ref() {
+                                        if ["int32", "int64", "float", "double"].contains(&format.as_str()) {
+                                            branch.insert("format".to_owned(), Value::String(format.clone()));
+                                        }
+                                    }
+                                }
                                 _ => {}
                             }
                             if let Some(any_of) = original_any_of.as_ref() {
@@ -293,7 +300,9 @@ fn gemini_function_declaration(tool: &ToolSpec) -> Value {
         && schema.get("anyOf").is_none()
         && schema.get("ref").is_none()
         && schema.get("defs").is_none()
-        && schema.get("items").is_none();
+        && schema.get("items").is_none()
+        && schema.get("enum").is_none()
+        && schema.get("format").is_none();
     let has_schema_fields = schema.as_object().map_or(false, |fields| !fields.is_empty());
     if has_schema_fields && !empty_object {
         declaration["parameters"] = schema;
