@@ -639,7 +639,7 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
 
 impl DesktopBackend for WindowsBackend {
     fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
-        discover_start_menu_apps(max.min(crate::controller::MAX_DESKTOP_RECORDS))
+        discover_start_menu_apps(max.min(crate::controller::MAX_APP_DISCOVERY_CANDIDATES))
     }
 
     fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
