@@ -50,6 +50,26 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     let mut app = s("app", true);
     app.allowed = crate::controller::OPEN_APPS.iter().map(|a| (*a).to_owned()).collect();
     cat.register(cap("desktop.open_app", Permission::Control, vec![app], &[]))?;
+    cat.register(cap("desktop.processes", Permission::Read, vec![], &[]))?;
+    cat.register(cap("desktop.windows", Permission::Read, vec![], &[]))?;
+    cat.register(cap(
+        "desktop.activate_window",
+        Permission::Control,
+        vec![s("target_id", true)],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.close_window",
+        Permission::Control,
+        vec![s("target_id", true)],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.close_process",
+        Permission::Control,
+        vec![s("target_id", true)],
+        &[],
+    ))?;
     cat.register(cap(
         "desktop.type",
         Permission::Control,
@@ -116,6 +136,11 @@ impl Adapter for DesktopAdapter {
                 self.ctl.scroll(need("direction")?, amount, cancel)
             }
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
+            "desktop.processes" => self.ctl.processes(cancel),
+            "desktop.windows" => self.ctl.windows(cancel),
+            "desktop.activate_window" => self.ctl.activate_window(need("target_id")?, cancel),
+            "desktop.close_window" => self.ctl.close_window(need("target_id")?, cancel),
+            "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel),
             "desktop.key" => self.ctl.press_key(need("key")?, cancel),
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
             _ => return Err(AdapterError::Unavailable),
