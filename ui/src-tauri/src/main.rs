@@ -326,6 +326,7 @@ impl HostDispatchPool {
         })
     }
 
+    #[cfg(test)]
     fn submit(&self, raw_json: String) -> Result<Receiver<String>, DispatchSubmitError> {
         let metadata = DispatchMetadata::from_raw(&raw_json);
         self.submit_with_metadata(raw_json, metadata)
@@ -578,6 +579,7 @@ fn dispatch_in_progress_response(metadata: &DispatchMetadata, handle: &str) -> S
 /// Submit one request and wait for its response within the pool deadline. On timeout
 /// the shared cancellation token is signalled and the reply carries the request handle
 /// so a retry with the same `request_id` is deduplicated instead of rerunning side effects.
+#[cfg(test)]
 fn dispatch_wait(pool: &HostDispatchPool, raw_json: String) -> String {
     let metadata = DispatchMetadata::from_raw(&raw_json);
     dispatch_wait_with_metadata(pool, raw_json, metadata)
