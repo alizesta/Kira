@@ -198,6 +198,19 @@ fn is_retry_phrase(phrase: &str) -> bool {
     )
 }
 
+/// Retain only the two newest user turns needed to resolve an explicit app-launch retry.
+/// This avoids keeping a second copy of the full conversation while ModelRequest owns it.
+pub fn recent_user_messages(history: &[Message]) -> Vec<Message> {
+    let mut recent: Vec<Message> = history.iter()
+        .rev()
+        .filter(|message| message.role == "user")
+        .take(2)
+        .cloned()
+        .collect();
+    recent.reverse();
+    recent
+}
+
 /// A retry replays only the immediately preceding user app-launch request.
 pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Option<ToolCall> {
     if let Some(call) = parse_fast_command(text) {
@@ -621,6 +634,23 @@ mod tests {
         ] {
             assert!(parse_fast_command(input).is_none(), "{input}");
         }
+    }
+
+    #[test]
+    fn recent_user_messages_keeps_only_the_two_latest_user_turns_in_order() {
+        let history = vec![
+            Message::new("user", "old request"),
+            Message::new("assistant", "old answer"),
+            Message::new("user", "استیم رو باز کن"),
+            Message::new("assistant", "در حال اجرا"),
+            Message::new("user", "دوباره امتحان کن"),
+            Message::new("assistant", "خطا"),
+        ];
+        let recent = recent_user_messages(&history);
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].content, "استیم رو باز کن");
+        assert_eq!(recent[1].content, "دوباره امتحان کن");
+        assert!(recent.iter().all(|message| message.role == "user"));
     }
 
     #[test]
