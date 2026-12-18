@@ -51,6 +51,8 @@ pub struct ProcessInfo {
 pub struct WindowInfo {
     pub handle: u64,
     pub pid: u32,
+    /// Creation FILETIME of the owning process; prevents HWND/PID reuse from retargeting.
+    pub started_at: u64,
     pub title: String,
     pub visible: bool,
 }
