@@ -12,6 +12,12 @@ pub struct FakeState {
     pub typed: Vec<String>,
     pub scrolls: Vec<i32>,
     pub opened: Vec<String>,
+    pub processes: Vec<ProcessInfo>,
+    pub windows: Vec<WindowInfo>,
+    pub activated_windows: Vec<String>,
+    pub closed_windows: Vec<String>,
+    pub closed_processes: Vec<u32>,
+    pub fail_close: bool,
     pub releases: u32,
     /// Runs on every `click`/`type_text` before it is recorded (to simulate races).
     pub fail_input: bool,
@@ -87,6 +93,53 @@ impl DesktopBackend for FakeBackend {
     }
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         self.state().opened.push(id.to_owned());
+        Ok(())
+    }
+    fn processes(&self, max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
+        Ok(self.state().processes.iter().take(max).cloned().collect())
+    }
+    fn windows(&self, max: usize) -> Result<Vec<WindowInfo>, BackendError> {
+        Ok(self.state().windows.iter().take(max).cloned().collect())
+    }
+    fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
+        let mut state = self.state();
+        let Some(current) = state.windows.iter().find(|item| item.handle == window.handle && item.pid == window.pid) else {
+            return Err(BackendError::Failed("window identity changed".into()));
+        };
+        state.activated_windows.push(format!("{}:{}", current.handle, current.pid));
+        Ok(())
+    }
+    fn close_window(&self, window: &WindowInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(BackendError::Failed("cancelled".into()));
+        }
+        let mut state = self.state();
+        if state.fail_close {
+            return Err(BackendError::Failed("window close was not confirmed".into()));
+        }
+        let Some(index) = state.windows.iter().position(|item| item.handle == window.handle && item.pid == window.pid) else {
+            return Err(BackendError::Failed("window identity changed".into()));
+        };
+        state.closed_windows.push(format!("{}:{}", window.handle, window.pid));
+        state.windows.remove(index);
+        Ok(())
+    }
+    fn close_process(&self, process: &ProcessInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
+        if cancel.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(BackendError::Failed("cancelled".into()));
+        }
+        let mut state = self.state();
+        if state.fail_close {
+            return Err(BackendError::Failed("process exit was not confirmed".into()));
+        }
+        let Some(index) = state.processes.iter().position(|item| {
+            item.pid == process.pid && item.started_at == process.started_at
+        }) else {
+            return Err(BackendError::Failed("process identity changed".into()));
+        };
+        state.closed_processes.push(process.pid);
+        state.processes.remove(index);
+        state.windows.retain(|window| window.pid != process.pid);
         Ok(())
     }
     fn release_all(&self) -> Result<(), BackendError> {
