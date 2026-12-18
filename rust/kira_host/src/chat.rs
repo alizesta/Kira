@@ -1629,7 +1629,9 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                if let Some(call) = kira_chat::fastpath::parse_fast_command(&user_text) {
+                let fast_call = kira_chat::fastpath::parse_fast_command_with_history(&user_text, &ctx.messages)
+                    .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                if let Some(call) = fast_call {
                     clocks.borrow_mut().action_started(std::time::Instant::now());
                     self.emit(
                         "chat.code_output",
