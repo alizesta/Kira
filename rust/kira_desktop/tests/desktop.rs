@@ -136,6 +136,8 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
 
     let current_id = second.lines().find(|line| line.ends_with("|Steam")).unwrap()
         .split('|').next().unwrap().to_owned();
+    assert_eq!(c.launch_discovered_app(&current_id, "Not Steam", &nc()), Err(DesktopError::NotFound));
+    assert_eq!(fb.state().launched_apps.len(), 1, "mismatched approval identity must not launch");
     kill.trip();
     assert_eq!(c.launch_discovered_app(&current_id, "Steam", &nc()), Err(DesktopError::Interrupted));
     assert_eq!(fb.state().launched_apps.len(), 1);
