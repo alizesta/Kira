@@ -65,6 +65,18 @@ pub enum BackendError {
     UserTookControl,
 }
 
+/// How `DesktopBackend::activate` pressed a control (OPT-055).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Activation {
+    /// The control's Invoke pattern ran; the pointer did not move.
+    Invoked,
+    /// The control's Toggle pattern ran; the pointer did not move.
+    Toggled,
+    /// The control exposes no pattern. Nothing was pressed and nothing changed, so the caller
+    /// may press it with the pointer instead.
+    NoPattern,
+}
+
 pub trait DesktopBackend: Send + Sync {
     fn foreground(&self) -> Result<WindowId, BackendError>;
     /// Bounded snapshot of the window's UI Automation tree (at most `max` elements).
@@ -72,7 +84,23 @@ pub trait DesktopBackend: Send + Sync {
     /// Fresh lookup of one element by id; `None` if it no longer exists.
     fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError>;
     fn click(&self, x: i32, y: i32) -> Result<(), BackendError>;
+    /// Press a control through its UI Automation Invoke/Toggle pattern without moving the user's
+    /// pointer (OPT-055). `expected` is the freshly revalidated element: the backend must re-check
+    /// the foreground window and that the live control still matches it (name, role, rectangle,
+    /// enabled, not secure) immediately before pressing, and refuse with `Err` otherwise.
+    /// `Ok(NoPattern)` means nothing was pressed. Any `Err` is final: after an uncertain press the
+    /// control may already have fired, so the caller never retries it through the pointer.
+    fn activate(&self, window: &WindowId, expected: &Element) -> Result<Activation, BackendError> {
+        let _ = (window, expected);
+        Ok(Activation::NoPattern)
+    }
     fn type_text(&self, text: &str) -> Result<(), BackendError>;
+    /// Type into `window`, re-checking before every character that it is still the foreground
+    /// window; stops with `Err` as soon as focus moved (OPT-055). The default has no such check.
+    fn type_text_in(&self, window: &WindowId, text: &str) -> Result<(), BackendError> {
+        let _ = window;
+        self.type_text(text)
+    }
     /// Press and release one named key from `controller::ALLOWED_KEYS`.
     fn key(&self, key: &str) -> Result<(), BackendError>;
     /// Left-button drag from one point to another; the button is always released.

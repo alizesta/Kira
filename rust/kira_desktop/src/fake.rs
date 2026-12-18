@@ -27,6 +27,18 @@ pub struct FakeState {
     pub probe_fails: bool,
     /// Simulates the user grabbing the pointer right after Kira's next click lands.
     pub takeover_after_click: bool,
+    /// Element ids that expose an Invoke pattern (OPT-055).
+    pub invoke_ids: Vec<String>,
+    /// Element ids that expose only a Toggle pattern (OPT-055).
+    pub toggle_ids: Vec<String>,
+    /// Element ids pressed through a pattern, in order.
+    pub activations: Vec<String>,
+    /// Makes the pattern call itself fail after it may have fired (never retried by pointer).
+    pub fail_activate: bool,
+    /// Simulates the control changing between revalidation and the pattern call.
+    pub drift_on_activate: bool,
+    /// Simulates another window taking focus after this many typed characters.
+    pub steal_focus_after: Option<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -59,6 +71,40 @@ impl DesktopBackend for FakeBackend {
         }
         Ok(())
     }
+    fn activate(&self, window: &WindowId, expected: &Element) -> Result<Activation, BackendError> {
+        let mut s = self.state();
+        if s.drift_on_activate {
+            if let Some(e) = s.elements.iter_mut().find(|e| e.id == expected.id) {
+                e.rect.left += 1;
+            }
+        }
+        if s.window.as_ref().map_or(true, |w| w.handle != window.handle || w.pid != window.pid) {
+            return Err(BackendError::Failed("focus or process changed".into()));
+        }
+        let live_matches = s.elements.iter().any(|e| {
+            e.id == expected.id
+                && e.role == expected.role
+                && e.name == expected.name
+                && e.rect == expected.rect
+                && e.enabled
+                && !e.secure
+        });
+        if !live_matches {
+            return Err(BackendError::Failed("element changed since the snapshot".into()));
+        }
+        if s.fail_activate {
+            return Err(BackendError::Failed("invoke failed".into()));
+        }
+        if s.invoke_ids.contains(&expected.id) {
+            s.activations.push(expected.id.clone());
+            return Ok(Activation::Invoked);
+        }
+        if s.toggle_ids.contains(&expected.id) {
+            s.activations.push(expected.id.clone());
+            return Ok(Activation::Toggled);
+        }
+        Ok(Activation::NoPattern)
+    }
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
         let mut s = self.state();
         if s.fail_input {
@@ -66,6 +112,28 @@ impl DesktopBackend for FakeBackend {
         }
         s.typed.push(text.to_owned());
         Ok(())
+    }
+    fn type_text_in(&self, window: &WindowId, text: &str) -> Result<(), BackendError> {
+        let mut s = self.state();
+        if s.fail_input {
+            return Err(BackendError::Failed("input failed".into()));
+        }
+        let mut done = String::new();
+        let mut result = Ok(());
+        for (count, ch) in text.chars().enumerate() {
+            if s.steal_focus_after == Some(count) {
+                s.window = Some(WindowId { handle: window.handle + 1, pid: window.pid, title: "Other".into() });
+            }
+            if s.window.as_ref().map_or(true, |w| w.handle != window.handle || w.pid != window.pid) {
+                result = Err(BackendError::Failed("focus changed while typing; stopped".into()));
+                break;
+            }
+            done.push(ch);
+        }
+        if !done.is_empty() {
+            s.typed.push(done);
+        }
+        result
     }
     fn key(&self, key: &str) -> Result<(), BackendError> {
         let mut s = self.state();
