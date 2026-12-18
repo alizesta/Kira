@@ -386,7 +386,7 @@ impl Controller {
         let mut output = String::from("applications: target_id|name\\n");
         for target in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
             let name = safe_label(&target.display_name, 100);
-            let key = name.to_lowercase();
+            let key = target.locator.clone();
             if name.is_empty() || target.locator.is_empty() || !seen.insert(key) {
                 continue;
             }
