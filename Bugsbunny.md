@@ -1866,6 +1866,7 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 - `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
 - `rust/kira_host/src/chat_tools.rs::KodeAgentToolPort::specs` — declares the `kode_agent_run` parameter schema with `minLength`, `maxLength` and `additionalProperties`.
 - `rust/kira_providers/src/gemini.rs::GeminiProvider::stream_turn` — sends every exposed tool schema as Gemini `FunctionDeclaration.parameters`.
+- `rust/kira_providers/src/common.rs::map_status_with_detail` — retains a safe field path from Google `fieldViolations` for diagnosable HTTP 400 responses without exposing raw provider messages.
 - `rust/kira_host/src/chat.rs` / `rust/kira_chat/src/gateway.rs` — open the composite tool surface for the chat turn and forward its specifications to the provider.
 
 **Root cause**
@@ -1879,11 +1880,12 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Normalized JSON Schema `$ref`/`$defs` and `definitions` to the GenerateContent API's `ref`/`defs` spellings and local reference paths.
 - Follow-up from the owner's repeated HTTP 400 reproduction: JSON Schema permits `type` arrays such as `["object","null"]`, but Gemini FunctionDeclaration expects one scalar schema type and its documented nullable/anyOf representation. The first sanitizer preserved the array unchanged. The normalizer now converts null unions to `nullable: true`, maps multi-type unions into supported `anyOf` branches, moves object/array/string-specific constraints into their matching branches, removes empty `required`/object-property constraints, filters required names to declared properties, and converts numeric/boolean enum values into the string values expected by FunctionDeclaration enum. Zero-argument tools omit `parameters` instead of sending an empty object schema. The declaration builder is now used for every built-in and MCP function.
 - Added four more provider regression tests for nullable object/property types, multi-type anyOf conversion, empty no-argument declarations, and enum conversion. Seven focused schema tests are now present in total.
-- Additional commits: `80cdc84`, `fde5fc1`, `12f0f0b`.
+- Additional commits: `80cdc84`, `fde5fc1`, `12f0f0b`, `7e838d0`.
+- Follow-up diagnostics: `rust/kira_providers/src/common.rs::map_status_with_detail` now exposes up to three bounded schema field paths from Google `fieldViolations` on HTTP 400. It still drops free-text error messages/descriptions and rejects paths that look credential-related; this makes a remaining invalid field diagnosable without copying provider-supplied secret-bearing text. Added a regression for safe field-path extraction and secret-path suppression. Commit: `5b86620`.
 - Applied the sanitizer to every function declaration, including dynamic MCP-provided schemas; no tool is omitted to work around a bad declaration.
 - Preserved authoritative runtime validation. `KodeAgentToolPort::execute` still rejects empty tasks and tasks larger than `MAX_KODE_TASK_BYTES`; capability and MCP execution paths remain responsible for enforcing actual inputs.
 - Added three initial focused Rust unit tests for recursive removal of unsupported keywords, preservation of supported schema fields, and local reference normalization; four follow-up tests cover union and zero-argument edge cases.
-- Changed: `rust/kira_providers/src/gemini.rs`.
+- Changed: `rust/kira_providers/src/{gemini.rs,common.rs}`.
 - Commits: `618676c`, `7d45f13`, `7158902`.
 
 **Verification**
