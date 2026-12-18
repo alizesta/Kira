@@ -51,7 +51,7 @@ fn describe(id: &str) -> String {
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
         "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts. Always call this before launching an application; it returns opaque target_id values and display names, not executable paths.",
-        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Use only a target_id from the latest desktop.discover_apps result. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
+        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Use the exact app_name and target_id from the latest desktop.discover_apps result. Preserve duplicate names as ambiguous and ask the user to choose. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
         "desktop.open_app" => ". Legacy fixed fast path for notepad, calculator, explorer, paint, downloads and documents; owner approval is required.",
 
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
@@ -73,7 +73,7 @@ impl ToolFactory for DesktopTools {
             "For any request to open or start an installed application, do not assume a fixed allowlist. ",
             "First call desktop_discover_apps and match the user's intended app against returned display names. ",
             "If multiple apps plausibly match, ask the user to clarify. Then call desktop_launch_discovered_app ",
-            "with the exact returned app_name and matching opaque target_id. Launching is an externally visible Windows action and ",
+            "with the exact returned app_name and matching opaque target_id; the Host displays app_name in the approval prompt. Launching is an externally visible Windows action and ",
             "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
             "desktop_processes and desktop_windows observations to verify the application appeared. If absent, ",
             "report the actual launch/verification failure. Never run a shell command or invent a fallback."
