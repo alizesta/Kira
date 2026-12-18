@@ -95,9 +95,49 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Control);
-    assert_eq!(cat.len(), 12);
+    assert_eq!(cat.len(), 14);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Control);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Control);
+}
+
+#[test]
+fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
+    use kira_desktop::backend::AppLaunchTarget;
+    use kira_capability::catalogue::Permission;
+
+    let (fb, c, kill) = setup(vec![]);
+    fb.state().discovered_apps = vec![
+        AppLaunchTarget { display_name: "Steam".into(), locator: "trusted-shortcut-1".into() },
+        AppLaunchTarget { display_name: "Steam".into(), locator: "duplicate".into() },
+        AppLaunchTarget { display_name: "Paint".into(), locator: "trusted-shortcut-2".into() },
+    ];
+    let first = c.discover_apps(&nc()).unwrap();
+    assert!(first.contains("|Steam"));
+    assert!(first.contains("|Paint"));
+    assert!(!first.contains("trusted-shortcut"));
+    let steam_id = first.lines().find(|line| line.ends_with("|Steam")).unwrap()
+        .split('|').next().unwrap().to_owned();
+    assert!(steam_id.starts_with("app#"));
+
+    let mut cat = kira_capability::catalogue::Catalogue::new();
+    kira_desktop::capabilities::register(&mut cat).unwrap();
+    assert_eq!(cat.get("desktop.discover_apps").unwrap().permission, Permission::Read);
+    assert_eq!(cat.get("desktop.launch_discovered_app").unwrap().permission, Permission::Elevated);
+    assert_eq!(cat.get("desktop.open_app").unwrap().permission, Permission::Elevated);
+
+    c.launch_discovered_app(&steam_id, &nc()).unwrap();
+    assert_eq!(fb.state().launched_apps, vec!["Steam".to_owned()]);
+
+    // A second discovery invalidates all target IDs from the first result.
+    let second = c.discover_apps(&nc()).unwrap();
+    assert_ne!(first.lines().next(), second.lines().next());
+    assert_eq!(c.launch_discovered_app(&steam_id, &nc()), Err(DesktopError::NotFound));
+
+    let current_id = second.lines().find(|line| line.ends_with("|Steam")).unwrap()
+        .split('|').next().unwrap().to_owned();
+    kill.trip();
+    assert_eq!(c.launch_discovered_app(&current_id, &nc()), Err(DesktopError::Interrupted));
+    assert_eq!(fb.state().launched_apps.len(), 1);
 }
 
 #[test]
