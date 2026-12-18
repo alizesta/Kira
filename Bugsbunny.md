@@ -1738,7 +1738,7 @@ The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documente
 - Confirm redaction, cancellation and bounded output on the target Windows installation.
 
 ### BUG-099 — Desktop application launcher does not discover installed apps through its model-facing tool
-**Severity: Major | Priority: P1 | Status: UNIFIED TOOL IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source**
+**Severity: Major | Priority: P1 | Status: UNIFIED TOOL + DETERMINISTIC CHAT DISPATCH IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source and owner reproduction**
 
 **Affected paths**
 - `rust/kira_desktop/src/controller.rs` — unified `Controller::open_app` performs discovery, exact/partial matching and launch; the legacy allowlist is fallback-only.
@@ -1773,6 +1773,9 @@ No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path o
 - Changed: `rust/kira_desktop/{Cargo.toml,src/backend.rs,src/controller.rs,src/windows.rs,src/fake.rs,src/capabilities.rs,tests/desktop.rs}`, `rust/kira_host/src/desktop.rs`.
 - **UNVERIFIED:** no Rust build or tests were run under the repository's GitHub-only policy; Windows-only ShellExecute/shortcut discovery and real approval UI have not been executed. Host tests now exercise the single `desktop_open_app(app)` call for approval and denial, but have not been run.
 - Follow-up from Windows owner reproduction, GPT-6, 2026-12-18: the chat approval callback was reached, but Tauri rejected `plugin:dialog|confirm` because `ui/src-tauri/capabilities/main-window.json` granted `dialog:allow-open` and `dialog:allow-save` but omitted `dialog:allow-confirm`. Added only `dialog:allow-confirm` to the `main` window capability. The `companion` window permissions are unchanged; no shell/process permissions were added. Changed: `ui/src-tauri/capabilities/main-window.json`. Commit: `614cb51`. **UNVERIFIED:** no Tauri build or Windows approval/Steam launch test executed under AGENTS.md; owner must rebuild and verify that the prompt is shown, denial blocks launch, and approval proceeds to fresh process/window verification.
+- Follow-up from owner reproduction, GPT-6, 2026-12-18: a second request such as “try again” could be answered by Gemini without any current-turn tool call; the model then invented an ACL explanation from prior conversation instead of retrying. The local fast-path table only covered a few fixed app names and did not resolve a retry against the immediately preceding user launch request. Added bounded single-step app-name parsing (including Persian “استیم رو باز کن” and English “open Steam”), plus history-aware retry that repeats only the immediately preceding user app-launch request. Chat filters the parsed action against the active ToolPort, so non-Kira characters cannot gain Desktop access. Desktop system guidance now requires current-turn tool evidence before claiming an attempt or attributing an ACL failure. The explicit Elevated owner-approval path remains mandatory. Changed: `rust/kira_chat/src/fastpath.rs`, `rust/kira_host/src/chat.rs`, `rust/kira_host/src/desktop.rs`. Commits: `3426cbe`, `fcaa506`, `ad370b9`, `d5e5d7d`.
+- The owner also reported the approval popup looked like a warning even though approval correctly allowed Steam to open. Changed only the native confirmation presentation from `kind: "warning"` to `kind: "info"`; the confirmation, explicit yes/no response, and fail-closed behavior remain. Changed: `ui/src/platform/native-platform.js`. Commit: `e8827cc`.
+- **UNVERIFIED:** the new fast-path/history regressions, Tauri build and Windows runtime have not been run under AGENTS.md. Owner must confirm one prompt per attempt, denial prevents launch, approval opens Steam, and the returned message reflects only the actual tool result.
 
 **Remaining coverage gap**
 - The current discovery source is Start Menu `.lnk` only. Microsoft Store/UWP apps, portable executables, and registered applications without a Start Menu shortcut are not yet guaranteed to appear. Add and verify additional trusted registration sources before calling the “any installed app” acceptance complete.
@@ -1857,7 +1860,7 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 
 
 ### BUG-102 — Gemini rejects Kira chat turns because function schemas contain unsupported JSON Schema keywords
-**Severity: Major | Priority: P1 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema mismatch confirmed; exact request correlation remains pending)**
+**Severity: Major | Priority: P1 | Status: SCHEMA FIX EXPANDED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
 
 **Affected paths**
 - `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
@@ -1874,20 +1877,23 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 **Source repair — GPT-6, 2026-12-18**
 - Added `gemini_function_schema` at the Gemini GenerateContent provider boundary. It recursively allows only the schema attributes documented for `FunctionDeclaration.parameters`, stripping unsupported fields (including `minLength`, `maxLength`, `additionalProperties`, `pattern`, `default`, `title`, and other unlisted keywords) from nested properties, items, union branches and definitions.
 - Normalized JSON Schema `$ref`/`$defs` and `definitions` to the GenerateContent API's `ref`/`defs` spellings and local reference paths.
+- Follow-up from the owner's repeated HTTP 400 reproduction: JSON Schema permits `type` arrays such as `["object","null"]`, but Gemini FunctionDeclaration expects one scalar schema type and its documented nullable/anyOf representation. The first sanitizer preserved the array unchanged. The normalizer now converts null unions to `nullable: true`, maps multi-type unions into supported `anyOf` branches, moves object/array/string-specific constraints into their matching branches, removes empty `required`/object-property constraints, filters required names to declared properties, and converts numeric/boolean enum values into the string values expected by FunctionDeclaration enum. Zero-argument tools omit `parameters` instead of sending an empty object schema. The declaration builder is now used for every built-in and MCP function.
+- Added four more provider regression tests for nullable object/property types, multi-type anyOf conversion, empty no-argument declarations, and enum conversion. Seven focused schema tests are now present in total.
+- Additional commits: `80cdc84`, `fde5fc1`, `12f0f0b`.
 - Applied the sanitizer to every function declaration, including dynamic MCP-provided schemas; no tool is omitted to work around a bad declaration.
 - Preserved authoritative runtime validation. `KodeAgentToolPort::execute` still rejects empty tasks and tasks larger than `MAX_KODE_TASK_BYTES`; capability and MCP execution paths remain responsible for enforcing actual inputs.
-- Added three focused Rust unit tests: recursive removal of unsupported keywords, preservation of supported schema fields, and local reference normalization.
+- Added three initial focused Rust unit tests for recursive removal of unsupported keywords, preservation of supported schema fields, and local reference normalization; four follow-up tests cover union and zero-argument edge cases.
 - Changed: `rust/kira_providers/src/gemini.rs`.
 - Commits: `618676c`, `7d45f13`, `7158902`.
 
 **Verification**
-- Source re-read from `new-main`: Gemini maps every outgoing tool's `parameters` through the sanitizer; production bootstrap includes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
-- Official Gemini Function Calling documentation confirms the supported schema attribute list and states that remaining attributes are unsupported.
-- **UNVERIFIED:** Rust tests/build and Windows runtime tests were not executed; `AGENTS.md` prohibits agent-side builds/tests and GitHub Actions until the tracker is finished. The exact user failure still needs request-ID correlation and owner-side runtime acceptance.
+- Source re-read from `new-main`: every outgoing declaration is built through `gemini_function_declaration`, which invokes the recursive schema normalizer; production bootstrap still exposes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
+- Official Gemini Function Calling documentation lists the supported schema attributes and identifies `parameters` as optional for zero-argument functions.
+- **UNVERIFIED:** Rust tests/build and Windows runtime tests were not executed; `AGENTS.md` prohibits agent-side builds/tests and GitHub Actions until the tracker is finished. The user's exact 400 still requires request-ID correlation and owner-side runtime acceptance; schema-union handling is a source-level correction, not proof that no other invalid request field exists.
 
 **Acceptance**
 1. Gemini receives only supported `FunctionDeclaration.parameters` schema fields for all built-in and MCP tools.
 2. A plain-text question succeeds with the complete Kira tool surface advertised.
 3. An app-launch request reaches `desktop_open_app` and the existing owner-approval flow.
 4. Kode still rejects empty and oversized tasks at execution time.
-5. The three new Rust schema regression tests pass on the owner-side Windows build.
+5. All seven Rust schema regression tests pass on the owner-side Windows build.
