@@ -308,7 +308,6 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
             </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span><Icon name="clip" /> {message.attachmentCount} {text.attachment}</span></div> : null}
             <div className="kira-message__foot">
               {message.createdAt && <time>{formatTime(message.createdAt, locale)}{message.role === "user" ? " ✓✓" : ""}</time>}
-              {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
               {!message.streaming && <div className="kira-message-actions">
                 <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}><Icon name="copy" /></button>
                 {message.role === "user" && message.turnId && message.turnId === latestUserTurnId &&
