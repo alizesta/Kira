@@ -86,6 +86,20 @@ const fontScaleOptions = [
   { value: "150", label: "150%" }
 ];
 
+// The performance indicator is kept, but shown as a slim strip so it does not take the top of the shell.
+const perfStripStyle = {
+  height: 22,
+  maxHeight: 22,
+  overflow: "hidden",
+  fontSize: 11,
+  lineHeight: "22px",
+  padding: 0,
+  margin: 0
+};
+
+// Pulls the sidebar up so it starts at the top edge of the window, above the old header row.
+const sidebarStyle = { marginTop: -30 };
+
 function AppContent() {
   const {
     locale, setLocale,
@@ -178,10 +192,10 @@ function AppContent() {
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"} data-kira-character={activeCharacterId}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
-    <PerformanceProbe locale={locale} />
+    <div style={perfStripStyle} className="kira-perf-strip"><PerformanceProbe locale={locale} /></div>
     <ShellFeedbackRegion locale={locale} />
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
-      <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
+      <GlassSurface className="nav kira-side" style={sidebarStyle} role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
         {NAVIGATION_ITEMS.map(item =>
           <button key={item.id} type="button"
