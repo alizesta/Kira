@@ -6,6 +6,7 @@
 //!   runs actions strictly in order, stops at the first failure or failed post-condition, and never
 //!   retries. Mutating actions are never skipped past a failure.
 //! * `LatencyRecorder` computes p50/p95/p99 (nearest rank) for the measurement harness.
+use crate::context::Message;
 use crate::gateway::ToolCall;
 use crate::tools::{ToolPort, ToolResult};
 use serde_json::{json, Value};
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const MAX_BATCH: usize = 8;
-const MAX_PHRASE_CHARS: usize = 48;
+const MAX_PHRASE_CHARS: usize = 128;
 const MAX_ARGS_BYTES: usize = 8_192;
 
 /// Exact normalized phrase -> (tool, arguments). Read-only tools only.
@@ -124,15 +125,95 @@ fn normalize(text: &str) -> Option<String> {
     Some(phrase)
 }
 
-/// `Some` only for an exact known phrase; never guesses.
+/// Parse a single explicit app launch. The controller still resolves only trusted
+/// installed-app targets; this parser never accepts paths, shell commands or action chains.
+fn app_launch_call(app: &str) -> Option<ToolCall> {
+    let app = app.trim();
+    if app.is_empty()
+        || app.chars().count() > 96
+        || app.contains('/') || app.contains(char::from(92)) || app.contains(':')
+        || app.split_whitespace().any(|word| TASK_WORDS.contains(&word))
+    {
+        return None;
+    }
+    let normalized = app.to_ascii_lowercase();
+    if ["app", "application", "program", "cmd", "cmd.exe", "command prompt",
+        "powershell", "powershell.exe", "terminal", "windows terminal"]
+        .contains(&normalized.as_str())
+    {
+        return None;
+    }
+    Some(ToolCall {
+        id: "fast_desktop_open_app".into(),
+        name: "desktop_open_app".into(),
+        arguments: json!({"app": app}),
+    })
+}
+
+fn app_launch_target(phrase: &str) -> Option<ToolCall> {
+    const PREFIXES: &[&str] = &[
+        "open the app ", "launch the app ", "start the app ", "open app ", "launch app ",
+        "start app ", "open ", "launch ", "start ", "run ",
+        "باز کن ", "اجرا کن ", "راه اندازی کن ",
+    ];
+    const SUFFIXES: &[&str] = &[
+        " رو راه اندازی کن", " را راه اندازی کن", " راه اندازی کن",
+        " رو اجرا کن", " را اجرا کن", " اجرا کن",
+        " رو باز کن", " را باز کن", " باز کن",
+    ];
+    let mut target = PREFIXES.iter().find_map(|prefix| phrase.strip_prefix(prefix));
+    if target.is_none() {
+        target = SUFFIXES.iter().find_map(|suffix| phrase.strip_suffix(suffix));
+    }
+    let mut target = target?.trim();
+    for prefix in ["the app ", "app ", "application ", "program ", "برنامه ", "نرم افزار "] {
+        if let Some(rest) = target.strip_prefix(prefix) {
+            target = rest.trim();
+            break;
+        }
+    }
+    app_launch_call(target)
+}
+
+/// Exact known commands and unambiguous app launch requests use the local action path.
 pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
     let phrase = normalize(text)?;
-    let (name, arguments) = table(&phrase)?;
-    Some(ToolCall {
-        id: format!("fast_{}", name),
-        name: name.to_owned(),
-        arguments,
-    })
+    if let Some((name, arguments)) = table(&phrase) {
+        return Some(ToolCall {
+            id: format!("fast_{}", name),
+            name: name.to_owned(),
+            arguments,
+        });
+    }
+    app_launch_target(&phrase)
+}
+
+fn is_retry_phrase(phrase: &str) -> bool {
+    matches!(phrase,
+        "try again" | "retry" | "try it again" | "do it again" | "do that again"
+        | "run it again" | "once more" | "one more time"
+        | "دوباره امتحان کن" | "دوباره تلاش کن" | "یه بار دیگه امتحان کن"
+        | "یک بار دیگه امتحان کن" | "دوباره انجامش بده" | "بازم امتحان کن"
+        | "مجددا امتحان کن" | "مجدد امتحان کن"
+    )
+}
+
+/// A retry replays only the immediately preceding user app-launch request.
+pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Option<ToolCall> {
+    if let Some(call) = parse_fast_command(text) {
+        return Some(call);
+    }
+    let phrase = normalize(text)?;
+    if !is_retry_phrase(&phrase) {
+        return None;
+    }
+    let current = history.iter().rposition(|message| {
+        message.role == "user" && message.content.trim() == text.trim()
+    })?;
+    let previous_user = history[..current].iter().rev()
+        .find(|message| message.role == "user")?;
+    let previous_phrase = normalize(&previous_user.content)?;
+    app_launch_target(&previous_phrase)
 }
 
 /// Check after an action: run `call`, its result must be non-error and contain `expect_contains`.
@@ -516,6 +597,51 @@ mod tests {
         }
         // The fold itself: Arabic yeh/kaf and digits.
         assert_eq!(fold("ي ك ٣ ۴"), "ی ک 3 4");
+    }
+
+    #[test]
+    fn natural_app_launch_phrases_are_dispatched_without_model_guessing() {
+        for (input, expected) in [
+            ("open Steam", "steam"),
+            ("launch Steam", "steam"),
+            ("استیم رو باز کن", "استیم"),
+            ("باز کن استیم", "استیم"),
+            ("لطفا برنامه steam را اجرا کن", "steam"),
+        ] {
+            let call = parse_fast_command(input).unwrap_or_else(|| panic!("{input}"));
+            assert_eq!(call.name, "desktop_open_app");
+            assert_eq!(call.arguments["app"], expected);
+        }
+        for input in [
+            "open Steam and type a password",
+            "open notepad then type hello",
+            "استیم رو باز کن و بعد رمز را وارد کن",
+            "open C:/Windows/system32/cmd.exe",
+            "open cmd",
+        ] {
+            assert!(parse_fast_command(input).is_none(), "{input}");
+        }
+    }
+
+    #[test]
+    fn retry_repeats_only_the_immediately_preceding_app_launch_request() {
+        let history = vec![
+            Message::new("user", "استیم رو باز کن"),
+            Message::new("assistant", "I could not open it."),
+            Message::new("user", "دوباره امتحان کن"),
+        ];
+        let call = parse_fast_command_with_history("دوباره امتحان کن", &history).unwrap();
+        assert_eq!(call.name, "desktop_open_app");
+        assert_eq!(call.arguments["app"], "استیم");
+
+        let unrelated = vec![
+            Message::new("user", "استیم رو باز کن"),
+            Message::new("user", "وضعیت سیستم را نشان بده"),
+            Message::new("assistant", "در حال بررسی."),
+            Message::new("user", "دوباره امتحان کن"),
+        ];
+        assert!(parse_fast_command_with_history("دوباره امتحان کن", &unrelated).is_none());
+        assert!(parse_fast_command_with_history("دوباره امتحان کن", &[]).is_none());
     }
 
     #[test]
