@@ -209,16 +209,13 @@ set "KIRA_SKIP_ASR_BUILD="
 
 set "BUILD_REQUIRED="
 set "BUILD_REASON="
-set "CAN_SKIP_BY_DIFF="
 
+rem Never infer binary validity from a source diff. Any revision mismatch
+rem requires a real build; only an exact built_revision == HEAD may reuse outputs.
 if not defined BUILT_REV (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=no successful build recorded for this source revision"
-) else if /i "%BUILT_REV%"=="%FINAL_REV%" (
-  rem Already built for HEAD.
-) else if /i "%BUILT_REV%"=="%OLD_REV%" if not "%OLD_REV%"=="%REMOTE_REV%" if defined OUTPUTS_EXIST if not defined ENV_FILE_PRESENT if not defined LOCAL_CHANGES (
-  set "CAN_SKIP_BY_DIFF=1"
-) else (
+) else if /i not "%BUILT_REV%"=="%FINAL_REV%" (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=built revision %BUILT_REV% does not match HEAD %FINAL_REV%"
 )
@@ -242,29 +239,6 @@ if defined ENV_FILE_PRESENT (
 if defined LOCAL_CHANGES (
   set "BUILD_REQUIRED=1"
   set "BUILD_REASON=worktree has local changes"
-)
-
-if defined CAN_SKIP_BY_DIFF (
-  set "BUILD_INPUT_CHANGED="
-  for /f "delims=" %%f in ('git diff --name-only "%OLD_REV%" "%REMOTE_REV%" -- rust kira assets build_kira.bat scripts/dependency_rules.json scripts/ensure-ui-dependencies.mjs ui/src ui/packages ui/catalogue ui/public ui/src-tauri ui/scripts ui/index.html ui/package.json ui/package-lock.json ui/.npmrc ui/.nvmrc ui/vite.config.js ui/tsconfig.json ui/tsconfig.js.json') do set "BUILD_INPUT_CHANGED=1"
-  if defined BUILD_INPUT_CHANGED (
-    set "BUILD_REQUIRED=1"
-    set "BUILD_REASON=build inputs changed"
-  )
-)
-
-if not defined BUILD_REQUIRED (
-  if defined CAN_SKIP_BY_DIFF (
-    rem Docs/non-build-input update: advance built_revision.txt without running compilers.
-    if not exist "rust\target" mkdir "rust\target"
-    > "%BUILT_REVISION_TMP%" echo %FINAL_REV%
-    if not errorlevel 1 move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
-    set "BUILT_REV=%FINAL_REV%"
-    echo [OK] Only non-build files changed; skipped full rebuild.
-  )
-  echo [OK] Built revision %FINAL_REV% matches HEAD, all required outputs exist and no build inputs changed.
-  echo [OK] Reusing the existing compiled application. No compiler was started.
-  goto :success
 )
 
 rem When updating cleanly from a previously built commit, compute targeted skip flags.
