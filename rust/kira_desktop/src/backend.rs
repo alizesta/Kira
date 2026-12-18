@@ -40,6 +40,14 @@ pub struct Element {
 /// A process observed in the current interactive Windows session.
 /// started_at is the process creation FILETIME used to detect PID reuse.
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// An application discovered from a trusted OS registration source. The locator is
+/// private to the backend/controller and is never exposed to the model.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AppLaunchTarget {
+    pub display_name: String,
+    pub locator: String,
+}
+
 pub struct ProcessInfo {
     pub pid: u32,
     pub name: String,
@@ -115,6 +123,16 @@ pub trait DesktopBackend: Send + Sync {
     /// controller validates the id; backends must still refuse anything they do not know.
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         let _ = id;
+        Err(BackendError::Unavailable)
+    }
+    /// Discover installed applications from bounded, trusted OS registration sources.
+    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        let _ = max;
+        Err(BackendError::Unavailable)
+    }
+    /// Launch only a target returned by the latest discovery operation. The backend revalidates it.
+    fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
+        let _ = target;
         Err(BackendError::Unavailable)
     }
     /// Bounded list of processes owned by the current interactive Windows session.
