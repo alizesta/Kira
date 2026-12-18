@@ -1480,11 +1480,15 @@ mod host_dispatch_pool_tests {
                 + Sync,
         > = {
             let release_rx = Arc::clone(&release_rx);
-            Arc::new(move |request: String, _metadata: super::DispatchMetadata, _context: Arc<super::DispatchContext>| {
-                entered_tx.send(request.clone()).unwrap();
-                release_rx.lock().unwrap().recv().unwrap();
-                format!("handled:{request}")
-            })
+            Arc::new(
+                move |request: String,
+                      _metadata: super::DispatchMetadata,
+                      _context: Arc<super::DispatchContext>| {
+                    entered_tx.send(request.clone()).unwrap();
+                    release_rx.lock().unwrap().recv().unwrap();
+                    format!("handled:{request}")
+                },
+            )
         };
         let pool = HostDispatchPool::with_handler(handler, 1, 2).unwrap();
         let active = pool.submit("active".to_owned()).unwrap();
@@ -1587,7 +1591,8 @@ mod host_dispatch_pool_tests {
                 "cancelled".to_owned()
             },
         );
-        let pool = HostDispatchPool::with_handler_and_timeout(handler, 1, 1, Duration::from_millis(60))
+        let pool =
+            HostDispatchPool::with_handler_and_timeout(handler, 1, 1, Duration::from_millis(60))
                 .unwrap();
         let response = dispatch_wait(
             &pool,
@@ -1606,8 +1611,7 @@ mod host_dispatch_pool_tests {
         let (entered_tx, entered_rx) = mpsc::channel();
         let handler: Arc<
             dyn Fn(String, super::DispatchMetadata, Arc<DispatchContext>) -> String + Send + Sync,
-        > =
-            Arc::new(
+        > = Arc::new(
             move |_request: String,
                   _metadata: super::DispatchMetadata,
                   context: Arc<DispatchContext>| {
