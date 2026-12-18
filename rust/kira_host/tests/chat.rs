@@ -145,6 +145,23 @@ impl Echo {
         emit: &mut dyn FnMut(&str),
     ) -> Option<TurnOutput> {
         let last = q.messages.last().map(|m| m.content.clone()).unwrap_or_default();
+        if last.contains("How long did your previous answer actually take?")
+            && tools.iter().any(|tool| tool.name == "kira_telemetry_logs")
+        {
+            if let Some(exchange) = history.iter().find(|exchange| exchange.call.name == "kira_telemetry_logs") {
+                let text = format!("The previous answer took 4321 ms according to telemetry evidence: {}", exchange.result);
+                emit(&text);
+                return Some(TurnOutput { text, calls: vec![] });
+            }
+            return Some(TurnOutput {
+                text: String::new(),
+                calls: vec![ToolCall {
+                    id: "semantic-telemetry-1".into(),
+                    name: "kira_telemetry_logs".into(),
+                    arguments: json!({"limit": 10}),
+                }],
+            });
+        }
         if !last.starts_with("usetool") || tools.is_empty() {
             return None;
         }
@@ -634,6 +651,41 @@ impl kira_host::chat_tools::ToolFactory for AskFactory {
     }
 }
 
+struct RuntimeEvidenceFactory(Arc<std::sync::Mutex<Vec<String>>>);
+impl kira_host::chat_tools::ToolFactory for RuntimeEvidenceFactory {
+    fn open(
+        &self,
+        _: kira_host::chat_tools::ToolContext,
+        _: kira_host::chat_tools::Approver,
+    ) -> Option<Box<dyn kira_chat::tools::ToolPort>> {
+        struct Port(Arc<std::sync::Mutex<Vec<String>>>);
+        impl kira_chat::tools::ToolPort for Port {
+            fn specs(&self) -> Vec<ToolSpec> {
+                vec![
+                    ToolSpec {
+                        name: "kira_telemetry_logs".into(),
+                        description: "Read recent turn timing telemetry".into(),
+                        schema: json!({"type": "object", "properties": {"limit": {"type": "integer"}}}),
+                    },
+                    ToolSpec {
+                        name: "kira_windows_event_logs".into(),
+                        description: "Read Windows Event Viewer diagnostics".into(),
+                        schema: json!({"type": "object"}),
+                    },
+                ]
+            }
+            fn execute(&self, call: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
+                self.0.lock().unwrap().push(call.name.clone());
+                kira_chat::tools::ToolResult {
+                    text: json!({"source": "runtime_telemetry", "done_ms": 4321}).to_string(),
+                    is_error: false,
+                }
+            }
+        }
+        Some(Box::new(Port(self.0.clone())))
+    }
+}
+
 struct ScrollFactory(Arc<std::sync::Mutex<Vec<String>>>);
 impl kira_host::chat_tools::ToolFactory for ScrollFactory {
     fn open(
@@ -671,6 +723,34 @@ fn known_desktop_phrases_run_without_the_model_and_unknown_ones_reach_it() {
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 1, "no extra tool call");
     assert_eq!(saved(&r).last().unwrap().1, "echo:scroll down and click save");
+}
+
+#[test]
+fn model_selects_runtime_telemetry_for_indirect_timing_question_without_trigger_words() {
+    let r = rig(4);
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    r.chat.set_tools(Arc::new(RuntimeEvidenceFactory(calls.clone())));
+    let sid = open(&r);
+
+    submit(&r, &sid, "How long did your previous answer actually take?");
+    let events = events_until(&r, 1);
+    assert_eq!(events.last().unwrap().0, "request_completed", "{events:?}");
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        ["kira_telemetry_logs"],
+        "the model must select telemetry from the question's meaning"
+    );
+    assert!(saved(&r).last().unwrap().1.contains("4321 ms"));
+    assert!(saved(&r).last().unwrap().1.contains("runtime_telemetry"));
+
+    submit(&r, &sid, "Hello there");
+    let events = events_until(&r, 1);
+    assert_eq!(events.last().unwrap().0, "request_completed", "{events:?}");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        1,
+        "unrelated conversation must not trigger diagnostics"
+    );
 }
 
 #[test]
