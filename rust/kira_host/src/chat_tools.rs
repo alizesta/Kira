@@ -388,7 +388,7 @@ impl ObservationSource {
             Self::Telemetry => vec!["bounded Kira telemetry JSONL source", "not operating-system event logs"],
             Self::CrashEvidence => vec!["metadata-only Kira crash and worker-exit evidence", "not full crash dumps"],
             Self::Health => vec!["registered live Rust health probes and metrics", "unknown probes remain unknown"],
-            Self::StartupError => vec!["Tauri startup-error.log under the configured local diagnostics owner directory", "last 16 KiB only; no arbitrary file access"],
+            Self::StartupError => vec!["fixed owner-protected %LOCALAPPDATA%/ProjectKira/diagnostics/startup-error.log (or the OS temp directory when LOCALAPPDATA is unset)", "last 16 KiB only; no arbitrary file access"],
         }
     }
 }
@@ -582,7 +582,9 @@ impl ObservationPlan {
         if capability_question {
             sources.push(ObservationSource::CapabilityInventory);
         }
-        if log_question && !startup_error_question {
+        // A specific crash/panic request must not fan out into unrelated general
+        // logs. Keep broad log collection only for an explicitly broad log request.
+        if log_question && !startup_error_question && !crash_question {
             if explicit_console {
                 sources.push(ObservationSource::ConsoleLogs);
             }
@@ -1099,15 +1101,7 @@ mod runtime_diagnostics_tool_tests {
 
         let plan = ObservationPlan::resolve("Please show me Kira's crash logs")
             .expect("Kira crash log request");
-        assert_eq!(
-            plan.sources,
-            vec![
-                ObservationSource::ConsoleLogs,
-                ObservationSource::Telemetry,
-                ObservationSource::StartupError,
-                ObservationSource::CrashEvidence,
-            ]
-        );
+        assert_eq!(plan.sources, vec![ObservationSource::CrashEvidence]);
 
         let plan = ObservationPlan::resolve("سلف آوارنس و هارنس برای چی بود؟")
             .expect("architecture question");
