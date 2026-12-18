@@ -1051,7 +1051,7 @@ impl ChatStore for SqliteChatStore {
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String> {
-        let v = kira_core::telemetry::measure_result("chat_store", "recent", None, Vec::new(), || {
+        let v = kira_core::telemetry::measure_result("chat_store", "recent", None, Vec::new(), || -> Result<Vec<Value>, String> {
             if !self.owns(character, conversation)? {
                 return Ok(Vec::new());
             }
