@@ -130,7 +130,9 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
     assert_eq!(fb.state().launched_apps, vec!["Steam".to_owned()]);
 
     // A second discovery invalidates all target IDs from the first result.
-    let second = c.discover_apps(&nc()).unwrap();
+    let second = c.discover_apps(Some("Steam"), &nc()).unwrap();
+    assert!(!second.contains("|Paint"), "query filters unrelated applications before the result cap");
+    assert_eq!(second.lines().filter(|line| line.ends_with("|Steam")).count(), 2);
     assert_ne!(first.lines().next(), second.lines().next());
     assert_eq!(c.launch_discovered_app(&steam_id, "Steam", &nc()), Err(DesktopError::NotFound));
 
