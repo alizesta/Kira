@@ -95,7 +95,7 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Control);
-    assert_eq!(cat.len(), 7);
+    assert_eq!(cat.len(), 12);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Control);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Control);
 }
@@ -201,6 +201,121 @@ fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
     fb.state().user_took_control = true;
     assert_eq!(c.scroll("down", 1, &nc()), Err(DesktopError::UserTookControl));
     assert_eq!(fb.state().scrolls.len(), 2);
+}
+
+#[test]
+fn process_and_window_capabilities_have_read_control_boundaries() {
+    use kira_capability::catalogue::{Catalogue, Permission};
+    let mut cat = Catalogue::new();
+    kira_desktop::capabilities::register(&mut cat).unwrap();
+
+    for id in ["desktop.processes", "desktop.windows"] {
+        assert_eq!(cat.get(id).unwrap().permission, Permission::Read);
+    }
+    for id in ["desktop.activate_window", "desktop.close_window", "desktop.close_process"] {
+        let capability = cat.get(id).unwrap();
+        assert_eq!(capability.permission, Permission::Control);
+        assert!(capability.args.iter().any(|arg| arg.name == "target_id" && arg.required));
+    }
+}
+
+#[test]
+fn process_and_window_targets_are_bounded_generation_scoped_and_verified() {
+    let (fb, c, _) = setup(vec![]);
+    {
+        let mut state = fb.state();
+        state.processes = vec![
+            ProcessInfo { pid: 71, name: "wallpaper32.exe".into(), started_at: 7001 },
+            ProcessInfo { pid: 72, name: "browser.exe".into(), started_at: 7002 },
+        ];
+        state.windows = vec![
+            WindowInfo {
+                handle: 0x101,
+                pid: 71,
+                started_at: 7001,
+                title: "Wallpaper".into(),
+                visible: true,
+            },
+            WindowInfo {
+                handle: 0x102,
+                pid: 72,
+                started_at: 7002,
+                title: "Browser".into(),
+                visible: false,
+            },
+        ];
+    }
+
+    let process_rows = c.processes(&nc()).unwrap();
+    let first_process = process_rows.lines().nth(1).unwrap().split('|').next().unwrap().to_owned();
+    assert!(first_process.starts_with("process#"));
+
+    let window_rows = c.windows(&nc()).unwrap();
+    let first_window = window_rows.lines().nth(1).unwrap().split('|').next().unwrap().to_owned();
+    assert!(first_window.starts_with("window#"));
+    assert!(window_rows.contains("Wallpaper"));
+
+    c.activate_window(&first_window, &nc()).unwrap();
+    assert_eq!(fb.state().activated_windows, vec!["257:71".to_owned()]);
+
+    c.close_window(&first_window, &nc()).unwrap();
+    assert_eq!(fb.state().closed_windows, vec!["257:71".to_owned()]);
+    assert_eq!(c.close_window(&first_window, &nc()), Err(DesktopError::NotFound));
+
+    // A second observation changes the generation. A token from the previous list cannot
+    // resolve to a different row even when the same index is reused.
+    let process_rows = c.processes(&nc()).unwrap();
+    let current_process = process_rows.lines().nth(1).unwrap().split('|').next().unwrap().to_owned();
+    assert_ne!(first_process, current_process);
+    assert_eq!(c.close_process(&first_process, &nc()), Err(DesktopError::NotFound));
+
+    c.close_process(&current_process, &nc()).unwrap();
+    assert_eq!(fb.state().closed_processes, vec![71]);
+    assert_eq!(c.close_process(&current_process, &nc()), Err(DesktopError::NotFound));
+}
+
+#[test]
+fn graceful_close_failure_and_cancellation_never_report_success() {
+    let (fb, c, _) = setup(vec![]);
+    {
+        let mut state = fb.state();
+        state.windows.push(WindowInfo {
+            handle: 0x201,
+            pid: 88,
+            started_at: 8801,
+            title: "Unsaved document".into(),
+            visible: true,
+        });
+        state.processes.push(ProcessInfo {
+            pid: 88,
+            name: "editor.exe".into(),
+            started_at: 8801,
+        });
+        state.fail_close = true;
+    }
+    let window_rows = c.windows(&nc()).unwrap();
+    let window_target = window_rows.lines().nth(1).unwrap().split('|').next().unwrap().to_owned();
+    assert!(matches!(
+        c.close_window(&window_target, &nc()),
+        Err(DesktopError::Backend(_))
+    ));
+    assert!(fb.state().closed_windows.is_empty());
+
+    let process_rows = c.processes(&nc()).unwrap();
+    let process_target = process_rows.lines().nth(1).unwrap().split('|').next().unwrap().to_owned();
+    assert!(matches!(
+        c.close_process(&process_target, &nc()),
+        Err(DesktopError::Backend(_))
+    ));
+    assert!(fb.state().closed_processes.is_empty());
+
+    fb.state().fail_close = false;
+    let cancelled = AtomicBool::new(true);
+    assert_eq!(
+        c.close_process(&process_target, &cancelled),
+        Err(DesktopError::Interrupted)
+    );
+    assert!(fb.state().closed_processes.is_empty());
 }
 
 #[test]
