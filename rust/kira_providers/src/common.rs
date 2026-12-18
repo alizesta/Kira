@@ -90,6 +90,37 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
             e = map_status(401);
         }
     }
+    if code == 400 {
+        let mut field_paths = Vec::new();
+        for detail in parsed["error"]["details"].as_array().into_iter().flatten() {
+            for violation in detail["fieldViolations"].as_array().into_iter().flatten() {
+                let Some(field) = violation["field"].as_str() else {
+                    continue;
+                };
+                let lower = field.to_ascii_lowercase();
+                let safe = field.len() <= 160
+                    && field.starts_with("tools[")
+                    && field.contains(".functionDeclarations[")
+                    && field.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'[' | b']')
+                    })
+                    && !["secret", "password", "token", "credential", "api_key", "apikey", "private_key"]
+                        .iter().any(|marker| lower.contains(marker));
+                if safe && !field_paths.iter().any(|known: &String| known == field) {
+                    field_paths.push(field.to_owned());
+                    if field_paths.len() == 3 {
+                        break;
+                    }
+                }
+            }
+            if field_paths.len() == 3 {
+                break;
+            }
+        }
+        for field in field_paths {
+            parts.push(format!("field={field}"));
+        }
+    }
     e.message = format!("{} ({})", e.message, parts.join(", "));
     e
 }
@@ -492,12 +523,17 @@ mod status_detail_tests {
     use super::*;
 
     #[test]
-    fn detail_keeps_only_status_and_reason_tokens() {
+    fn detail_keeps_status_reason_and_only_bounded_safe_schema_field_paths() {
         let body = br#"{"error":{"code":403,"message":"key AIzaSECRET leaked","status":"PERMISSION_DENIED","details":[{"reason":"API_KEY_SERVICE_BLOCKED"}]}}"#;
         let e = map_status_with_detail(403, body);
         assert_eq!(e.kind.as_str(), "credential_rejected");
         assert!(e.message.contains("HTTP 403") && e.message.contains("PERMISSION_DENIED") && e.message.contains("API_KEY_SERVICE_BLOCKED"));
         assert!(!e.message.contains("SECRET"));
+        let field_error = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"fieldViolations":[{"field":"tools[0].functionDeclarations[1].parameters.properties.task.type","description":"private value must not be copied"}]}]}}"#);
+        assert!(field_error.message.contains("field=tools[0].functionDeclarations[1].parameters.properties.task.type"));
+        assert!(!field_error.message.contains("private value"));
+        let secret_field = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"fieldViolations":[{"field":"tools[0].functionDeclarations[1].parameters.properties.api_key"}]}]}}"#);
+        assert!(!secret_field.message.contains("api_key"));
         let e = map_status_with_detail(400, br#"{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}"#);
         assert_eq!(e.kind.as_str(), "credential_rejected");
         let hostile = map_status_with_detail(
