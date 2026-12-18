@@ -11,6 +11,7 @@ import "./neon.css";
 import "./settings-neon.css";
 import "./ui-fixes.css";
 import "./character-theme.css";
+import "./conversation-rail.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
   document.documentElement.dataset.kiraCompanion = "true";
