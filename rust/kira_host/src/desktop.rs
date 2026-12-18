@@ -65,6 +65,16 @@ fn describe(id: &str) -> String {
 }
 
 impl ToolFactory for DesktopTools {
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        if ctx.character != "kira" || self.controller.is_none() {
+            return None;
+        }
+        Some(
+            "For any request to open or start an installed application, do not assume a fixed allowlist.              First call desktop_discover_apps, match the user's intended app against the returned display names,              and ask the user to clarify if there are multiple plausible matches. Then call              desktop_launch_discovered_app with only the matching opaque target_id. This launch is an              externally visible Windows action and requires explicit owner approval; never claim it ran              before approval. After approval and launch, call fresh desktop_processes and desktop_windows              observations to verify that the application appeared. If it is absent, report the actual              launch/verification failure; do not invent a fallback or run a shell command."
+                .into(),
+        )
+    }
+
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
         let controller = self.controller.as_ref()?;
         if ctx.character != "kira" {
