@@ -37,6 +37,24 @@ pub struct Element {
     pub secure: bool,
 }
 
+/// A process observed in the current interactive Windows session.
+/// started_at is the process creation FILETIME used to detect PID reuse.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProcessInfo {
+    pub pid: u32,
+    pub name: String,
+    pub started_at: u64,
+}
+
+/// A top-level window observed in the current interactive desktop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WindowInfo {
+    pub handle: u64,
+    pub pid: u32,
+    pub title: String,
+    pub visible: bool,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum BackendError {
     Unavailable,
@@ -67,6 +85,31 @@ pub trait DesktopBackend: Send + Sync {
     /// controller validates the id; backends must still refuse anything they do not know.
     fn open_app(&self, id: &str) -> Result<(), BackendError> {
         let _ = id;
+        Err(BackendError::Unavailable)
+    }
+    /// Bounded list of processes owned by the current interactive Windows session.
+    fn processes(&self, max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
+        let _ = max;
+        Err(BackendError::Unavailable)
+    }
+    /// Bounded list of top-level windows on the current interactive desktop.
+    fn windows(&self, max: usize) -> Result<Vec<WindowInfo>, BackendError> {
+        let _ = max;
+        Err(BackendError::Unavailable)
+    }
+    /// Focus a previously observed window after validating its HWND/PID identity.
+    fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
+        let _ = window;
+        Err(BackendError::Unavailable)
+    }
+    /// Gracefully request closure of a previously observed window and verify it disappears.
+    fn close_window(&self, window: &WindowInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+        let _ = (window, cancel);
+        Err(BackendError::Unavailable)
+    }
+    /// Gracefully close a previously observed process (and verify exit); never force-kill it.
+    fn close_process(&self, process: &ProcessInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+        let _ = (process, cancel);
         Err(BackendError::Unavailable)
     }
     /// Release any held key or mouse button. Must be safe to call at any time.
