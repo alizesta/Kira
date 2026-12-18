@@ -89,13 +89,14 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
     let mut output = Vec::new();
     let mut visited = 0usize;
     for root in start_menu_roots() {
-        if output.len() >= max || visited >= MAX_APP_SCAN_VISITED { break; }
+        if visited >= MAX_APP_SCAN_VISITED { break; }
         let Ok(canonical_root) = root.canonicalize() else { continue; };
         if !canonical_root.is_dir() { continue; }
-        collect_shortcuts(&canonical_root, &canonical_root, 0, &mut visited, &mut output, max);
+        collect_shortcuts(&canonical_root, &canonical_root, 0, &mut visited, &mut output, MAX_APP_SCAN_VISITED);
     }
     output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()).then_with(|| a.locator.cmp(&b.locator)));
     output.dedup_by(|a, b| a.locator.eq_ignore_ascii_case(&b.locator));
+    output.truncate(max);
     Ok(output)
 }
 
