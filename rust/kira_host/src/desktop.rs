@@ -77,7 +77,7 @@ impl ToolFactory for DesktopTools {
             "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
             "desktop_processes and desktop_windows observations to verify the application appeared. If absent, ",
             "report the actual launch/verification failure. Never run a shell command or invent a fallback."
-        ).into()
+        ).into())
     }
 
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
