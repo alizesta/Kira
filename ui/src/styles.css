@@ -1233,3 +1233,22 @@ html[data-kira-companion="true"] #root {
 .kira-conversation-rail { flex: 1 1 0 !important; min-height: 0 !important; max-height: none !important; }
 .kira-conversation-list { flex: 1 1 0 !important; min-height: 0 !important; max-height: none !important; }
 .kira-side-people { flex: 0 0 auto; }
+
+/* Mood card keeps its wave; its words are hidden. */
+.kira-mood-card .kira-mood-text, .kira-mood-card .kira-mood-head small { display: none; }
+
+/* Right column: cards share the height evenly and follow the window. */
+.kira-chat-side-rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; height: 100%; }
+.kira-chat-side-rail > .glass-surface, .kira-chat-side-rail > .kira-info-card, .kira-chat-side-rail > .kira-mood-card { flex: 1 1 0; min-height: 0; }
+
+/* Conversation rows: compact, no extra height. */
+.kira-conversation-row { align-items: center; }
+.kira-conversation-select { padding: 6px 8px !important; min-height: 0 !important; }
+.kira-conversation-copy small { display: none; }
+
+/* Conversation options open inline, under the row, as an accordion. */
+.kira-conversation-accordion { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding: 4px; border-radius: 10px; background: rgba(17, 11, 36, .7); }
+.kira-conversation-accordion button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 8px; color: #e9e1ff; background: transparent; font-size: 12px; cursor: pointer; text-align: start; }
+.kira-conversation-accordion button:hover { background: color-mix(in srgb, var(--violet), transparent 80%); }
+.kira-conversation-accordion button.is-danger { color: #fca5a5; }
+.kira-conversation-accordion svg { width: 13px; height: 13px; flex: 0 0 auto; }

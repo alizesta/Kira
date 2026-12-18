@@ -1891,8 +1891,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} onClick={event => { event.stopPropagation(); setConversationMenuTarget(conversationIdOf(item)); }}><Icon name="dots" /></button>
-          </div>;
+            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
+          </div>
+          {conversationMenuTarget === id && id && <div className="kira-conversation-accordion" role="menu">
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setRenameDraft(String(item?.title || "")); setRenameTarget(id); closeConversationMenu(); }}><Icon name="edit" /><span>{fa ? "نام" : "Rename"}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void shareConversation(id); closeConversationMenu(); }}><Icon name="copy" /><span>{fa ? "کپی" : "Copy"}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{item?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setArchiveTarget(id); closeConversationMenu(); }}><Icon name="clip" /><span>{fa ? "بایگانی" : "Archive"}</span></button>
+            <button type="button" role="menuitem" className="is-danger" disabled={isBusy} onClick={() => { setDeleteTarget(id); closeConversationMenu(); }}><Icon name="close" /><span>{fa ? "سطل" : "Trash"}</span></button>
+          </div>}
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
       </div>
@@ -2030,31 +2037,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
         </div>
       </GlassSurface>
+      <MoodCard fa={fa} moodName="" moodSub="" level={moodLevel} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
-    <Dialog open={Boolean(conversationMenuTarget)} title={text.conversationOptions}
-      dir={fa ? "rtl" : "ltr"} onClose={closeConversationMenu}>
-      <div className="kira-conversation-menu">
-        <button type="button" disabled={isBusy} onClick={() => {
-          const item = selectedConversation(conversationMenuTarget);
-          setRenameDraft(String(item?.title || ""));
-          setRenameTarget(conversationMenuTarget);
-          closeConversationMenu();
-        }}>{text.renameConversation}</button>
-        <button type="button" disabled={isBusy} onClick={() => void shareConversation(conversationMenuTarget)}>{text.shareConversation}</button>
-        <button type="button" disabled={isBusy} onClick={() => void toggleConversationPin(conversationMenuTarget)}>
-          {selectedConversation(conversationMenuTarget)?.metadata?._ui_pinned === true ? text.unpinConversation : text.pinConversation}
-        </button>
-        <button type="button" disabled={isBusy} onClick={() => {
-          setArchiveTarget(conversationMenuTarget);
-          closeConversationMenu();
-        }}>{text.archived}</button>
-        <button type="button" className="is-danger" disabled={isBusy} onClick={() => {
-          setDeleteTarget(conversationMenuTarget);
-          closeConversationMenu();
-        }}>{text.deleteConversation}</button>
-      </div>
-    </Dialog>
     <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}
       onClose={closeRenameDialog}
       actions={<>
