@@ -133,6 +133,7 @@ fn describe(id: &str) -> String {
         "desktop.open_app" => ". Unified application launcher. Give the installed application's ordinary display name (for example, Steam). The backend discovers it from trusted Windows sources, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
 
         "desktop.screen" => ". Returns the virtual screen origin and size in pixels; coordinates for the mouse tools must lie inside it",
+        "desktop.scan" => ". Scans the whole screen: visible windows (front first) with their buttons, fields and links, each with centre x,y and size in screen pixels, ready for desktop_mouse_click. Read-only; secure fields and password-manager or banking windows are never listed",
         "desktop.mouse_move" => ". Moves the pointer to absolute screen x,y without clicking. Requires explicit owner approval",
         "desktop.mouse_click" => ". Clicks at absolute screen x,y. button left (default), right or middle; count 1 to 3 (2 = double click). Requires explicit owner approval",
         "desktop.mouse_drag" => ". Drags with the left button from from_x,from_y to to_x,to_y (absolute screen coordinates). Requires explicit owner approval",
@@ -164,7 +165,7 @@ impl ToolFactory for DesktopTools {
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",
             "For explicit requests to move or click the mouse, drag, press keys or type, use desktop_mouse_move, desktop_mouse_click, ",
             "desktop_mouse_drag, desktop_key_combo and desktop_type_text with absolute screen coordinates (desktop_screen gives the size; ",
-            "desktop_snapshot lists element names) and never claim you lack mouse or keyboard control. ",
+            "desktop_scan maps every visible window's elements with their screen positions, so call it to find where things are) and never claim you lack mouse or keyboard control. ",
             "For a relative request like moving the pointer up, read the position you last used or the screen size, then choose explicit coordinates."
         ).into())
     }
@@ -419,6 +420,7 @@ mod tests {
             "desktop_mouse_move",
             "desktop_open_app",
             "desktop_processes",
+            "desktop_scan",
             "desktop_screen",
             "desktop_scroll",
             "desktop_snapshot",
