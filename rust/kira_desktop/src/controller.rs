@@ -367,14 +367,14 @@ impl Controller {
         }
         let mut current = Vec::new();
         let mut seen = HashSet::new();
-        let mut output = String::from("processes: target_id|pid|name\\n");
+        let mut output = String::from("processes: target_id|pid|name\n");
         for process in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
             if process.pid == 0 || !seen.insert((process.pid, process.started_at)) {
                 continue;
             }
             let index = current.len() + 1;
             let name = safe_label(&process.name, 128);
-            output.push_str(&format!("process#{index}|{}|{name}\\n", process.pid));
+            output.push_str(&format!("process#{index}|{}|{name}\n", process.pid));
             current.push(process);
         }
         *self.last_processes.lock().unwrap_or_else(|e| e.into_inner()) = current;
@@ -392,7 +392,7 @@ impl Controller {
         }
         let mut current = Vec::new();
         let mut seen = HashSet::new();
-        let mut output = String::from("windows: target_id|pid|visible|title\\n");
+        let mut output = String::from("windows: target_id|pid|visible|title\n");
         for window in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
             if window.handle == 0 || window.pid == 0 || !seen.insert((window.handle, window.pid)) {
                 continue;
@@ -400,7 +400,7 @@ impl Controller {
             let index = current.len() + 1;
             let title = safe_label(&window.title, 160);
             output.push_str(&format!(
-                "window#{index}|{}|{}|{title}\\n",
+                "window#{index}|{}|{}|{title}\n",
                 window.pid,
                 window.visible
             ));
