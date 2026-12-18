@@ -74,31 +74,47 @@ impl Dispatcher {
     }
 
     pub fn dispatch_value(&self, raw: &str) -> Value {
+        self.dispatch_value_with_command(raw).0
+    }
+
+    /// Dispatch once and return the validated command metadata from the same envelope parse.
+    /// Callers use this for payload-free telemetry instead of parsing the raw request again.
+    pub fn dispatch_value_with_command(&self, raw: &str) -> (Value, Option<String>) {
         let req = match parse_request(raw, &self.registry) {
             Ok(r) => r,
-            Err((id, e)) => return error_response(&id, &e),
+            Err((id, e)) => return (error_response(&id, &e), None),
         };
+        let command = req.command.clone();
         if self.is_closed() {
-            return error_response(
-                &req.request_id,
-                &IpcError::new("bridge_closed", "The application is shutting down", false),
+            return (
+                error_response(
+                    &req.request_id,
+                    &IpcError::new("bridge_closed", "The application is shutting down", false),
+                ),
+                Some(command),
             );
         }
         if let Err(why) = self.registry.validate_payload(&req.command, &req.payload) {
             // the schema path is safe; the offending value is never echoed
-            return error_response(
-                &req.request_id,
-                &IpcError::new("invalid_argument", &why, true),
+            return (
+                error_response(
+                    &req.request_id,
+                    &IpcError::new("invalid_argument", &why, true),
+                ),
+                Some(command),
             );
         }
         let Some(handler) = self.handlers.get(&req.command) else {
-            return error_response(
-                &req.request_id,
-                &IpcError::new(
-                    "feature_unavailable",
-                    "This feature is not available yet",
-                    false,
+            return (
+                error_response(
+                    &req.request_id,
+                    &IpcError::new(
+                        "feature_unavailable",
+                        "This feature is not available yet",
+                        false,
+                    ),
                 ),
+                Some(command),
             );
         };
         let outcome = catch_unwind(AssertUnwindSafe(|| handler(&req)));
@@ -111,6 +127,6 @@ impl Dispatcher {
             ),
         };
         redact(&mut resp);
-        resp
+        (resp, Some(command))
     }
 }
