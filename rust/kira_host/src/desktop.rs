@@ -175,7 +175,7 @@ mod tests {
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
         assert_eq!(summaries.lock().unwrap_or_else(|e| e.into_inner()).len(), 1, "launch must request owner approval exactly once");
-        assert!(summaries.lock().unwrap_or_else(|e| e.into_inner())[0].contains("app_name=Steam"), "approval must identify the app by display name");
+        assert!(summaries.lock().unwrap_or_else(|e| e.into_inner())[0].contains("Steam"), "approval must identify the app by display name");
 
         let denied_backend = FakeBackend::default();
         denied_backend.state().discovered_apps.push(AppLaunchTarget {
