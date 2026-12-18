@@ -7,6 +7,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(windows)]
 const MAX_EVENT_OUTPUT_BYTES: usize = 48 * 1024;
 const MAX_PROVIDER_OUTPUT_BYTES: u64 = 48 * 1024;
 const MAX_SINGLE_PROVIDER_LOG_BYTES: u64 = 16 * 1024;
@@ -210,7 +211,8 @@ mod tests {
     fn provider_log_discovery_never_uses_an_arbitrary_path() {
         let paths = ollama_log_paths();
         assert!(paths.iter().all(|(name, path)| {
-            path.ends_with(name) && path.to_string_lossy().contains("Ollama")
+            path.file_name().and_then(|value| value.to_str()) == Some(name.as_str())
+                && path.to_string_lossy().contains("Ollama")
         }));
     }
 
