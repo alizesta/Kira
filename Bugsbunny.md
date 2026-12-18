@@ -1677,3 +1677,31 @@ Kira desktop cannot start at all. This is not a user settings corruption issue a
 4. A manual `/compact` request is accepted and emits the started + terminal compaction event.
 
 **Verification:** NOT RUN. Per `AGENTS.md`, local builds/tests and GitHub Actions are prohibited until tracker completion. Windows startup and live compaction acceptance remain owner-side checks.
+
+
+### BUG-097 — Runtime self-observation was still preselected by keyword matching
+**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / VERIFICATION PENDING | Confidence: Confirmed from production chat path**
+
+**Affected paths**
+- `rust/kira_host/src/chat.rs` — production prompt assembly and native tool loop.
+- `rust/kira_host/src/chat_tools.rs` — legacy `ObservationPlan` / preflight path and runtime diagnostic capabilities.
+- `rust/kira_host/tests/chat.rs` — deterministic end-to-end tool-loop regression.
+
+**Root cause**
+The production Chat path appended `preflight_observation` output before calling the model. That preflight path used `ObservationPlan::resolve`, a keyword classifier, to decide which runtime sources to read. Although diagnostics tools were also exposed to the model, this left a second, keyword-driven observation path in production and made the architecture depend on trigger phrases for automatic evidence collection.
+
+**Source repair**
+- Removed automatic preflight-observation injection from the production Chat prompt assembly. The model now receives the model-directed runtime self-observation policy and the registered read-only diagnostic tools; it must select the source through the native tool loop.
+- Corrected a stale Chat comment that claimed native tool outcomes were not wired.
+- Added a host integration regression using a deterministic provider fixture: an indirect question about the duration of the previous answer selects telemetry, receives the tool result on the next model round, and produces an evidence-backed response; an unrelated greeting does not invoke diagnostics.
+- Clarified the lower-level diagnostics test name so it describes tool exposure/execution rather than claiming to test real model reasoning.
+- Existing provider round-trip tests cover tool-call request/response handling for OpenAI-compatible, Anthropic, Gemini and Ollama adapters.
+
+**Verification and acceptance still required**
+1. Windows CI must pass formatting, focused tests, the full product Rust test set, Tauri bridge tests and installer build on the latest `new-main` commit.
+2. The new deterministic host integration test must pass in CI. It verifies production tool-loop wiring and evidence replay, not the reasoning quality of a live LLM.
+3. Run live-model checks with each supported provider: indirect timing question selects telemetry; indirect startup/crash question selects the correct OS/Kira source; unrelated conversation does not call diagnostics; unavailable evidence is reported as unavailable rather than guessed.
+4. Verify real Windows Event Viewer and local Ollama log reads on the target Windows installation, including redaction, bounded output and cancellation.
+
+**Known boundary**
+Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
