@@ -365,19 +365,20 @@ fn is_process_still_running(handle: HANDLE) -> Result<bool, BackendError> {
     }
 }
 
-fn window_matches(window: &WindowInfo) -> bool {
+fn window_matches(window: &WindowInfo) -> Result<bool, BackendError> {
     let hwnd = HWND(window.handle as isize);
     if !unsafe { IsWindow(hwnd) }.as_bool() {
-        return false;
+        return Ok(false);
     }
     let mut actual_pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut actual_pid)) };
     if actual_pid != window.pid {
-        return false;
+        return Ok(false);
     }
-    open_query_process(actual_pid)
-        .and_then(|handle| creation_time(handle.0))
-        .is_ok_and(|started_at| started_at == window.started_at)
+    // Access/query failures are errors, never evidence that the window disappeared.
+    let process = open_query_process(actual_pid)?;
+    let started_at = creation_time(process.0)?;
+    Ok(started_at == window.started_at)
 }
 
 struct WindowEnumState {
@@ -678,7 +679,7 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
-        if !window_matches(window) {
+        if !window_matches(window)? {
             return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
         }
         let (_, session_id) = current_session()?;
@@ -700,7 +701,7 @@ impl DesktopBackend for WindowsBackend {
         if cancel.load(Ordering::Acquire) || self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        if !window_matches(window) {
+        if !window_matches(window)? {
             return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
         }
         let (_, session_id) = current_session()?;
@@ -716,7 +717,7 @@ impl DesktopBackend for WindowsBackend {
             if cancel.load(Ordering::Acquire) || self.kill.tripped() {
                 return Err(BackendError::Failed("window close interrupted".into()));
             }
-            if !window_matches(window) {
+            if !window_matches(window)? {
                 return Ok(());
             }
             if Instant::now() >= deadline {
@@ -763,12 +764,14 @@ impl DesktopBackend for WindowsBackend {
                     "process close interrupted; the process was not force-killed".into(),
                 ));
             }
-            if window.started_at != process.started_at || !window_matches(&window) {
+            if window.started_at != process.started_at {
                 return Err(BackendError::Failed("window/process identity changed during close".into()));
             }
-            let hwnd = HWND(window.handle as isize);
-            // SAFETY: each HWND is checked against the same PID and process generation first.
-            unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+            if window_matches(&window)? {
+                let hwnd = HWND(window.handle as isize);
+                // SAFETY: each HWND is checked against the same PID and process generation first.
+                unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+            }
         }
 
         let deadline = Instant::now() + CLOSE_GRACE;
