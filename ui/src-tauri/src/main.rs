@@ -182,17 +182,19 @@ type DispatchHandler =
 impl HostDispatchPool {
     fn start(host: Arc<Host>) -> io::Result<Self> {
         Self::with_handler(
-            Arc::new(move |raw_json: String, metadata: DispatchMetadata, context: Arc<DispatchContext>| {
-                if context.should_stop() {
-                    return dispatch_error(
-                        &metadata,
-                        "request_cancelled",
-                        "The Host request was cancelled before execution.",
-                        true,
-                    );
-                }
-                host.handle(&raw_json)
-            }),
+            Arc::new(
+                move |raw_json: String, metadata: DispatchMetadata, context: Arc<DispatchContext>| {
+                    if context.should_stop() {
+                        return dispatch_error(
+                            &metadata,
+                            "request_cancelled",
+                            "The Host request was cancelled before execution.",
+                            true,
+                        );
+                    }
+                    host.handle(&raw_json)
+                },
+            ),
             HOST_DISPATCH_WORKERS,
             HOST_DISPATCH_QUEUE_CAPACITY,
         )
@@ -642,7 +644,7 @@ async fn dispatch_host_with_metadata(
         Err(_) => dispatch_error(
             &fallback,
             "request_worker_unavailable",
-            "The request worker is unavailable.",
+            "The Host request worker is unavailable.",
             true,
         ),
     }
@@ -1324,6 +1326,35 @@ mod host_dispatch_pool_tests {
         let malformed = super::DispatchMetadata::from_raw("not json");
         assert!(malformed.request_id.is_empty());
         assert!(malformed.command.is_none());
+    }
+
+    #[test]
+    fn pool_passes_request_metadata_to_the_worker_with_the_raw_envelope() {
+        let (metadata_tx, metadata_rx) = mpsc::channel();
+        let handler: Arc<
+            dyn Fn(String, super::DispatchMetadata, Arc<super::DispatchContext>) -> String
+                + Send
+                + Sync,
+        > = Arc::new(move |request: String, metadata, _context| {
+            metadata_tx
+                .send((metadata.request_id, metadata.command))
+                .unwrap();
+            format!("handled:{request}")
+        });
+        let pool = HostDispatchPool::with_handler(handler, 1, 1).unwrap();
+        let raw = r#"{"request_id":"metadata-1","command":"voice.status","payload":{}}"#;
+        assert_eq!(
+            pool.submit(raw.to_owned())
+                .unwrap()
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap(),
+            format!("handled:{raw}")
+        );
+        let (request_id, command) = metadata_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(request_id, "metadata-1");
+        assert_eq!(command.as_deref(), Some("voice.status"));
+        pool.shutdown();
+        assert!(pool.wait_for_shutdown(HOST_DISPATCH_STOP_GRACE));
     }
 
     #[test]
