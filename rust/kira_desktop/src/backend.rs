@@ -103,12 +103,12 @@ pub trait DesktopBackend: Send + Sync {
         Err(BackendError::Unavailable)
     }
     /// Gracefully request closure of a previously observed window and verify it disappears.
-    fn close_window(&self, window: &WindowInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+    fn close_window(&self, window: &WindowInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
         let _ = (window, cancel);
         Err(BackendError::Unavailable)
     }
     /// Gracefully close a previously observed process (and verify exit); never force-kill it.
-    fn close_process(&self, process: &ProcessInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+    fn close_process(&self, process: &ProcessInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
         let _ = (process, cancel);
         Err(BackendError::Unavailable)
     }

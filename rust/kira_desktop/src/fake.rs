@@ -106,7 +106,8 @@ impl DesktopBackend for FakeBackend {
         let Some(current) = state.windows.iter().find(|item| item.handle == window.handle && item.pid == window.pid) else {
             return Err(BackendError::Failed("window identity changed".into()));
         };
-        state.activated_windows.push(format!("{}:{}", current.handle, current.pid));
+        let entry = format!("{}:{}", current.handle, current.pid);
+        state.activated_windows.push(entry);
         Ok(())
     }
     fn close_window(&self, window: &WindowInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
