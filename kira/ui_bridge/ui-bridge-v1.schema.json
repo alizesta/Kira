@@ -1757,6 +1757,21 @@
       ],
       "additionalProperties": false
     },
+    "providers.add_google_keys": {
+      "description": "Append Google AI Studio keys (one per line) to the keys already stored. Existing keys are kept; duplicates are ignored. The reply carries counts only, never a key.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2560
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false
+    },
     "vision.get_state": {
       "description": "Read Eye Mode, monitor, frame budget and Game Audio state.",
       "properties": {},
