@@ -127,27 +127,30 @@ lib = Path("rust/kira_chat/src/lib.rs")
 s = lib.read_text(encoding="utf-8")
 assert s.count("pub mod route;") == 1
 if "pub mod strategy;" not in s:
-    s = s.replace("pub mod route;", "pub mod route;\npub mod strategy;", 1)
-    lib.write_text(s, encoding="utf-8", newline="\n")
+    lib.write_text(s.replace("pub mod route;", "pub mod route;\npub mod strategy;", 1), encoding="utf-8", newline="\n")
 
-# Settings: two additive keys in the bundled schema (defaults merge into existing documents).
+# Bundled v12 schema: repair the missing role_minimal_thinking defaults, then add the two keys once.
 schema_path = Path("rust/kira_app/settings_schema_v12.json")
 doc = json.loads(schema_path.read_text(encoding="utf-8"))
-doc["defaults"]["routing_strategy"] = "manual"
-doc["defaults"]["routing_weights"] = {"reliability": 50, "speed": 25, "intelligence": 25}
-doc["specs"].append({
-    "key": "routing_strategy", "type": "string", "default": "manual", "scope": "global",
-    "min": None, "max": None,
-    "choices": ["manual", "balanced", "smartest", "fastest", "reliable", "custom", "decision"],
-    "label_key": "settings.routing_strategy.label", "help_key": "settings.routing_strategy.help",
-    "group": "connections", "requires": [], "apply_mode": "next_use", "sensitive": False,
-})
-doc["specs"].append({
-    "key": "routing_weights", "type": "object",
-    "default": {"reliability": 50, "speed": 25, "intelligence": 25}, "scope": "global",
-    "min": None, "max": None, "choices": [],
-    "label_key": "settings.routing_weights.label", "help_key": "settings.routing_weights.help",
-    "group": "connections", "requires": [], "apply_mode": "next_use", "sensitive": False,
-})
+doc["defaults"].setdefault("role_minimal_thinking", {"surface": "inherit", "deep": "inherit", "reflection": "inherit", "memory": "inherit"})
+doc["defaults"].setdefault("routing_strategy", "manual")
+doc["defaults"].setdefault("routing_weights", {"reliability": 50, "speed": 25, "intelligence": 25})
+keys = {spec["key"] for spec in doc["specs"]}
+if "routing_strategy" not in keys:
+    doc["specs"].append({
+        "key": "routing_strategy", "type": "string", "default": "manual", "scope": "global",
+        "min": None, "max": None,
+        "choices": ["manual", "balanced", "smartest", "fastest", "reliable", "custom", "decision"],
+        "label_key": "settings.routing_strategy.label", "help_key": "settings.routing_strategy.help",
+        "group": "connections", "requires": [], "apply_mode": "next_use", "sensitive": False,
+    })
+if "routing_weights" not in keys:
+    doc["specs"].append({
+        "key": "routing_weights", "type": "object",
+        "default": {"reliability": 50, "speed": 25, "intelligence": 25}, "scope": "global",
+        "min": None, "max": None, "choices": [],
+        "label_key": "settings.routing_weights.label", "help_key": "settings.routing_weights.help",
+        "group": "connections", "requires": [], "apply_mode": "next_use", "sensitive": False,
+    })
 schema_path.write_text(json.dumps(doc, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
 print("APPLIED")
