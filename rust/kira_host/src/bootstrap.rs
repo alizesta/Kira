@@ -380,6 +380,7 @@ impl Host {
         let events = hub.subscribe();
         let table = Arc::new(vec![
             Route {
+                    minimal_thinking: false,
                 id: "ollama".into(),
                 provider: "ollama".into(),
                 model: cfg.ollama_model.clone(),
@@ -389,6 +390,7 @@ impl Host {
                 vision_enabled: false,
             },
             Route {
+                    minimal_thinking: false,
                 id: "gemini".into(),
                 provider: "google".into(),
                 model: cfg.gemini_model.clone(),
@@ -988,6 +990,7 @@ mod route_preference_tests {
 
     fn local(id: &str) -> Route {
         Route {
+                minimal_thinking: false,
             id: id.into(),
             provider: "ollama".into(),
             model: id.into(),

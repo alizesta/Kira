@@ -234,6 +234,7 @@ fn rig(max_pending: usize) -> Rig {
     ));
     let planner: Arc<Planner> = Arc::new(|_| {
         vec![Route {
+                minimal_thinking: false,
             id: "r".into(),
             provider: "ollama".into(),
             model: "m".into(),

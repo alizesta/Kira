@@ -31,6 +31,7 @@ impl ModelProvider for Recorder {
 
 fn route(id: &str) -> Route {
     Route {
+            minimal_thinking: false,
         id: id.into(),
         provider: "p".into(),
         model: id.into(),
@@ -43,6 +44,7 @@ fn route(id: &str) -> Route {
 
 fn request() -> ModelRequest {
     ModelRequest {
+            minimal_thinking: false,
         system_prompt: "s".into(),
         messages: vec![],
         replay_policy: kira_chat::retry::ReplayPolicy::Never,

@@ -336,6 +336,7 @@ impl ModelReflector {
                         .unwrap_or_default();
                     let body = build_model_reflection_body(&turn.user_text, &turn.reply, &facts);
                     let request = ModelRequest {
+                            minimal_thinking: false,
                         system_prompt: MODEL_REFLECTION_PROMPT.to_owned(),
                         messages: vec![Message::new("user", &body)],
                         replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
@@ -520,6 +521,7 @@ mod tests {
                 character: rig.kira.clone(),
                 decision,
                 plan: vec![Route {
+                        minimal_thinking: false,
                     id: "r".into(),
                     provider: "ollama".into(),
                     model: "m".into(),

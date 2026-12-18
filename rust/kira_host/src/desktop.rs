@@ -49,6 +49,8 @@ fn describe(id: &str) -> String {
         "desktop.type" => {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
+        "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
+        "desktop.open_app" => ". Opens only a fixed list: notepad, calculator, explorer, paint, downloads, documents",
         _ => "",
     };
     base + hint
@@ -137,7 +139,7 @@ mod tests {
         let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
         let port = t.open(ctx(), Arc::new(|_| false)).expect("tools");
         let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["desktop_click", "desktop_drag", "desktop_key", "desktop_snapshot", "desktop_type"]);
+        assert_eq!(names, ["desktop_click", "desktop_drag", "desktop_key", "desktop_open_app", "desktop_scroll", "desktop_snapshot", "desktop_type"]);
         let mut other = ctx();
         other.character = "ren".into();
         assert!(t.open(other, Arc::new(|_| true)).is_none());

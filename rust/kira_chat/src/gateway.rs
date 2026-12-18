@@ -90,13 +90,6 @@ pub trait ModelProvider: Send + Sync {
 }
 
 #[derive(Clone, Debug)]
-pub struct ToolSpec {
-    pub name: String,
-    pub description: String,
-    pub schema: serde_json::Value,
-}
-
-#[derive(Clone, Debug)]
 pub struct GatewayConfig {
     pub cooldown: Duration,
     pub quota_backoff: Duration,

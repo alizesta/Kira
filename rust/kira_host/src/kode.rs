@@ -208,6 +208,7 @@ impl KodeService {
                 }
             }
             let request = ModelRequest {
+                    minimal_thinking: false,
                 system_prompt: system,
                 messages: chat,
                 replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,

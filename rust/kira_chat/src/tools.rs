@@ -227,6 +227,7 @@ mod tests {
 
     fn route() -> Route {
         Route {
+                minimal_thinking: false,
             id: "local".into(),
             provider: "local".into(),
             model: "test".into(),
@@ -256,6 +257,7 @@ mod tests {
         );
         let executed = Arc::new(AtomicUsize::new(0));
         let request = ModelRequest {
+                minimal_thinking: false,
             system_prompt: String::new(),
             messages: Vec::new(),
             replay_policy: crate::retry::ReplayPolicy::Never,
@@ -294,6 +296,7 @@ mod tests {
         );
         let executed = Arc::new(AtomicUsize::new(0));
         let request = ModelRequest {
+                minimal_thinking: false,
             system_prompt: String::new(),
             messages: Vec::new(),
             replay_policy: crate::retry::ReplayPolicy::Never,

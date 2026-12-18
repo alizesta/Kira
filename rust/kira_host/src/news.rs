@@ -38,6 +38,7 @@ impl PostGenerator for GatewayGenerator {
             return Err("no model route is available".into());
         }
         let request = ModelRequest {
+                minimal_thinking: false,
             system_prompt: system.to_owned(),
             messages: vec![Message {
                 role: "user".into(),

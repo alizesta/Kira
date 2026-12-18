@@ -198,6 +198,7 @@ impl RouteRegistry {
                     p["provider_id"] == r["provider_id"] && p["enabled"].as_bool().unwrap_or(true)
                 })?;
                 Some(Route {
+                        minimal_thinking: false,
                     id: r["route_id"].as_str()?.to_owned(),
                     provider: p["provider_id"].as_str()?.to_owned(),
                     model: r["model"].as_str()?.to_owned(),
@@ -957,6 +958,7 @@ mod route_limits_tests {
 
     fn base_route() -> Route {
         Route {
+                minimal_thinking: false,
             id: "ollama".into(),
             provider: "ollama".into(),
             model: "qwen".into(),
@@ -1195,6 +1197,7 @@ mod route_limits_tests {
             GatewayConfig::default(),
         ).with_route_limits(Arc::new(move |route_id| route_registry.route_limits(route_id)));
         let route = Route {
+                minimal_thinking: false,
             id: "custom/model".into(),
             provider: "custom".into(),
             model: "model".into(),
@@ -1204,6 +1207,7 @@ mod route_limits_tests {
             vision_enabled: false,
         };
         let request = ModelRequest {
+                minimal_thinking: false,
             system_prompt: "system".into(),
             messages: Vec::new(),
             replay_policy: kira_chat::retry::ReplayPolicy::ReadOnly,
