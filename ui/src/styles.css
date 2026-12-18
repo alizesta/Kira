@@ -1305,3 +1305,7 @@ html[data-kira-companion="true"] #root {
 .kira-conversation-row { min-height: 0 !important; }
 .kira-conversation-archive { height: 18px !important; width: 20px !important; }
 .kira-conversation-glyph { font-size: 10px; }
+
+/* Right column: the three cards reach the bottom edge and sit closer together. */
+.kira-chat-side-rail { height: auto !important; align-self: stretch; margin-bottom: 0 !important; gap: 6px !important; }
+.kira-chat-side-rail > * { flex: 1 1 0 !important; }
