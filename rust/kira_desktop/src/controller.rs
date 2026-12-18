@@ -385,11 +385,6 @@ impl Controller {
             exact
         };
         match matches.as_slice() {
-            [target] => {
-                self.backend.launch_discovered_app(target).map_err(be)?;
-                Ok(format!("launched {}", safe_label(&target.display_name, 100)))
-            }
-            many => Err(DesktopError::Ambiguous(many.len())),
             [] => {
                 let legacy = requested.to_ascii_lowercase();
                 if OPEN_APPS.contains(&legacy.as_str()) {
@@ -399,6 +394,11 @@ impl Controller {
                     Err(DesktopError::AppNotAllowed)
                 }
             }
+            [target] => {
+                self.backend.launch_discovered_app(target).map_err(be)?;
+                Ok(format!("launched {}", safe_label(&target.display_name, 100)))
+            }
+            many => Err(DesktopError::Ambiguous(many.len())),
         }
     }
 
