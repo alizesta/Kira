@@ -1853,3 +1853,37 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 - Source-path defect confirmed by inspection on `new-main`.
 - **UNVERIFIED:** no Rust build/tests or Windows runtime test executed. The supplied 22:06 transcript has no request ID, so its exact provider terminal reason is not yet known.
 - This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
+
+
+### BUG-102 — Gemini rejects Kira chat turns because function schemas contain unsupported JSON Schema keywords
+**Severity: Major | Priority: P1 | Status: CLAIMED — GPT-6, 2026-12-18 | Confidence: High (confirmed production wiring + provider schema incompatibility; exact request correlation remains pending)**
+
+**Affected paths**
+- `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
+- `rust/kira_host/src/chat_tools.rs::KodeAgentToolPort::specs` — declares the `kode_agent_run` parameter schema with `minLength`, `maxLength` and `additionalProperties`.
+- `rust/kira_providers/src/gemini.rs::GeminiProvider::stream_turn` — sends every exposed tool schema directly as Gemini `FunctionDeclaration.parameters` without provider-specific normalization.
+- `rust/kira_host/src/chat.rs` / `rust/kira_chat/src/gateway.rs` — opens the composite tool surface for a chat turn and forwards the specifications to the selected provider.
+
+**Root cause**
+The production Kira tool set includes `kode_agent_run` on ordinary chat turns, not only on coding requests. Its schema contains `minLength`, `maxLength` and `additionalProperties`. Google's Gemini Function Calling `parameters` schema supports a restricted OpenAPI subset; those three keywords are not in its supported attribute list. The Gemini adapter currently forwards the tool schema unchanged. A single unsupported keyword in any advertised function can make Google reject the entire generation request with `400 INVALID_ARGUMENT`, before it considers the user's prompt or executes a tool. This explains why ordinary questions and unrelated actions can fail together, not just Steam.
+
+**Impact**
+All Gemini-backed Kira turns that advertise this tool may fail at request validation. This is a provider request-contract defect, not a Steam-specific launcher failure, quota exhaustion, or a need for more API keys. The supplied error is consistent with the mismatch; the request ID/trace is still needed to correlate the exact runtime occurrence.
+
+**Required repair**
+1. Normalize all tool parameter schemas at the Gemini provider boundary to the documented supported schema subset, recursively removing unsupported JSON Schema attributes from every nested property, item and union branch. This must cover dynamic MCP-provided schemas as well as built-in tools.
+2. Keep application-side validation authoritative. In particular, retain the Kode runtime checks for non-empty task and `MAX_KODE_TASK_BYTES`; do not rely on model-facing schema keywords for enforcement.
+3. Add provider regression tests proving unsupported keywords are removed recursively, supported constraints such as types/required/enums/descriptions remain, and Kode limits are still enforced by execution.
+4. Verify a plain-text chat request succeeds while the complete Kira tool set is advertised, then verify an app-launch request reaches the desktop tool/approval flow.
+
+**Acceptance**
+- Gemini receives only schema attributes documented for `FunctionDeclaration.parameters` across all advertised tools.
+- A normal question no longer fails validation because an unrelated tool's schema contains unsupported keywords.
+- Steam launch reaches the existing `desktop_open_app` capability and normal owner approval path.
+- Kode rejects empty and oversized tasks at execution time even though `minLength`/`maxLength` are omitted from the Gemini schema.
+- Tests exercise built-in and nested MCP schema sanitization.
+
+**Verification**
+- Production registration and request construction confirmed by source inspection on `new-main`.
+- Google schema compatibility confirmed against the current Function Calling reference.
+- Runtime reproduction, Rust tests and Windows acceptance are not yet executed; agent execution remains prohibited by `AGENTS.md` until the tracker is finished.
