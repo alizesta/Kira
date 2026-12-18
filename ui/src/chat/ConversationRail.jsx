@@ -28,7 +28,7 @@ export default function ConversationRail({
   onShare,
   onArchive,
   onTrash,
-  labels = {}
+  labels = /** @type {Record<string, string>} */ ({})
 }) {
   const [openId, setOpenId] = useState("");
   const [renameId, setRenameId] = useState("");
