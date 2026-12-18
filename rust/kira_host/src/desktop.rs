@@ -50,9 +50,7 @@ fn describe(id: &str) -> String {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
-        "desktop.discover_apps" => ". Read-only, bounded discovery of installed applications from trusted Windows Start Menu shortcuts; optional query filters by the user-requested app name. Always call this before launching an application; pass the user-specified app name as query when available. It returns opaque target_id values and display names, not executable paths; duplicate display names remain separate so ambiguity can be resolved.",
-        "desktop.launch_discovered_app" => ". Requires explicit owner approval for this exact application. Pass the exact app_name and target_id from the latest desktop.discover_apps result. Preserve duplicate names as ambiguous and ask the user to choose. Discover first, resolve ambiguity, request approval, launch, then verify with fresh desktop.processes/desktop.windows. Never pass executable paths or command arguments.",
-        "desktop.open_app" => ". Legacy fixed fast path for notepad, calculator, explorer, paint, downloads and documents; owner approval is required.",
+        "desktop.open_app" => ". Unified application launcher. Give the installed application's ordinary display name (for example, Steam). The backend discovers it from trusted Windows sources, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
 
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
         "desktop.windows" => ". Lists bounded top-level windows with opaque target IDs, process IDs, visibility and bounded titles",
@@ -70,13 +68,11 @@ impl ToolFactory for DesktopTools {
             return None;
         }
         Some(concat!(
-            "For any request to open or start an installed application, do not assume a fixed allowlist. ",
-            "First call desktop_discover_apps with a query derived from the requested app name when one is given; otherwise enumerate without a query. Match the intended app against returned display names. ",
-            "If multiple apps plausibly match, ask the user to clarify. Then call desktop_launch_discovered_app ",
-            "with the exact returned app_name and matching opaque target_id; the Host displays app_name in the approval prompt. Launching is an externally visible Windows action and ",
-            "requires explicit owner approval; never claim it ran before approval. After approval, call fresh ",
-            "desktop_processes and desktop_windows observations to verify the application appeared. If absent, ",
-            "report the actual launch/verification failure. Never run a shell command or invent a fallback."
+            "For any request to open or start an installed application, use only desktop_open_app and pass the ordinary app display name in its app argument. ",
+            "Do not refer to legacy allowlists or ask the user to name an internal tool. This unified operation performs bounded trusted discovery, rejects ambiguous matches, ",
+            "and launches only the resolved installed-app target. It requires explicit owner approval before any launch attempt; do not claim success before approval. ",
+            "After success, verify with fresh desktop_processes and desktop_windows observations. If the target is missing, ambiguous, denied or fails to launch, report that exact outcome. ",
+            "Never use shell commands, PowerShell, executable paths or model-supplied arguments."
         ).into())
     }
 
@@ -171,18 +167,10 @@ mod tests {
             true
         })).expect("desktop tools");
         let cancel = AtomicBool::new(false);
-        let discovery = port.execute(&ToolCall {
-            id: "discover".into(),
-            name: "desktop_discover_apps".into(),
-            arguments: json!({"query": "Steam"}),
-        }, &cancel);
-        assert!(!discovery.is_error);
-        let target_id = discovery.text.lines().find(|line| line.ends_with("|Steam"))
-            .and_then(|line| line.split('|').next()).expect("opaque Steam target").to_owned();
         let launch = port.execute(&ToolCall {
-            id: "launch".into(),
-            name: "desktop_launch_discovered_app".into(),
-            arguments: json!({"target_id": target_id, "app_name": "Steam"}),
+            id: "open-steam".into(),
+            name: "desktop_open_app".into(),
+            arguments: json!({"app": "Steam"}),
         }, &cancel);
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
@@ -196,17 +184,10 @@ mod tests {
         });
         let denied_tools = DesktopTools::new(Some(Arc::new(denied_backend.clone())), KillSwitch::default());
         let denied_port = denied_tools.open(ctx(), Arc::new(|_| false)).expect("desktop tools");
-        let discovery = denied_port.execute(&ToolCall {
-            id: "discover".into(),
-            name: "desktop_discover_apps".into(),
-            arguments: json!({"query": "Steam"}),
-        }, &cancel);
-        let target_id = discovery.text.lines().find(|line| line.ends_with("|Steam"))
-            .and_then(|line| line.split('|').next()).expect("opaque Steam target").to_owned();
         let denied = denied_port.execute(&ToolCall {
-            id: "launch".into(),
-            name: "desktop_launch_discovered_app".into(),
-            arguments: json!({"target_id": target_id, "app_name": "Steam"}),
+            id: "open-steam".into(),
+            name: "desktop_open_app".into(),
+            arguments: json!({"app": "Steam"}),
         }, &cancel);
         assert!(denied.is_error);
         assert!(denied_backend.state().launched_apps.is_empty(), "denial must prevent the OS action");
@@ -228,10 +209,8 @@ mod tests {
             "desktop_click",
             "desktop_close_process",
             "desktop_close_window",
-            "desktop_discover_apps",
             "desktop_drag",
             "desktop_key",
-            "desktop_launch_discovered_app",
             "desktop_open_app",
             "desktop_processes",
             "desktop_scroll",
@@ -261,12 +240,13 @@ mod tests {
     fn desktop_guidance_requires_discovery_approval_and_post_launch_verification() {
         let tools = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
         let guidance = tools.system_guidance(&ctx()).expect("desktop guidance");
-        assert!(guidance.contains("desktop_discover_apps"));
-        assert!(guidance.contains("desktop_launch_discovered_app"));
+        assert!(guidance.contains("desktop_open_app"));
+        assert!(!guidance.contains("desktop_discover_apps"));
+        assert!(!guidance.contains("desktop_launch_discovered_app"));
         assert!(guidance.contains("explicit owner approval"));
         assert!(guidance.contains("desktop_processes"));
         assert!(guidance.contains("desktop_windows"));
-        assert!(describe("desktop.launch_discovered_app").contains("app_name"));
+        assert!(describe("desktop.open_app").contains("ordinary display name"));
     }
 
     #[test]
