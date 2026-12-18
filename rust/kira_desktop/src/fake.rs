@@ -140,7 +140,9 @@ impl DesktopBackend for FakeBackend {
         };
         state.closed_processes.push(process.pid);
         state.processes.remove(index);
-        state.windows.retain(|window| window.pid != process.pid);
+        state.windows.retain(|window| {
+            window.pid != process.pid || window.started_at != process.started_at
+        });
         Ok(())
     }
     fn release_all(&self) -> Result<(), BackendError> {
