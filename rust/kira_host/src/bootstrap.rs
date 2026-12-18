@@ -378,17 +378,9 @@ impl Host {
         }
         let store = Arc::new(SqliteChatStore::open(&chat_path)?);
         let events = hub.subscribe();
+        // Built-in routes. Local (Ollama) routes are intentionally not offered; Google is the only
+        // built-in provider. User-added providers are appended from the route registry.
         let table = Arc::new(vec![
-            Route {
-                    minimal_thinking: false,
-                id: "ollama".into(),
-                provider: "ollama".into(),
-                model: cfg.ollama_model.clone(),
-                kind: Kind::Local,
-                is_google: false,
-                supports_vision: false,
-                vision_enabled: false,
-            },
             Route {
                     minimal_thinking: false,
                 id: "gemini".into(),
@@ -461,7 +453,7 @@ impl Host {
             };
             let mut routes = table_for_planner.as_ref().clone();
             routes.extend(planner_registry.user_routes());
-            let mut allowed = vec!["ollama".to_owned(), "google".to_owned()];
+            let mut allowed = vec!["google".to_owned()];
             allowed.extend(routes.iter().map(|r| r.provider.clone()));
             settings
                 .role_provider_allowlist
