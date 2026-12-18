@@ -389,7 +389,7 @@ impl Controller {
                 self.backend.launch_discovered_app(target).map_err(be)?;
                 Ok(format!("launched {}", safe_label(&target.display_name, 100)))
             }
-            [_, _] => Err(DesktopError::Ambiguous(matches.len())),
+            many => Err(DesktopError::Ambiguous(many.len())),
             [] => {
                 let legacy = requested.to_ascii_lowercase();
                 if OPEN_APPS.contains(&legacy.as_str()) {
