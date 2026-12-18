@@ -54,6 +54,21 @@ test("generated TypeScript command and event unions cover the canonical schema e
   }
 });
 
+test("manual chat compaction is declared in the command and event contracts", async () => {
+  const { schema, generated } = await loadContracts();
+  const command = schema["x-kira-commands"]["chat.compact_session"];
+  assert.ok(command, "manual compaction command must be in the canonical schema");
+  assert.deepEqual(command.required, ["session_id", "character_id", "conversation_id"]);
+  assert.equal(command.additionalProperties, false);
+  assert.deepEqual(Object.keys(command.properties).sort(), ["character_id", "conversation_id", "session_id"]);
+  for (const event of ["session_compaction_started", "session_compacted", "session_compaction_failed"]) {
+    assert.ok(schema["x-kira-events"].includes(event), `canonical schema is missing ${event}`);
+    assert.ok(generated.includes(JSON.stringify(event)), `generated event union is missing ${event}`);
+  }
+  const workspace = await readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8");
+  assert.ok(workspace.includes('call("chat.compact_session"'));
+});
+
 test("Chat edit/regenerate uses atomic replacement and no legacy delete command", async () => {
   const { schema, generated } = await loadContracts();
   const commands = schema["x-kira-commands"];
