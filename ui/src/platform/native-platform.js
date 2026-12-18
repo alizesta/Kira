@@ -50,9 +50,10 @@ export async function saveNativeFile(options = {}) {
 export async function requestNativeConfirmation(message) {
   const confirm = tauriApi()?.dialog?.confirm;
   if (typeof confirm !== "function") return undefined;
+  // This is an informational owner-consent prompt, not an application warning.
   const result = await confirm(safeText(message, 4_000), {
     title: "Kira",
-    kind: "warning",
+    kind: "info",
   });
   if (typeof result !== "boolean") {
     throw new TypeError("The native approval dialog did not return a boolean.");
