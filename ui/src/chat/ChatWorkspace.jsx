@@ -1027,6 +1027,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             credential_unreadable: fa ? "کلید ذخیره‌شده با این کاربر ویندوز قابل خواندن نیست. آن را در تنظیمات → ارائه‌دهنده‌ها دوباره وارد کنید." : "The saved key cannot be read by this Windows user. Re-enter it in Settings → Providers.",
             credential_not_configured: fa ? "کلید API تنظیم نشده است. آن را در تنظیمات → ارائه‌دهنده‌ها وارد کنید." : "No API key is set. Add it in Settings → Providers.",
             quota: fa ? "سهمیه یا محدودیت نرخ ارائه‌دهنده تمام شده است. کمی بعد دوباره تلاش کنید." : "Provider quota or rate limit reached. Try again shortly.",
+            response_truncated: fa ? "پاسخ Gemini به سقف توکن خروجی رسید و کامل نشده است. متن دریافت‌شده ناقص است؛ درخواست را کوتاه‌تر یا در چند بخش ارسال کن." : "Gemini reached its output token limit before completing the answer. The received text is incomplete; shorten the request or split it into parts.",
+            response_incomplete: fa ? "Gemini برای ادامه پاسخ به توکن ادامه نیاز داشت، اما ادامه خودکار هنوز پشتیبانی نمی‌شود. متن فعلی کامل نیست." : "Gemini requested a continuation token, but automatic continuation is not supported yet. The current text is incomplete.",
+            stream_incomplete: fa ? "جریان پاسخ Gemini پیش از اعلام پایان طبیعی قطع شد. متن دریافت‌شده کامل نیست؛ دوباره تلاش کن." : "The Gemini stream ended before reporting a natural completion. The received text is incomplete; retry the request.",
             model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
             provider_unreachable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
           };
