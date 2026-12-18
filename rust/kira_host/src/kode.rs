@@ -307,6 +307,46 @@ impl KodeService {
             }
         }
     }
+
+    /// Run Kode from a Kira chat turn, but only inside a currently registered project.
+    /// Re-resolving the path here closes the gap between project selection and execution.
+    pub fn run_registered_project(
+        &self,
+        task: &KodeTask,
+        approve: &mut dyn FnMut(&str) -> bool,
+    ) -> KodeOutcome {
+        if task.character != "kira" {
+            return KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned());
+        }
+        let workspace = match std::fs::canonicalize(&task.workspace) {
+            Ok(path) if path.is_dir() => path,
+            _ => return KodeOutcome::Failed("workspace is not usable".to_owned()),
+        };
+        if !is_registered_project(&self.projects_file, &workspace) {
+            return KodeOutcome::Failed("workspace is not a registered project".to_owned());
+        }
+        let bound = KodeTask {
+            run_id: task.run_id.clone(),
+            character: "kira".to_owned(),
+            session: task.session.clone(),
+            workspace,
+            task: task.task.clone(),
+            cancel: Arc::clone(&task.cancel),
+        };
+        self.run(&bound, approve)
+    }
+}
+
+fn require_kira_character(character: &str) -> Result<(), IpcError> {
+    if character == "kira" {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            "unauthorized",
+            "Kode is restricted to the Kira character",
+            false,
+        ))
+    }
 }
 
 fn bad(m: &str) -> IpcError {
@@ -433,7 +473,9 @@ pub fn register(
     hub: Arc<EventHub<HostEvent>>,
 ) -> Result<(), String> {
     let authorize = move |r: &kira_ipc::envelope::CommandRequest| -> Result<(String, String), IpcError> {
-        let character = CharacterId::new(text(r, "character_id")?.to_string()).map_err(|_| bad("Invalid character"))?;
+        let character_text = text(r, "character_id")?;
+        require_kira_character(character_text)?;
+        let character = CharacterId::new(character_text.to_owned()).map_err(|_| bad("Invalid character"))?;
         let session = SessionId::new(text(r, "session_id")?.to_string()).map_err(|_| bad("Invalid session"))?;
         sessions
             .authorize(&SessionContext { character: character.clone(), session: session.clone(), conversation: None::<ConversationId> })
@@ -548,6 +590,13 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod panic_containment_tests {
     use super::*;
+
+    #[test]
+    fn coding_commands_are_exclusive_to_the_kira_character() {
+        assert!(require_kira_character("kira").is_ok());
+        assert!(require_kira_character("ren").is_err());
+        assert!(require_kira_character("mika").is_err());
+    }
 
     #[test]
     fn a_panicking_run_becomes_one_failed_outcome() {
