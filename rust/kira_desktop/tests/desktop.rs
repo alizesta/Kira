@@ -114,6 +114,7 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
     let first = c.discover_apps(&nc()).unwrap();
     assert!(first.contains("|Steam"));
     assert!(first.contains("|Paint"));
+    assert_eq!(first.lines().filter(|line| line.ends_with("|Steam")).count(), 2, "same-name shortcuts remain visible so the model can ask which one");
     assert!(!first.contains("trusted-shortcut"));
     let steam_id = first.lines().find(|line| line.ends_with("|Steam")).unwrap()
         .split('|').next().unwrap().to_owned();
