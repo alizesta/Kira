@@ -94,8 +94,8 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
         if !canonical_root.is_dir() { continue; }
         collect_shortcuts(&canonical_root, &canonical_root, 0, &mut visited, &mut output, max);
     }
-    output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
-    output.dedup_by(|a, b| a.display_name.eq_ignore_ascii_case(&b.display_name));
+    output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()).then_with(|| a.locator.cmp(&b.locator)));
+    output.dedup_by(|a, b| a.locator.eq_ignore_ascii_case(&b.locator));
     Ok(output)
 }
 
