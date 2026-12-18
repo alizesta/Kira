@@ -1778,7 +1778,7 @@ No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path o
 - Windows acceptance still required: discover Steam by query on the target machine; verify the owner prompt says `Steam`; deny and confirm no launch; approve and verify Steam appears in fresh process/window observations; repeat with duplicate names and stale target IDs.
 
 ### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
-**Severity: Medium | Priority: P2 | Status: OPEN — GPT-6, 2026-12-18 | Confidence: Confirmed by source inspection**
+**Severity: Medium | Priority: P2 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed by source inspection**
 
 **Affected paths**
 - `rust/kira_providers/src/common.rs` — maps provider HTTP 400–499 responses (except separately handled auth, 404, 408/504 and 429) to `bad_request`; `map_status_with_detail` retains only HTTP status and allowlisted Google status/reason tokens.
@@ -1790,6 +1790,14 @@ The UI's terminal error formatter conditionally appends `event.payload.detail` o
 
 **Impact**
 The user cannot distinguish malformed/unsupported request parameters from other provider-side 4xx refusals using the visible error. Additional Google API keys do not fix a malformed request body; this display issue also prevents the user from seeing evidence needed to identify the actual rejected parameter. This finding does not establish that every observed `bad_request` was HTTP 400; the correlated request trace is still needed for each occurrence.
+
+**Source repair — GPT-6, 2026-12-18**
+- Added `ui/src/chat/request-error.js` to render only a bounded diagnostic matching `HTTP <status>` plus up to two uppercase provider status/reason tokens. Arbitrary detail text, response bodies, URLs and credential-like values are not copied.
+- Added a bilingual `bad_request` explanation in `ChatWorkspace.jsx` and routed every terminal request error through the safe formatter, so known and unknown error codes retain eligible HTTP diagnostics.
+- Added four focused UI tests covering Google-style `HTTP 400, INVALID_ARGUMENT`, known quota errors, rejection of credential-like/free-text suffixes, and omission of non-HTTP details.
+
+**Verification**
+- **UNVERIFIED:** no UI tests, typecheck or build were executed; `AGENTS.md` prohibits local execution and GitHub Actions before the tracker is finished. The next owner-side reproduction must capture the correlated `request_failed.detail` / request trace to identify the underlying provider rejection. This UI change improves diagnostics only; it does not claim to repair the provider request.
 
 **Required repair and acceptance**
 1. Add a clear Persian/English explanation for `bad_request`.
