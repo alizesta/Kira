@@ -757,7 +757,7 @@ impl RuntimeDiagnosticsTools {
 }
 
 fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Result<(), String> {
-    let read_capability = |id: &str, args: Vec<ArgSpec>, _intent: &[&str], max_output: usize| {
+    let read_capability = |id: &str, args: Vec<ArgSpec>, max_output: usize| {
         let mut capability = Capability::new(id, Permission::Read, DIAGNOSTICS_BACKEND);
         capability.domain = "diagnostics".to_owned();
         // Runtime observations are selected by the model from their semantic relevance.
@@ -776,28 +776,28 @@ fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Result<(), St
         .iter().map(|value| (*value).to_owned()).collect();
 
     catalogue.register(read_capability(
-        "kira.runtime.capabilities", Vec::new(), CAPABILITY_INTENT, 8_000
+        "kira.runtime.capabilities", Vec::new(), 8_000
     )).map_err(|error| format!("could not register runtime capabilities: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.console.logs", vec![optional_int("limit"), query, level], DIAGNOSTIC_INTENT, 18_000
+        "kira.console.logs", vec![optional_int("limit"), query, level], 18_000
     )).map_err(|error| format!("could not register console logs: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.diagnostics.health", Vec::new(), DIAGNOSTIC_INTENT, 18_000
+        "kira.diagnostics.health", Vec::new(), 18_000
     )).map_err(|error| format!("could not register health diagnostics: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.telemetry.logs", vec![optional_int("limit")], DIAGNOSTIC_INTENT, 22_000
+        "kira.telemetry.logs", vec![optional_int("limit")], 22_000
     )).map_err(|error| format!("could not register telemetry logs: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.crash.evidence", vec![optional_int("limit")], DIAGNOSTIC_INTENT, 12_000
+        "kira.crash.evidence", vec![optional_int("limit")], 12_000
     )).map_err(|error| format!("could not register crash evidence: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.startup.error", Vec::new(), DIAGNOSTIC_INTENT, 40_000
+        "kira.startup.error", Vec::new(), 40_000
     )).map_err(|error| format!("could not register startup error diagnostics: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.windows.event.logs", vec![optional_int("limit")], DIAGNOSTIC_INTENT, 48_000
+        "kira.windows.event.logs", vec![optional_int("limit")], 48_000
     )).map_err(|error| format!("could not register Windows Event Viewer diagnostics: {error:?}"))?;
     catalogue.register(read_capability(
-        "kira.provider.logs", vec![optional_int("limit")], DIAGNOSTIC_INTENT, 48_000
+        "kira.provider.logs", vec![optional_int("limit")], 48_000
     )).map_err(|error| format!("could not register local provider logs: {error:?}"))?;
     Ok(())
 }
