@@ -146,6 +146,7 @@ impl Echo {
     ) -> Option<TurnOutput> {
         let last = q.messages.last().map(|m| m.content.clone()).unwrap_or_default();
         if last.contains("How long did your previous answer actually take?")
+            && q.system_prompt.contains("do not depend on trigger words")
             && tools.iter().any(|tool| tool.name == "kira_telemetry_logs")
         {
             if let Some(exchange) = history.iter().find(|exchange| exchange.call.name == "kira_telemetry_logs") {
@@ -726,7 +727,7 @@ fn known_desktop_phrases_run_without_the_model_and_unknown_ones_reach_it() {
 }
 
 #[test]
-fn model_selects_runtime_telemetry_for_indirect_timing_question_without_trigger_words() {
+fn tool_loop_executes_semantically_selected_runtime_telemetry_for_indirect_timing_question() {
     let r = rig(4);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     r.chat.set_tools(Arc::new(RuntimeEvidenceFactory(calls.clone())));
