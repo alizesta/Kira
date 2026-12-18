@@ -22,9 +22,9 @@ use zeroize::Zeroizing;
 const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const TIMEOUT: Duration = Duration::from_secs(8);
 /// Must equal `maxLength` of `providers.add_google_keys.value` in the bridge schema.
-const MAX_GOOGLE_KEYS_BYTES: usize = 2560;
+const MAX_GOOGLE_KEY_COUNT: usize = 1024;
 /// Must equal the `maximum` of the `index` fields of the Google key commands in the bridge schema.
-const MAX_LISTED_GOOGLE_KEYS: usize = 8;
+const MAX_LISTED_GOOGLE_KEYS: usize = MAX_GOOGLE_KEY_COUNT;
 
 /// Preserve actionable, non-secret Settings failures at the Google-key IPC boundary.
 fn google_key_save_error(error: SettingsError) -> IpcError {
@@ -32,7 +32,7 @@ fn google_key_save_error(error: SettingsError) -> IpcError {
     match error {
         E::SecretTooLong => IpcError::new(
             "credential_too_large",
-            "The combined Google key list exceeds Windows Credential Manager's 2,560-byte per-entry limit. Remove unused keys before adding more.",
+            "One Google API key exceeds Windows Credential Manager's 2,560-byte per-entry limit. Shorten or replace that key.",
             false,
         ),
         E::SecretVaultUnavailable => IpcError::new(
@@ -196,34 +196,15 @@ fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<String>, I
 where
     A: SettingsAuthorizer + 'static,
 {
-    match settings.read_secret_lease_for_provider("google_api_key") {
-        Ok(Ok(lease)) => {
-            let text = lease.as_str().map_err(|_| {
-                IpcError::new(
-                    "credential_invalid_encoding",
-                    "stored credential is not valid UTF-8",
-                    false,
-                )
-            })?;
-            Ok(text
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect())
-        }
-        Ok(Err(SecretState::NotConfigured)) => Ok(Vec::new()),
-        Ok(Err(_)) => Err(IpcError::new(
-            "credential_needs_reentry",
-            "The stored Google keys cannot be read. Use Edit key to save them again.",
-            false,
-        )),
-        Err(_) => Err(IpcError::new(
-            "internal_error",
-            "could not read the stored Google keys",
-            true,
-        )),
+    let leases = settings.read_google_key_leases().map_err(google_key_save_error)?;
+    let mut lines = Vec::with_capacity(leases.len());
+    for lease in leases {
+        let text = std::str::from_utf8(lease.as_bytes()).map_err(|_| IpcError::new(
+            "credential_invalid_encoding", "stored Google key is not valid UTF-8", false
+        ))?;
+        lines.push(text.to_owned());
     }
+    Ok(lines)
 }
 
 /// Saves the Google credential from its lines, keeping the switch markers.
@@ -231,11 +212,10 @@ fn save_google_lines<A>(settings: &SettingsHandle<A>, lines: &[String]) -> Resul
 where
     A: SettingsAuthorizer + 'static,
 {
-    let text = Zeroizing::new(lines.join("\n"));
-    settings
-        .set_secret("provider_api_key", text.as_bytes(), Some("google"))
-        .map(|_| ())
-        .map_err(google_key_save_error)
+    settings.update_google_key_leases(|keys| {
+        *keys = lines.iter().map(|line| Zeroizing::new(line.as_bytes().to_vec())).collect();
+        Ok(())
+    }).map_err(google_key_save_error)
 }
 
 fn legacy_state(report: &ConnectionReport) -> &'static str {
@@ -292,48 +272,39 @@ where
             if incoming.trim().is_empty() {
                 return Err(IpcError::new("invalid_payload", "value is required", false));
             }
-            let existing = match add_settings.read_secret_lease_for_provider("google_api_key") {
-                Ok(Ok(lease)) => {
-                    let text = lease.as_str().map_err(|_| {
-                        IpcError::new(
-                            "credential_invalid_encoding",
-                            "stored credential is not valid UTF-8",
-                            false,
-                        )
-                    })?;
-                    Zeroizing::new(text.to_owned())
-                }
-                Ok(Err(SecretState::NotConfigured)) => Zeroizing::new(String::new()),
-                Ok(Err(_)) => {
-                    // Appending needs the current keys. Refuse rather than overwrite them.
-                    return Err(IpcError::new(
-                        "credential_needs_reentry",
-                        "The stored Google keys cannot be read. Use Edit key to save them again.",
-                        false,
-                    ));
-                }
-                Err(_) => {
-                    return Err(IpcError::new(
-                        "internal_error",
-                        "could not read the stored Google keys",
-                        true,
-                    ));
-                }
-            };
-            let (merged, added) = merge_google_keys(&existing, incoming);
-            if merged.len() > MAX_GOOGLE_KEYS_BYTES {
-                return Err(IpcError::new(
-                    "invalid_payload",
-                    "The combined Google key list exceeds Windows Credential Manager per-entry capacity (2,560 bytes). Existing keys were left unchanged.",
-                    false,
-                ));
-            }
-            let total = merged.lines().count();
-            let merged = Zeroizing::new(merged);
-            add_settings
-                .set_secret("provider_api_key", merged.as_bytes(), Some("google"))
-                .map_err(google_key_save_error)?;
+            let (added, total) = add_settings.update_google_key_leases(|keys| {
+                let existing = keys.iter().map(|key| {
+                    std::str::from_utf8(key).map(str::to_owned)
+                        .map_err(|_| SettingsError::SecretUnavailable)
+                }).collect::<Result<Vec<_>, _>>()?.join("\n");
+                let (merged, added) = merge_google_keys(&existing, incoming);
+                let lines: Vec<String> = merged.lines().map(str::to_owned).collect();
+                if lines.len() > MAX_GOOGLE_KEY_COUNT { return Err(SettingsError::TooManyKeys); }
+                *keys = lines.into_iter().map(|line| Zeroizing::new(line.into_bytes())).collect();
+                Ok((added, keys.len()))
+            }).map_err(google_key_save_error)?;
             Ok(json!({"added": added, "total": total}))
+        }),
+    )?;
+
+    let replace_settings = settings.clone();
+    d.register(
+        "providers.replace_google_keys",
+        Box::new(move |r| {
+            let incoming = r.payload.get("value").and_then(Value::as_str).unwrap_or_default();
+            if incoming.trim().is_empty() {
+                return Err(IpcError::new("invalid_payload", "value is required", false));
+            }
+            let lines: Vec<String> = incoming.lines().map(str::trim)
+                .filter(|line| !line.is_empty()).map(str::to_owned).collect();
+            if lines.len() > MAX_GOOGLE_KEY_COUNT {
+                return Err(IpcError::new("invalid_payload", "too many Google keys (maximum 1,024)", false));
+            }
+            replace_settings.update_google_key_leases(|keys| {
+                *keys = lines.iter().map(|line| Zeroizing::new(line.as_bytes().to_vec())).collect();
+                Ok(())
+            }).map_err(google_key_save_error)?;
+            Ok(json!({"total": lines.len()}))
         }),
     )?;
 
@@ -455,12 +426,21 @@ where
             let local = user.as_ref().is_some_and(|(_, local)| *local);
             let target = target_for(&id, user)
                 .ok_or_else(|| IpcError::new("invalid_payload", "unknown provider", false))?;
-            let secret_field = if id == "google" {
-                "google_api_key".to_owned()
+            let secret = if id == "google" {
+                match settings.read_google_key_leases() {
+                    Ok(leases) => {
+                        let selected = leases.into_iter().find(|lease| {
+                            std::str::from_utf8(lease.as_bytes())
+                                .ok().is_some_and(|text| !first_key(text).is_empty())
+                        });
+                        selected.map(Ok).unwrap_or(Err(CredentialAvailability::NotConfigured))
+                    }
+                    Err(SettingsError::SecretUnavailable) => Err(CredentialAvailability::UnreadableForThisUser),
+                    Err(_) => Err(CredentialAvailability::VaultUnavailable),
+                }
             } else {
-                format!("providers.{id}.api_key")
+                read_secret(&settings, &format!("providers.{id}.api_key"))
             };
-            let secret = read_secret(&settings, &secret_field);
             let report = match secret {
                 Ok(lease) => {
                     let stored = lease.as_str().map_err(|_| {

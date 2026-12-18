@@ -1818,12 +1818,21 @@
         "value": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 2560
+          "maxLength": 65536
         }
       },
       "required": [
         "value"
       ],
+      "additionalProperties": false
+    },
+    "providers.replace_google_keys": {
+      "description": "Replace the Google API key set while retaining the single built-in Google provider. The reply contains counts only.",
+      "type": "object",
+      "properties": {
+        "value": { "type": "string", "minLength": 1, "maxLength": 65536 }
+      },
+      "required": ["value"],
       "additionalProperties": false
     },
     "providers.list_google_keys": {
@@ -1840,7 +1849,7 @@
         "index": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 1024
         }
       },
       "required": [
@@ -1855,7 +1864,7 @@
         "index": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 1024
         },
         "enabled": {
           "type": "boolean"

@@ -269,7 +269,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         await client.call("providers.add_google_keys", { value });
       } else {
         // Edit key: replaces every stored key with exactly what is in the box.
-        await client.call("settings.set_secret", { secret_key: "provider_api_key", provider_id: "google", value });
+        await client.call("providers.replace_google_keys", { value });
       }
       setAdding(null);
       await refresh();
