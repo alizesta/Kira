@@ -1805,3 +1805,38 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 3. Never display raw response bodies, URLs, keys, prompts or unvalidated provider text as diagnostics.
 4. Add UI unit tests proving that `HTTP 400, INVALID_ARGUMENT` is shown for `bad_request`, non-HTTP/free-text details are not leaked, and existing known error messages remain intact.
 5. After the UI fix, capture the correlated `request_failed` payload / request trace from the user's next reproduction to diagnose the underlying provider rejection. Do not claim the provider request itself is fixed by this UI-only repair.
+
+
+### BUG-101 — Gemini SSE stream can be accepted as a completed answer without a terminal finish reason
+**Severity: Major | Priority: P1 | Status: CLAIMED / SOURCE FIX IN PROGRESS — GPT-6, 2026-12-18 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
+
+**Affected paths**
+- `rust/kira_providers/src/gemini.rs::read_stream`
+- `rust/kira_providers/src/common.rs::for_each_line`
+- `rust/kira_chat/src/gateway.rs::Gateway::drive`
+- `rust/kira_host/src/chat.rs::ChatService::run`
+- `ui/src/chat/ChatWorkspace.jsx`
+
+**Root cause**
+- Gemini's native SSE adapter parses text and tool calls but never reads `candidates[0].finishReason`.
+- `for_each_line` returns `Ok(())` when its reader channel disconnects at EOF. A transport that ends before Gemini's final candidate event is therefore indistinguishable from a complete stream at this layer.
+- `GeminiProvider::read_stream` unconditionally returns `Ok(TurnOutput)` after that EOF.
+- `Gateway::drive` maps any provider `Ok(TurnOutput)` to `TurnOutcome::Completed`; Host consequently persists the partial text as an ordinary assistant reply and emits `request_completed`.
+
+**Impact**
+A provider stream can end mid-sentence and still be saved and shown as a successful completed answer. Multiple Google API keys do not solve this; the failure is response termination validation, not credential selection. A model's valid `STOP` may still intentionally end a semantically awkward sentence, so the request-specific trace is needed to distinguish natural model termination from transport truncation.
+
+**Required repair**
+1. Track the final candidate's `finishReason` from Gemini SSE events.
+2. Treat `STOP` as a natural terminal success.
+3. Treat `MAX_TOKENS` as an explicit truncated response, not a successful complete turn.
+4. Treat `CONTINUATION` as incomplete unless the adapter actually consumes and follows the returned continuation token; never silently discard it.
+5. Treat EOF without any terminal finish reason as an incomplete/broken stream. Respect cancellation separately; cancellation must not be mislabeled as a provider failure.
+6. Treat safety, recitation, malformed-call and unknown terminal reasons as explicit non-success outcomes with safe, bounded error codes.
+7. Preserve the gateway's no-replay-after-partial-output rule; do not switch keys/models after emitting text because that could duplicate output or tool effects.
+8. Add Rust tests for STOP, MAX_TOKENS, CONTINUATION, safety/unknown reasons, missing finish reason, and cancellation; add bilingual UI messages for incomplete/truncated responses.
+
+**Verification**
+- Source-path defect confirmed by inspection on `new-main`.
+- **UNVERIFIED:** no Rust build/tests or Windows runtime test executed. The supplied 22:06 transcript has no request ID, so its exact provider terminal reason is not yet known.
+- This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
