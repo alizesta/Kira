@@ -98,6 +98,9 @@ fn capabilities_register_with_approval_levels() {
     assert_eq!(cat.len(), 14);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
+    assert_eq!(cat.get("desktop.scroll").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
+    assert_eq!(cat.get("desktop.type").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
+    assert_eq!(cat.get("desktop.activate_window").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
 }
 
 #[test]
