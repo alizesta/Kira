@@ -55,6 +55,56 @@ test("native owner confirmation awaits the Tauri dialog and preserves boolean de
     assert.equal(await requestNativeConfirmation("Run code?"), false);
     assert.deepEqual(calls, [[
       "Run code?",
+      { title: "Kira", kind: "info" },
+    ]]);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("ordinary desktop action approval uses an informational dialog", async () => {
+  const previous = globalThis.window;
+  const calls = [];
+  globalThis.window = {
+    __TAURI__: {
+      dialog: {
+        confirm: async (...args) => {
+          calls.push(args);
+          return true;
+        },
+      },
+    },
+  };
+  try {
+    assert.equal(await requestNativeConfirmation("Allow Kira to open Steam?"), true);
+    assert.deepEqual(calls, [[
+      "Allow Kira to open Steam?",
+      { title: "Kira", kind: "info" },
+    ]]);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});
+
+test("standing desktop access remains a warning and requires its own affirmative consent", async () => {
+  const previous = globalThis.window;
+  const calls = [];
+  globalThis.window = {
+    __TAURI__: {
+      dialog: {
+        confirm: async (...args) => {
+          calls.push(args);
+          return false;
+        },
+      },
+    },
+  };
+  try {
+    assert.equal(await requestNativeConfirmation("Standing access: allow Kira to use your mouse and keyboard for ALL desktop actions?\n\nدسترسی دائمی: اجازه می‌دهی؟"), false);
+    assert.deepEqual(calls, [[
+      "Standing access: allow Kira to use your mouse and keyboard for ALL desktop actions?\n\nدسترسی دائمی: اجازه می‌دهی؟",
       { title: "Kira", kind: "warning" },
     ]]);
   } finally {
