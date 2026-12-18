@@ -31,6 +31,18 @@ pub fn free_limits(model: &str) -> Option<FreeLimits> {
     }
 }
 
+/// Monthly token budgets as published by FreeLLMAPI for the same models. These are its own
+/// configured budgets, not Google's quota. Kira maps each model it calls to the closest entry.
+pub fn freellmapi_budget(model: &str) -> Option<u64> {
+    match model {
+        // "Gemini Flash Lite (latest alias)" 9.0M
+        "gemini-flash-lite-latest" => Some(9_000_000),
+        // nearest FreeLLMAPI entry to gemini-3.8-flash: "Gemini 3.6 Flash" 9.0M
+        "gemini-3.8-flash" => Some(9_000_000),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Event {
     at: u64,
@@ -114,9 +126,12 @@ impl UsageLedger {
             let avg_is_estimate = requests_month == 0;
             let avg = if avg_is_estimate { DEFAULT_AVG_TOKENS } else { tokens_month / requests_month };
             let limits = free_limits(&model);
-            let monthly_cap = limits.map(|l| {
-                let daily = l.rpd.saturating_mul(avg).min(l.tpm.saturating_mul(1440));
-                daily.saturating_mul(MONTH_DAYS)
+            // A FreeLLMAPI budget wins; otherwise fall back to the free-tier estimate.
+            let monthly_cap = freellmapi_budget(&model).or_else(|| {
+                limits.map(|l| {
+                    let daily = l.rpd.saturating_mul(avg).min(l.tpm.saturating_mul(1440));
+                    daily.saturating_mul(MONTH_DAYS)
+                })
             });
             if let Some(cap) = monthly_cap {
                 cap_total = Some(cap_total.unwrap_or(0).saturating_add(cap));
@@ -162,12 +177,11 @@ mod tests {
         let lite = s.models.iter().find(|m| m.model == "gemini-flash-lite-latest").unwrap();
         assert_eq!(lite.requests_day, 2);
         assert!(!lite.avg_is_estimate);
-        // avg 100 tokens: daily = min(500 * 100, 250_000 * 1440) = 50_000; x30 days
-        assert_eq!(lite.monthly_cap, Some(1_500_000));
+        // FreeLLMAPI budget for the lite model
+        assert_eq!(lite.monthly_cap, Some(9_000_000));
         let flash = s.models.iter().find(|m| m.model == "gemini-3.8-flash").unwrap();
-        // avg 100 tokens: daily = min(20 * 100, ...) = 2_000; x30 days
-        assert_eq!(flash.monthly_cap, Some(60_000));
-        assert_eq!(s.monthly_cap, Some(1_560_000));
+        assert_eq!(flash.monthly_cap, Some(9_000_000));
+        assert_eq!(s.monthly_cap, Some(18_000_000));
         // 31 days later the records fall out of the window
         assert_eq!(ledger.summary_at(t + 31 * DAY).used, 0);
     }

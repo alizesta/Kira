@@ -28,7 +28,7 @@ function UsageChart({ usage, fa }: { usage: UsageSummary | null; fa: boolean }) 
     <header className="kk-usage-head">
       <h2>{fa ? "مصرف توکن ماهانه" : "Monthly token usage"}</h2>
       <span className="kk-usage-stats">
-        <span>{fa ? "سقف ماهانه (تخمینی)" : "Monthly cap (est.)"}: <b>{cap === null ? unknown : fmt(cap)}</b></span>
+        <span>{fa ? "بودجه‌ی ماهانه" : "Monthly budget"}: <b>{cap === null ? unknown : fmt(cap)}</b></span>
         <span>{fa ? "مصرف‌شده (۳۰ روز)" : "Used (30 days)"}: <b>{fmt(used)}</b></span>
         <span>{fa ? "باقیمانده" : "Remaining"}: <b>{remaining === null ? unknown : fmt(remaining)}</b></span>
       </span>
