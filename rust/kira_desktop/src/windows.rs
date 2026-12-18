@@ -390,6 +390,7 @@ struct WindowEnumState {
     include_empty_titles: bool,
     visited: usize,
     scan_limit_exceeded: bool,
+    reached_limit: bool,
     windows: Vec<WindowInfo>,
 }
 
@@ -398,6 +399,7 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
     // by enumerate_windows; the stack-owned state outlives the complete enumeration call.
     let state = unsafe { &mut *(data.0 as *mut WindowEnumState) };
     if state.windows.len() >= state.max {
+        state.reached_limit = true;
         return BOOL(0);
     }
     if state.visited >= MAX_WINDOW_SCAN {
@@ -459,20 +461,26 @@ fn enumerate_windows(
         include_empty_titles,
         visited: 0,
         scan_limit_exceeded: false,
+        reached_limit: false,
         windows: Vec::new(),
     };
     // SAFETY: callback is synchronous and data points to state which remains live until return.
-    unsafe {
+    let enumeration = unsafe {
         EnumWindows(
             Some(collect_window),
             LPARAM((&mut state as *mut WindowEnumState) as isize),
         )
-        .map_err(fail)?;
-    }
+    };
     if state.scan_limit_exceeded {
         return Err(BackendError::Failed(
             "window enumeration exceeded its safety bound".into(),
         ));
+    }
+    match enumeration {
+        Ok(()) => {}
+        // EnumWindows returns FALSE when our callback stops after reaching the requested bound.
+        Err(_) if state.reached_limit => {}
+        Err(error) => return Err(fail(error)),
     }
     Ok(state.windows)
 }
