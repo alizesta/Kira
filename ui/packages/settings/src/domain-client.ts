@@ -5,7 +5,7 @@ export type DomainCommand =
   | "character.list" | "character.get" | "character.create" | "character.update"
   | "character.delete" | "character.set_active"
   | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route"
-  | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
+  | "providers.set_routing_strategy" | "providers.set_routing_weights" | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
   | "providers.add_provider" | "providers.remove_provider" | "providers.test_connection"
   | "providers.add_route" | "providers.remove_route"
   | "settings.get" | "settings.set" | "settings.set_secret"

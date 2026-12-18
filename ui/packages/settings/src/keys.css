@@ -109,3 +109,7 @@
 .kkeys .kk-routing-tabs { display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; }
 .kkeys .kk-routing-tabs button:disabled { opacity: .6; }
 .kkeys .kk-routing p { margin-top: .6rem; }
+
+.kk-adjust { display: grid; gap: .6rem; margin-top: .6rem; padding: .75rem 1rem; border: 1px solid var(--kk-line); border-radius: .75rem; }
+.kkeys .kk-adjust label { display: grid; gap: .25rem; font-size: .8rem; }
+.kkeys .kk-adjust input[type="range"] { width: 100%; }

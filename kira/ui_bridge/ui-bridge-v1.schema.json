@@ -973,6 +973,28 @@
       ],
       "additionalProperties": false
     },
+    "providers.set_routing_strategy": {
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "additionalProperties": false
+    },
+    "providers.set_routing_weights": {
+      "type": "object",
+      "properties": {
+        "reliability": {"type": "number", "minimum": 0, "maximum": 100},
+        "speed": {"type": "number", "minimum": 0, "maximum": 100},
+        "intelligence": {"type": "number", "minimum": 0, "maximum": 100}
+      },
+      "required": ["reliability", "speed", "intelligence"],
+      "additionalProperties": false
+    },
     "providers.set_failover": {
       "type": "object",
       "properties": {

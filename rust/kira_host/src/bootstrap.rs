@@ -488,6 +488,7 @@ impl Host {
             };
             // a manual choice wins over the default; neither is a permission (policy still filters)
             let manual = pick("manual_route_id");
+            let manual_pinned = !manual.is_empty();
             let failover = sh.get("failover_enabled", None).ok().and_then(|v| v.as_bool());
             apply_route_preferences(&mut settings, &manual, failover);
             let preferred = if manual.is_empty() {
@@ -495,7 +496,7 @@ impl Host {
             } else {
                 manual
             };
-            select(
+            let (routed, _) = select(
                 &routes,
                 &settings,
                 Query {
@@ -503,8 +504,21 @@ impl Host {
                     preferred_route_id: &preferred,
                     ..Default::default()
                 },
-            )
-            .0
+            );
+            if manual_pinned {
+                routed
+            } else {
+                let saved = sh.get("routing_weights", None).ok();
+                let weight = |key: &str, fallback: f64| {
+                    saved.as_ref().and_then(|v| v[key].as_f64()).unwrap_or(fallback)
+                };
+                let custom = kira_chat::strategy::Weights {
+                    reliability: weight("reliability", 50.0),
+                    speed: weight("speed", 25.0),
+                    intelligence: weight("intelligence", 25.0),
+                };
+                kira_chat::strategy::order(routed, &pick("routing_strategy"), custom)
+            }
         });
         let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles.clone()));
         let news = crate::news::open_service(

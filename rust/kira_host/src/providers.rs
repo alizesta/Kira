@@ -693,7 +693,7 @@ where
                     r["cooldown"] = v;
                 }
             }
-            Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover, "registry_valid": t.is_valid(), "registry_error": t.load_error()}))
+            Ok(json!({"providers": user["providers"], "routes": routes, "default_route_id": default, "manual_route_id": manual, "failover_enabled": failover, "routing_strategy": g("routing_strategy").and_then(|v| v.as_str().map(String::from)).unwrap_or_else(|| "manual".into()), "routing_weights": g("routing_weights").unwrap_or_else(|| json!({"reliability": 50, "speed": 25, "intelligence": 25})), "registry_valid": t.is_valid(), "registry_error": t.load_error()}))
         }),
     )?;
     for (cmd, key, allow_empty) in [
@@ -716,6 +716,46 @@ where
                     IpcError::new("internal_error", "could not save route setting", true)
                 })?;
                 Ok(json!({"route_id": id}))
+            }),
+        )?;
+    }
+    {
+        let h = h.clone();
+        d.register(
+            "providers.set_routing_strategy",
+            Box::new(move |r| {
+                let id = r.payload.get("strategy").and_then(Value::as_str).unwrap_or_default();
+                if !["manual", "balanced", "smartest", "fastest", "reliable", "custom"].contains(&id) {
+                    return Err(bad("unknown routing strategy"));
+                }
+                h.set("routing_strategy", json!(id), None).map_err(|_| {
+                    IpcError::new("internal_error", "could not save routing strategy", true)
+                })?;
+                Ok(json!({"strategy": id}))
+            }),
+        )?;
+    }
+    {
+        let h = h.clone();
+        d.register(
+            "providers.set_routing_weights",
+            Box::new(move |r| {
+                let read = |k: &str| {
+                    r.payload
+                        .get(k)
+                        .and_then(Value::as_f64)
+                        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 100.0)
+                };
+                let (Some(reliability), Some(speed), Some(intelligence)) =
+                    (read("reliability"), read("speed"), read("intelligence"))
+                else {
+                    return Err(bad("weights must be numbers from 0 to 100"));
+                };
+                let value = json!({"reliability": reliability, "speed": speed, "intelligence": intelligence});
+                h.set("routing_weights", value.clone(), None).map_err(|_| {
+                    IpcError::new("internal_error", "could not save routing weights", true)
+                })?;
+                Ok(value)
             }),
         )?;
     }
