@@ -53,7 +53,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     cat.register(cap(
         "desktop.launch_discovered_app",
         Permission::Elevated,
-        vec![s("target_id", true)],
+        vec![s("target_id", true), s("app_name", true)],
         &[],
     ))?;
     cat.register(cap("desktop.open_app", Permission::Elevated, vec![app], &[]))?;
@@ -143,7 +143,7 @@ impl Adapter for DesktopAdapter {
                 self.ctl.scroll(need("direction")?, amount, cancel)
             }
             "desktop.discover_apps" => self.ctl.discover_apps(cancel),
-            "desktop.launch_discovered_app" => self.ctl.launch_discovered_app(need("target_id")?, cancel),
+            "desktop.launch_discovered_app" => self.ctl.launch_discovered_app(need("target_id")?, need("app_name")?, cancel),
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
             "desktop.processes" => self.ctl.processes(cancel),
             "desktop.windows" => self.ctl.windows(cancel),
