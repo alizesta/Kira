@@ -22,6 +22,7 @@ import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
 import { codingStopOutcome } from "./coding-contract.js";
 import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
+import { requestOwnerApproval } from "./approval.js";
 import { refreshCharacterNews } from "./news-refresh.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
 
@@ -901,7 +902,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
         if (payload.kind === "approval" && runId) {
           const isChatApproval = runId === requestIdRef.current || runId === toolProgressRequestId;
-          const approved = window.confirm(outputText || "Kira tool approval");
           const approvalCharacter = String(eventCharacter || activeCharacterRef.current || "kira");
           const approvalSession = String(eventSession || activeSessionRef.current || "");
           if (!approvalSession) {
@@ -921,12 +921,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               });
             }
           } else {
-            void call("coding.approve", {
-              session_id: approvalSession,
-              character_id: approvalCharacter,
-              run_id: runId,
-              approved
-            }, approvalCharacter).then(result => {
+            void requestOwnerApproval(outputText || "Kira tool approval").then(approved =>
+              call("coding.approve", {
+                session_id: approvalSession,
+                character_id: approvalCharacter,
+                run_id: runId,
+                approved
+              }, approvalCharacter)
+            ).then(result => {
               if (result !== true) throw new Error("The Host did not accept the tool approval.");
             }).catch(cause => {
               const detail = cause instanceof Error ? cause.message : String(cause);
