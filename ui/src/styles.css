@@ -1160,3 +1160,62 @@ html[data-kira-companion="true"] #root {
   .kira-chat-companion-button span { display: none; }
   .kira-chat-companion-button { width: 38px; padding: 0; }
 }
+
+
+/* Ordinary Chat ToolLoop progress (separate from the Kode run transcript). */
+.kira-chat-tool-progress {
+  display: grid;
+  gap: .55rem;
+  margin: 0 0 .75rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--kira-border);
+  border-radius: var(--kira-radius-md);
+  color: var(--kira-text);
+  background: var(--kira-surface-opaque);
+}
+.kira-chat-tool-progress > strong {
+  color: var(--kira-text-muted);
+  font-size: .76rem;
+  font-weight: 650;
+}
+.kira-chat-tool-progress__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+}
+.kira-chat-tool-progress__item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: .4rem;
+  color: var(--kira-text-muted);
+  font-size: .76rem;
+}
+.kira-chat-tool-progress__dot {
+  width: .48rem;
+  height: .48rem;
+  flex: 0 0 .48rem;
+  border-radius: 50%;
+  background: var(--kira-accent);
+}
+.kira-chat-tool-progress__name {
+  max-width: 18rem;
+  overflow: hidden;
+  color: var(--kira-text);
+  font-family: var(--kira-font-mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kira-chat-tool-progress__item small {
+  color: var(--kira-text-muted);
+  font-size: .68rem;
+}
+.kira-chat-tool-progress__item.is-success .kira-chat-tool-progress__dot { background: var(--kira-success); }
+.kira-chat-tool-progress__item.is-error .kira-chat-tool-progress__dot,
+.kira-chat-tool-progress__item.is-failed .kira-chat-tool-progress__dot { background: var(--kira-danger); }
+.kira-chat-tool-progress__item.is-cancelled .kira-chat-tool-progress__dot { background: var(--kira-text-muted); }
+.kira-chat-tool-progress__item.is-approval .kira-chat-tool-progress__dot { background: var(--kira-warning, var(--kira-accent)); }
+@media (max-width: 520px) {
+  .kira-chat-tool-progress__item { flex-wrap: wrap; }
+  .kira-chat-tool-progress__name { max-width: min(13rem, 52vw); }
+}
