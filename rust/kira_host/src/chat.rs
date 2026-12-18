@@ -1505,6 +1505,9 @@ impl ChatService {
         }
         self.emit("request_started", job, json!({"request_id": rid}));
         let minimal_thinking = is_bounded_question(&user_text);
+        // Keep only the two user turns needed by the local app-retry parser before
+        // ModelRequest takes ownership of the full context message vector.
+        let fastpath_history = kira_chat::fastpath::recent_user_messages(&ctx.messages);
         let model = ModelRequest {
             system_prompt,
             messages: ctx.messages,
@@ -1629,7 +1632,7 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let fast_call = kira_chat::fastpath::parse_fast_command_with_history(&user_text, &ctx.messages)
+                let fast_call = kira_chat::fastpath::parse_fast_command_with_history(&user_text, &fastpath_history)
                     .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
                 if let Some(call) = fast_call {
                     clocks.borrow_mut().action_started(std::time::Instant::now());
