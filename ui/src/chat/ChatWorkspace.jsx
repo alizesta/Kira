@@ -1893,7 +1893,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             </button>
             <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
           </div>
-          {conversationMenuTarget === id && id && <div className="kira-conversation-accordion" role="menu">
+          {conversationMenuTarget === id && id && <div className="kira-conversation-accordion" role="menu" ref={node => node?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })}>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setRenameDraft(String(item?.title || "")); setRenameTarget(id); closeConversationMenu(); }}><Icon name="edit" /><span>{fa ? "نام" : "Rename"}</span></button>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void shareConversation(id); closeConversationMenu(); }}><Icon name="copy" /><span>{fa ? "کپی" : "Copy"}</span></button>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{item?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
