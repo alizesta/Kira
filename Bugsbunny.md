@@ -51,7 +51,7 @@
 - مسیر ورودی Secret نیز بدون کپی غیرضروری است: `parse_request` payload را از JSON Value با move جدا می‌کند؛ IPC schema روی `Map` قرض‌گرفته‌شده validate می‌کند؛ Dispatcher برای دو فرمان مدیریت Google از `register_mut` استفاده می‌کند و مقدار را به `ProtectedKeyLine` مبتنی بر `Zeroizing<String>` منتقل می‌کند. `CommandRequest` عمداً `Clone` ندارد.
 - Windows Secret Lifecycle run `50537304872` روی commit `a41e74c7` با موفقیت کامل شد: Core Lease (۱)، Settings allocation transfer (۱)، Live session lifetime (۱)، Host lease validation (۳)، مدیریت کلیدهای Google (۱۵)، Providerها (۴۱) و Gemini Live Bridge (۱۹ تست) همگی سبز؛ مجموع ۸۱ تست متمرکز، بدون شکست.
 - Windows/Linux IPC verification run `50537522746` روی commit `a9364dc2`: تست‌های کتابخانه IPC و Dispatch metadata روی هر دو سیستم‌عامل موفق شدند؛ تست mutable-handler نیز تأیید کرد مقدار payload با همان allocation منتقل می‌شود. در ادامهٔ همان Workflow، مرحلهٔ Tauri Host dispatch pool به‌علت ناهماهنگی مستقل `ui/src-tauri/Cargo.lock` با `--locked` متوقف شد؛ این خطا از تست‌های IPC/Secret نیست.
-- اجرای ترکیبی جدیدتر `50537578227` روی commit `43aa3019` هنوز در حال اجراست و پس از تست Core به مرحلهٔ Settings رسیده؛ آن را به‌عنوان اجرای نهایی روی همان revision در انتظار نگه می‌داریم.
+- اجرای ترکیبی جدیدتر `50537578227` روی commit `43aa3019`، شامل تغییرات بدون Clone در IPC، تست‌های Core، Settings، Live session و IPC را با موفقیت گذرانده و اکنون در مرحلهٔ Host است؛ نتیجهٔ نهایی این اجرا هنوز صادر نشده است.
 
 **اثر**
 نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
