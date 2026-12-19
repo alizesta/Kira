@@ -52,12 +52,12 @@ The review checks responsibility ownership, dependency direction, runtime/lifecy
 
 **Boundary:** this is not authorization to start OPT-077. The owner explicitly deferred bootstrap decomposition. Keep the existing single Host composition root and Runtime; do not split the function until the owner reactivates the deferred work. If reactivated, first extract behavior-identical named phases and prove order/failure semantics before moving code into files.
 
-### M4 — Host module visibility is broader than its supported production seam
-**Severity: Low/Medium**
+### M4 — Host module visibility is a documented test seam, not a confirmed defect
+**Severity: Informational · Not scored as an architecture defect**
 
-`kira-host/src/lib.rs` exposes many adapter modules as `pub`, while its own module documentation says these are integration-test seams and not stable external APIs. Production consumers are directed to `bootstrap::Host`. This is understandable for current workspace tests, but it weakens encapsulation and makes internal refactors harder.
+The broad `pub mod` surface in `kira-host/src/lib.rs` initially looked wider than the production API. Follow-up inspection of current integration tests confirms that fixtures directly import internal adapters including `startup_health`, `crash_evidence_file`, `credential_vault`, `mcp_config_store`, `chat`, `sqlite_store`, `history`, `research_store`, and `mic_test`. The crate root already documents these as workspace integration seams and directs production consumers to `bootstrap::Host`.
 
-**Required closure:** where tests permit, make implementation modules private and expose only deliberate test/support seams; keep `bootstrap::Host` and typed command/event methods as the production API. Do not break existing integration fixtures merely to reduce the public-module count.
+**Decision:** do not reduce visibility until tests are deliberately moved behind unit-test seams or a supported test-support facade. A visibility-only cleanup now would break fixtures without improving production dependency direction. M4 is therefore reclassified as an encapsulation follow-up, not a current finding.
 
 ## Confirmed strengths
 
