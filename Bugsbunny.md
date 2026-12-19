@@ -1924,3 +1924,30 @@ The production `GoogleKey` adapter was migrated to the multi-key interface: it n
 - Re-read of current `new-main` source confirms the production type exposes only the multi-key API while the unit test still uses the retired API.
 - No source repair has been applied in this session.
 
+### BUG-104 — Controller bypasses UIA activation and focus-checked typing
+**Severity: High | Priority: P1 | Status: CONFIRMED BY WINDOWS CI TEST FAILURES — GPT-6, 2026-12-19 | Confidence: Confirmed by test failures and source inspection**
+
+**Affected paths**
+- `rust/kira_desktop/src/controller.rs` — `Controller::click_target` and `Controller::type_target`.
+- `rust/kira_desktop/src/backend.rs` — `DesktopBackend::activate` and `DesktopBackend::type_text_in` contracts.
+- `rust/kira_desktop/src/fake.rs` — fake implementations enforcing pattern activation and foreground-window checks.
+- `rust/kira_desktop/tests/activate.rs` — OPT-055 regression coverage.
+
+**Root cause**
+`click_target` revalidates the element but then calls `backend.click(x, y)` directly, bypassing the UIA `activate(window, expected)` operation. This skips Invoke/Toggle pattern activation and its final live-target verification. `type_target` also uses a raw `backend.click` followed by `backend.type_text(text)`, rather than the window-bound `type_text_in(window, text)` contract, so typing is not stopped by the backend when foreground focus changes.
+
+**Impact**
+A button/checkbox that exposes Invoke/Toggle is clicked through the pointer instead of the intended UIA pattern. A control that changed after the snapshot may still receive a pointer click. Typing may continue after focus leaves the intended window. This breaks the safeguards and behavior covered by OPT-055 and can direct input to the wrong UI context.
+
+**Acceptance**
+1. For a freshly revalidated target, call `activate(window, expected)` under the guarded input path. On `Invoked` or `Toggled`, return the corresponding result without moving the pointer. Only `NoPattern` may fall back to pointer click.
+2. Treat any activation error as final; never retry an uncertain activation using a pointer click.
+3. Use `type_text_in(window, text)` for window-bound typing and stop immediately when the foreground window changes. Ensure the Windows implementation enforces the same contract per character.
+4. Run `cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1`; all 8 OPT-055 regressions must pass.
+5. Run the complete `cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop` and the Windows product workflow.
+
+**Evidence**
+- Windows Actions run `50419095792`, commit `b10602b`: `cargo check -p kira-desktop -p kira-host` passed; the desktop crate test run failed in `tests/activate.rs` with 5 failures and 3 passes. Failures: pattern invoke, toggle, stale-target refusal, uncertain activation non-retry, and focus-change typing.
+- Current `controller.rs` source directly calls `backend.click` in `click_target` and uses `backend.type_text` in `type_target`, while `backend.rs` defines separate `activate` and `type_text_in` hooks.
+- The failure is unrelated to OPT-072 pointer trajectory; no repair has been applied in this session.
+
