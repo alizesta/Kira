@@ -8,6 +8,10 @@ on:
       - "rust/kira_ipc/**"
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/dispatch_watch.rs"
+      - "rust/kira_host/src/external_diagnostics.rs"
+      - "kira/ui_bridge/ui-bridge-v1.schema.json"
+      - "ui/src/bridge/contracts.ts"
+      - "ui/scripts/generate-bridge-contracts.mjs"
       - "ui/src-tauri/**"
       - ".github/workflows/ipc-dispatch-verification.yml"
   workflow_dispatch:
@@ -42,6 +46,19 @@ jobs:
       - name: Run focused dispatch metadata regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
+      - name: Set up Node.js for generated IPC contract verification
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Verify generated UI bridge contract
+        working-directory: ui
+        run: |
+          npm ci
+          npm run contracts:check
+
   tauri-host-dispatch:
     name: Windows Tauri Host dispatch metadata regressions
     runs-on: windows-latest
@@ -65,6 +82,9 @@ jobs:
 
       - name: Run focused dispatch metadata regressions on Windows
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
+
+      - name: Verify Windows Event Viewer command, bounds and channel handling
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib external_diagnostics::tests::windows_event_viewer_returns_bounded_structured_channels_with_text_format -- --exact --test-threads=1 --nocapture
 
       - name: Build local speech recognition host
         shell: pwsh
