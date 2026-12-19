@@ -44,19 +44,20 @@
 
 **شواهد فعلی**
 - Settings مرز `SecretLease` را فراهم می‌کند و مسیر Live آن را دریافت می‌کند.
-- در `gemini_live_config` مقدار lease از مسیر `copy_usable_secret(lease.as_bytes())` به یک `String` عادی در `GeminiLiveConfig.api_key` تبدیل می‌شود.
-- مسیرهای مصرف Provider نیز باید بررسی شوند تا کپی‌های موقت و طول عمر رشتهٔ عادی از مرز Request فراتر نروند.
+- پیش از اصلاح، `gemini_live_config` مقدار lease را به `String` تبدیل می‌کرد و آن را در `GeminiLiveConfig` نگه می‌داشت.
+- اصلاح جدید، `SecretLease` اصلی را بدون Clone یا تبدیل به String از Settings به `GeminiLiveConfig`، Host adapter و Gemini Live bridge منتقل می‌کند.
+- Transport کلید را به‌صورت borrow از lease می‌خواند؛ فقط رشته‌های مشتق‌شدهٔ لازم برای URL و Redaction با `Zeroizing<String>` نگهداری می‌شوند.
 
 **اثر**
 نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
 
 **کار باقی‌مانده**
-- Secret را تا حد امکان به شکل بایت و با نوع Zeroizing نگه دارید.
-- از Clone و تبدیل به String غیرضروری اجتناب کنید؛ طول عمر Secret را به Request/Closure محدود کنید.
-- تست‌های عدم افشای Log/Debug و پاک‌سازی buffer را اضافه کنید.
-- روی Windows مصرف Gemini Live و Provider را با همان مرز Secret بررسی کنید.
+- [x] انتقال move-only `SecretLease` تا مرز Gemini Live Transport بدون کپی String.
+- [x] استفاده از `Zeroizing<String>` برای رشته‌های مشتق‌شدهٔ موقت URL و Redaction.
+- [ ] اجرای تست‌های Rust مربوط به Host، App و Gemini Live Bridge و بررسی CI ویندوز.
+- [ ] تأیید عدم افشای Secret در Debug/Log و رفتار واقعی Gemini Live روی Windows.
 
-**وضعیت:** باز؛ بخشی از مسیر به SecretLease مهاجرت کرده، اما کپی String در مسیر Gemini Live هنوز در سورس فعلی وجود دارد.
+**وضعیت:** پیاده‌سازی اصلاح شده؛ تا اجرای تست‌های مرتبط و تأیید CI باز و Claim شده باقی می‌ماند.
 
 ### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
 **شدت: Moderate | اطمینان: بالا**
@@ -499,7 +500,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 | BUG-003 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | env، headers_env و token_env فقط نام متغیر محیطی می‌پذیرند؛ مقدار Literal رد می‌شود؛ Host مقدار را در زمان اجرا Resolve می‌کند و در نبود متغیر مبدأ fail-closed می‌شود. مستندات EN/FA به‌روزرسانی شد. Commit تست نهایی: 35989a1 |
 | BUG-004 | کد UI اصلاح شد؛ تست UI/Typecheck باقی است | در شکست ذخیره Credential پس از ذخیره Metadata، UI وضعیت Partial Success را دقیق اعلام می‌کند، Provider را Reload می‌کند و کلید واردشده را برای Retry در فرم نگه می‌دارد. Commit: bafbae4 |
 | BUG-005 | کد و تست واحد اضافه شد؛ تست اجرا نشده | Resolver واحد Google Key هم برای دریافت Key و هم Credential State استفاده می‌شود؛ Fallback محیطی اکنون به‌درستی Configured گزارش می‌شود. Commit: 981c1d7 |
-| BUG-006 | کد و تست واحد اضافه شد؛ تست اجرا نشده | Provider KeySource از SecretString با پاک‌سازی حافظه استفاده می‌کند؛ کلیدهای Gemini/OpenAI/Anthropic و مسیر Gemini Live به مالک zeroizing منتقل شدند؛ Credential Config و بافرهای موقت Redaction نیز پاک‌سازی می‌شوند. Commit نهایی: 104c215 |
+| BUG-006 | اصلاح مسیر Gemini Live انجام شد؛ تست/CI در انتظار | `SecretLease` بدون کپی String از Settings تا Transport منتقل می‌شود؛ رشته‌های مشتق‌شدهٔ URL/Redaction با `Zeroizing<String>` محافظت می‌شوند. Commitهای تغییر: 775b6a5، c34b10e، 3c11801، 044e585، b4be832، 3a04ae6. تأیید CI و تست‌های اجرایی باقی است. |
 | BUG-007 | کد و تست واحد اضافه شد؛ تست اجرا نشده | وضعیت Configured برای DPAPI اکنون با Decrypt واقعی و بررسی مقدار غیرخالی تعیین می‌شود؛ SecretMaterial بلافاصله پس از Probe پاک‌سازی می‌شود. تست fake SecretStore نیز مقدار خراب/خالی را رد می‌کند. Commit: c74e30f |
 | BUG-008 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | Backupهای settings.json پس از Commit اتمیک به حداکثر ۱۰ نسل بر اساس زمان تغییر محدود می‌شوند؛ خطای Retention باعث گزارش شکست کاذب برای Commit موفق نمی‌شود. Commit: 3e51a39 |
 | BUG-009 | باز؛ بدون تغییر کد | SettingsHandle::with هنوز عملیات Closure را زیر Mutex اجرا می‌کند. راه‌حل امن به تغییر مدل مالکیت/صف سریال‌شده و رفتار Panic/Shutdown نیاز دارد؛ تغییر سطحی انجام نشد. |
