@@ -11,10 +11,7 @@ pub trait EmotionCheckpointStore: Send + Sync {
     fn has_database(&self, character_id: &CharacterId) -> bool;
 
     /// Load the latest verified checkpoint, without creating or mutating storage on a read miss.
-    fn load_checkpoint(
-        &self,
-        character_id: &CharacterId,
-    ) -> Result<Option<(f64, String)>, String>;
+    fn load_checkpoint(&self, character_id: &CharacterId) -> Result<Option<(f64, String)>, String>;
 
     /// Persist one canonical aggregate snapshot for the supplied character and timestamp.
     fn save_checkpoint(
