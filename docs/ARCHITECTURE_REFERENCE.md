@@ -24,6 +24,25 @@ React feature client → typed bridge → Tauri command → Host dispatcher → 
 - Composition is explicit and dependencies flow inward. Domain/Application code must not depend on React, Tauri, Win32 APIs or concrete database/provider implementations.
 - Source code or a test definition is not proof of a runtime pass; verification belongs in the active tracker.
 
+## 2.1 Rust crate ownership map
+
+The Cargo layer map is enforced by `scripts/dependency_rules.json`. The table below describes the intended production responsibility of the main crates; it is not permission to add a parallel service or runtime.
+
+| Layer / crate | Owns | Must not own |
+|---|---|---|
+| Kernel — `kira-core` | Stable identity, typed contracts, policy/version primitives and shared clock/boundary abstractions | UI, OS APIs, concrete persistence or provider SDKs |
+| Kernel — `kira-ipc` | Canonical IPC schema, validation, dispatch metadata and safe envelopes | Tauri window lifecycle or domain use-case policy |
+| Domain — `kira-chat` | Context assembly, route policy, provider-neutral gateway/queue contracts and tool orchestration | Provider wire formats, UI state or concrete stores |
+| Domain — `kira-memory-engine`, `kira-emotional-engine` | Character-scoped memory/emotional state, domain rules and typed projections | SQLite implementation details; current SQLite edges are tracked exceptions under OPT-022 |
+| Domain — `kira-capability`, `kira-vision` | Capability authorization/execution policy and consent/frame-gating policy | Direct OS input/capture implementation |
+| Application — `kira-app` | Use cases, Settings/credential policy, service lifecycle and typed ports | Concrete OS, provider or audio-device adapters; its current Voice runtime edge is tracked under OPT-023 |
+| Adapters — `kira-providers` | Provider-specific request/response and streaming wire translation | Route selection, retries and application authorization |
+| Adapters — `kira-voice-runtime`, `kira-voice-live-bridge` | Audio/device/DSP mechanics and Live transport mechanics | User consent, character policy or application lifecycle ownership |
+| Adapters — `kira-desktop` | OS desktop backend behind typed capabilities | Approval policy or direct model authorization |
+| Composition — `kira-host` | One production composition root, concrete adapters, IPC registration and event delivery | A second Runtime, scheduler, store registry or event authority |
+
+The App Runtime lifecycle coordinator (`kira_app::RuntimeBuilder`) validates and manages service lifecycle; the production Host (`kira_host::bootstrap::Host`) wires concrete implementations and registers IPC. These are distinct responsibilities, not two competing application entry points. Keep one instance of each service and one Host-owned composition path.
+
 ## 3. Platform decision register
 
 | Decision | Required invariant |
