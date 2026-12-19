@@ -1,6 +1,6 @@
 //! End-to-end behavior of the safe fetcher against a scripted transport and resolver. No socket is
 //! opened; the transport records exactly what the policy let through.
-use kira_core::kernel::ManualClock;
+use kira_core::kernel::{ManualClock, SystemMonotonic};
 use kira_research::fetch::{
     BodyStream, ChunkEvent, FetchLimits, HopRequest, HopResponse, HttpTransport, SafeFetcher,
     TransportError,
@@ -156,6 +156,38 @@ impl HttpTransport for Scripted {
     }
 }
 
+struct IdleBody {
+    closed: Arc<AtomicUsize>,
+}
+
+impl BodyStream for IdleBody {
+    fn next_chunk(&mut self, wait: Duration) -> Result<ChunkEvent, TransportError> {
+        std::thread::sleep(wait);
+        Ok(ChunkEvent::Timeout)
+    }
+
+    fn close(&mut self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+struct IdleTransport {
+    closed: Arc<AtomicUsize>,
+}
+
+impl HttpTransport for IdleTransport {
+    fn get(&self, _: &HopRequest) -> Result<HopResponse, TransportError> {
+        Ok(HopResponse {
+            status: 200,
+            location: None,
+            content_type: Some("text/plain".into()),
+            content_length: None,
+            encoding: Some("utf-8".into()),
+            peer: PeerEvidence::Direct(PUBLIC.parse().expect("ip")),
+            body: Box::new(IdleBody { closed: Arc::clone(&self.closed) }),
+        })
+    }
+}
 #[derive(Default)]
 struct Dns(HashMap<&'static str, Vec<&'static str>>);
 
@@ -587,4 +619,31 @@ fn unsafe_start_addresses_never_reach_the_transport() {
         assert!(result.is_err(), "{url}");
         assert_eq!(transport.requests(), 0, "{url}");
     }
+}
+
+#[test]
+fn cancellation_is_polled_while_the_body_reader_is_idle() {
+    let closed = Arc::new(AtomicUsize::new(0));
+    let transport = IdleTransport { closed: Arc::clone(&closed) };
+    let dns = Dns::default();
+    let clock = SystemMonotonic::new();
+    let fetcher = SafeFetcher {
+        transport: &transport,
+        resolver: &dns,
+        clock: &clock,
+        proxy_enabled: false,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_for_fetch = Arc::clone(&cancel);
+    let started = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        let fetch = scope.spawn(|| {
+            fetcher.fetch("https://example.com/", &FetchLimits::default(), &cancel_for_fetch)
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(fetch.join().expect("fetch thread").unwrap_err(), GuardError::Cancelled);
+    });
+    assert!(started.elapsed() < Duration::from_millis(250));
+    assert_eq!(closed.load(Ordering::SeqCst), 1);
 }
