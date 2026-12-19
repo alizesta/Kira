@@ -9,7 +9,6 @@ on:
       - "rust/kira_chat/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
-      - "PROJECT_TRACKER.md"
       - ".github/workflows/gemini-provider.yml"
   workflow_dispatch:
 
