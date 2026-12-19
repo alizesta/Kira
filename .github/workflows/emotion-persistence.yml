@@ -71,3 +71,6 @@ jobs:
 
       - name: Test durable Emotion recovery across Runtime restart
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test app_domain_parity emotion_state_is_character_scoped_and_survives_runtime_restart -- --exact --test-threads=1
+
+      - name: Test legacy Emotion sidecar migration and restart
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test app_domain_parity legacy_emotion_sidecar_migrates_to_host_sqlite_and_survives_restart -- --exact --test-threads=1
