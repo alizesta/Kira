@@ -528,9 +528,29 @@ impl EvidenceEnvelope {
         let has_timed_out_probe = components.is_some_and(|items| items.iter().any(|item| {
             item.get("reason_code").and_then(Value::as_str) == Some("PROBE_TIMEOUT")
         }));
-        let partial = payload.get("snapshot")
+        let health_partial = payload.get("snapshot")
             .and_then(|snapshot| snapshot.get("complete"))
             .and_then(Value::as_bool) == Some(false);
+        let mixed_source_availability = ["channels", "providers"].iter().any(|key| {
+            payload.get(*key).and_then(Value::as_array).is_some_and(|items| {
+                let has_available = items.iter().any(|item| {
+                    item.get("available").and_then(Value::as_bool) == Some(true)
+                });
+                let has_unavailable = items.iter().any(|item| {
+                    item.get("available").and_then(Value::as_bool) == Some(false)
+                });
+                has_available && has_unavailable
+            })
+        });
+        let bounded_output = payload.get("truncated").and_then(Value::as_bool) == Some(true)
+            || ["channels", "providers"].iter().any(|key| {
+                payload.get(*key).and_then(Value::as_array).is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.get("truncated").and_then(Value::as_bool) == Some(true)
+                    })
+                })
+            });
+        let partial = health_partial || mixed_source_availability || bounded_output;
         let lower = result.text.to_ascii_lowercase();
         let status = if result.is_error {
             if lower.contains("cancel") {
@@ -654,7 +674,8 @@ impl ObservationPlan {
             "kira", "your", "self", "log", "error", "crash", "panic", "health", "status",
             "latency", "slow", "delay", "hang", "freeze", "startup", "telemetry", "metric",
             "event", "ollama", "provider", "gemini", "google", "ttft", "previous answer",
-            "response time", "کیرا", "خود", "لاگ", "خطا", "کرش", "پانیک", "سلامت",
+            "response time", "harness", "introspection", "سلف آوارنس", "هارنس",
+            "کیرا", "خود", "لاگ", "خطا", "کرش", "پانیک", "سلامت",
             "وضعیت", "کندی", "تأخیر", "تاخیر", "هنگ", "فریز", "استارتاپ", "راه‌اندازی",
             "متریک", "آمار عملکرد", "رویداد", "پروایدر", "اولاما", "جمنای", "گوگل",
             "چقدر طول کشید", "پاسخ قبلی", "زمان پاسخ",
@@ -959,9 +980,8 @@ fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Result<(), St
     let read_capability = |id: &str, args: Vec<ArgSpec>, max_output: usize| {
         let mut capability = Capability::new(id, Permission::Read, DIAGNOSTICS_BACKEND);
         capability.domain = "diagnostics".to_owned();
-        // Runtime observations are selected by the model from their semantic relevance.
-        // The capabilities are bounded and read-only; keyword authorization would prevent
-        // the model from requesting evidence when the user's wording is indirect.
+        // The catalogue is the allowlist. RuntimeDiagnosticsTools exposes only tools selected
+        // by the cached per-turn ObservationPlan; execution still uses the same broker.
         capability.args = args;
         capability.timeout = std::time::Duration::from_secs(8);
         capability.max_output = max_output;
@@ -1287,6 +1307,11 @@ mod runtime_diagnostics_tool_tests {
         assert!(RuntimeDiagnosticsTools::guidance_requested(
             "سلف آوارنس و هارنس برای چی بود؟"
         ));
+        assert_eq!(
+            ObservationPlan::resolve("سلف آوارنس و هارنس برای چی بود؟")
+                .map(|plan| plan.sources),
+            Some(vec![ObservationSource::CapabilityInventory])
+        );
         assert!(!RuntimeDiagnosticsTools::guidance_requested(
             "سلام چه خبر"
         ));
@@ -1375,6 +1400,34 @@ mod runtime_diagnostics_tool_tests {
         assert_eq!(unavailable.to_value()["source"], "telemetry");
         assert!(unavailable.to_value().get("observed_at_unix_ms").is_some());
         assert!(unavailable.to_value().get("coverage").is_some());
+
+        let mixed_windows = EvidenceEnvelope::from_result(
+            ObservationSource::WindowsEventLogs,
+            ToolResult {
+                text: r#"{"available":true,"channels":[{"available":true},{"available":false}]}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(mixed_windows.status, EvidenceStatus::Partial);
+        assert!(mixed_windows.to_value().get("payload").is_some());
+
+        let mixed_provider = EvidenceEnvelope::from_result(
+            ObservationSource::ProviderLogs,
+            ToolResult {
+                text: r#"{"available":true,"providers":[{"available":true},{"available":false}]}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(mixed_provider.status, EvidenceStatus::Partial);
+
+        let truncated = EvidenceEnvelope::from_result(
+            ObservationSource::Telemetry,
+            ToolResult {
+                text: r#"{"available":true,"entries":[],"truncated":true}"#.to_owned(),
+                is_error: false,
+            },
+        );
+        assert_eq!(truncated.status, EvidenceStatus::Partial);
 
         let partial = EvidenceEnvelope::from_result(
             ObservationSource::Health,
