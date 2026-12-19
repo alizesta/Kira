@@ -132,9 +132,9 @@ fn describe(id: &str) -> String {
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
         "desktop.open_app" => ". Unified application launcher. Give the installed application's ordinary display name (for example, Steam). The backend discovers it from trusted Windows sources, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
 
-        "desktop.screen" => ". Returns the virtual screen origin and size in pixels; coordinates for the mouse tools must lie inside it",
+        "desktop.screen" => ". Returns the virtual screen origin, size and current pointer x,y; coordinates for mouse tools must lie inside the virtual screen",
         "desktop.scan" => ". Scans the whole screen: visible windows (front first) with their buttons, fields and links, each with centre x,y and size in screen pixels, ready for desktop_mouse_click. Read-only; secure fields and password-manager or banking windows are never listed",
-        "desktop.mouse_move" => ". Moves the pointer to absolute screen x,y without clicking. Requires explicit owner approval",
+        "desktop.mouse_move" => ". Moves the pointer from its live position to absolute screen x,y along a smooth ease-in/ease-out path at about 60 Hz. Optional duration_ms is 60-2000 (default 240). Requires explicit owner approval",
         "desktop.mouse_click" => ". Clicks at absolute screen x,y. button left (default), right or middle; count 1 to 3 (2 = double click). Requires explicit owner approval",
         "desktop.mouse_drag" => ". Drags with the left button from from_x,from_y to to_x,to_y (absolute screen coordinates). Requires explicit owner approval",
         "desktop.key_combo" => ". Presses a key combination in the focused window: up to four modifiers (ctrl, shift, alt, win) then one key (a letter, digit, F1-F12, enter, tab, escape, arrows...), for example ctrl+c or alt+f4. Requires explicit owner approval",
@@ -164,9 +164,10 @@ impl ToolFactory for DesktopTools {
             "After success, verify with fresh desktop_processes and desktop_windows observations. If the target is missing, ambiguous, denied or fails to launch, report that exact outcome. ",
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",
             "For explicit requests to move or click the mouse, drag, press keys or type, use desktop_mouse_move, desktop_mouse_click, ",
-            "desktop_mouse_drag, desktop_key_combo and desktop_type_text with absolute screen coordinates (desktop_screen gives the size; ",
-            "desktop_scan maps every visible window's elements with their screen positions, so call it to find where things are) and never claim you lack mouse or keyboard control. ",
-            "For a relative request like moving the pointer up, read the position you last used or the screen size, then choose explicit coordinates."
+            "desktop_mouse_drag, desktop_key_combo and desktop_type_text with absolute screen coordinates. desktop_screen gives virtual-screen bounds and the live pointer position; ",
+            "desktop_scan maps visible window elements to screen positions. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
+            "the native Rust backend creates the smooth, cancellable trajectory at approximately 60 Hz. Do not approximate a smooth move with repeated tool calls or intermediate coordinates. ",
+            "For a relative request like moving the pointer up or down, start from the cursor=x,y value in desktop_screen and calculate the destination. Never claim you lack mouse or keyboard control."
         ).into())
     }
 
