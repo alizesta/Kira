@@ -642,6 +642,16 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
         }
         let cache_key = observation_cache_key(call);
         if let Ok(cache) = self.observation_cache.lock() {
+            // Re-check at the cache hit boundary as cancellation may race the first check.
+            if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
+                let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
+                return ToolResult {
+                    text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+                        "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
+                    }),
+                    is_error: true,
+                };
+            }
             if let Some(cached) = cache.get(&cache_key) {
                 return ToolResult {
                     text: cached.text.clone(),
@@ -1826,6 +1836,36 @@ mod runtime_diagnostics_tool_tests {
 
         assert!(factory.system_guidance(&context).is_none());
         assert!(factory.open(context, Arc::new(|_| false)).is_none());
+    }
+
+    #[test]
+    fn observation_guidance_overhead_reports_p50_p95_p99() {
+        let factory = RuntimeDiagnosticsTools::new(
+            Arc::new(ConsoleLog::default()),
+            kira_app::diagnostics::DiagnosticsRuntimeService::new().handle(),
+            Arc::new(DiagnosticsFileAccess::default()),
+        );
+        let measure = |text: &str| {
+            let mut samples = Vec::with_capacity(1_000);
+            for _ in 0..1_000 {
+                let context = tool_context(text);
+                let started = std::time::Instant::now();
+                let guidance = factory.system_guidance(&context);
+                std::hint::black_box(guidance);
+                samples.push(started.elapsed().as_nanos());
+            }
+            samples.sort_unstable();
+            let percentile = |p: usize| samples[((samples.len() - 1) * p).div_ceil(100)];
+            (percentile(50), percentile(95), percentile(99))
+        };
+
+        let ordinary = measure("سلام، چه خبر؟");
+        let diagnostic = measure("Please inspect Kira's crash logs");
+        eprintln!(
+            "BUG-044 observation guidance overhead (ns): ordinary p50/p95/p99={ordinary:?}; diagnostic p50/p95/p99={diagnostic:?}"
+        );
+        assert!(ordinary.0 <= ordinary.1 && ordinary.1 <= ordinary.2);
+        assert!(diagnostic.0 <= diagnostic.1 && diagnostic.1 <= diagnostic.2);
     }
 
     #[test]
