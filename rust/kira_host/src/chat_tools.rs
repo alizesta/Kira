@@ -1556,6 +1556,22 @@ mod runtime_diagnostics_tool_tests {
         assert!(!cached.is_error);
         assert_eq!(cached_envelope["source"], "console_logs");
 
+        // A cancelled turn must never replay the earlier successful cached observation.
+        context.cancel.store(true, Ordering::Release);
+        let cancelled = port.execute(
+            &ToolCall {
+                id: "cancelled-console-read".to_owned(),
+                name: "kira_console_logs".to_owned(),
+                arguments: json!({"limit": 100}),
+            },
+            &context.cancel,
+        );
+        let cancelled_envelope: Value = serde_json::from_str(&cancelled.text)
+            .expect("cancelled result remains an evidence envelope");
+        assert!(cancelled.is_error);
+        assert_eq!(cancelled_envelope["status"], "cancelled");
+        assert!(cancelled_envelope.get("payload").is_none());
+
         runtime.shutdown();
     }
 
