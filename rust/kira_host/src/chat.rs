@@ -418,7 +418,7 @@ pub struct ChatService {
     /// Serializes request admission against shutdown so no worker can escape the drain.
     admission_gate: Mutex<()>,
     shutdown_started: AtomicBool,
-    /// Finished handles are reaped on later submissions; live handles are joined on shutdown.
+    /// Finished handles are reaped on later submissions; live chat/compaction handles are joined on shutdown.
     worker_handles: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Test seam (BUG-051): runs between queue registration and the dispatch/queue decision.
     after_submit_hook: Mutex<Option<SubmitHook>>,
@@ -522,34 +522,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Start a detached worker, or run the same task inline if the OS refuses thread creation.
-/// The shared slot preserves ownership of the task across the failed spawn attempt.
-fn spawn_or_run_inline(
-    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
-    task: Box<dyn FnOnce() + Send>,
-) -> bool {
-    let pending = Arc::new(Mutex::new(Some(task)));
-    let worker_pending = Arc::clone(&pending);
-    let worker: Box<dyn FnOnce() + Send> = Box::new(move || {
-        if let Some(task) = lock(&worker_pending).take() {
-            task();
-        }
-    });
-    match spawn(worker) {
-        Ok(handle) => {
-            drop(handle);
-            true
-        }
-        Err(_) => {
-            if let Some(task) = lock(&pending).take() {
-                task();
-            }
-            false
-        }
-    }
-}
-
-/// Start a chat worker while retaining its JoinHandle for deterministic Host shutdown.
+/// Start a background worker while retaining its JoinHandle for deterministic Host shutdown.
 fn spawn_or_run_tracked(
     spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
     task: Box<dyn FnOnce() + Send>,
@@ -804,7 +777,20 @@ impl ChatService {
         self.reflector.shutdown();
     }
 
-    /// Stop admitting turns, cancel live requests and join every chat worker before Runtime teardown.
+    fn reap_finished_workers(&self) {
+        let mut workers = lock(&self.worker_handles);
+        let mut index = 0;
+        while index < workers.len() {
+            if workers[index].is_finished() {
+                let finished = workers.swap_remove(index);
+                let _ = finished.join();
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    /// Stop admitting work, cancel live requests and join chat/compaction workers before Runtime teardown.
     pub fn shutdown_workers(&self) {
         let admission = lock(&self.admission_gate);
         self.shutdown_started.store(true, Ordering::Release);
@@ -1054,6 +1040,14 @@ impl ChatService {
 
     /// Start a manual /compact operation without blocking the chat IPC thread.
     pub fn compact_session(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
+        let _admission = lock(&self.admission_gate);
+        if self.shutdown_started.load(Ordering::Acquire) {
+            return Err(IpcError::new(
+                "service_unavailable",
+                "Chat service is shutting down.",
+                false,
+            ));
+        }
         let get = |key: &str| r.payload.get(key).and_then(Value::as_str);
         let character = CharacterId::new(get("character_id").unwrap_or_default().to_owned())
             .map_err(|_| bad("Invalid character"))?;
@@ -1117,12 +1111,16 @@ impl ChatService {
                 }
             }
         });
-        let _ = spawn_or_run_inline(
+        self.reap_finished_workers();
+        let handle = spawn_or_run_tracked(
             |worker| std::thread::Builder::new()
                 .name("kira-session-compaction".to_owned())
                 .spawn(worker),
             task,
         );
+        if let Some(handle) = handle {
+            lock(&self.worker_handles).push(handle);
+        }
         Ok(json!({"accepted": true, "compaction_id": compaction_id}))
     }
 
@@ -1453,18 +1451,7 @@ impl ChatService {
                 // The queue already owns this request as its active lane item. If the OS
                 // cannot create a worker thread, run the same FIFO worker loop inline rather
                 // than leaving the request permanently active with no terminal event.
-                let mut workers = lock(&self.worker_handles);
-                // Reap completed workers so a long-lived Host does not retain one OS handle
-                // for every historical chat turn.
-                let mut index = 0;
-                while index < workers.len() {
-                    if workers[index].is_finished() {
-                        let finished = workers.swap_remove(index);
-                        let _ = finished.join();
-                    } else {
-                        index += 1;
-                    }
-                }
+                self.reap_finished_workers();
                 let handle = spawn_or_run_tracked(
                     |task| std::thread::Builder::new()
                         .name(format!("kira-chat-{rid_text}"))
@@ -1475,7 +1462,7 @@ impl ChatService {
                     }),
                 );
                 if let Some(handle) = handle {
-                    workers.push(handle);
+                    lock(&self.worker_handles).push(handle);
                 }
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
@@ -2384,28 +2371,17 @@ mod worker_spawn_tests {
     use std::sync::Arc;
 
     #[test]
-    fn chat_worker_runs_inline_when_thread_creation_fails() {
+    fn tracked_chat_worker_runs_inline_when_thread_creation_fails() {
         let ran = Arc::new(AtomicBool::new(false));
         let task_ran = Arc::clone(&ran);
-        let spawned = spawn_or_run_inline(
+        let handle = spawn_or_run_tracked(
             |_| Err(std::io::Error::new(std::io::ErrorKind::Other, "simulated spawn failure")),
             Box::new(move || task_ran.store(true, Ordering::SeqCst)),
         );
-        assert!(!spawned);
+        assert!(handle.is_none());
         assert!(ran.load(Ordering::SeqCst));
     }
 
-    #[test]
-    fn chat_worker_runs_on_the_spawned_thread_when_creation_succeeds() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = spawn_or_run_inline(
-            |task| std::thread::Builder::new().spawn(task),
-            Box::new(move || { let _ = tx.send(()); }),
-        );
-        assert!(spawned);
-        rx.recv_timeout(std::time::Duration::from_secs(2))
-            .expect("spawned worker should execute");
-    }
 
     #[test]
     fn tracked_chat_worker_handle_joins_before_runtime_teardown() {
