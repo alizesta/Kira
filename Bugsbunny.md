@@ -5,10 +5,10 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: `619fd668b4e769a7c8dbbe176ed73ad3068e1840`
-- تاریخ مبنا: 2026-12-19
-- دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Memory، IPC و UI
-- روش: تطبیق سورس فعلی `new-main`، مسیرهای فراخوانی، تست‌های موجود و لاگ CI ویندوز/لینوکس؛ در این ممیزی فایل Product تغییر نکرد و Build/Test محلی اجرا نشد. شواهد CI با شناسهٔ Run درج شده‌اند.
+- Commit مبنا: `a39894945c8543ed84f624a7ef9b7354a17f5207`
+- تاریخ مبنا: 2026-12-20
+- دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
+- روش: تطبیق سورس و مسیرهای فراخوانی روی HEAD فعلی `new-main` و بررسی CI ویندوز/لینوکس؛ این به‌روزرسانی فقط دفتر باگ را تغییر می‌دهد و فایل Product دست‌نخورده است. Build/Test محلی اجرا نشده و شواهد CI با شناسهٔ Run درج شده‌اند.
 - درجه‌بندی: **Major** یعنی احتمال خرابی رفتار یا نقض جدی قرارداد/حریم خصوصی؛ **Moderate** یعنی خطای قابل‌توجه یا ریسک عملیاتی؛ **Minor** یعنی اشکال محدود یا بدهی فنی.
 
 > این سند گزارش ممیزی است، نه اعلام رفع باگ. مواردی که در ممیزی قبلی مطرح شده و مالک پروژه اعلام کرده اصلاح شده‌اند، بدون شواهد تازه تکرار نشده‌اند.
@@ -22,11 +22,12 @@
 تمرکز موارد باقی‌مانده:
 1. Secret lifecycle و کپی String در مسیر Gemini Live (BUG-006).
 2. معماری و جداسازی مسئولیت‌ها در Shared Kernel/Telemetry و Host (BUG-026، BUG-029، BUG-031 تا BUG-044).
-3. Shutdown Process Tree و DNS deadline/concurrency در MCP و Providerها (BUG-086 و BUG-087).
+3. Shutdown Process Tree در MCP روی Windows (BUG-086).
 4. اصلاحات Windows/Desktop/Voice/Provider که هنوز بخشی از پذیرش واقعی یا CI کامل را ندارند (BUG-094 تا BUG-105).
 
-**وضعیت CI ویندوز:** ناسازگاری Schema مربوط به BUG-103 اصلاح شده است؛ در Windows runهای `50528592617`، `50530608279` و `50531429494` هر ۷ تست `app_domain_parity` موفق شدند. در run `50531429494` تست `a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner` نیز `ok` شد. اجرای کامل هنوز پس از آن با `0xc0000005 (STATUS_ACCESS_VIOLATION)` در فرایند تست Bootstrap متوقف می‌شود و مراحل Installer اجرا نمی‌شوند؛ این مانع جداگانه در BUG-044 پیگیری می‌شود، نه BUG-103.
+**CI مربوط به BUG-085 (بسته‌شده):** Run `50540371210` روی commit `21036b5fe8e94f603978e8ba7d096d674672dea4` با نتیجهٔ نهایی `success` تمام شد. Windows: کتابخانه `122/122`، تست‌های `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. Linux: کتابخانه `130/130`، `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. تست‌های hard worker cap، absolute deadline، Slow-Drip deadline و لغو تکراری Reader در هر دو سیستم‌عامل موفق شدند. جزئیات Lifecycle و محدودیت 500 ms برای socket-read در `docs/WEB_RESEARCH.md` ثبت شده است. BUG-087 نیز پیش‌تر پس از Windows Provider verification در Run `50538916738` از فهرست فعال حذف شده است.
 
+**وضعیت Windows/Bootstrap در BUG-044:** شواهد قبلی Run `50531429494` نشان می‌دهد parity testها سبز بوده‌اند، اما اجرای کامل با `0xc0000005 (STATUS_ACCESS_VIOLATION)` در تست Bootstrap متوقف شده است. جدیدترین Windows Desktop Installer run روی revision کد مرتبط، `50540371166`، لغو شده و مدرک تازه‌ای برای رفع این مانع محسوب نمی‌شود.
 
 ---
 
