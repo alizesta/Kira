@@ -2649,6 +2649,7 @@ mod tests {
     #[test]
     fn emotion_view_is_read_only_and_does_not_require_store_writes() {
         let root = test_root("emotion-view-read-only");
+        fs::create_dir_all(&root).unwrap();
         let held = root.with_extension("held");
         let mut service = EmotionService::new(
             root.clone(),
@@ -2678,6 +2679,7 @@ mod tests {
     #[test]
     fn tool_evidence_and_user_confirmation_reach_the_checkpointed_self_model() {
         let root = test_root("self-model-evidence");
+        fs::create_dir_all(&root).unwrap();
         let mut service = EmotionService::new(
             root.clone(),
             test_checkpoint_store(),
@@ -2713,6 +2715,7 @@ mod tests {
     #[test]
     fn reflection_hint_needs_evidence_and_a_live_request() {
         let root = test_root("self-model-hint");
+        fs::create_dir_all(&root).unwrap();
         let mut service = EmotionService::new(
             root.clone(),
             test_checkpoint_store(),
@@ -2752,6 +2755,7 @@ mod tests {
     #[test]
     fn replaying_a_turn_with_the_same_event_id_does_not_duplicate_derived_events() {
         let root = test_root("emotion-event-replay");
+        fs::create_dir_all(&root).unwrap();
         let mut service = EmotionService::new(
             root.clone(),
             test_checkpoint_store(),
