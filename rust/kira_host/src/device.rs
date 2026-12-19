@@ -483,9 +483,7 @@ fn build_gemini_live_setup_payload(
     }).to_string()
 }
 
-/// Copies borrowed secret bytes exactly once into a `String`. Invalid UTF-8
-/// and blank values are rejected, and a rejected copy is zeroized before it
-/// is dropped so no key material lingers in freed heap memory.
+/// Reject invalid UTF-8 and blank values without copying the move-only vault lease.
 /// A route change or device selection must cancel a session that is already active
 /// or still opening, otherwise the open worker finishes with the old configuration.
 fn voice_session_in_progress(active: bool, opening: bool) -> bool {
@@ -1645,8 +1643,10 @@ mod secret_copy_tests {
     }
 
     #[test]
-    fn usable_secret_is_copied_verbatim() {
-        assert_eq!(usable_secret_lease(SecretLease::new(b"abc123".to_vec()).unwrap()).and_then(|lease| lease.as_str().ok().map(str::to_owned)).as_deref(), Some("abc123"));
+    fn usable_secret_lease_is_retained() {
+        let lease = usable_secret_lease(SecretLease::new(b"abc123".to_vec()).unwrap())
+            .expect("usable lease should be retained");
+        assert_eq!(lease.as_str(), Ok("abc123"));
     }
 
     #[test]
