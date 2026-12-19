@@ -381,6 +381,25 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_port_round_trips_through_the_host_sqlite_adapter() {
+        let directory = test_directory();
+        let store = EmotionSqliteCheckpointStore::new(&directory);
+        let kira = character("kira");
+        let payload = aggregate(&kira, 42.0);
+
+        store.save_checkpoint(&kira, 42.0, &payload).unwrap();
+
+        assert!(store.has_database(&kira));
+        assert_eq!(
+            store.load_checkpoint(&kira).unwrap(),
+            Some((42.0, payload))
+        );
+        assert!(!store.has_database(&character("ren")));
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn missing_store_read_does_not_create_directory_or_database() {
         let root = test_directory();
         let absent = root.join("not-created");
