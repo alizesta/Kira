@@ -136,6 +136,7 @@ impl ModelProvider for OpenAiProvider {
             q.timeout,
             true,
             true,
+            cancel,
         )?;
         let mut request = agent.post(&self.endpoint());
         if let Some(value) = authorization.as_ref() {
