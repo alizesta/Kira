@@ -608,6 +608,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 
 
 ### BUG-085 — Web Fetch پس از Deadline، Reader Thread را واقعاً متوقف نمی‌کند و Slow-Drip می‌تواند Threadها را انباشته کند
+**مالکیت اجرا:** [~] GPT-6 — واگذاری مستقیم مالک پروژه، 2026-12-20.
 **شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا از مالکیت Reader و timeout semantics**
 
 **مکان‌ها**
