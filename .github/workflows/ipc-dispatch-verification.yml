@@ -9,6 +9,7 @@ on:
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/dispatch_watch.rs"
       - "rust/kira_host/src/external_diagnostics.rs"
+      - "rust/kira_host/tests/chat.rs"
       - "kira/ui_bridge/ui-bridge-v1.schema.json"
       - "ui/src/bridge/contracts.ts"
       - "ui/scripts/generate-bridge-contracts.mjs"
@@ -45,6 +46,9 @@ jobs:
 
       - name: Run focused dispatch metadata regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
+
+      - name: Verify manual compaction events and durable checkpoint
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
 
       - name: Set up Node.js for generated IPC contract verification
         uses: actions/setup-node@v4
@@ -85,6 +89,9 @@ jobs:
 
       - name: Verify Windows Event Viewer command, bounds and channel handling
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib external_diagnostics::tests::windows_event_viewer_returns_bounded_structured_channels_with_text_format -- --exact --test-threads=1 --nocapture
+
+      - name: Verify manual compaction events and durable checkpoint on Windows
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
 
       - name: Build local speech recognition host
         shell: pwsh
