@@ -763,7 +763,7 @@ The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documente
 - Confirm redaction, cancellation and bounded output on the target Windows installation.
 
 ### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
-**Severity: Medium | Priority: P2 | Status: SOURCE FIX + UI CI VERIFIED — WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-19 | Confidence: High**
+**Severity: Medium | Priority: P2 | Status: SOURCE FIX + PROVIDER CI VERIFIED (LINUX/WINDOWS) — WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: High**
 
 **Affected paths**
 - `rust/kira_providers/src/common.rs` — maps provider HTTP 400–499 responses (except separately handled auth, 404, 408/504 and 429) to `bad_request`; `map_status_with_detail` retains only HTTP status and allowlisted Google status/reason tokens.
@@ -780,10 +780,15 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 - Added `ui/src/chat/request-error.js` to render only a bounded diagnostic matching `HTTP <status>` plus up to two uppercase provider status/reason tokens. Arbitrary detail text, response bodies, URLs and credential-like values are not copied.
 - Added a bilingual `bad_request` explanation in `ChatWorkspace.jsx` and routed every terminal request error through the safe formatter, so known and unknown error codes retain eligible HTTP diagnostics.
 - Added four focused UI tests covering Google-style `HTTP 400, INVALID_ARGUMENT`, known quota errors, rejection of credential-like/free-text suffixes, and omission of non-HTTP details.
+- Extended `map_status_with_detail` to expose strictly allowlisted field paths from `contents`, `generationConfig`, `safetySettings`, `cachedContent` and `tools`, while rejecting unknown and secret-bearing paths.
+- Gemini SSE events containing a structured `error` object now use the same bounded provider-status sanitizer as HTTP failures; HTTP-200 SSE quota/server errors retain correct retryability without exposing provider free text.
+- Gemini function-call parts now require a non-empty bounded function name and object-shaped arguments; malformed provider calls fail as `bad_response` before reaching tool execution.
+- Added regression coverage for malformed function calls, structured SSE provider errors and safe request field-path extraction.
 
 **Verification**
 - UI Checks run `50474370854` at `1685c940` passed contracts, TypeScript/JavaScript typecheck, all 188 UI tests and production build; this covers the safe error formatter regression tests.
-- Still needed: reproduce the owner's actual provider `bad_request` on Windows, correlate request ID and confirm only safe HTTP status/reason details appear. Diagnostic UI behavior does not itself repair provider request rejection.
+- Gemini Provider Reliability run `50551557227` on commit `bea441917104daf149b1c28458995edd3d88fa3f`: complete `kira-providers` + `kira-chat` test command passed on both `ubuntu-latest` and `windows-latest`; this includes schema normalization, finish-reason, malformed-call, SSE error and provider diagnostic regressions.
+- Still needed: reproduce the owner's actual provider `bad_request` on the installed Windows app, correlate request ID and confirm only safe HTTP/SSE status, reason and field-path diagnostics appear. CI does not replace installed-app runtime correlation.
 
 **Required repair and acceptance**
 1. Add a clear Persian/English explanation for `bad_request`.
@@ -821,7 +826,8 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 - Added five focused Rust unit tests for STOP, MAX_TOKENS, CONTINUATION, missing finish reason, and safety/unknown reasons.
 
 **Verification after source repair**
-- **UNVERIFIED:** Rust tests/build and Windows runtime verification have not been executed. The available container has no Rust toolchain or repository checkout; the owner-side Windows updater is still required.
+- Provider and gateway Rust tests/build passed on Linux and Windows in Gemini Provider Reliability run `50551557227` (commit `bea4419`), including the finish-reason and stream parser regressions.
+- **Still pending:** correlate the owner's 22:06 request trace and verify actual installed-Kira truncation and cancellation behavior on Windows.
 - The prior failed updater attempt means the installed `kira-desktop.exe` may still be an older revision; stop any process holding the executable before rebuilding.
 - The 22:06 transcript has no request ID, so it is not yet known whether that specific generation ended with `STOP`, `MAX_TOKENS`, or a premature EOF.
 
@@ -873,7 +879,8 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 **Verification**
 - Source re-read from `new-main`: every outgoing declaration is built through `gemini_function_declaration`, which invokes the recursive schema normalizer; production bootstrap still exposes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
 - Official Gemini Function Calling documentation lists the supported schema attributes and identifies `parameters` as optional for zero-argument functions.
-- **UNVERIFIED:** Rust tests/build and Windows runtime tests were not executed; `AGENTS.md` prohibits agent-side builds/tests and GitHub Actions until the tracker is finished. The user's exact 400 still requires request-ID correlation and owner-side runtime acceptance; schema-union handling is a source-level correction, not proof that no other invalid request field exists.
+- Gemini Provider Reliability run `50551557227` on `bea4419` passed the full `kira-providers` and `kira-chat` test suites on Linux and Windows, including all schema-normalization regressions. The run is a real cross-platform execution, not source-only inspection.
+- **Still pending:** reproduce the exact user-side HTTP 400 in installed Kira and correlate its request ID/field path. The provider tests prove the implemented contract cases, not that every possible Gemini request shape or model-specific parameter is accepted.
 
 **Acceptance**
 1. Gemini receives only supported `FunctionDeclaration.parameters` schema fields for all built-in and MCP tools.
