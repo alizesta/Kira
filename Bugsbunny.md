@@ -665,6 +665,10 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 
 **وضعیت:** پیاده‌سازی Process Tree در سورس وجود دارد؛ باگ از «نبودن kill tree» به «تأیید و تست Windows descendant lifecycle» محدود شده است.
 
+**CI evidence — 2026-12-20**
+- Dedicated MCP Process Tree Lifecycle run [50552833566](https://github.com/alizesta/Kira/actions/runs/50552833566): Ubuntu child/descendant shutdown passed; Windows descendant job is still running at the latest check.
+- Web Fetch Cancellation run [50552833641](https://github.com/alizesta/Kira/actions/runs/50552833641): Ubuntu passed; Windows failed with 123 passed / 1 failed. The failing test `mcp::stdio::windows_tests::close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers` timed out waiting for the grandchild PID while the parent remained alive. Treat this as a reproducible Windows test/fixture or process-launch blocker; do not mark the Windows lifecycle accepted until the dedicated Windows workflow and inherited-pipe test pass.
+
 ### BUG-094 — کلید Google/Gemini مسیر امن و قابل‌استفاده برای ورود مجدد ندارد
 **شدت: Major | اولویت: P1 | وضعیت: OWNER HOLD [a] — WINDOWS PROFILE ACCEPTANCE PENDING | اطمینان: بالا از مسیرهای Production**
 
