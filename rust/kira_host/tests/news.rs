@@ -5,6 +5,7 @@ use kira_news::store::{NewItem, NewsStore};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A local Gemini GenerateContent SSE endpoint used by Host integration tests.
