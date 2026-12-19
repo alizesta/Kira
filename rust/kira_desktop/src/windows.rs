@@ -3,6 +3,7 @@
 //! unresolvable (stale), never silently retargeted. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
+use crate::raw::{trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::os::windows::ffi::OsStrExt;
@@ -153,6 +154,44 @@ impl WindowsBackend {
 
     fn set_expected(&self, x: i32, y: i32) {
         *self.expected.lock().unwrap_or_else(|e| e.into_inner()) = Some(((x, y), std::time::Instant::now()));
+    }
+
+    /// Move from the actual cursor position to a point with a bounded ease-in/ease-out path.
+    /// The takeover check runs before each sample so a manual intervention stops the transition.
+    fn move_smooth_to(&self, x: i32, y: i32, duration_ms: u64) -> Result<(), BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        let mut cursor = POINT::default();
+        // SAFETY: GetCursorPos writes one POINT through a valid pointer to a local we own.
+        unsafe { GetCursorPos(&mut cursor).map_err(fail)? };
+        let from = (cursor.x, cursor.y);
+        let to = (x, y);
+        if from == to {
+            self.set_expected(x, y);
+            return Ok(());
+        }
+
+        let steps = trajectory_steps(duration_ms);
+        let duration = Duration::from_millis(duration_ms);
+        let started = Instant::now();
+        for step in 1..=steps {
+            if self.kill.tripped() {
+                return Err(BackendError::Failed("interrupted".into()));
+            }
+            if self.pointer_moved_by_user()? {
+                return Err(BackendError::UserTookControl);
+            }
+            let (next_x, next_y) = trajectory_point(from, to, step, steps);
+            // SAFETY: SetCursorPos accepts plain virtual-screen pixel coordinates.
+            unsafe { SetCursorPos(next_x, next_y).map_err(fail)? };
+            self.set_expected(next_x, next_y);
+            let due = duration.mul_f64(step as f64 / steps as f64);
+            if let Some(remaining) = due.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+        }
+        Ok(())
     }
 
     fn pointer_moved_by_user(&self) -> Result<bool, BackendError> {
@@ -679,10 +718,7 @@ impl DesktopBackend for WindowsBackend {
         if self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
-        // mapped to `BackendError::Failed` without dereferencing anything.
-        unsafe { SetCursorPos(x, y).map_err(fail)? };
-        self.set_expected(x, y);
+        self.move_smooth_to(x, y, DEFAULT_MOVE_DURATION_MS as u64)?;
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         send(&[mouse(MOUSEEVENTF_LEFTUP)])
     }
@@ -714,41 +750,42 @@ impl DesktopBackend for WindowsBackend {
         if self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; failure is
-        // mapped to `BackendError::Failed` and button release below still runs.
-        unsafe { SetCursorPos(from.0, from.1).map_err(fail)? };
-        self.set_expected(from.0, from.1);
+        // Move to the drag origin before pressing; a failed approach never leaves a button held.
+        self.move_smooth_to(from.0, from.1, DEFAULT_MOVE_DURATION_MS as u64)?;
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         self.kira_button_down.store(true, Ordering::SeqCst);
+        let steps = trajectory_steps(DEFAULT_DRAG_DURATION_MS);
+        let duration = Duration::from_millis(DEFAULT_DRAG_DURATION_MS);
+        let started = Instant::now();
         let mut result = Ok(());
-        for step in 1..=10 {
+        for step in 1..=steps {
             if self.kill.tripped() {
                 result = Err(BackendError::Failed("interrupted".into()));
                 break;
             }
-            // OPT-056: the user grabbing the pointer mid-drag ends the drag; the button is
-            // released below on this path like every other.
+            // OPT-056: manual pointer movement during a drag ends the action and releases the button.
             match self.pointer_moved_by_user() {
                 Ok(false) => {}
                 Ok(true) => {
                     result = Err(BackendError::UserTookControl);
                     break;
                 }
-                Err(e) => {
-                    result = Err(e);
+                Err(error) => {
+                    result = Err(error);
                     break;
                 }
             }
-            let x = from.0 + (to.0 - from.0) * step / 10;
-            let y = from.1 + (to.1 - from.1) * step / 10;
-            // SAFETY: `SetCursorPos` takes plain integer coordinates and no pointers; an error
-            // records a failure and the loop still releases the pressed mouse button.
+            let (x, y) = trajectory_point(from, to, step, steps);
+            // SAFETY: SetCursorPos accepts plain virtual-screen pixel coordinates.
             if unsafe { SetCursorPos(x, y) }.is_err() {
                 result = Err(BackendError::Failed("cursor move failed".into()));
                 break;
             }
             self.set_expected(x, y);
-            std::thread::sleep(std::time::Duration::from_millis(15));
+            let due = duration.mul_f64(step as f64 / steps as f64);
+            if let Some(remaining) = due.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
         }
         // The button is released on every path, including failure and kill.
         let up = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
