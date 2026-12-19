@@ -614,6 +614,12 @@ The production Chat path appended `preflight_observation` output before calling 
 **Known boundary**
 Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
 
+**بازبینی تکمیلی Self-Observation — 2026-12-20**
+- Commitهای تکمیلی روی `new-main`: `4313f5f` دو مقداردهی cache منسوخ را که با تعریف فعلی `CapabilityToolPort` سازگار نبودند حذف کرد؛ `4cef2be` اولویت Cancellation را بر Cache قرار داد تا لغو Turn نتواند نتیجهٔ موفق قبلی را بازپخش کند؛ `3d918f1` برای همین رفتار Regression Test اضافه کرد.
+- بازبینی منبع تأیید کرد ابزارهای Diagnostics فقط برای Character کیرا و فقط طبق `ObservationPlan` انتخاب‌شده باز می‌شوند؛ مسیر زنده Chat از ToolPort و Authorizer/ExecutionBroker فعلی استفاده می‌کند و Preflight جداگانه‌ای در مسیر عادی اجرا نمی‌شود.
+- بررسی CI عمداً به ایجنت موازی واگذار شده و در این مرحله منتظر آن نمی‌مانیم.
+- **هنوز تأییدنشده:** اجرای محلی تست Regression جدید و کل Host suite، `cargo fmt --check`، اندازه‌گیری p50/p95/p99 سربار Resolver/Observation، پذیرش عملی روی Windows و Root-Cause تاریخی `0xc0000005`. بنابراین وضعیت BUG-044 همچنان IN_PROGRESS است.
+
 ### BUG-086 — Shutdown درخت Process سرور MCP در Windows هنوز تأیید نشده است
 **شدت: Major | اولویت: P1 | اطمینان: بالا از سورس؛ Windows descendant acceptance باقی است**
 
