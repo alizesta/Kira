@@ -626,7 +626,7 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
 }
 
 #[test]
-fn user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
+fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
     cfg.ollama_url = "http://127.0.0.1:1".into(); // built-in local route is unreachable
