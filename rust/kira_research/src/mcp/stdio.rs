@@ -337,7 +337,7 @@ mod windows_tests {
         String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\","))
     }
 
-    fn wait_for_pid(path: &std::path::Path) -> u32 {
+    fn wait_for_pid(path: &std::path::Path, client: &StdioClient) -> u32 {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Ok(value) = std::fs::read_to_string(path) {
@@ -345,7 +345,7 @@ mod windows_tests {
                     return pid;
                 }
             }
-            assert!(Instant::now() < deadline, "grandchild did not publish its PID");
+            assert!(Instant::now() < deadline, "grandchild did not publish its PID; parent_alive={} stderr={}", client.child.try_wait().ok().flatten().is_none(), client.stderr_tail());
             std::thread::sleep(Duration::from_millis(25));
         }
     }
@@ -356,7 +356,7 @@ mod windows_tests {
         std::fs::create_dir_all(&dir).expect("create test directory");
         let pidfile = dir.join("grandchild.pid");
         let command = format!(
-            "$child = Start-Process -FilePath 'ping.exe' -ArgumentList @('-t','127.0.0.1') -PassThru -NoNewWindow; $child.Id | Set-Content -LiteralPath '{}'; Start-Sleep -Seconds 300",
+            "$psi = New-Object System.Diagnostics.ProcessStartInfo; $psi.FileName = \"$env:SystemRoot\\System32\\ping.exe\"; $psi.Arguments = '-t 127.0.0.1'; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $child = [System.Diagnostics.Process]::Start($psi); [System.IO.File]::WriteAllText('{}', [string]$child.Id); Start-Sleep -Seconds 300",
             pidfile.display()
         );
         let args = [
@@ -368,7 +368,7 @@ mod windows_tests {
         let mut client = StdioClient::start("powershell.exe", &args, &BTreeMap::new(), None)
             .expect("start PowerShell parent");
         let parent_pid = client.child.id();
-        let grandchild_pid = wait_for_pid(&pidfile);
+        let grandchild_pid = wait_for_pid(&pidfile, &client);
         assert!(process_exists(parent_pid), "parent must be alive before close");
         assert!(process_exists(grandchild_pid), "grandchild must be alive before close");
 
