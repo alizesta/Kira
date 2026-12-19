@@ -6,6 +6,7 @@ use crate::backend::{BackendError, Rect};
 use crate::controller::{DesktopError, KillSwitch, ALLOWED_KEYS, MAX_TYPE_CHARS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Mouse button for absolute-coordinate clicks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,6 +21,8 @@ pub enum MouseButton {
 pub trait ScreenBackend: Send + Sync {
     /// The whole virtual screen (all monitors) in screen coordinates.
     fn screen_bounds(&self) -> Result<Rect, BackendError>;
+    /// Read the actual pointer position in virtual-screen coordinates.
+    fn cursor_position(&self) -> Result<(i32, i32), BackendError>;
     /// Move the pointer without pressing anything.
     fn move_to(&self, x: i32, y: i32) -> Result<(), BackendError>;
     /// Move to the point and press `button` `count` times (1..=3).
@@ -42,6 +45,32 @@ pub trait ScreenBackend: Send + Sync {
 pub const MAX_CLICKS: u32 = 3;
 /// Most modifier keys held in one chord.
 pub const MAX_CHORD_MODIFIERS: usize = 4;
+/// Default time for a natural cursor transition.
+pub const DEFAULT_MOVE_DURATION_MS: i64 = 240;
+/// Smooth movement is bounded so a model cannot leave input running indefinitely.
+pub const MIN_MOVE_DURATION_MS: i64 = 60;
+pub const MAX_MOVE_DURATION_MS: i64 = 2_000;
+pub(crate) const INPUT_FRAME_INTERVAL_MS: u64 = 16;
+pub(crate) const DEFAULT_DRAG_DURATION_MS: u64 = DEFAULT_MOVE_DURATION_MS as u64;
+
+/// Number of pointer samples for the bounded, approximately 60 Hz trajectory.
+pub(crate) fn trajectory_steps(duration_ms: u64) -> usize {
+    ((duration_ms + INPUT_FRAME_INTERVAL_MS - 1) / INPUT_FRAME_INTERVAL_MS).clamp(2, 125) as usize
+}
+
+/// Cubic smoothstep interpolation. The first and last cursor velocity are zero.
+pub(crate) fn trajectory_point(
+    from: (i32, i32),
+    to: (i32, i32),
+    step: usize,
+    steps: usize,
+) -> (i32, i32) {
+    let t = (step as f64 / steps.max(1) as f64).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    let x = f64::from(from.0) + (f64::from(to.0) - f64::from(from.0)) * eased;
+    let y = f64::from(from.1) + (f64::from(to.1) - f64::from(from.1)) * eased;
+    (x.round() as i32, y.round() as i32)
+}
 const MODIFIERS: &[&str] = &["ctrl", "shift", "alt", "win"];
 const FUNCTION_KEYS: &[&str] = &["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
 
@@ -140,19 +169,73 @@ impl RawInput {
 
     pub fn screen(&self) -> Result<String, DesktopError> {
         let b = self.backend.screen_bounds().map_err(convert)?;
+        let (cursor_x, cursor_y) = self.backend.cursor_position().map_err(convert)?;
         Ok(format!(
-            "screen left={} top={} width={} height={}",
+            "screen left={} top={} width={} height={} cursor={},{}",
             b.left,
             b.top,
             b.right - b.left,
-            b.bottom - b.top
+            b.bottom - b.top,
+            cursor_x,
+            cursor_y
         ))
     }
 
-    pub fn move_pointer(&self, x: i64, y: i64, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    /// Move from the live pointer position along a bounded ease-in/ease-out trajectory.
+    /// Cancellation, kill-switch and takeover checks run between every input sample.
+    pub fn move_pointer(
+        &self,
+        x: i64,
+        y: i64,
+        requested_duration_ms: Option<i64>,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
+        let duration_ms = requested_duration_ms.unwrap_or(DEFAULT_MOVE_DURATION_MS);
+        if !(MIN_MOVE_DURATION_MS..=MAX_MOVE_DURATION_MS).contains(&duration_ms) {
+            return Err(failure("duration_ms must be between 60 and 2000"));
+        }
         let (x, y) = self.on_screen(x, y)?;
-        self.guarded(cancel, || self.backend.move_to(x, y))?;
-        Ok(format!("moved pointer to {x},{y}"))
+        let interrupted = || {
+            let _ = self.backend.release_all();
+            DesktopError::Interrupted
+        };
+        let takeover = || {
+            let _ = self.backend.release_all();
+            DesktopError::UserTookControl
+        };
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(interrupted());
+        }
+        if self.backend.user_took_control().unwrap_or(true) {
+            return Err(takeover());
+        }
+        let from = self.backend.cursor_position().map_err(convert)?;
+        let to = (x, y);
+        if from == to {
+            return Ok(format!("pointer already at {x},{y}"));
+        }
+
+        let duration = Duration::from_millis(duration_ms as u64);
+        let steps = trajectory_steps(duration_ms as u64);
+        let started = Instant::now();
+        for step in 1..=steps {
+            if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+                return Err(interrupted());
+            }
+            if self.backend.user_took_control().unwrap_or(true) {
+                return Err(takeover());
+            }
+            let point = trajectory_point(from, to, step, steps);
+            if let Err(error) = self.backend.move_to(point.0, point.1) {
+                let _ = self.backend.release_all();
+                return Err(convert(error));
+            }
+            let due = duration.mul_f64(step as f64 / steps as f64);
+            if let Some(remaining) = due.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+        }
+        Ok(format!("moved pointer smoothly to {x},{y} in {steps} steps over {duration_ms}ms"))
     }
 
     pub fn click_at(
@@ -168,6 +251,7 @@ impl RawInput {
             return Err(failure("count must be 1 to 3"));
         }
         let (x, y) = self.on_screen(x, y)?;
+        self.move_pointer(i64::from(x), i64::from(y), None, cancel)?;
         self.guarded(cancel, || self.backend.click_at(x, y, button_kind, count as u8))?;
         Ok(format!("{button} clicked {count}x at {x},{y}"))
     }
@@ -180,6 +264,7 @@ impl RawInput {
     ) -> Result<String, DesktopError> {
         let a = self.on_screen(from.0, from.1)?;
         let b = self.on_screen(to.0, to.1)?;
+        self.move_pointer(i64::from(a.0), i64::from(a.1), None, cancel)?;
         self.guarded(cancel, || self.backend.drag(a, b))?;
         Ok(format!("dragged from {},{} to {},{}", a.0, a.1, b.0, b.1))
     }
