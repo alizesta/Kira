@@ -1,0 +1,72 @@
+name: Voice Live Transport Verification
+
+on:
+  push:
+    branches: [new-main]
+    paths:
+      - "rust/kira_app/src/voice.rs"
+      - "rust/kira_host/src/voice_live.rs"
+      - "rust/kira_voice_live_bridge/src/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/voice-live-transport.yml"
+  pull_request:
+    paths:
+      - "rust/kira_app/src/voice.rs"
+      - "rust/kira_host/src/voice_live.rs"
+      - "rust/kira_voice_live_bridge/src/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/voice-live-transport.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-live-transport-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify consent, warm startup and transport lifecycle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+
+      - name: Verify no Live transport before explicit consent
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib live_voice_transport_is_injected_and_dropped_with_the_runtime_session -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Live transport consent gate regression." }
+
+      - name: Verify in-flight consent revocation
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib close_active_cancels_an_in_flight_voice_open_and_restores_ready_state -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Live startup did not cancel after consent revocation." }
+
+      - name: Verify Host transport adapter
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib bridge_initialization_failure_is_mapped_to_the_safe_voice_error -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live adapter regression." }
+
+      - name: Verify bridge idle expiry, cancellation and session lifecycle
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-voice-live-bridge --lib -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Gemini Live bridge transport regression." }
