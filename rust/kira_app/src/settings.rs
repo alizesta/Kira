@@ -3405,9 +3405,9 @@ mod tests {
     }
 
     #[test]
-    fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
+    fn generated_schema_projection_matches_v13_sensitive_and_default_contracts() {
         let generated = include_str!("../settings_schema_v13.json");
-        let schema = SettingsSchema::from_json(generated).expect("generated v11 schema");
+        let schema = SettingsSchema::from_json(generated).expect("generated v13 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
         assert_eq!(
