@@ -2,12 +2,12 @@
 //!
 //! The adapter preserves the existing on-disk schema, journal, backup and recovery semantics.
 //! Read APIs open SQLite read-only and never create directories, checkpoints, backups, or WAL files.
+use kira_emotional_engine::{CharacterId, EmotionCheckpointStore, AGGREGATE_SNAPSHOT_SCHEMA};
 use kira_sqlite::{
     configure_wal, create_rotating_backup, open_read_only, open_read_write_create,
     verify_character_scope, verify_integrity, verify_schema_contract, SchemaContract,
+    SqliteError as CoreError,
 };
-use kira_emotional_engine::{CharacterId, EmotionCheckpointStore, AGGREGATE_SNAPSHOT_SCHEMA};
-use kira_sqlite::SqliteError as CoreError;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 use std::fs;
@@ -320,7 +320,9 @@ fn has_database(directory: &Path, id: &CharacterId) -> bool {
 
 impl EmotionSqliteCheckpointStore {
     pub fn new(directory: impl Into<PathBuf>) -> Self {
-        Self { directory: directory.into() }
+        Self {
+            directory: directory.into(),
+        }
     }
 }
 
