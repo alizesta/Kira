@@ -6,6 +6,9 @@ on:
       - new-main
     paths:
       - "rust/kira_desktop/**"
+      - "rust/kira_app/**"
+      - "rust/kira_host/src/desktop.rs"
+      - "rust/kira_host/src/bootstrap.rs"
       - "rust/Cargo.toml"
       - ".github/workflows/desktop-pointer-tests.yml"
   workflow_dispatch:
@@ -36,6 +39,15 @@ jobs:
 
       - name: Run desktop unit tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1
+
+      - name: Run Settings schema and migration regressions
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data -- --nocapture
+
+      - name: Check Host desktop settings wiring
+        run: cargo check --manifest-path rust/Cargo.toml --locked -p kira-host
 
       - name: Run UIA activation and focus-safe typing regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
