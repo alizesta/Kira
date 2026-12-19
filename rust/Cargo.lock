@@ -1183,8 +1183,6 @@ name = "kira-emotional-engine"
 version = "0.1.0"
 dependencies = [
  "kira-core",
- "kira-sqlite",
- "rusqlite",
  "serde",
  "serde_json",
 ]
@@ -1216,6 +1214,7 @@ dependencies = [
  "kira-ipc",
  "kira-kode",
  "kira-memory-engine",
+ "kira-sqlite",
  "kira-news",
  "kira-providers",
  "kira-vision",
