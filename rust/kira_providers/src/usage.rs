@@ -60,29 +60,31 @@ pub fn freellmapi_budget(model: &str) -> Option<u64> {
 pub struct CatalogModel {
     pub id: &'static str,
     pub label: &'static str,
-    /// text, live, tts, embedding or robotics
+    /// text, live, tts or embedding
     pub kind: &'static str,
 }
 
-/// Models marked "Free of charge" on Google's Gemini API pricing page (updated 2026-06-02), plus
-/// the two models Kira calls. Google no longer publishes per-model RPM/TPM/RPD: those are per
-/// project and only visible in AI Studio, so limits are shown only where a source reported them.
+/// Gemini API models with a free tier as of 2026-12-19: Google's pricing page (free input and
+/// output tokens), the Gemini API deprecations page and release notes. Retired models are left
+/// out (gemini-2.5-flash and gemini-2.5-pro since 2026-12-01, both preview TTS models since
+/// 2026-12-18); models with an announced shutdown carry it in the label. Google no longer
+/// publishes per-model RPM/TPM/RPD: those are per project and only visible in AI Studio, and
+/// Live, TTS and embedding access can vary by project and region. Limits are therefore shown
+/// only where a source reported them. Gemma 4 is free too but has no verified model id here.
 pub const FREE_MODELS: &[CatalogModel] = &[
-    CatalogModel { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite (latest alias)", kind: "text" },
+    CatalogModel { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", kind: "text" },
     CatalogModel { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", kind: "text" },
-    CatalogModel { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", kind: "text" },
-    CatalogModel { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", kind: "text" },
+    CatalogModel { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", kind: "text" },
+    CatalogModel { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", kind: "text" },
+    CatalogModel { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite (latest alias)", kind: "text" },
+    CatalogModel { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (shuts down 2027-05-07)", kind: "text" },
     CatalogModel { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview", kind: "text" },
-    CatalogModel { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", kind: "text" },
-    CatalogModel { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", kind: "text" },
     CatalogModel { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", kind: "text" },
     CatalogModel { id: "gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live Preview", kind: "live" },
-    CatalogModel { id: "gemini-2.5-flash-native-audio-preview-12-2025", label: "Gemini 2.5 Flash Native Audio", kind: "live" },
-    CatalogModel { id: "gemini-3.1-flash-tts-preview", label: "Gemini 3.1 Flash TTS Preview", kind: "tts" },
-    CatalogModel { id: "gemini-2.5-flash-preview-tts", label: "Gemini 2.5 Flash TTS Preview", kind: "tts" },
+    CatalogModel { id: "gemini-2.5-flash-native-audio-preview-12-2025", label: "Gemini 2.5 Flash Native Audio (shuts down 2027-03-31)", kind: "live" },
+    CatalogModel { id: "gemini-3.8-flash-tts", label: "Gemini 3.8 Flash TTS", kind: "tts" },
     CatalogModel { id: "gemini-embedding-2", label: "Gemini Embedding 2", kind: "embedding" },
     CatalogModel { id: "gemini-embedding-001", label: "Gemini Embedding", kind: "embedding" },
-    CatalogModel { id: "gemini-robotics-er-1.6-preview", label: "Gemini Robotics-ER 1.6 Preview", kind: "robotics" },
 ];
 
 /// The catalog as the Keys page reads it. A limit is `null` when no source reported it.
@@ -341,7 +343,24 @@ mod tests {
         let flash = rows.iter().find(|r| r["id"] == "gemini-3.8-flash").unwrap();
         assert_eq!(flash["rpm"], 5);
         assert_eq!(flash["rpd"], 20);
-        let other = rows.iter().find(|r| r["id"] == "gemini-2.5-flash").unwrap();
+        let other = rows.iter().find(|r| r["id"] == "gemini-2.5-flash-lite").unwrap();
         assert!(other["rpm"].is_null() && other["tpm"].is_null() && other["rpd"].is_null());
+    }
+
+    #[test]
+    fn catalog_has_no_retired_model_and_every_id_is_unique() {
+        for retired in [
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash-preview-tts",
+            "gemini-3.1-flash-tts-preview",
+        ] {
+            assert!(FREE_MODELS.iter().all(|m| m.id != retired), "{retired} is retired");
+        }
+        let mut ids: Vec<&str> = FREE_MODELS.iter().map(|m| m.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), FREE_MODELS.len());
+        assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-4-hydrogen"));
     }
 }
