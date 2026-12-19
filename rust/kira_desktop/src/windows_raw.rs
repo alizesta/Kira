@@ -2,7 +2,7 @@
 //! button, key chords, drags and typing through SendInput. UNVERIFIED on Windows.
 use crate::backend::{BackendError, Rect};
 use crate::controller::KillSwitch;
-use crate::raw::{MouseButton, ScreenBackend};
+use crate::raw::{trajectory_point, trajectory_steps, MouseButton, ScreenBackend, DEFAULT_DRAG_DURATION_MS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,7 +21,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const TAKEOVER_TOLERANCE_PX: i32 = 8;
 /// After this long without Kira input the pointer position is no longer compared.
 const BASELINE_WINDOW: Duration = Duration::from_secs(2);
-const DRAG_STEPS: i32 = 10;
 
 pub struct WindowsScreen {
     kill: KillSwitch,
@@ -175,6 +174,13 @@ impl ScreenBackend for WindowsScreen {
         Ok(Rect { left: x, top: y, right: x + w, bottom: y + h })
     }
 
+    fn cursor_position(&self) -> Result<(i32, i32), BackendError> {
+        let mut point = POINT::default();
+        // SAFETY: GetCursorPos writes one POINT through a valid pointer to a local we own.
+        unsafe { GetCursorPos(&mut point).map_err(fail)? };
+        Ok((point.x, point.y))
+    }
+
     fn move_to(&self, x: i32, y: i32) -> Result<(), BackendError> {
         self.check_kill()?;
         self.place(x, y)
@@ -203,8 +209,10 @@ impl ScreenBackend for WindowsScreen {
         self.place(from.0, from.1)?;
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
         self.button_down.store(true, Ordering::SeqCst);
+        let steps = trajectory_steps(DEFAULT_DRAG_DURATION_MS);
+        let started = Instant::now();
         let mut result = Ok(());
-        for step in 1..=DRAG_STEPS {
+        for step in 1..=steps {
             if self.kill.tripped() {
                 result = Err(BackendError::Failed("interrupted".into()));
                 break;
@@ -215,18 +223,20 @@ impl ScreenBackend for WindowsScreen {
                     result = Err(BackendError::UserTookControl);
                     break;
                 }
-                Err(e) => {
-                    result = Err(e);
+                Err(error) => {
+                    result = Err(error);
                     break;
                 }
             }
-            let x = from.0 + (to.0 - from.0) * step / DRAG_STEPS;
-            let y = from.1 + (to.1 - from.1) * step / DRAG_STEPS;
-            if let Err(e) = self.place(x, y) {
-                result = Err(e);
+            let (x, y) = trajectory_point(from, to, step, steps);
+            if let Err(error) = self.place(x, y) {
+                result = Err(error);
                 break;
             }
-            std::thread::sleep(Duration::from_millis(15));
+            let due = Duration::from_millis(DEFAULT_DRAG_DURATION_MS * step as u64 / steps as u64);
+            if let Some(remaining) = due.checked_sub(started.elapsed()) {
+                std::thread::sleep(remaining);
+            }
         }
         // The button is released on every path, including failure and kill.
         let released = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
