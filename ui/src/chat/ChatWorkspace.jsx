@@ -327,7 +327,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
               {message.createdAt && <time>{formatTime(message.createdAt, locale)}{message.role === "user" ? " ✓✓" : ""}</time>}
               {!message.streaming && <div className="kira-message-actions">
                 <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}><Icon name="copy" /></button>
-                {message.role === "user" && message.turnId && message.turnId === latestUserTurnId &&
+                {message.role === "user" && message.turnId &&
                   <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}><Icon name="edit" /></button>}
                 {message.role === "assistant" && message.turnId && message.turnId === latestUserTurnId &&
                   <button type="button" onClick={() => void onMessageAction?.("regenerate", message)} title={text.actionRegenerate} aria-label={text.actionRegenerate}><Icon name="refresh" /></button>}
