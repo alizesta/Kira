@@ -428,9 +428,11 @@ fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
                             }
                         }
                     }
-                    if depth < MAX_DEPTH {
-                        visit(w, &c, depth + 1);
-                    }
+                }
+                // Containers that do not expose every cached property can still contain usable
+                // descendants; keep walking unless the subtree was explicitly offscreen.
+                if depth < MAX_DEPTH {
+                    visit(w, &c, depth + 1);
                 }
             }
             child = w.walker.GetNextSiblingElementBuildCache(&c, w.cache_request).ok();
@@ -858,6 +860,9 @@ impl DesktopBackend for WindowsBackend {
 
         let auto = automation()?;
         let cache_request = create_cache_request(&auto)?;
+        let root = unsafe {
+            auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?
+        };
         let walker = unsafe { auto.ControlViewWalker().map_err(fail)? };
         let (x, y) = identity.rect.center();
         // Re-hit-test only the original point, then walk its bounded parent chain. A covered,
@@ -872,6 +877,13 @@ impl DesktopBackend for WindowsBackend {
                     return Ok(None);
                 }
                 return Ok(cached_element(&current, id));
+            }
+            // Process IDs alone do not distinguish two windows owned by one process. Stop at
+            // the exact HWND root captured by the snapshot and reject any other window ancestry.
+            match unsafe { auto.CompareElements(&current, &root) } {
+                Ok(equal) if equal.as_bool() => return Ok(None),
+                Ok(_) => {}
+                Err(_) => return Ok(None),
             }
             current = match unsafe { walker.GetParentElementBuildCache(&current, &cache_request) } {
                 Ok(parent) => parent,
