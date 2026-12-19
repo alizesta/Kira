@@ -341,7 +341,7 @@ mod tests {
             output_device: String::new(),
             mic_gain: 1.0,
             output_gain: 1.0,
-        });
+        }, Arc::new(AtomicBool::new(false)));
         assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
     }
 }
