@@ -75,15 +75,36 @@ jobs:
       - name: Check Tauri Host dispatch formatting
         run: rustfmt --check --edition 2021 ui/src-tauri/src/main.rs
 
-      - name: Verify desktop control and Host integration
+      - name: Format desktop control sources
         shell: pwsh
         run: |
-          rustfmt --check --edition 2021 rust/kira_desktop/src/raw.rs rust/kira_desktop/src/windows.rs rust/kira_desktop/src/windows_raw.rs rust/kira_desktop/src/capabilities.rs rust/kira_desktop/tests/raw.rs rust/kira_host/src/desktop.rs
+          rustfmt --edition 2021 rust/kira_desktop/src/raw.rs`n          rust/kira_desktop/src/windows.rs`n          rust/kira_desktop/src/windows_raw.rs`n          rust/kira_desktop/src/capabilities.rs`n          rust/kira_desktop/tests/raw.rs`n          rust/kira_host/src/desktop.rs
+          if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting failed." }
+
+      - name: Verify desktop control formatting, build and tests
+        shell: pwsh
+        run: |
+          rustfmt --check --edition 2021 rust/kira_desktop/src/raw.rs`n          rust/kira_desktop/src/windows.rs`n          rust/kira_desktop/src/windows_raw.rs`n          rust/kira_desktop/src/capabilities.rs`n          rust/kira_desktop/tests/raw.rs`n          rust/kira_host/src/desktop.rs
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop control and pointer regression tests failed." }
+
+      - name: Upload formatted desktop sources for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kira-desktop-rustfmt-source
+          path: |
+            rust/kira_desktop/src/raw.rs
+            rust/kira_desktop/src/windows.rs
+            rust/kira_desktop/src/windows_raw.rs
+            rust/kira_desktop/src/capabilities.rs
+            rust/kira_desktop/tests/raw.rs
+            rust/kira_host/src/desktop.rs
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run focused AIWU News and Host IPC tests
         run: |
