@@ -242,21 +242,27 @@ fn resolve_bounded(
     }
 
     let slot = DnsSlot::acquire()?;
+    let started = Instant::now();
+    let abandoned = std::sync::Arc::new(AtomicBool::new(false));
+    let worker_abandoned = std::sync::Arc::clone(&abandoned);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("kira-provider-dns".into())
         .spawn(move || {
             let _slot = slot;
-            let _ = tx.send(lookup());
+            if !worker_abandoned.load(Ordering::Acquire) {
+                let _ = tx.send(lookup());
+            }
         })?;
 
-    let started = Instant::now();
     loop {
         if cancel.load(Ordering::Acquire) {
+            abandoned.store(true, Ordering::Release);
             return Err(io::Error::new(io::ErrorKind::Interrupted, "provider DNS lookup cancelled"));
         }
         let remaining = deadline.saturating_sub(started.elapsed());
         if remaining.is_zero() {
+            abandoned.store(true, Ordering::Release);
             return Err(io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"));
         }
         match rx.recv_timeout(remaining.min(Duration::from_millis(25))) {
@@ -452,10 +458,11 @@ mod guarded_agent_tests {
         }
         assert_eq!(DNS_IN_FLIGHT.load(Ordering::Acquire), MAX_DNS_IN_FLIGHT);
 
-        let not_started = std::sync::atomic::AtomicBool::new(false);
+        let not_started = Arc::new(AtomicBool::new(false));
+        let worker_not_started = Arc::clone(&not_started);
         let rejected = resolve_bounded(
             move || {
-                not_started.store(true, Ordering::Release);
+                worker_not_started.store(true, Ordering::Release);
                 Ok(Vec::new())
             },
             Duration::from_secs(1),
@@ -513,10 +520,11 @@ mod guarded_agent_tests {
         wait_for_dns_idle();
 
         let already_cancelled = AtomicBool::new(true);
-        let executed = std::sync::atomic::AtomicBool::new(false);
+        let executed = Arc::new(AtomicBool::new(false));
+        let worker_executed = Arc::clone(&executed);
         let result = resolve_bounded(
             move || {
-                executed.store(true, Ordering::Release);
+                worker_executed.store(true, Ordering::Release);
                 Ok(Vec::new())
             },
             Duration::from_secs(1),
