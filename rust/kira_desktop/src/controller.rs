@@ -347,7 +347,7 @@ impl Controller {
         let latest = self.revalidate(&window, &target)?;
         let (x, y) = latest.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
-        Ok(format!("clicked {}", target.role))
+        Ok(format!("clicked {} via SendInput pointer fallback (pointer moved)", target.role))
     }
 
     pub fn type_into(
