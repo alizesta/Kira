@@ -14,7 +14,7 @@ test("every emotion gets its own vibration: fear is sharp and shaky, joy is roun
 
 test("every English keyword fallback resolves to its canonical emotion", () => {
   const cases = [
-    ["terrified", "fearful"],
+    ["nervous", "fearful"],
     ["sorrowful", "sad"],
     ["furious", "angry"],
     ["delighted", "happy"],
@@ -22,6 +22,14 @@ test("every English keyword fallback resolves to its canonical emotion", () => {
     ["shy-ish", "shy"],
     ["sleepy", "bored"],
     ["shocking", "surprised"],
+    ["وحشت", "fearful"],
+    ["غمگین", "sad"],
+    ["عصبانیت", "angry"],
+    ["خوشحال", "happy"],
+    ["محبت", "affectionate"],
+    ["خجالت", "shy"],
+    ["خسته", "bored"],
+    ["تعجب", "surprised"],
   ];
   for (const [input, expected] of cases) {
     assert.deepEqual(profileForEmotion(input), profileForEmotion(expected), input);
