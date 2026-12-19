@@ -35,6 +35,14 @@
 
 > فقط یافته‌های فعال، ناقص یا نیازمند تأیید در این سند نگهداری می‌شوند؛ برای موارد بسته‌شده فایل جداگانه نسازید.
 
+## نقشهٔ ادغام و مالکیت واحد
+
+- **BUG-044** مالک واحد Self-Observation است و جزئیات BUG-097 را در خود دارد.
+- **BUG-095** مالک واحد Desktop Agent و کشف/اجرای برنامه است و BUG-099 و BUG-105 در آن ادغام شده‌اند.
+- **BUG-100** مالک واحد صحت درخواست و پاسخ Gemini است و BUG-101 و BUG-102 در آن ادغام شده‌اند.
+- شناسه‌های ادغام‌شده به‌عنوان تسک مستقل حذف شده‌اند؛ تاریخچه و معیارهای پذیرش آن‌ها در پروندهٔ اصلی حفظ شده است.
+- سایر باگ‌ها مستقل مانده‌اند؛ صرف شباهت موضوعی دلیل ادغام معماری یا اجرایی نیست.
+
 ### BUG-006 — نسخهٔ عادی String از Secret رمزگشایی‌شده باقی می‌ماند
 **مالکیت اجرا:** [~] GPT-6، 2026-12-19
 **شدت: Moderate | اطمینان: بالا**
@@ -102,8 +110,6 @@
 - هیچ سند تاریخی به‌اشتباه به‌عنوان وضعیت فعلی معرفی نشود.
 - تمام لینک‌های داخلی ارجاع‌شده از Index اصلی معتبر باشند.
 
-
-
 ### BUG-029 — پیاده‌سازی زیرساخت در Application/Core باقی مانده و Dependency Injection ناقص است
 **شدت: High | اطمینان: بالا**
 
@@ -138,8 +144,6 @@
 - App/Core بدون Tauri، Windows API و Driver Concrete قابل Build و تست باشد.
 - پیاده‌سازی Settings/Profile با Fake Adapter تست شود.
 - هیچ Persistence یا Telemetry موازی ساخته نشود؛ همان Owner فعلی حفظ شود.
-
-
 
 ### BUG-031 — Event Forwarder با Polling ثابت و Global Event، برای Stream پرتعداد مناسب نیست
 **شدت: Moderate | اطمینان: بالا برای ساختار؛ نیازمند اندازه‌گیری برای اثر کارایی**
@@ -180,8 +184,6 @@
 
 **قاعده اجرا:** تعداد خط به‌تنهایی دلیل شکستن فایل نیست. هدف، جداکردن مسئولیت‌هایی است که مرز تست/تغییر مستقل دارند. ابتدا استخراج Module داخلی در همان Crate/Package؛ Crate جدید، Runtime دوم یا Service موازی فقط با دلیل معماری و اندازه‌گیری پذیرفته است. Facade عمومی و رفتار فعلی تا پایان Migration حفظ شوند.
 
-
-
 ### BUG-032 — تفکیک Settings به Schema، Service، Migration و Adapterهای مستقل
 **شدت: Moderate | اطمینان: بالا**
 
@@ -205,8 +207,6 @@
 - تست Schema و Policy بدون فایل واقعی/DPAPI اجرا شود.
 - تست Repository و DPAPI در Adapter خودشان باشد.
 - Migration فایل تنظیمات، حفاظت Secret و Atomic Commit بدون تغییر رفتار باقی بمانند.
-
-
 
 ### BUG-033 — کوچک‌سازی Application Adapter مربوط به Memory/Emotion بدون ایجاد Runtime دوم
 **شدت: Moderate | اطمینان: بالا**
@@ -232,8 +232,6 @@
 - تست‌های جداسازی Character و Recovery/Shutdown قبلی همچنان عبور کنند.
 - Public API فقط در صورت نیاز واقعی تغییر کند.
 
-
-
 ### BUG-034 — تفکیک Chat Workspace و Settings Domain Panels در UI
 **شدت: Moderate | اطمینان: بالا**
 
@@ -255,8 +253,6 @@
 - UI Test، Typecheck و Build بدون Regression.
 - State هر Domain در یک Owner باشد و Panelها مستقیماً با Transport یا Host صحبت نکنند.
 - تعداد Re-render پیام‌های قبلی هنگام Stream با Profiler مقایسه و ثبت شود.
-
-
 
 ### BUG-035 — تفکیک Voice Application و Host Adapter از ترکیب چند قابلیت
 **شدت: Moderate | اطمینان: بالا**
@@ -281,8 +277,6 @@
 - هر عملیات Voice از UI تا Host از Contract یکسان عبور کند.
 - Local و Live Voice همچنان یک Device Owner و یک Session Lifecycle داشته باشند.
 - تست انتخاب Device، تعویض Route، Cancel و Shutdown مستقل اجرا شوند.
-
-
 
 ### BUG-036 — تفکیک Device Runtime، VAD و DSP با حفظ Real-Time Safety
 **شدت: Moderate | اطمینان: بالا**
@@ -309,8 +303,6 @@
 - Latency Callback و First Audio قبل/بعد اندازه‌گیری شود.
 - تمام عملیات سنگین بیرون Callback باقی بمانند.
 
-
-
 ### BUG-037 — تفکیک Diagnostics و Crash Evidence از Worker، Model و Persistence
 **شدت: Moderate | اطمینان: بالا**
 
@@ -327,8 +319,6 @@
 - Probe timeout، Worker panic، Queue Full، Shutdown و Redaction تست شوند.
 - Recordها و Eventهای حساس یا Prompt/Path/Secret افشا نکنند.
 - APIهای DiagnosticsHandle و CrashEvidenceHandle سازگار بمانند.
-
-
 
 ### BUG-038 — تفکیک Research Session Policy از مدل Evidence و Cache
 **شدت: Moderate | اطمینان: بالا**
@@ -354,8 +344,6 @@
 - Repository با Fake و SQLite Adapter تست یکسانی را اجرا کنند.
 - Persistence و Resume برای Character/Session حفظ شوند.
 
-
-
 ### BUG-039 — تفکیک Chat Host Orchestration از Attachment، Approval و SQLite Schema
 **شدت: Moderate | اطمینان: بالا**
 
@@ -376,8 +364,6 @@
 - تست‌های Chat، Attachment، Approval، Cancel و Single Terminal Event.
 - Migration از Schemaهای قدیمی و تمام داده‌ها با Backup/Restore تست شوند.
 - تست Fault Injection نشان دهد Replace/Append نیمه‌کاره Transcript را خراب نمی‌کند.
-
-
 
 ### BUG-040 — تفکیک Character Profile Domain از Repository و Cleanup
 **شدت: Moderate | اطمینان: بالا**
@@ -402,8 +388,6 @@
 - حذف کاراکتر، Backup/Restore و خطای Cleanup بدون حذف ناقص یا داده یتیم تست شوند.
 - Kira/Ren/Mika و شناسه فعال در یک مرجع معتبر باقی بمانند.
 
-
-
 ### BUG-041 — تفکیک Brain Classification، Reply Review و Reflection
 **شدت: Minor | اطمینان: بالا**
 
@@ -422,8 +406,6 @@
 **معیار پذیرش**
 - تست‌های Classification، False Positive/Negative Review و Reflection Parsing مستقل شوند.
 - تصمیم‌ها و Prompt/Response Contract قبلی تغییر نکند.
-
-
 
 ### BUG-042 — Runtime Telemetry و Sink/Queue هنوز بخشی از Shared Kernel هستند
 **شدت: Moderate | اطمینان: بالا | وضعیت: اصلاح معماری ناقص**
@@ -524,8 +506,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
 
-
-
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
 **شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا**
 
@@ -599,7 +579,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - تست‌های Regression برای Intent عمومی/False Positive، فارسی/انگلیسی، Envelopeهای جزئی/ناموجود/لغوشده/Timeout، Cache، Startup Log، Redaction و سقف اندازه اضافه شده‌اند.
 - **باز مانده در زمان ثبت پیشرفت اولیه:** `cargo fmt`، تست‌های کامل Rust و Integration، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. شواهد اجرای محدود Windows در بخش «شواهد اجرای Windows» ثبت شده است؛ تست کامل crate و معیارهای باقی‌مانده هنوز تأیید نشده‌اند.
 
-
 **ممیزی مجدد مسیر زنده و شواهد CI — 2026-12-18، HEAD `b1ba2a7c95d148956bf41ab5a830d0e136c4b113`**
 - مسیر واقعی Chat اکنون Model-directed است: `ChatService` ابزارهای `RuntimeDiagnosticsTools` را از Factory باز می‌کند، راهنمای Self-Observation را به System Prompt می‌افزاید و همان ToolPort را مستقیماً به `run_tool_loop` می‌دهد. `RuntimeDiagnosticsTools::open` ابزارهای Diagnostics را در هر Turn در دسترس مدل می‌گذارد؛ انتخاب منبع با مدل است و از Keyword Gate عبور نمی‌کند. تست منبعی `runtime_evidence_tools_are_exposed_and_executable_without_keyword_triggers` این قرارداد را پوشش می‌دهد.
 - نکتهٔ مهم: `ChatService` در مسیر زنده `preflight_observation` را فراخوانی نمی‌کند. بااین‌حال `ToolContext::new` هنوز `ObservationPlan::resolve` را محاسبه می‌کند و پیاده‌سازی Preflight/EvidenceEnvelope قدیمی در `chat_tools.rs` باقی است؛ این مسیر در حال حاضر در Chat زنده مصرف نمی‌شود. بنابراین اندازه‌گیری «Preflight p50/p95/p99» معیار معناداری برای مسیر فعلی نیست؛ باید یا مسیر قدیمی حذف/بازتعریف شود یا معیار اندازه‌گیری به latency واقعی tool-call در Model loop تغییر کند. هیچ تغییری در این طراحی بدون آزمون و تأیید مالک اعمال نشده است.
@@ -607,6 +586,33 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - لاگ موجود علت پاسخ‌ندادن Custom route را مشخص نمی‌کند و Access Violation پس از panic ثبت شده؛ از این شواهد نمی‌توان آن را علت اصلی مستقل یا مرتبط با Self-Observation دانست. Root-Cause قطعی هنوز **UNVERIFIED** است. این تست به تغییرات Provider/Route مربوط است و خارج از محدودهٔ اصلاح BUG-044 باقی می‌ماند.
 - طبق `AGENTS.md`، اجرای مجدد GitHub Actions تا تکمیل همهٔ Tracker tasks ممنوع است؛ در این مرحله هیچ CI یا تست تازه‌ای اجرا نشده است.
 
+#### ادغام در BUG-044: Self-observation, runtime-selected diagnostics and evidence wiring (شناسهٔ قبلی BUG-097)
+
+**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / VERIFICATION PENDING | Confidence: Confirmed from production chat path**
+
+**Affected paths**
+- `rust/kira_host/src/chat.rs` — production prompt assembly and native tool loop.
+- `rust/kira_host/src/chat_tools.rs` — legacy `ObservationPlan` / preflight path and runtime diagnostic capabilities.
+- `rust/kira_host/tests/chat.rs` — deterministic end-to-end tool-loop regression.
+
+**Root cause**
+The production Chat path appended `preflight_observation` output before calling the model. That preflight path used `ObservationPlan::resolve`, a keyword classifier, to decide which runtime sources to read. Although diagnostics tools were also exposed to the model, this left a second, keyword-driven observation path in production and made the architecture depend on trigger phrases for automatic evidence collection.
+
+**Source repair**
+- Removed automatic preflight-observation injection from the production Chat prompt assembly. The model now receives the model-directed runtime self-observation policy and the registered read-only diagnostic tools; it must select the source through the native tool loop.
+- Corrected a stale Chat comment that claimed native tool outcomes were not wired.
+- Added a host integration regression using a deterministic provider fixture: an indirect question about the duration of the previous answer selects telemetry, receives the tool result on the next model round, and produces an evidence-backed response; an unrelated greeting does not invoke diagnostics.
+- Clarified the lower-level diagnostics test name so it describes tool exposure/execution rather than claiming to test real model reasoning.
+- Existing provider round-trip tests cover tool-call request/response handling for OpenAI-compatible, Anthropic, Gemini and Ollama adapters.
+
+**Verification and acceptance still required**
+1. Windows CI must pass formatting, focused tests, the full product Rust test set, Tauri bridge tests and installer build on the latest `new-main` commit.
+2. The new deterministic host integration test must pass in CI. It verifies production tool-loop wiring and evidence replay, not the reasoning quality of a live LLM.
+3. Run live-model checks with each supported provider: indirect timing question selects telemetry; indirect startup/crash question selects the correct OS/Kira source; unrelated conversation does not call diagnostics; unavailable evidence is reported as unavailable rather than guessed.
+4. Verify real Windows Event Viewer and local Ollama log reads on the target Windows installation, including redaction, bounded output and cancellation.
+
+**Known boundary**
+Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
 
 ### BUG-086 — Shutdown درخت Process سرور MCP در Windows هنوز تأیید نشده است
 **شدت: Major | اولویت: P1 | اطمینان: بالا از سورس؛ Windows descendant acceptance باقی است**
@@ -663,7 +669,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 6. تست‌های Rust و UI باید ذخیره و read-back، عدم نیاز به `providers.google`، migration از DPAPI قدیمی، recovery از Tombstone، Backup/Restore، connection test، و عدم حذف Credential هنگام orphan reconciliation را پوشش دهند.
 7. Windows Credential Manager همچنان تنها منبع حقیقت بماند؛ DPAPI قدیمی رمزگشایی نشود و هیچ fallback plaintext اضافه نشود.
 
-
 **وضعیت پیاده‌سازی — GPT-6، ۱۴۰۵/۰۹/۲۶**
 - Setting حساس مستقل `google_api_key` به Schema v12 و گروه Connections اضافه شد و به Target موجود `kira:provider:google` نگاشت شد؛ Google به فهرست Providerهای سفارشی افزوده نشد.
 - مسیر SecretLookup چت و تست اتصال Provider برای شناسهٔ built-in `google` از فیلد جدید استفاده می‌کند.
@@ -679,7 +684,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - **Windows CI واقعی:** Secret Lifecycle run [50542093360](https://github.com/alizesta/Kira/actions/runs/50542093360)، روی commit `433d579d5aedc3c787a29b5e5eb6e538de9dcb32`، با نتیجهٔ نهایی `success` تکمیل شد. Google Backup/Restore: ۱۹، Google Key Management: ۱۵، Host Secret Lease: ۳، Providerها: ۶۱ و Gemini Live Bridge: ۱۹ تست موفق؛ مراحل Core، App، IPC و Host نیز سبز بودند. این اعداد مربوط به مراحل مستقل‌اند و نباید به‌عنوان شمار کل یکتای تست‌های Workflow تفسیر شوند.
 - **هنوز نیازمند پذیرش مالک روی پروفایل واقعی Windows:** مهاجرت Credential Manager، بازیابی کلیدهای غیرقابل‌خواندن/needs-reentry، افزودن/ویرایش/حذف/تغییر وضعیت slotها، Failover هنگام عبور از Quota و Backup/Restore end-to-end.
 - **وضعیت:** اصلاح منبع و Windows CI تأیید شده‌اند؛ پذیرش عملی Credential Manager روی پروفایل مالک باقی است. BUG-094 باز می‌ماند و نباید [x] شود.
-
 
 ### BUG-095 — Desktop Agent قابلیت عمومی ویندوز و نمایش Tool progress در Chat
 **شدت: Major | اولویت: P1 | وضعیت: IMPLEMENTED / UNVERIFIED | اطمینان: بالا از wiring و سورس؛ اجرای Windows تأیید نشده**
@@ -717,89 +721,8 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 3. تأیید از UI که Chat عادی وضعیت Tool، انتظار Approval، success/error و لغو را نشان می‌دهد؛ تست‌های JS اضافه شده‌اند اما اجرا نشده‌اند.
 4. تنها پس از این verification، وضعیت Bug به resolved و Tracker به completed تغییر کند.
 
+#### ادغام در BUG-095: Desktop Agent, unified app discovery, launch and colloquial/executable alias resolution (شناسهٔ قبلی BUG-099)
 
-
-### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
-**Severity: Critical | Priority: P0 | Status: FIXED IN SOURCE / UNVERIFIED | Confidence: Confirmed from production startup log and current source**
-
-**Affected paths**
-- `rust/kira_host/src/chat.rs` — `ChatService::register` registers `chat.compact_session`.
-- `ui/src/chat/ChatWorkspace.jsx` — `/compact` invokes `chat.compact_session` with `session_id`, `character_id` and `conversation_id`.
-- `rust/kira_ipc/src/dispatch.rs` — `Dispatcher::register` rejects every handler absent from the canonical registry.
-- `kira/ui_bridge/ui-bridge-v1.schema.json` — canonical command/event contract.
-- `ui/src/bridge/contracts.ts` — generated TypeScript contract.
-
-**Root cause**
-The production Host registers `chat.compact_session`, but the canonical `x-kira-commands` omitted it. `Dispatcher::register` therefore returns the exact startup error `chat.compact_session is not in the v1 contract`; bootstrap fails before the desktop host can start. The same feature publishes `session_compaction_started`, `session_compacted` and `session_compaction_failed`, which were also absent from the canonical event list.
-
-**Impact**
-Kira desktop cannot start at all. This is not a user settings corruption issue and does not require deleting or resetting `settings.json`.
-
-**Source repair**
-- Added the bounded, closed payload contract for `chat.compact_session` with required `session_id`, `character_id` and `conversation_id`.
-- Added the three emitted compaction events to the canonical v1 event list.
-- Regenerated `ui/src/bridge/contracts.ts`.
-- Added Rust schema regression coverage for command presence, event presence, valid payload, missing required scope and rejected extra fields.
-- Added UI parity regression coverage for the command payload and event union.
-
-**Acceptance**
-1. `cargo test -p kira-ipc` passes, including the new contract regression.
-2. `npm test -- --test-name-pattern=manual` (or the repository's equivalent focused Node test invocation) and `npm run contracts:check` pass from `ui/`.
-3. Windows `cargo build -p kira-desktop -p kira-host` succeeds and Kira reaches the UI without the startup contract error.
-4. A manual `/compact` request is accepted and emits the started + terminal compaction event.
-
-**Verification:** NOT RUN. Per `AGENTS.md`, local builds/tests and GitHub Actions are prohibited until tracker completion. Windows startup and live compaction acceptance remain owner-side checks.
-
-
-
-### BUG-097 — Runtime self-observation was still preselected by keyword matching
-**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / VERIFICATION PENDING | Confidence: Confirmed from production chat path**
-
-**Affected paths**
-- `rust/kira_host/src/chat.rs` — production prompt assembly and native tool loop.
-- `rust/kira_host/src/chat_tools.rs` — legacy `ObservationPlan` / preflight path and runtime diagnostic capabilities.
-- `rust/kira_host/tests/chat.rs` — deterministic end-to-end tool-loop regression.
-
-**Root cause**
-The production Chat path appended `preflight_observation` output before calling the model. That preflight path used `ObservationPlan::resolve`, a keyword classifier, to decide which runtime sources to read. Although diagnostics tools were also exposed to the model, this left a second, keyword-driven observation path in production and made the architecture depend on trigger phrases for automatic evidence collection.
-
-**Source repair**
-- Removed automatic preflight-observation injection from the production Chat prompt assembly. The model now receives the model-directed runtime self-observation policy and the registered read-only diagnostic tools; it must select the source through the native tool loop.
-- Corrected a stale Chat comment that claimed native tool outcomes were not wired.
-- Added a host integration regression using a deterministic provider fixture: an indirect question about the duration of the previous answer selects telemetry, receives the tool result on the next model round, and produces an evidence-backed response; an unrelated greeting does not invoke diagnostics.
-- Clarified the lower-level diagnostics test name so it describes tool exposure/execution rather than claiming to test real model reasoning.
-- Existing provider round-trip tests cover tool-call request/response handling for OpenAI-compatible, Anthropic, Gemini and Ollama adapters.
-
-**Verification and acceptance still required**
-1. Windows CI must pass formatting, focused tests, the full product Rust test set, Tauri bridge tests and installer build on the latest `new-main` commit.
-2. The new deterministic host integration test must pass in CI. It verifies production tool-loop wiring and evidence replay, not the reasoning quality of a live LLM.
-3. Run live-model checks with each supported provider: indirect timing question selects telemetry; indirect startup/crash question selects the correct OS/Kira source; unrelated conversation does not call diagnostics; unavailable evidence is reported as unavailable rather than guessed.
-4. Verify real Windows Event Viewer and local Ollama log reads on the target Windows installation, including redaction, bounded output and cancellation.
-
-**Known boundary**
-Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
-
-
-
-### BUG-098 — Windows Event Viewer query used an unsupported wevtutil format value
-**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / WINDOWS VERIFICATION PENDING | Confidence: Confirmed against Microsoft wevtutil documentation**
-
-**Affected path**
-- `rust/kira_host/src/external_diagnostics.rs`
-
-**Root cause**
-The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documented `wevtutil qe /f` values are `XML` and `Text`; `RenderedText` is not a supported value for this command. As a result, a Windows Event Viewer read could fail even though the diagnostic tool was exposed correctly.
-
-**Source repair**
-- Changed the argument to `/f:Text`, which is supported by `wevtutil qe`.
-- Kept the channel allowlist fixed to `Application` and `System`; no user/model-controlled command arguments were introduced.
-
-**Verification still required**
-- Run the Event Viewer tool on Windows and confirm both channels return structured results or explicit per-channel access failures.
-- Confirm redaction, cancellation and bounded output on the target Windows installation.
-
-
-### BUG-099 — Desktop application launcher does not discover installed apps through its model-facing tool
 **Severity: Major | Priority: P1 | Status: UNIFIED TOOL + DETERMINISTIC CHAT DISPATCH IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source and owner reproduction**
 
 **Affected paths**
@@ -843,6 +766,96 @@ No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path o
 - The current discovery source is Start Menu `.lnk` only. Microsoft Store/UWP apps, portable executables, and registered applications without a Start Menu shortcut are not yet guaranteed to appear. Add and verify additional trusted registration sources before calling the “any installed app” acceptance complete.
 - Windows acceptance still required: discover Steam by query on the target machine; verify the owner prompt says `Steam`; deny and confirm no launch; approve and verify Steam appears in fresh process/window observations; repeat with duplicate names and stale target IDs.
 
+#### ادغام در BUG-095: Desktop Agent, unified app discovery, launch and colloquial/executable alias resolution (شناسهٔ قبلی BUG-105)
+
+**Severity: Medium | Priority: P2 | Status: SOURCE REPAIR COMMITTED — FINAL WINDOWS CI / OWNER RUNTIME ACCEPTANCE PENDING — GPT-6, 2026-12-20 | Confidence: High (launcher contract, Fast Path dispatch and Runtime Memory path inspected; changes committed)**
+
+**Affected paths**
+- `rust/kira_desktop/src/controller.rs` and `rust/kira_desktop/tests/desktop.rs` — safe executable-alias normalization and fixed legacy launcher fallback.
+- `rust/kira_host/src/chat.rs` — Fast Path miss handoff, Gemini tool loop, Memory alias lookup/learning and regressions.
+- `rust/kira_host/src/bootstrap.rs` — attach the existing Runtime-owned Memory handle to Chat.
+- `rust/kira_host/src/desktop.rs` — model-facing ordinary-display-name guidance and approval contract.
+- `rust/kira_desktop/src/windows.rs` — trusted Start Menu discovery and Paint launcher mapping (no arbitrary executable path is introduced).
+
+**Root cause**
+- The Windows discovery path returns trusted Start Menu shortcut display names and the launcher compares the supplied `app` against those names. It does not itself understand Persian labels or all executable aliases.
+- The safe legacy launcher knows the internal token `paint` and maps it to `mspaint.exe`, but previously did not normalize `mspaint` / `mspaint.exe` to `paint`; similarly for `notepad.exe` and `calc.exe`.
+- Fast Path could extract a non-English app label such as `پینت` and send it unchanged to `desktop_open_app`. A trusted-discovery miss then became the final reply; Gemini did not get the original request to infer that “پینت” meant Paint.
+- When Gemini handled a phrase that Fast Path could not parse, successful tool execution was not retained as a reusable alias in persistent character Memory.
+
+**Impact**
+A user can clearly identify an app in natural language while the Windows launcher cannot match the raw string to an installed display name. The failure can also lead Kira to request an internal executable name from the user, even though the user’s intent was already clear.
+
+**Implemented repair**
+1. A small explicit safe alias table now maps `mspaint` / `mspaint.exe` → `paint`, `notepad.exe` → `notepad`, and `calc` / `calc.exe` → `calculator`. It does not accept paths or commands and does not expand the allowlist.
+2. An unknown non-English Fast Path app label is not passed raw to the OS. Kira gives Gemini the original request and conversation context and instructs it to identify the ordinary installed display name, then invoke the same `desktop_open_app` ToolPort. An ASCII Fast Path miss falls back only for the exact trusted-discovery “no match” result; owner denial, ambiguity, cancellation and real launch errors are not replayed.
+3. Chat reuses the one Runtime-owned, character-scoped `MemoryHandle` already used by Kira; no parallel store or runtime is introduced. After exactly one successful `desktop_open_app` call, Kira saves the safe parsed alias and the exact natural-language request as Memory notes. It checks for an exact normalized alias before Fast Path parsing on later turns; a unique saved mapping becomes the canonical app display name and uses Fast Path without another Gemini round. Conflicting aliases, invalid strings and failed launches are not learned. A read-only process/window verification after the one launch does not suppress learning; repeated app-launch tool calls do.
+4. The Elevated owner-approval boundary, trusted Start Menu shortcut validation, ambiguity refusal, kill/cancellation rules and fresh process/window verification remain in place.
+
+**Commits**
+- [`450756b4`](https://github.com/alizesta/Kira/commit/450756b4ccac62f8fec84b1c2e366a6a7967b735) — Gemini fallback, safe executable aliases and Runtime Memory integration.
+- [`b14e624b`](https://github.com/alizesta/Kira/commit/b14e624bba7c117d441d21adb46afd40cff6b558) — allow read-only post-launch verification while still requiring one successful app launch.
+- [`da8c6ce`](https://github.com/alizesta/Kira/commit/da8c6ce384f31b40cb0f662e1145e74b820a7577) — persist and recall exact natural-language app requests even when the static Fast Path parser does not recognize the phrase.
+
+**Verification evidence**
+- Latest [Desktop Pointer Regression run 50543068065](https://github.com/alizesta/Kira/actions/runs/50543068065), commit `da8c6ce`: **success**. All steps passed, including desktop unit tests, Settings schema/migration, Host desktop check, spoken Fast Path regression, UIA activation/focus-safe typing and raw-input/pointer regressions.
+- [Windows Desktop Installer run 50542639985](https://github.com/alizesta/Kira/actions/runs/50542639985), parent commit `5d0869c`: completed its desktop formatting/build/test step successfully, including `cargo check -p kira-desktop -p kira-host`, focused spoken Fast Path and desktop activation/raw regressions. The full product suite and installer stages were still in progress at the time of this update.
+- Latest-head [Windows Desktop Installer run 50543068130](https://github.com/alizesta/Kira/actions/runs/50543068130), commit `da8c6ce`: queued; final-head Windows compilation/full Host test result is not yet available.
+- **Not yet verified:** launch of Paint in the owner’s installed Windows app and the second-request no-Gemini behavior.
+
+**Remaining acceptance**
+1. On the installed Windows Kira build, issue a Persian/colloquial Paint request once; confirm Gemini identifies Paint, the normal owner-approval dialog appears, Paint launches and fresh process/window observation confirms the target.
+2. Confirm the learned alias and exact natural-language request are stored in Kira’s existing character Memory.
+3. Repeat the exact natural-language request; confirm the saved alias resolves before Gemini and runs through Fast Path without an additional model round.
+4. Confirm denied, ambiguous and failed launches do not create a Memory mapping. Keep this finding active until latest-head Windows CI and owner runtime acceptance are complete.
+
+### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
+**Severity: Critical | Priority: P0 | Status: FIXED IN SOURCE / UNVERIFIED | Confidence: Confirmed from production startup log and current source**
+
+**Affected paths**
+- `rust/kira_host/src/chat.rs` — `ChatService::register` registers `chat.compact_session`.
+- `ui/src/chat/ChatWorkspace.jsx` — `/compact` invokes `chat.compact_session` with `session_id`, `character_id` and `conversation_id`.
+- `rust/kira_ipc/src/dispatch.rs` — `Dispatcher::register` rejects every handler absent from the canonical registry.
+- `kira/ui_bridge/ui-bridge-v1.schema.json` — canonical command/event contract.
+- `ui/src/bridge/contracts.ts` — generated TypeScript contract.
+
+**Root cause**
+The production Host registers `chat.compact_session`, but the canonical `x-kira-commands` omitted it. `Dispatcher::register` therefore returns the exact startup error `chat.compact_session is not in the v1 contract`; bootstrap fails before the desktop host can start. The same feature publishes `session_compaction_started`, `session_compacted` and `session_compaction_failed`, which were also absent from the canonical event list.
+
+**Impact**
+Kira desktop cannot start at all. This is not a user settings corruption issue and does not require deleting or resetting `settings.json`.
+
+**Source repair**
+- Added the bounded, closed payload contract for `chat.compact_session` with required `session_id`, `character_id` and `conversation_id`.
+- Added the three emitted compaction events to the canonical v1 event list.
+- Regenerated `ui/src/bridge/contracts.ts`.
+- Added Rust schema regression coverage for command presence, event presence, valid payload, missing required scope and rejected extra fields.
+- Added UI parity regression coverage for the command payload and event union.
+
+**Acceptance**
+1. `cargo test -p kira-ipc` passes, including the new contract regression.
+2. `npm test -- --test-name-pattern=manual` (or the repository's equivalent focused Node test invocation) and `npm run contracts:check` pass from `ui/`.
+3. Windows `cargo build -p kira-desktop -p kira-host` succeeds and Kira reaches the UI without the startup contract error.
+4. A manual `/compact` request is accepted and emits the started + terminal compaction event.
+
+**Verification:** NOT RUN. Per `AGENTS.md`, local builds/tests and GitHub Actions are prohibited until tracker completion. Windows startup and live compaction acceptance remain owner-side checks.
+
+### BUG-098 — Windows Event Viewer query used an unsupported wevtutil format value
+**Severity: High | Priority: P1 | Status: FIXED IN SOURCE / WINDOWS VERIFICATION PENDING | Confidence: Confirmed against Microsoft wevtutil documentation**
+
+**Affected path**
+- `rust/kira_host/src/external_diagnostics.rs`
+
+**Root cause**
+The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documented `wevtutil qe /f` values are `XML` and `Text`; `RenderedText` is not a supported value for this command. As a result, a Windows Event Viewer read could fail even though the diagnostic tool was exposed correctly.
+
+**Source repair**
+- Changed the argument to `/f:Text`, which is supported by `wevtutil qe`.
+- Kept the channel allowlist fixed to `Application` and `System`; no user/model-controlled command arguments were introduced.
+
+**Verification still required**
+- Run the Event Viewer tool on Windows and confirm both channels return structured results or explicit per-channel access failures.
+- Confirm redaction, cancellation and bounded output on the target Windows installation.
 
 ### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
 **Severity: Medium | Priority: P2 | Status: SOURCE FIX + UI CI VERIFIED — WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-19 | Confidence: High**
@@ -874,9 +887,8 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 4. Add UI unit tests proving that `HTTP 400, INVALID_ARGUMENT` is shown for `bad_request`, non-HTTP/free-text details are not leaked, and existing known error messages remain intact.
 5. After the UI fix, capture the correlated `request_failed` payload / request trace from the user's next reproduction to diagnose the underlying provider rejection. Do not claim the provider request itself is fixed by this UI-only repair.
 
+#### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-101)
 
-
-### BUG-101 — Gemini SSE stream can be accepted as a completed answer without a terminal finish reason
 **Severity: Major | Priority: P1 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
 
 **Affected paths**
@@ -923,9 +935,8 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 - **UNVERIFIED:** no Rust build/tests or Windows runtime test executed. The supplied 22:06 transcript has no request ID, so its exact provider terminal reason is not yet known.
 - This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
 
+#### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-102)
 
-
-### BUG-102 — Gemini rejects Kira chat turns because function schemas contain unsupported JSON Schema keywords
 **Severity: Major | Priority: P1 | Status: SCHEMA FIX EXPANDED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
 
 **Affected paths**
@@ -966,45 +977,3 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 4. Kode still rejects empty and oversized tasks at execution time.
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
 
-
-### BUG-105 — Desktop launcher does not resolve colloquial / executable aliases such as `mspaint`
-**Severity: Medium | Priority: P2 | Status: SOURCE REPAIR COMMITTED — FINAL WINDOWS CI / OWNER RUNTIME ACCEPTANCE PENDING — GPT-6, 2026-12-20 | Confidence: High (launcher contract, Fast Path dispatch and Runtime Memory path inspected; changes committed)**
-
-**Affected paths**
-- `rust/kira_desktop/src/controller.rs` and `rust/kira_desktop/tests/desktop.rs` — safe executable-alias normalization and fixed legacy launcher fallback.
-- `rust/kira_host/src/chat.rs` — Fast Path miss handoff, Gemini tool loop, Memory alias lookup/learning and regressions.
-- `rust/kira_host/src/bootstrap.rs` — attach the existing Runtime-owned Memory handle to Chat.
-- `rust/kira_host/src/desktop.rs` — model-facing ordinary-display-name guidance and approval contract.
-- `rust/kira_desktop/src/windows.rs` — trusted Start Menu discovery and Paint launcher mapping (no arbitrary executable path is introduced).
-
-**Root cause**
-- The Windows discovery path returns trusted Start Menu shortcut display names and the launcher compares the supplied `app` against those names. It does not itself understand Persian labels or all executable aliases.
-- The safe legacy launcher knows the internal token `paint` and maps it to `mspaint.exe`, but previously did not normalize `mspaint` / `mspaint.exe` to `paint`; similarly for `notepad.exe` and `calc.exe`.
-- Fast Path could extract a non-English app label such as `پینت` and send it unchanged to `desktop_open_app`. A trusted-discovery miss then became the final reply; Gemini did not get the original request to infer that “پینت” meant Paint.
-- When Gemini handled a phrase that Fast Path could not parse, successful tool execution was not retained as a reusable alias in persistent character Memory.
-
-**Impact**
-A user can clearly identify an app in natural language while the Windows launcher cannot match the raw string to an installed display name. The failure can also lead Kira to request an internal executable name from the user, even though the user’s intent was already clear.
-
-**Implemented repair**
-1. A small explicit safe alias table now maps `mspaint` / `mspaint.exe` → `paint`, `notepad.exe` → `notepad`, and `calc` / `calc.exe` → `calculator`. It does not accept paths or commands and does not expand the allowlist.
-2. An unknown non-English Fast Path app label is not passed raw to the OS. Kira gives Gemini the original request and conversation context and instructs it to identify the ordinary installed display name, then invoke the same `desktop_open_app` ToolPort. An ASCII Fast Path miss falls back only for the exact trusted-discovery “no match” result; owner denial, ambiguity, cancellation and real launch errors are not replayed.
-3. Chat reuses the one Runtime-owned, character-scoped `MemoryHandle` already used by Kira; no parallel store or runtime is introduced. After exactly one successful `desktop_open_app` call, Kira saves the safe parsed alias and the exact natural-language request as Memory notes. It checks for an exact normalized alias before Fast Path parsing on later turns; a unique saved mapping becomes the canonical app display name and uses Fast Path without another Gemini round. Conflicting aliases, invalid strings and failed launches are not learned. A read-only process/window verification after the one launch does not suppress learning; repeated app-launch tool calls do.
-4. The Elevated owner-approval boundary, trusted Start Menu shortcut validation, ambiguity refusal, kill/cancellation rules and fresh process/window verification remain in place.
-
-**Commits**
-- [`450756b4`](https://github.com/alizesta/Kira/commit/450756b4ccac62f8fec84b1c2e366a6a7967b735) — Gemini fallback, safe executable aliases and Runtime Memory integration.
-- [`b14e624b`](https://github.com/alizesta/Kira/commit/b14e624bba7c117d441d21adb46afd40cff6b558) — allow read-only post-launch verification while still requiring one successful app launch.
-- [`da8c6ce`](https://github.com/alizesta/Kira/commit/da8c6ce384f31b40cb0f662e1145e74b820a7577) — persist and recall exact natural-language app requests even when the static Fast Path parser does not recognize the phrase.
-
-**Verification evidence**
-- Latest [Desktop Pointer Regression run 50543068065](https://github.com/alizesta/Kira/actions/runs/50543068065), commit `da8c6ce`: **success**. All steps passed, including desktop unit tests, Settings schema/migration, Host desktop check, spoken Fast Path regression, UIA activation/focus-safe typing and raw-input/pointer regressions.
-- [Windows Desktop Installer run 50542639985](https://github.com/alizesta/Kira/actions/runs/50542639985), parent commit `5d0869c`: completed its desktop formatting/build/test step successfully, including `cargo check -p kira-desktop -p kira-host`, focused spoken Fast Path and desktop activation/raw regressions. The full product suite and installer stages were still in progress at the time of this update.
-- Latest-head [Windows Desktop Installer run 50543068130](https://github.com/alizesta/Kira/actions/runs/50543068130), commit `da8c6ce`: queued; final-head Windows compilation/full Host test result is not yet available.
-- **Not yet verified:** launch of Paint in the owner’s installed Windows app and the second-request no-Gemini behavior.
-
-**Remaining acceptance**
-1. On the installed Windows Kira build, issue a Persian/colloquial Paint request once; confirm Gemini identifies Paint, the normal owner-approval dialog appears, Paint launches and fresh process/window observation confirms the target.
-2. Confirm the learned alias and exact natural-language request are stored in Kira’s existing character Memory.
-3. Repeat the exact natural-language request; confirm the saved alias resolves before Gemini and runs through Fast Path without an additional model round.
-4. Confirm denied, ambiguous and failed launches do not create a Memory mapping. Keep this finding active until latest-head Windows CI and owner runtime acceptance are complete.
