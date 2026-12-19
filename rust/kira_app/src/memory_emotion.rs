@@ -916,8 +916,8 @@ impl Service for EmotionService {
                     }
                 }
 
-                // The new SQLite journal becomes authoritative only after a validated sidecar or
-                // legacy-file import has been applied completely in Rust. Source files are retained.
+                // The injected checkpoint store becomes authoritative only after a validated
+                // sidecar or legacy-file import has been applied completely in Rust. Sources stay retained.
                 persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), id, now)
                     .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
             }
