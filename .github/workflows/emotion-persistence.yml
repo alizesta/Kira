@@ -7,6 +7,7 @@ on:
     paths:
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
+      - "ui/src-tauri/Cargo.lock"
       - "rust/emotional_engine/**"
       - "rust/kira_app/src/memory_emotion.rs"
       - "rust/kira_host/Cargo.toml"
@@ -48,6 +49,9 @@ jobs:
 
       - name: Check formatting of changed Rust sources
         run: rustfmt --check --edition 2021 rust/emotional_engine/src/checkpoint.rs rust/kira_host/src/emotion_sqlite_store.rs
+
+      - name: Verify Tauri lockfile remains reproducible
+        run: cargo metadata --manifest-path ui/src-tauri/Cargo.toml --locked --format-version 1 > /dev/null
 
       - name: Reject domain-to-SQLite dependency regressions
         shell: bash
