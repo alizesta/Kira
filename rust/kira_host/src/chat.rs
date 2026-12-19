@@ -503,11 +503,11 @@ fn is_desktop_app_resolution_miss(result: &str) -> bool {
 }
 
 fn successful_desktop_app_target(exchanges: &[ToolExchange]) -> Option<&str> {
-    if exchanges.len() != 1 {
-        return None;
-    }
-    let exchange = exchanges.first()?;
-    if exchange.call.name != "desktop_open_app" || exchange.is_error {
+    let mut launches = exchanges
+        .iter()
+        .filter(|exchange| exchange.call.name == "desktop_open_app");
+    let exchange = launches.next()?;
+    if launches.next().is_some() || exchange.is_error {
         return None;
     }
     exchange.call.arguments.get("app")?.as_str()
@@ -2430,6 +2430,35 @@ mod desktop_app_alias_memory_tests {
         assert!(!is_desktop_app_resolution_miss("the owner did not approve this action"));
         assert!(!is_desktop_app_resolution_miss("ambiguous target (2 matches)"));
         assert_eq!(canonical_desktop_app_name("mspaint.exe").as_deref(), Some("Paint"));
+    }
+
+    #[test]
+    fn one_successful_launch_can_be_verified_with_read_only_tools_and_learned() {
+        let exchanges = [
+            ToolExchange {
+                call: ToolCall {
+                    id: "launch".to_owned(),
+                    name: "desktop_open_app".to_owned(),
+                    arguments: serde_json::json!({"app": "Paint"}),
+                },
+                result: "launched Paint".to_owned(),
+                is_error: false,
+            },
+            ToolExchange {
+                call: ToolCall {
+                    id: "verify".to_owned(),
+                    name: "desktop_processes".to_owned(),
+                    arguments: serde_json::json!({}),
+                },
+                result: "processes: Paint".to_owned(),
+                is_error: false,
+            },
+        ];
+        assert_eq!(successful_desktop_app_target(&exchanges), Some("Paint"));
+
+        let mut duplicate_launches = exchanges.to_vec();
+        duplicate_launches.push(exchanges[0].clone());
+        assert_eq!(successful_desktop_app_target(&duplicate_launches), None);
     }
 
     #[test]
