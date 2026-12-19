@@ -187,12 +187,6 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
   );
   const hasStreaming = Boolean(streamingText);
   const itemCount = rendered.length + (hasStreaming ? 1 : 0);
-  const latestUserTurnId = useMemo(() => {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (messages[index]?.role === "user") return String(messages[index]?.turnId || "");
-    }
-    return "";
-  }, [messages]);
 
   useEffect(() => {
     if (previousConversationRef.current === conversationId) return;
@@ -330,7 +324,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
                 <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}><Icon name="copy" /></button>
                 {message.role === "user" && message.turnId &&
                   <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}><Icon name="edit" /></button>}
-                {message.role === "assistant" && message.turnId && message.turnId === latestUserTurnId &&
+                {message.role === "assistant" && message.turnId && !message.threadOnly &&
                   <button type="button" onClick={() => void onMessageAction?.("regenerate", message)} title={text.actionRegenerate} aria-label={text.actionRegenerate}><Icon name="refresh" /></button>}
                 {message.role === "assistant" && <button type="button" onClick={() => void onMessageAction?.("speak", message)} title={text.actionSpeak} aria-label={text.actionSpeak}><Icon name="speaker" /></button>}
               </div>}
