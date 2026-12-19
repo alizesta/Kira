@@ -720,6 +720,11 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
         "custom route must not bypass the Host planner allowlist: {events:?}"
     );
 
+    // A terminal event is published only after the request registry and session ownership
+    // are cleaned up. Host::close then joins the detached worker before Runtime teardown.
+    let activity = call(&h, "chat.activity_snapshot", json!({}));
+    assert_eq!(activity["payload"]["active"], json!([]), "{activity}");
+
     h.close();
     rt.shutdown();
 }
