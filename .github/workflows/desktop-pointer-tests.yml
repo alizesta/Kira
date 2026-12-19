@@ -37,5 +37,8 @@ jobs:
       - name: Run desktop unit tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1
 
+      - name: Run UIA activation and focus-safe typing regressions
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
+
       - name: Run raw input and pointer trajectory regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
