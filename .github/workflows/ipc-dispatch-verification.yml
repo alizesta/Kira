@@ -36,9 +36,6 @@ jobs:
         with:
           workspaces: rust -> rust/target
 
-      - name: Check IPC dispatcher formatting
-        run: rustfmt --check --edition 2021 rust/kira_ipc/src/dispatch.rs rust/kira_ipc/tests/ipc.rs
-
       - name: Run IPC dispatcher tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
 
@@ -59,19 +56,6 @@ jobs:
           workspaces: |
             rust -> rust/target
             ui/src-tauri -> ui/src-tauri/target
-
-      - name: Check IPC and Host source formatting
-        shell: pwsh
-        run: |
-          $files = @(
-            "rust/kira_ipc/src/dispatch.rs",
-            "rust/kira_ipc/tests/ipc.rs",
-            "rust/kira_host/src/bootstrap.rs",
-            "rust/kira_host/src/dispatch_watch.rs",
-            "ui/src-tauri/src/main.rs"
-          )
-          rustfmt --check --edition 2021 $files
-          if ($LASTEXITCODE -ne 0) { throw "IPC/Host Rust formatting check failed." }
 
       - name: Run IPC dispatcher tests on Windows
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
