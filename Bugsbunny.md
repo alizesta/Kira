@@ -649,6 +649,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 **وضعیت:** پیاده‌سازی Process Tree در سورس وجود دارد؛ باگ از «نبودن kill tree» به «تأیید و تست Windows descendant lifecycle» محدود شده است.
 
 ### BUG-087 — DNS مربوط به Provider هنوز سقف هم‌زمانی و Cancel سراسری ندارد
+**مالکیت اجرا:** [~] GPT-6، ۱۴۰۵/۰۹/۲۹
 **شدت: Major | اولویت: P1 | اطمینان: بالا از مسیر فراخوانی**
 
 **مکان‌های فعلی**
