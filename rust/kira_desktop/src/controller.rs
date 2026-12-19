@@ -339,6 +339,14 @@ impl Controller {
             return Err(DesktopError::RawCoordinates);
         }
         let (x, y) = fresh.rect.center();
+        match self.guarded(cancel, || self.backend.activate(&window, &fresh))? {
+            Activation::Invoked => return Ok(format!("clicked {} via UIA Invoke (pointer not moved)", target.role)),
+            Activation::Toggled => return Ok(format!("clicked {} via UIA Toggle (pointer not moved)", target.role)),
+            Activation::NoPattern => {}
+        }
+        // Pattern lookup can race with a layout/focus change. Revalidate before pointer fallback.
+        let latest = self.revalidate(&window, &target)?;
+        let (x, y) = latest.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
         Ok(format!("clicked {}", target.role))
     }
@@ -368,9 +376,9 @@ impl Controller {
         let fresh = self.revalidate(&window, &target)?;
         let (x, y) = fresh.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
-        // focus moved with the click; re-check before the keystrokes
+        // The backend verifies the same foreground HWND/PID before every character.
         self.revalidate(&window, &target)?;
-        self.guarded(cancel, || self.backend.type_text(text))?;
+        self.guarded(cancel, || self.backend.type_text_in(&window, text))?;
         Ok(format!("typed {} chars", text.chars().count()))
     }
 
