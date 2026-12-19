@@ -1,4 +1,44 @@
 //! The OS boundary. Windows implements it with UI Automation; tests use `fake::FakeBackend`.
+
+use std::sync::Arc;
+
+/// Runtime setting provider shared by both Windows input adapters. Read on every takeover
+/// sample so live Settings changes take effect without reconstructing the desktop tools.
+pub type PointerToleranceProvider = Arc<dyn Fn() -> i32 + Send + Sync>;
+
+pub const DEFAULT_POINTER_TOLERANCE_PX: i32 = 8;
+pub const MIN_POINTER_TOLERANCE_PX: i32 = 2;
+pub const MAX_POINTER_TOLERANCE_PX: i32 = 32;
+
+/// Clamp an externally configured pointer-drift threshold to a safe, finite range.
+pub fn clamp_pointer_tolerance_px(value: i64) -> i32 {
+    value.clamp(i64::from(MIN_POINTER_TOLERANCE_PX), i64::from(MAX_POINTER_TOLERANCE_PX)) as i32
+}
+
+/// True when any currently-held keyboard key is not one of Kira's own held chord keys.
+pub(crate) fn has_unowned_pressed_key(currently_pressed: &[u16], kira_pressed: &[u16]) -> bool {
+    currently_pressed.iter().any(|key| !kira_pressed.contains(key))
+}
+
+#[cfg(test)]
+mod takeover_tests {
+    use super::*;
+
+    #[test]
+    fn pointer_tolerance_is_bounded() {
+        assert_eq!(clamp_pointer_tolerance_px(-100), MIN_POINTER_TOLERANCE_PX);
+        assert_eq!(clamp_pointer_tolerance_px(8), 8);
+        assert_eq!(clamp_pointer_tolerance_px(500), MAX_POINTER_TOLERANCE_PX);
+    }
+
+    #[test]
+    fn owned_chord_keys_are_not_mistaken_for_user_takeover() {
+        assert!(!has_unowned_pressed_key(&[0x11, 0x43], &[0x11, 0x43]));
+        assert!(has_unowned_pressed_key(&[0x11, 0x43, 0x41], &[0x11, 0x43]));
+        assert!(!has_unowned_pressed_key(&[], &[]));
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rect {
     pub left: i32,
@@ -168,9 +208,8 @@ pub trait DesktopBackend: Send + Sync {
     }
     /// Release any held key or mouse button. Must be safe to call at any time.
     fn release_all(&self) -> Result<(), BackendError>;
-    /// True when the user has moved the pointer away from where Kira last put it, or holds a
-    /// mouse button Kira did not press. Backends that cannot tell return `false`. Called before
-    /// every input; a `true` stops the action (OPT-056). Keyboard takeover is not detected.
+    /// True when the user moved the pointer or has an unowned mouse/keyboard key held.
+    /// Called before every input; errors are treated as takeover by the Controller (OPT-056).
     fn user_took_control(&self) -> Result<bool, BackendError> {
         Ok(false)
     }
