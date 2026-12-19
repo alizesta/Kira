@@ -61,6 +61,7 @@ const EMOTIONS = {
 };
 
 // Last resort for ids the library does not know (including Persian words), checked in order.
+/** @type {ReadonlyArray<readonly [RegExp, string]>} */
 const KEYWORDS = [
   [/fear|scar|afraid|panic|anxi|nervous|ترس|وحشت|اضطراب/, "fearful"],
   [/sad|cry|grie|sorrow|depress|غم|ناراحت|گریه/, "sad"],

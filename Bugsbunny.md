@@ -1989,7 +1989,12 @@ A common Windows app request can fail due to a naming mismatch, and the assistan
 - `.github/workflows/windows-desktop.yml` — aggregate UI validation.
 
 **Root cause**
-`KEYWORDS` is declared as an unannotated mutable array of nested arrays. Under the JavaScript typecheck configuration, the destructured `pattern` is inferred as `string | RegExp`, so `pattern.test(key)` is rejected even though every first tuple element is a regular expression. The mapping is semantically a fixed list of readonly `[RegExp, string]` pairs, but its type is not declared.
+`KEYWORDS` was declared as an unannotated mutable array of nested arrays. Under the JavaScript typecheck configuration, the destructured `pattern` is inferred as `string | RegExp`, so `pattern.test(key)` is rejected even though every first tuple element is a regular expression. The mapping is semantically a fixed list of readonly `[RegExp, string]` pairs, but its type is not declared.
+
+**Source repair — GPT-6, 2026-12-19**
+- Added a JSDoc `ReadonlyArray<readonly [RegExp, string]>` contract to the keyword table. `resolveId` remains unchanged and still calls `.test` only on regex entries.
+- Added regression coverage for all eight English keyword fallback families. Existing Persian fallback coverage remains intact.
+- **CI verification pending:** full typecheck, UI tests and production build must pass before closing this bug.
 
 **Impact**
 The UI typecheck gate fails before UI unit tests and the production UI build run. This prevents the batch workflow from producing full UI verification evidence and blocks BUG-100 / UI-001 verification, even though the generated bridge-contract check now passes.
