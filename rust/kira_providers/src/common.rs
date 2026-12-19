@@ -393,24 +393,29 @@ mod guarded_agent_tests {
         let gate = Arc::new((Mutex::new(false), Condvar::new()));
         let worker_gate = Arc::clone(&gate);
         let (started_tx, started_rx) = std::sync::mpsc::channel();
-        let cancel = AtomicBool::new(false);
-        let result = resolve_bounded(
-            move || {
-                started_tx.send(()).expect("lookup started");
-                let (lock, condition) = &*worker_gate;
-                let mut released = lock.lock().expect("DNS test gate");
-                while !*released {
-                    released = condition.wait(released).expect("DNS test gate wait");
-                }
-                Ok(Vec::new())
-            },
-            Duration::from_millis(100),
-            &cancel,
-        );
+        let caller = thread::spawn(move || {
+            let cancel = AtomicBool::new(false);
+            resolve_bounded(
+                move || {
+                    started_tx.send(()).expect("lookup started");
+                    let (lock, condition) = &*worker_gate;
+                    let mut released = lock.lock().expect("DNS test gate");
+                    while !*released {
+                        released = condition.wait(released).expect("DNS test gate wait");
+                    }
+                    Ok(Vec::new())
+                },
+                Duration::from_millis(100),
+                &cancel,
+            )
+        });
         started_rx
             .recv_timeout(Duration::from_secs(1))
             .expect("DNS worker started");
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            caller.join().expect("DNS caller thread").unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
 
         release_gate(&gate);
         wait_for_dns_idle();
