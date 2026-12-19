@@ -1,6 +1,6 @@
 //! Windows backend: foreground identity, bounded UIA snapshot, SendInput. UNVERIFIED on Windows.
-//! Element ids are `index:role:name` from a fresh bounded walk, so any tree change makes the old id
-//! unresolvable (stale), never silently retargeted. Text is never logged.
+//! Element ids are opaque snapshot-generation tokens backed by exact UIA runtime identities;
+//! revalidation is point- and HWND-bound, without retaining COM pointers across threads. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
 use crate::raw::{trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS};
@@ -870,20 +870,23 @@ impl DesktopBackend for WindowsBackend {
         let mut current = unsafe {
             auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request).map_err(fail)?
         };
+        let mut matched = None;
         for _ in 0..=MAX_DEPTH {
-            if runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
+            // Process IDs alone do not distinguish two windows owned by one process. Confirm
+            // ancestry reaches the exact HWND root before accepting a runtime-id match.
+            match unsafe { auto.CompareElements(&current, &root) } {
+                Ok(equal) if equal.as_bool() => {
+                    return Ok(matched.as_ref().and_then(|element| cached_element(element, id)));
+                }
+                Ok(_) => {}
+                Err(_) => return Ok(None),
+            }
+            if matched.is_none() && runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
                 let process_id = unsafe { current.CachedProcessId().map_err(fail)? };
                 if process_id < 0 || process_id as u32 != window.pid {
                     return Ok(None);
                 }
-                return Ok(cached_element(&current, id));
-            }
-            // Process IDs alone do not distinguish two windows owned by one process. Stop at
-            // the exact HWND root captured by the snapshot and reject any other window ancestry.
-            match unsafe { auto.CompareElements(&current, &root) } {
-                Ok(equal) if equal.as_bool() => return Ok(None),
-                Ok(_) => {}
-                Err(_) => return Ok(None),
+                matched = Some(current.clone());
             }
             current = match unsafe { walker.GetParentElementBuildCache(&current, &cache_request) } {
                 Ok(parent) => parent,
