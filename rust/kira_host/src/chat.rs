@@ -418,6 +418,8 @@ pub struct ChatService {
     /// Serializes request admission against shutdown so no worker can escape the drain.
     admission_gate: Mutex<()>,
     shutdown_started: AtomicBool,
+    /// Shared cancellation signal for manual/automatic compaction model calls during shutdown.
+    compaction_cancel: AtomicBool,
     /// Finished handles are reaped on later submissions; live chat/compaction handles are joined on shutdown.
     worker_handles: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Test seam (BUG-051): runs between queue registration and the dispatch/queue decision.
@@ -677,6 +679,7 @@ impl ChatService {
             jobs: Mutex::new(HashMap::new()),
             admission_gate: Mutex::new(()),
             shutdown_started: AtomicBool::new(false),
+            compaction_cancel: AtomicBool::new(false),
             worker_handles: Mutex::new(Vec::new()),
             after_submit_hook: Mutex::new(None),
             turn_attachments: Mutex::new(VecDeque::new()),
@@ -795,6 +798,7 @@ impl ChatService {
         let admission = lock(&self.admission_gate);
         self.shutdown_started.store(true, Ordering::Release);
         self.registry.cancel_all_live();
+        self.compaction_cancel.store(true, Ordering::Release);
         drop(admission);
 
         let workers = std::mem::take(&mut *lock(&self.worker_handles));
@@ -1176,8 +1180,12 @@ impl ChatService {
             timeout: self.timeout,
             minimal_thinking: true,
         };
-        let cancelled = AtomicBool::new(false);
-        let (outcome, _) = self.gateway.run(&plan, &request, &cancelled, &mut |_| {});
+        let (outcome, _) = self.gateway.run(
+            &plan,
+            &request,
+            &self.compaction_cancel,
+            &mut |_| {},
+        );
         let raw_summary = match outcome {
             Run::Completed { text, .. } if !text.trim().is_empty() => text.trim().to_owned(),
             Run::Completed { .. } => return Err("The compaction model returned an empty summary.".to_owned()),
