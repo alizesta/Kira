@@ -266,67 +266,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Build local speech recognition host
-        shell: pwsh
-        run: |
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
-          if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
-          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
-            throw "kira_voice_asr_host.exe was not produced."
-          }
-
-      - name: Test Tauri desktop Host bridge and bounded dispatch pool
-        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
-
-      - name: Install UI dependencies
-        working-directory: ui
-        run: npm ci --no-audit --no-fund
-
-      - name: Validate UI contracts, typecheck and test
-        working-directory: ui
-        shell: pwsh
-        run: |
-          npm run contracts:check
-          if ($LASTEXITCODE -ne 0) { throw "UI bridge contracts are stale or invalid." }
-          npm run typecheck
-          if ($LASTEXITCODE -ne 0) { throw "UI typecheck failed." }
-          npm test
-          if ($LASTEXITCODE -ne 0) { throw "UI tests failed." }
-
-      - name: Build NSIS installer
-        working-directory: ui
-        run: npm run tauri:build
-
-      - name: Verify installer bundles the speech recognition host
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem "ui/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
-          if (-not $installer) { throw "Installer was not produced." }
-          $sevenZipPath = $null
-          $sevenZipCommand = Get-Command 7z -ErrorAction SilentlyContinue
-          if ($sevenZipCommand) {
-            $sevenZipPath = $sevenZipCommand.Source
-          } elseif (Test-Path "C:\Program Files\7-Zip\7z.exe") {
-            $sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
-          }
-          if (-not $sevenZipPath) { throw "7-Zip is required to inspect the installer contents." }
-          $extract = Join-Path $env:RUNNER_TEMP "kira-installer-contents"
-          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
-          New-Item -ItemType Directory -Path $extract | Out-Null
-          & $sevenZipPath x -y "-o$extract" $installer.FullName | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Could not extract the installer for verification." }
-          $bundled = Get-ChildItem -Path $extract -Recurse -Filter "kira_voice_asr_host.exe" | Select-Object -First 1
-          if (-not $bundled) { throw "Installer does not contain kira_voice_asr_host.exe." }
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: Kira-Windows-Installer
-          path: ui/src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: error
-          retention-days: 30
       - name: Run product Rust security, storage and Host tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+
 
       - name: Build local speech recognition host
         shell: pwsh
