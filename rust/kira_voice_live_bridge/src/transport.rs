@@ -357,12 +357,18 @@ async fn run_transport(
         if control.stopped.load(Ordering::Acquire) {
             break;
         }
-        audio.clear_input_queue();
-        if let Err(error) = audio.interrupt() {
-            control.event("fatal_error", json!({
-                "message": format!("Could not flush playback before reconnect: {error}")
-            }));
-            break;
+        // The initial audio runtime is already capturing under the user's explicit start
+        // action while the first WebSocket setup completes. Preserve that bounded input queue;
+        // clear it only before reconnects, where stale packets must not cross sessions.
+        let first_session_ready = matches!(first_session.as_ref(), Some(Ok(_)));
+        if !first_session_ready {
+            audio.clear_input_queue();
+            if let Err(error) = audio.interrupt() {
+                control.event("fatal_error", json!({
+                    "message": format!("Could not flush playback before reconnect: {error}")
+                }));
+                break;
+            }
         }
         let had_resume_handle = resume_handle.is_some();
         let api_key_text = match api_key.as_str() {
