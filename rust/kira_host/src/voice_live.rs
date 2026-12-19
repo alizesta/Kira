@@ -130,11 +130,18 @@ struct HostGeminiLiveTransport {
 }
 
 fn start_transport(
-    mut config: GeminiLiveConfig,
+    config: GeminiLiveConfig,
     executor: Option<Arc<dyn LiveToolExecutor>>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
     // Transfer the move-only vault lease directly to the bridge; no plaintext String copy.
-    let GeminiLiveConfig { api_key, setup_payload, input_device, output_device, mic_gain, output_gain } = config;
+    let GeminiLiveConfig {
+        api_key,
+        setup_payload,
+        input_device,
+        output_device,
+        mic_gain,
+        output_gain,
+    } = config;
     let transport = Arc::new(
         GeminiLiveTransport::start(
             api_key,
