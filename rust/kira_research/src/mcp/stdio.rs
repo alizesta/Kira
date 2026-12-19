@@ -361,12 +361,14 @@ mod windows_tests {
 
     fn wait_for_ping_pid(client: &mut StdioClient) -> u32 {
         let deadline = Instant::now() + Duration::from_secs(10);
+        let mut last_process_list = String::new();
         loop {
             if let Ok(output) = Command::new("tasklist")
                 .args(["/FI", "IMAGENAME eq ping.exe", "/FO", "CSV", "/NH"])
                 .output()
             {
-                for line in String::from_utf8_lossy(&output.stdout).lines() {
+                last_process_list = String::from_utf8_lossy(&output.stdout).into_owned();
+                for line in last_process_list.lines() {
                     let fields: Vec<&str> = line.split(',').collect();
                     if fields.len() >= 2
                         && fields[0].trim_matches('"').eq_ignore_ascii_case("ping.exe")
@@ -379,9 +381,10 @@ mod windows_tests {
             }
             assert!(
                 Instant::now() < deadline,
-                "grandchild ping.exe did not start; parent_alive={} stderr={}",
+                "grandchild ping.exe did not start; parent_alive={} stderr={} tasklist={}",
                 client.child.try_wait().ok().flatten().is_none(),
-                client.stderr_tail()
+                client.stderr_tail(),
+                last_process_list
             );
             std::thread::sleep(Duration::from_millis(25));
         }
