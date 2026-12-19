@@ -210,10 +210,14 @@ impl GeminiLiveTransport {
         mic_gain: f32,
         output_gain: f32,
         warm_idle_timeout: Duration,
+        startup_stop: Arc<AtomicBool>,
     ) -> Result<Self, String> {
         let startup_started = Instant::now();
         if api_key.as_str().map(|key| key.trim().is_empty()).unwrap_or(true) {
             return Err("Google API key is empty".to_owned());
+        }
+        if startup_stop.load(Ordering::Acquire) {
+            return Err("Gemini Live startup was cancelled".to_owned());
         }
         let setup: Value = serde_json::from_str(&setup_payload)
             .map_err(|error| format!("Live setup JSON is invalid: {error}"))?;
@@ -223,7 +227,6 @@ impl GeminiLiveTransport {
         // Start the authenticated WebSocket setup while the explicitly requested audio
         // devices are opening. No media is sent until setup completes and the audio runtime
         // has been handed to the session worker.
-        let startup_stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&startup_stop);
         let (session_tx, session_rx) = tokio::sync::oneshot::channel();
         let worker = thread::Builder::new()
@@ -250,7 +253,7 @@ impl GeminiLiveTransport {
                     };
                     let (initial_session, session) = tokio::join!(
                         connect,
-                        wait_for_activation(session_rx, warm_idle_timeout),
+                        wait_for_activation(session_rx, warm_idle_timeout, &worker_stop),
                     );
                     let Some((audio, control)) = session else {
                         worker_stop.store(true, Ordering::Release);
@@ -874,8 +877,12 @@ async fn run_one_session(
 async fn wait_for_activation<T>(
     receiver: tokio::sync::oneshot::Receiver<T>,
     idle_timeout: Duration,
+    stopped: &AtomicBool,
 ) -> Option<T> {
-    tokio::time::timeout(idle_timeout, receiver).await.ok()?.ok()
+    tokio::select! {
+        result = tokio::time::timeout(idle_timeout, receiver) => result.ok()?.ok(),
+        _ = wait_for_stopped(stopped) => None,
+    }
 }
 
 async fn wait_for_stopped(stopped: &AtomicBool) {
@@ -1252,7 +1259,8 @@ mod backlog_guard_tests {
     #[tokio::test]
     async fn warm_session_expires_when_audio_activation_is_idle() {
         let (_sender, receiver) = tokio::sync::oneshot::channel::<()>();
-        assert!(wait_for_activation(receiver, Duration::from_millis(5)).await.is_none());
+        let stopped = AtomicBool::new(false);
+        assert!(wait_for_activation(receiver, Duration::from_millis(5), &stopped).await.is_none());
     }
 
     #[tokio::test]
