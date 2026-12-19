@@ -39,6 +39,8 @@ pub struct StdioClient {
     stderr: Arc<Mutex<Vec<u8>>>,
     next_id: AtomicU64,
     threads: Vec<JoinHandle<()>>,
+    // Number of reader workers detached because their pipes did not reach EOF within the grace.
+    detached_readers: usize,
     pub server_info: Value,
 }
 
@@ -118,6 +120,7 @@ impl StdioClient {
             stderr: tail,
             next_id: AtomicU64::new(1),
             threads: vec![reader, err_reader],
+            detached_readers: 0,
             server_info: Value::Null,
         })
     }
@@ -238,6 +241,8 @@ impl StdioClient {
             }
             if handle.is_finished() {
                 let _ = handle.join();
+            } else {
+                self.detached_readers = self.detached_readers.saturating_add(1);
             }
         }
     }
@@ -313,6 +318,79 @@ fn stderr_loop(stderr: impl Read, tail: &Mutex<Vec<u8>>) {
         buf.extend_from_slice(&chunk[..n]);
         let excess = buf.len().saturating_sub(STDERR_TAIL);
         buf.drain(..excess);
+    }
+}
+
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    fn process_exists(pid: u32) -> bool {
+        let filter = format!("PID eq {pid}");
+        let Ok(output) = Command::new("tasklist")
+            .args(["/FI", &filter, "/FO", "CSV", "/NH"])
+            .output()
+        else {
+            return true;
+        };
+        String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\","))
+    }
+
+    fn wait_for_pid(path: &std::path::Path) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok(value) = std::fs::read_to_string(path) {
+                if let Ok(pid) = value.trim().parse::<u32>() {
+                    return pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "grandchild did not publish its PID");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    #[test]
+    fn close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers() {
+        let dir = std::env::temp_dir().join(format!("kira-mcp-win-gc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create test directory");
+        let pidfile = dir.join("grandchild.pid");
+        let command = format!(
+            "start \"\" /B powershell.exe -NoProfile -NonInteractive -Command \"$PID | Set-Content -LiteralPath '{}'; Start-Sleep -Seconds 300\" & ping -n 300 127.0.0.1 >NUL",
+            pidfile.display()
+        );
+        let args = ["/D".to_owned(), "/S".to_owned(), "/C".to_owned(), command];
+        let mut client = StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None)
+            .expect("start cmd parent");
+        let parent_pid = client.child.id();
+        let grandchild_pid = wait_for_pid(&pidfile);
+        assert!(process_exists(parent_pid), "parent must be alive before close");
+        assert!(process_exists(grandchild_pid), "grandchild must be alive before close");
+
+        let started = Instant::now();
+        client.close();
+        assert!(started.elapsed() < Duration::from_secs(5), "shutdown must be bounded");
+        assert_eq!(client.detached_readers, 0, "reader workers must be joined");
+        assert!(!process_exists(grandchild_pid), "taskkill /T must terminate the descendant");
+        assert!(client.child.try_wait().expect("query parent exit").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn close_is_bounded_and_idempotent_after_abnormal_child_exit() {
+        let args = ["/D".to_owned(), "/C".to_owned(), "exit 17".to_owned()];
+        let mut client = StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None)
+            .expect("start short-lived child");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while client.alive() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!client.alive(), "child should exit independently");
+        let started = Instant::now();
+        client.close();
+        client.close();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(client.detached_readers, 0);
     }
 }
 
