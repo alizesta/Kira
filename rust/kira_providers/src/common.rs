@@ -416,6 +416,11 @@ mod guarded_agent_tests {
             caller.join().expect("DNS caller thread").unwrap_err().kind(),
             io::ErrorKind::TimedOut
         );
+        assert_eq!(
+            DNS_IN_FLIGHT.load(Ordering::Acquire),
+            1,
+            "timed-out DNS worker must retain its slot until the OS lookup ends"
+        );
 
         release_gate(&gate);
         wait_for_dns_idle();
@@ -520,6 +525,11 @@ mod guarded_agent_tests {
         assert_eq!(
             caller.join().expect("DNS caller thread").unwrap_err().kind(),
             io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            DNS_IN_FLIGHT.load(Ordering::Acquire),
+            1,
+            "cancelled DNS worker must retain its slot until the OS lookup ends"
         );
         release_gate(&gate);
         wait_for_dns_idle();
