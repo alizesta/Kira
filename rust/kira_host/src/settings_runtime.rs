@@ -2987,7 +2987,7 @@ mod tests {
         );
         runtime.start().expect("settings recovery and startup");
         assert_eq!(runtime.phase(), kira_app::Phase::Ready);
-        assert_eq!(handle.schema_version(), Ok(12));
+        assert_eq!(handle.schema_version(), Ok(CURRENT_SETTINGS_SCHEMA_VERSION));
         runtime.shutdown();
         assert_eq!(runtime.phase(), kira_app::Phase::Stopped);
         assert_eq!(

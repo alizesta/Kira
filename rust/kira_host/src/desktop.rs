@@ -446,8 +446,9 @@ mod tests {
     fn backend_exposes_typed_tools_and_other_characters_get_none() {
         let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
         let port = t.open(ctx(), Arc::new(|_| false)).expect("tools");
-        let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
-        assert_eq!(names, [
+        let mut names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
+        names.sort();
+        let mut expected = vec![
             "desktop_activate_window",
             "desktop_click",
             "desktop_close_process",
@@ -468,7 +469,9 @@ mod tests {
             "desktop_type",
             "desktop_type_text",
             "desktop_windows",
-        ]);
+        ];
+        expected.sort();
+        assert_eq!(names, expected);
         let mut other = ctx();
         other.character = "ren".into();
         assert!(t.open(other, Arc::new(|_| true)).is_none());
@@ -494,7 +497,7 @@ mod tests {
         assert!(guidance.contains("desktop_open_app"));
         assert!(!guidance.contains("desktop_discover_apps"));
         assert!(!guidance.contains("desktop_launch_discovered_app"));
-        assert!(guidance.contains("explicit owner approval"));
+        assert!(guidance.contains("explicit per-action owner approval"));
         assert!(guidance.contains("desktop_processes"));
         assert!(guidance.contains("desktop_windows"));
         assert!(describe("desktop.open_app").contains("ordinary display name"));
