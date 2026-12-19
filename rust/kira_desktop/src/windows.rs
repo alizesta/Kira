@@ -262,6 +262,11 @@ impl WindowsBackend {
                 let _ = self.release_all();
                 return Err(error);
             }
+            // KEYEVENTF_UNICODE is represented by VK_PACKET in keyboard state queries.
+            if self.user_takeover_detected(&[0xE7]) {
+                let _ = self.release_all();
+                return Err(BackendError::UserTookControl);
+            }
             if let Err(error) = send(&[unit(unit_value, true)]) {
                 let _ = self.release_all();
                 return Err(error);
@@ -1100,6 +1105,11 @@ impl DesktopBackend for WindowsBackend {
             let _ = self.release_all();
             return Err(error);
         }
+        // A physical key/button pressed while Kira holds the mouse cancels the click.
+        if self.user_takeover_detected(&[]) {
+            let _ = self.release_all();
+            return Err(BackendError::UserTookControl);
+        }
         match send(&[mouse(MOUSEEVENTF_LEFTUP)]) {
             Ok(()) => {
                 self.kira_button_down.store(false, Ordering::SeqCst);
@@ -1132,6 +1142,11 @@ impl DesktopBackend for WindowsBackend {
         if let Err(error) = send(&[vkey(vk, false)]) {
             let _ = self.release_all();
             return Err(error);
+        }
+        let owned_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if self.user_takeover_detected(&owned_keys) {
+            let _ = self.release_all();
+            return Err(BackendError::UserTookControl);
         }
         if let Err(error) = send(&[vkey(vk, true)]) {
             let _ = self.release_all();
