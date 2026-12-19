@@ -1919,12 +1919,13 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Replaced the Ollama mock in both Host News integration tests with a local Gemini GenerateContent SSE fixture.
 - Injected `MemoryCredentialVault` with a test-only Google keyset marker and key slot; no real credentials or external Google network access are used.
 - Set `HostConfig.network_policy = Some("cloud_permitted")` only in that test fixture. The production route selector still fails closed by default.
+- Added the missing `std::sync::Arc` import for the fixture's shared memory vault.
 
 **Verification history**
 - Windows run `50472225409` at `3c34fd1` exposed the stale `GoogleKey.secret/lease()` compile error (E0560/E0599).
 - After the first fixture repair, Windows run `50474212439` progressed past Host test compilation but its old News fixture failed after 21.22s because no model-backed post was produced.
 - Windows run `50474685873` uses the Gemini SSE fixture but predates the explicit `cloud_permitted` test override; it is an intermediate revision and is not final acceptance.
-- Latest fix commit: `030997eed7147a0d31c280ffca51bc7ced4776af`. Windows product run `50474945013` is queued for this exact revision.
+- Latest News fixture fix commit: `570b4079293a20a4a4ffc34af59b5d21dc3100af` (includes Arc import). Windows run `50475952273` at `10b592c` passed focused News/Host tests and the Windows Desktop step; full Rust testing then stopped on a stale generation-ID assertion in `kira_desktop/tests/desktop.rs`. That assertion was corrected in commit `e4e012d516e84269b8b63b11f499d544308d6834`; rerun `50476672090` is in progress.
 
 **Acceptance**
 1. GoogleKey test fixture now uses the production multi-key API — source change complete, CI pending.
