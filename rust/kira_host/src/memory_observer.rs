@@ -321,8 +321,15 @@ mod tests {
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };
+        let emotion_directory = directory.path().join("emotion");
+        let checkpoint_store = Arc::new(
+            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+                emotion_directory.clone(),
+            ),
+        );
         let services = MemoryEmotionServices::new(
-            directory.path().join("emotion"),
+            checkpoint_store,
+            emotion_directory,
             directory.path().join("memory"),
             vec![profile],
             Arc::new(SystemClock),
