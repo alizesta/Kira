@@ -109,3 +109,17 @@ fn typing_in_a_stable_window_types_everything_once() {
     assert_eq!(c.type_into("Name", None, "hello", &nc()).unwrap(), "typed 5 chars");
     assert_eq!(fb.state().typed, vec!["hello".to_owned()]);
 }
+
+#[test]
+fn a_failed_takeover_probe_stops_before_activation_and_releases_owned_input() {
+    let (fb, c) = setup(vec![el("a", "button", "OK")]);
+    fb.state().invoke_ids.push("a".into());
+    c.snapshot().unwrap();
+    fb.state().probe_fails = true;
+
+    assert_eq!(c.click("OK", None, &nc()), Err(DesktopError::UserTookControl));
+    let state = fb.state();
+    assert!(state.activations.is_empty(), "a failed probe must not invoke the control");
+    assert!(state.clicks.is_empty(), "a failed probe must not fall back to the pointer");
+    assert!(state.releases > 0, "Kira-owned input must be released on probe failure");
+}
