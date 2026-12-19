@@ -339,8 +339,8 @@ impl Controller {
             return Err(DesktopError::RawCoordinates);
         }
         match self.guarded(cancel, || self.backend.activate(&window, &fresh))? {
-            Activation::Invoked => return Ok(format!("clicked {} via UIA Invoke (pointer not moved)", target.role)),
-            Activation::Toggled => return Ok(format!("clicked {} via UIA Toggle (pointer not moved)", target.role)),
+            Activation::Invoked => return Ok(format!("clicked {} via UIA invoke (pointer not moved)", target.role)),
+            Activation::Toggled => return Ok(format!("clicked {} via UIA toggle (pointer not moved)", target.role)),
             Activation::NoPattern => {}
         }
         // Pattern lookup can race with a layout/focus change. Revalidate before pointer fallback.
