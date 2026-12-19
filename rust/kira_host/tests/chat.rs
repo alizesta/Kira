@@ -392,6 +392,72 @@ fn kinds(e: &[(&'static str, Value)]) -> Vec<&'static str> {
 }
 
 #[test]
+fn manual_compaction_emits_scoped_terminal_event_and_keeps_transcript() {
+    let r = rig(4);
+    let sid = open(&r);
+    let submitted = submit(&r, &sid, "preserve this compaction detail");
+    assert_eq!(submitted["payload"]["status"], json!("dispatched"), "{submitted}");
+    let _ = events_until(&r, 1);
+
+    let before = r.store.0.lock().unwrap().clone();
+    let response = call(
+        &r,
+        "chat.compact_session",
+        Some("kira"),
+        json!({
+            "session_id": sid,
+            "character_id": "kira",
+            "conversation_id": "c1"
+        }),
+    );
+    assert_eq!(response["ok"], json!(true), "{response}");
+    assert_eq!(response["payload"]["accepted"], json!(true), "{response}");
+    let compaction_id = response["payload"]["compaction_id"]
+        .as_str()
+        .expect("accepted compaction id")
+        .to_owned();
+
+    let started = wait_for_event(&r, |event| {
+        event.event_type == "session_compaction_started"
+            && event.payload["compaction_id"] == compaction_id
+    });
+    let completed = wait_for_event(&r, |event| {
+        event.event_type == "session_compacted"
+            && event.payload["compaction_id"] == compaction_id
+    });
+
+    assert_eq!(started.scope.character_id.as_deref(), Some("kira"));
+    assert_eq!(started.scope.session_id.as_deref(), Some(sid.as_str()));
+    assert_eq!(started.payload["conversation_id"], json!("c1"));
+    assert_eq!(completed.scope.character_id.as_deref(), Some("kira"));
+    assert_eq!(completed.scope.session_id.as_deref(), Some(sid.as_str()));
+    assert_eq!(completed.payload["conversation_id"], json!("c1"));
+    assert_eq!(completed.payload["automatic"], json!(false));
+    assert!(completed.payload["message_id"].is_number());
+
+    let after = r.store.0.lock().unwrap().clone();
+    assert!(after.len() > before.len(), "compaction appends a checkpoint");
+    assert!(
+        after.iter().any(|entry| {
+            entry.0 == "kira"
+                && entry.1 == "c1"
+                && entry.2 == "user"
+                && entry.3 == "preserve this compaction detail"
+        }),
+        "original transcript must remain intact"
+    );
+    assert!(
+        after.iter().any(|entry| {
+            entry.0 == "kira"
+                && entry.1 == "c1"
+                && entry.2 == "system"
+                && entry.3.starts_with("[KIRA_SESSION_COMPACTED ")
+        }),
+        "successful compaction must append a tagged checkpoint"
+    );
+}
+
+#[test]
 fn a_turn_streams_persists_and_ends_exactly_once() {
     let r = rig(4);
     let sid = open(&r);
