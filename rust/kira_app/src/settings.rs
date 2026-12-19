@@ -3736,7 +3736,7 @@ mod tests {
         }
         let mut future = serde_json::json!({"settings_version": 14});
         assert_eq!(
-            migrate_settings(&mut future, 13, &schema(), &mut Vec::new()),
+            migrate_settings(&mut future, 14, &schema(), &mut Vec::new()),
             Err(SettingsError::FutureSchema(14))
         );
     }
