@@ -172,8 +172,7 @@ jobs:
           $logDir = Join-Path $env:RUNNER_TEMP "kira-bug044-bootstrap-logs"
           New-Item -ItemType Directory -Force -Path $dumpDir, $logDir | Out-Null
 
-          # Windows Error Reporting writes a full user-mode dump when the Rust test
-          # process terminates with STATUS_ACCESS_VIOLATION (or another unhandled exception).
+          # Windows Error Reporting writes a full user-mode dump for an unhandled native exception.
           try {
             $werKey = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps"
             New-Item -Path $werKey -Force | Out-Null
@@ -198,7 +197,45 @@ jobs:
             if ($listExit -ne 0) { throw "Could not enumerate Bootstrap tests after the suite crash." }
 
             $testNames = @($testList | ForEach-Object {
-              if ("$_" -match '^\s*([A-Za-z0-9_]+): test
+              if ("$_" -match '^\s*([A-Za-z0-9_]+): test$') { $Matches[1] }
+            })
+            if ($testNames.Count -eq 0) { throw "Bootstrap test enumeration returned no test names." }
+
+            $failures = @()
+            foreach ($testName in $testNames) {
+              $testLog = Join-Path $logDir ("bootstrap-" + $testName + ".log")
+              Write-Host "Isolated Bootstrap test: $testName"
+              cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap $testName -- --exact --test-threads=1 --nocapture 2>&1 |
+                Tee-Object -FilePath $testLog
+              $testExit = $LASTEXITCODE
+              if ($testExit -ne 0) {
+                $failures += "$testName (exit $testExit)"
+                Write-Warning "Isolated test failed: $testName (exit $testExit)"
+              }
+            }
+            if ($failures.Count -gt 0) {
+              throw "Bootstrap isolation identified failing test(s): $($failures -join ', '). Crash dumps/logs are uploaded as artifacts."
+            }
+            throw "Bootstrap suite crashes only when tests share a process; every individually isolated test passed. Crash dumps/logs are uploaded as artifacts."
+          }
+
+      - name: Measure BUG-044 Self-Observation overhead
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
+
+      - name: Upload BUG-044 Windows crash diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUG-044-Windows-Bootstrap-Diagnostics
+          path: |
+            ${{ runner.temp }}/kira-bug044-crash-dumps/**
+            ${{ runner.temp }}/kira-bug044-bootstrap-logs/**
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Build local speech recognition host
         shell: pwsh
         run: |
