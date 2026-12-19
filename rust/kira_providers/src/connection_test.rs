@@ -5,6 +5,7 @@
 //! redirects, no environment proxy, no credentials in the URL, so there is no second HTTP policy.
 use crate::common::guarded_agent;
 use crate::credential::{CredentialAvailability, ProviderValidation};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,12 +35,14 @@ pub struct ConnectionProbe<'a> {
 pub fn probe(probe: &ConnectionProbe<'_>) -> ConnectionReport {
     // A destination the normal provider transport would refuse is reported as unreachable and no
     // connection is attempted.
+    let cancel = AtomicBool::new(false);
     let Ok(agent) = guarded_agent(
         probe.url,
         probe.timeout,
         probe.timeout,
         probe.allow_loopback,
         probe.allow_public_https,
+        &cancel,
     ) else {
         return ConnectionReport {
             provider: probe.provider.to_owned(),
