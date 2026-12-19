@@ -103,11 +103,17 @@ pub trait DesktopBackend: Send + Sync {
         Ok(Activation::NoPattern)
     }
     fn type_text(&self, text: &str) -> Result<(), BackendError>;
-    /// Type into `window`, re-checking before every character that it is still the foreground
-    /// window; stops with `Err` as soon as focus moved (OPT-055). The default has no such check.
+    /// Type into `window`, checking the foreground HWND/PID before every Unicode scalar.
+    /// OS backends should override this to keep the check adjacent to each native key event.
     fn type_text_in(&self, window: &WindowId, text: &str) -> Result<(), BackendError> {
-        let _ = window;
-        self.type_text(text)
+        for character in text.chars() {
+            let foreground = self.foreground()?;
+            if foreground.handle != window.handle || foreground.pid != window.pid {
+                return Err(BackendError::Failed("focus changed while typing; stopped".into()));
+            }
+            self.type_text(&character.to_string())?;
+        }
+        Ok(())
     }
     /// Press and release one named key from `controller::ALLOWED_KEYS`.
     fn key(&self, key: &str) -> Result<(), BackendError>;
