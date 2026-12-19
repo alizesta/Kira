@@ -13,6 +13,8 @@ on:
       - "rust/kira_host/Cargo.toml"
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/chat_tools.rs"
+      - "rust/kira_host/src/brain_reflection.rs"
+      - "rust/kira_host/src/chat.rs"
       - "rust/kira_host/src/memory_observer.rs"
       - "rust/kira_host/src/emotion_sqlite_store.rs"
       - "rust/kira_host/tests/app_domain_parity.rs"
@@ -52,11 +54,9 @@ jobs:
       - name: Check formatting of changed Rust sources
         run: rustfmt --check --edition 2021 rust/emotional_engine/src/checkpoint.rs rust/kira_host/src/emotion_sqlite_store.rs
 
-      - name: Diagnose Tauri lockfile dependency graph
+      - name: Verify Tauri lockfile remains reproducible
         shell: bash
-        run: |
-          cargo metadata --manifest-path ui/src-tauri/Cargo.toml --format-version 1 > /dev/null
-          git diff -- ui/src-tauri/Cargo.lock
+        run: cargo metadata --manifest-path ui/src-tauri/Cargo.toml --locked --format-version 1 > /dev/null
 
       - name: Reject domain-to-SQLite dependency regressions
         shell: bash
