@@ -446,6 +446,7 @@ mod tests {
         let port = listener.local_addr().expect("addr").port();
         thread::spawn(move || {
             if let Ok((mut socket, _)) = listener.accept() {
+                let _ = socket.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut request = Vec::new();
                 let mut chunk = [0u8; 1024];
                 loop {
@@ -456,11 +457,30 @@ mod tests {
                         continue;
                     };
                     let headers = String::from_utf8_lossy(&request[..header_end]);
-                    let content_length = headers.lines().find_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<usize>().ok()).flatten()
-                    }).unwrap_or(0);
-                    if request.len() >= header_end + 4 + content_length { break; }
+                    let is_chunked = headers.lines().any(|line| {
+                        let (name, value) = match line.split_once(':') {
+                            Some(parts) => parts,
+                            None => return false,
+                        };
+                        name.eq_ignore_ascii_case("transfer-encoding")
+                            && value.to_ascii_lowercase().contains("chunked")
+                    });
+                    let body_start = header_end + 4;
+                    if is_chunked {
+                        if request[body_start..].windows(5).any(|w| w == b"0\r\n\r\n") {
+                            break;
+                        }
+                    } else {
+                        let content_length = headers.lines().find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())
+                                .flatten()
+                        }).unwrap_or(0);
+                        if request.len() >= body_start + content_length {
+                            break;
+                        }
+                    }
                 }
                 let _ = socket.write_all(response);
             }
@@ -480,7 +500,7 @@ mod tests {
 
     #[test]
     fn connects_only_to_the_pinned_address_and_streams_the_body() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let port = serve(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let resp = UreqTransport
@@ -505,7 +525,7 @@ mod tests {
 
     #[test]
     fn redirects_and_error_statuses_are_returned_not_followed() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let port = serve(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let resp = UreqTransport
@@ -522,7 +542,7 @@ mod tests {
 
     #[test]
     fn mcp_post_pins_caps_and_refuses_internal_addresses() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let port = serve_post(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
         let url = format!("http://pinned.invalid:{port}/mcp");
@@ -564,7 +584,7 @@ mod tests {
 
     #[test]
     fn mcp_post_cancellation_returns_while_the_server_stalls() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let server = std::thread::spawn(move || {
@@ -605,7 +625,7 @@ mod tests {
 
     #[test]
     fn proxy_mode_and_refused_connections_fail_closed() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(
             UreqTransport.get(&request(80, vec![])).err(),
             Some(TransportError::Connect)
@@ -619,7 +639,7 @@ mod tests {
 
     #[test]
     fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (port, server) = slow_drip_server(1);
         let baseline = BODY_WORKERS.active();
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
@@ -649,7 +669,7 @@ mod tests {
 
     #[test]
     fn repeated_cancellation_reaps_slow_drip_reader_workers() {
-        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
+        let _guard = UREQ_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         const REQUESTS: usize = 6;
         let (port, server) = slow_drip_server(REQUESTS);
         let baseline = BODY_WORKERS.active();
