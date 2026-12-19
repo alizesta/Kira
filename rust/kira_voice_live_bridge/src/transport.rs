@@ -253,6 +253,7 @@ impl GeminiLiveTransport {
                         wait_for_activation(session_rx, warm_idle_timeout),
                     );
                     let Some((audio, control)) = session else {
+                        worker_stop.store(true, Ordering::Release);
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
                             let _ = send_message(&mut writer, Message::Close(None)).await;
@@ -294,6 +295,11 @@ impl GeminiLiveTransport {
                 return Err(error.to_string());
             }
         };
+        if startup_stop.load(Ordering::Acquire) {
+            drop(runtime);
+            let _ = worker.join();
+            return Err("Gemini Live startup expired before audio activation".to_owned());
+        }
         let control = Arc::new(TransportControl::new(
             Arc::clone(&runtime.shared), Arc::clone(&startup_stop), startup_started,
         ));
