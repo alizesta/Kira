@@ -33,7 +33,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, GetAsyncKeyState,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -1103,8 +1103,14 @@ impl DesktopBackend for WindowsBackend {
         }
         // Move to the drag origin before pressing; a failed approach never leaves a button held.
         self.move_smooth_to(from.0, from.1, DEFAULT_MOVE_DURATION_MS as u64)?;
-        send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         self.kira_button_down.store(true, Ordering::SeqCst);
+        if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
+            let _ = self.release_all();
+            return Err(error);
+        }
         let steps = trajectory_steps(DEFAULT_DRAG_DURATION_MS);
         let duration = Duration::from_millis(DEFAULT_DRAG_DURATION_MS);
         let started = Instant::now();
