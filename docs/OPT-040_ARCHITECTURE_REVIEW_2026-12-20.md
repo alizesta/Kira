@@ -1,0 +1,84 @@
+# OPT-040 Independent Architecture Re-review (2026-12-20)
+
+**Reviewer:** GPT-6, fresh second-pass reviewer (separate from the 2026-12-17 Claude review). This review made no runtime/source-code changes and does not claim to be an external human certification.
+
+**Source baseline:** `new-main` at `3e446d4de26d53b738fd6a6d7a93d3b1a721e7b7`. The subsequent OPT-040 claim commit changes only `PROJECT_TRACKER.md`; it does not change the audited runtime source.
+
+**Verdict: NOT CERTIFIED.** The current design has a sound layered foundation, but known dependency-direction exceptions, an oversized Host composition function, and missing target-machine evidence prevent a 10/10 result. No critical or high-severity defect was confirmed in this source-only pass; medium findings remain open. Owner acceptance and a genuinely independent final sign-off are still required.
+
+## Scope and method
+
+Reviewed the current root architecture reference, Rust workspace membership, `scripts/dependency_rules.json`, crate manifests and roots for `kira-app`, `kira-host`, `kira-chat`, `kira-providers`, `kira-ipc`, `kira-voice-runtime`, `kira-vision`, `kira-desktop`, `kira-memory-engine`, `kira-emotional-engine`, and the production Host bootstrap path.
+
+The review checks responsibility ownership, dependency direction, runtime/lifecycle ownership, transport boundaries, persistence and secret isolation, observability, and evidence quality. It is a static source review. No local build, test, benchmark, Windows installation, or runtime acceptance was executed in this review.
+
+## Scorecard
+
+| Dimension | Score / 10 | Evidence and limitation |
+|---|---:|---|
+| Architecture and ownership | 7 | Clear UI → Tauri → Host → App Runtime → domain/adapter structure; Chat, Providers, Voice, Vision and Desktop have recognizable owners. Host bootstrap remains a large mixed wiring function. |
+| Dependency integrity | 6 | Layer rules are explicit and mechanically represented. Domain → SQLite adapter and App → Voice runtime exceptions remain active (OPT-022/023). |
+| Core independence | 7 | Core contracts and IPC are transport-neutral; domain logic is Rust-owned. Memory/Emotion still link concrete SQLite implementation dependencies. |
+| Web Shell quality | 8 | UI is documented as presentation-only and consumes generated versioned bridge contracts. Windows WebView visual/accessibility acceptance is not evidenced by this audit. |
+| Contract integrity | 7 | Canonical IPC schema, dispatcher and generated TypeScript contracts exist. Latest IPC verification run was still in progress at review time; no fresh pass is claimed. |
+| Runtime reliability | 7 | One Host-owned Runtime lifecycle, ordered recovery/start and reverse shutdown are present. Full Windows lifecycle/installed-app acceptance remains incomplete. |
+| Data integrity | 7 | Domain-owned state, credential vault boundary, backup and recovery mechanisms exist. Storage implementation leakage and owner-profile acceptance remain. |
+| Security and privacy | 7 | Secrets and privileged desktop operations are Rust-side and policy-gated. Windows Credential Manager and privileged desktop acceptance are not fully closed. |
+| Observability and recovery | 7 | Crash evidence, diagnostics, startup health and bounded event delivery are present. End-to-end recovery evidence on the owner machine is incomplete. |
+| Performance and verification | 4 | Measurement hooks exist, but no accepted Windows target-hardware baseline/SLO set supports a 10/10 claim. Mock microbenchmarks are not end-to-end evidence. |
+
+**Mean: 6.7/10.** Scores are evidence-capped; an implemented mechanism does not receive full credit without execution evidence.
+
+## Findings
+
+### M1 — Domain crates depend on concrete SQLite infrastructure
+**Severity: Medium · Existing exceptions: OPT-022**
+
+`kira-memory-engine` and `kira-emotional-engine` both depend on `kira-sqlite` and directly declare `rusqlite`. The dependency rules classify these crates as domain and record both edges as exceptions. This couples domain state logic to a concrete storage technology and weakens headless substitution/testing.
+
+**Required closure:** move persistence operations behind domain-owned ports or a narrowly defined persistence contract, keep SQLite implementation in the adapter layer, remove both edge and external exceptions, and run domain parity, backup/recovery and persistence suites. Do not duplicate stores or introduce a second persistence abstraction in parallel.
+
+### M2 — Application layer directly depends on the Voice runtime adapter
+**Severity: Medium · Existing exception: OPT-023**
+
+`kira-app/Cargo.toml` directly depends on `kira-voice-runtime`, while the dependency rules explicitly record this application → adapter edge as an exception. Voice service policy and lifecycle belong in App; audio engine/device mechanics belong behind a port implemented by the runtime adapter.
+
+**Required closure:** invert the dependency through a typed App-owned port and Host-supplied adapter; preserve current voice session lifecycle, cancellation and device ownership. Remove the exception only after parity and lifecycle tests pass.
+
+### M3 — Host bootstrap is a composition hotspot
+**Severity: Medium · Related work: OPT-077 (currently deferred/inactive)**
+
+`Host::start_with_crash_evidence_sink` constructs persistence, profiles, settings, credentials, Voice, Vision, Emotion/Memory, providers, News, Kode, tools and IPC registrations in one long function. This makes ownership changes and phase-order review harder and increases merge-conflict risk.
+
+**Boundary:** this is not authorization to start OPT-077. The owner explicitly deferred bootstrap decomposition. Keep the existing single Host composition root and Runtime; do not split the function until the owner reactivates the deferred work. If reactivated, first extract behavior-identical named phases and prove order/failure semantics before moving code into files.
+
+### M4 — Host module visibility is broader than its supported production seam
+**Severity: Low/Medium**
+
+`kira-host/src/lib.rs` exposes many adapter modules as `pub`, while its own module documentation says these are integration-test seams and not stable external APIs. Production consumers are directed to `bootstrap::Host`. This is understandable for current workspace tests, but it weakens encapsulation and makes internal refactors harder.
+
+**Required closure:** where tests permit, make implementation modules private and expose only deliberate test/support seams; keep `bootstrap::Host` and typed command/event methods as the production API. Do not break existing integration fixtures merely to reduce the public-module count.
+
+## Confirmed strengths
+
+- The Rust workspace has explicit kernel, domain, application, adapter and composition layers.
+- `kira-host` is the production composition boundary; UI/Tauri shims forward typed IPC rather than owning domain policy.
+- `kira-chat` owns provider-neutral routing, context, queue and gateway policy; `kira-providers` owns provider wire adapters.
+- `kira-vision` owns consent/gating policy; `kira-desktop` owns desktop capability adapters; privileged mutation remains behind the shared authorization/execution path.
+- `kira-voice-runtime` documents that consent, character policy and provider selection remain outside the audio mechanics layer.
+- Research remains an opt-in prototype rather than a second production runtime.
+
+## Evidence status
+
+The root tracker records green UI checks (188 tests, typecheck, production build), Windows Secret Lifecycle and Gemini Provider Reliability workflows, plus unresolved Windows/owner acceptance. At review time, IPC Dispatch Verification run `50552889562` was still in progress. These are repository-recorded results, not tests executed by this review. The tracker also records unresolved Windows lifecycle and installed-profile checks; none are silently promoted to passes here.
+
+## Closure order
+
+1. Resolve OPT-022: remove Memory/Emotion → SQLite implementation dependencies and exception entries.
+2. Resolve OPT-023: invert App → Voice runtime dependency through a typed port.
+3. Reassess M4 encapsulation without breaking integration tests.
+4. Keep OPT-077 inactive unless the owner explicitly reactivates it; if reactivated, split only the composition function, not the Runtime/event/store ownership model.
+5. Record target-Windows build, lifecycle, credential, desktop and performance evidence. A Linux pass or source inspection is not Windows acceptance.
+6. Obtain owner acceptance and a separate final independent sign-off.
+
+**Final decision:** OPT-040 remains open and uncertified. The architecture is directionally sound, but it is not 10/10 and should not be described as such.
