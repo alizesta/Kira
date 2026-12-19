@@ -1656,7 +1656,7 @@ mod runtime_diagnostics_tool_tests {
             "kira_console_logs:{}:insert-race".to_owned(),
             raw_result,
             &turn_cancel,
-            || turn_cancel.store(true, Ordering::Release),
+            || { turn_cancel.store(true, Ordering::Release); },
         );
         let envelope: Value = serde_json::from_str(&result.text).expect("cancelled evidence envelope");
         assert!(result.is_error);
