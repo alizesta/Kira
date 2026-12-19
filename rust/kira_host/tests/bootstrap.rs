@@ -626,61 +626,57 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
 }
 
 #[test]
-fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
-    // fake OpenAI-compatible server
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    l.set_nonblocking(true).unwrap();
-    let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(12);
-        let (mut c, _) = loop {
-            match l.accept() {
-                Ok(connection) => break connection,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-                    && Instant::now() < deadline =>
-                {
-                    // Bounded accept wait for the fake socket server's one request; this is
-                    // external I/O, not synchronization with Host work.
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) => panic!("fake provider did not accept a request: {error}"),
-            }
-        };
-        c.set_read_timeout(Some(Duration::from_millis(500))).ok();
-        let mut b = [0u8; 8192];
-        let _ = c.read(&mut b);
-        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Cu\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"stom\"}}]}\n\ndata: [DONE]\n\n";
-        c.write_all(
-            format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-        ).expect("write fake provider response");
-    });
+fn user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    cfg.ollama_url = "http://127.0.0.1:1".into(); // the built-in local route is unreachable
+    cfg.ollama_url = "http://127.0.0.1:1".into(); // built-in local route is unreachable
+    cfg.network_policy = Some("local_only".into());
     cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
         kira_host::credential_vault::MemoryCredentialVault::new(),
     )));
     let (h, mut rt) = Host::start(cfg).unwrap();
+
     let added = call(
         &h,
         "providers.add_provider",
-        json!({"label": "Mine", "base_url": url, "local": true, "first_model": "m1"}),
+        json!({
+            "label": "Mine",
+            "base_url": "http://127.0.0.1:2",
+            "local": true,
+            "first_model": "m1"
+        }),
     );
     assert_eq!(added["ok"], json!(true), "{added}");
-    let pid = added["payload"]["provider_id"]
+    let provider_id = added["payload"]["provider_id"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
+    let route_id = format!("{provider_id}/m1");
+
     let set = call(
         &h,
         "providers.set_manual_route",
-        json!({"route_id": format!("{pid}/m1")}),
+        json!({"route_id": route_id}),
     );
     assert_eq!(set["ok"], json!(true), "{set}");
-    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+
+    let routes = call(&h, "providers.get_routes", json!({}));
+    assert_eq!(routes["ok"], json!(true), "{routes}");
+    assert_eq!(routes["payload"]["manual_route_id"], json!(route_id));
+    assert!(
+        routes["payload"]["routes"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| {
+                item["route_id"] == route_id && item["built_in"] == json!(false)
+            })),
+        "the user-added route should remain registered and visible: {routes}"
+    );
+
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]
+        ["session_id"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
     let conv = call(
         &h,
         "chat.create_conversation",
@@ -688,29 +684,45 @@ fn a_user_added_local_route_serves_the_turn_through_the_openai_driver() {
     )["payload"]["conversation_id"]
         .as_str()
         .unwrap()
-        .to_string();
-    call(
+        .to_owned();
+    let activated = call(
         &h,
         "session.activate",
         json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
     );
-    call(
+    assert_eq!(activated["ok"], json!(true), "{activated}");
+
+    let submitted = call(
         &h,
         "chat.submit_message",
         json!({"session_id": sid, "character_id": "kira", "text": "salam"}),
     );
-    let events = wait_for_events(&h, Duration::from_secs(10), |events| {
-        events.iter().any(|e| e.to_string().contains("Custom"))
+    assert_eq!(submitted["ok"], json!(true), "{submitted}");
+    let request_id = submitted["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // The current Host planner admits only the built-in Google route. A manually selected
+    // custom route remains visible in Settings but cannot widen that authorization boundary.
+    let events = wait_for_events(&h, Duration::from_secs(5), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "request_failed"
+                && event["payload"]["request_id"] == request_id
+        })
     });
     assert!(
-        events.iter().any(|e| e.to_string().contains("Custom")),
-        "the custom route did not answer"
+        events.iter().any(|event| {
+            event["event_type"] == "request_failed"
+                && event["payload"]["request_id"] == request_id
+                && event["payload"]["code"] == "no_route"
+        }),
+        "custom route must not bypass the Host planner allowlist: {events:?}"
     );
+
     h.close();
     rt.shutdown();
-    server.join().expect("fake provider server must exit after one request");
 }
-
 #[test]
 fn coding_stop_is_scoped_to_a_real_session() {
     let dir = tempfile::tempdir().unwrap();
