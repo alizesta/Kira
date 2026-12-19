@@ -583,6 +583,8 @@ impl ModelProvider for GeminiProvider {
         );
         // Keys are tried in stored order. Only a quota refusal moves on to the next key, and only
         // because the refusal arrived before any answer text; every other error is returned as is.
+        // The last failure of each model is kept in the usage ledger so the Keys page can show why
+        // the model stopped; a later successful call clears it.
         let mut last_error: Option<ProviderError> = None;
         for (index, key) in keys.iter().enumerate() {
             let label = format!("google-key-{}", index + 1);
@@ -604,21 +606,33 @@ impl ModelProvider for GeminiProvider {
                     let mut record = |input: u64, output: u64| {
                         self.usage.record("google", &label, &route.model, input, output);
                     };
-                    return read_stream(resp, cancel, emit, &mut record);
+                    let outcome = read_stream(resp, cancel, emit, &mut record);
+                    match &outcome {
+                        Ok(_) => self.usage.clear_error(&route.model),
+                        Err(error) => {
+                            self.usage.record_error(&route.model, &error.kind, &error.message)
+                        }
+                    }
+                    return outcome;
                 }
                 Err(error) if error.kind == "quota" && index + 1 < keys.len() => {
                     last_error = Some(error);
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.usage.record_error(&route.model, &error.kind, &error.message);
+                    return Err(error);
+                }
             }
         }
-        Err(last_error.unwrap_or_else(|| {
+        let error = last_error.unwrap_or_else(|| {
             ProviderError::new(
                 crate::credential::KIND_NOT_CONFIGURED,
                 "API key is not configured",
                 false,
             )
-        }))
+        });
+        self.usage.record_error(&route.model, &error.kind, &error.message);
+        Err(error)
     }
 }
 
