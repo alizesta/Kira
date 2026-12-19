@@ -45,6 +45,18 @@
 - [ ] بررسی Cancellation و محدودیت حجم خروجی.
 **بستن:** رفتار هر دو کانال و Redaction، Cancellation و bounded output تأیید شوند.
 
+### BUG-100 — Gemini Reliability
+**وضعیت رسمی:** [a] — پیاده‌سازی و CI لینوکس/ویندوز سبز؛ پذیرش Runtime و تطبیق خطای واقعی روی Kira نصب‌شده باقی است.  
+**Source commit:** `96bf455`  
+**CI:** [Gemini Provider Reliability 50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) — موفق؛ ۱۵۰ تست در Linux و ۱۵۰ تست در Windows، بدون شکست.
+- [ ] Kira نصب‌شده را به build شامل commit `96bf455` به‌روزرسانی و اجرای واقعی آن را تأیید کن.
+- [ ] یک گفت‌وگوی عادی Gemini اجرا کن؛ پاسخ باید با پایان طبیعی `STOP` تکمیل شود.
+- [ ] هنگام دریافت پاسخ، Cancellation را بعد از مشاهده بخشی از متن امتحان کن؛ درخواست باید Cancelled بماند، نه Completed، و Tool Call معلق اجرا نشود.
+- [ ] یک پاسخ محدودشده/قطع‌شده را بررسی کن؛ `MAX_TOKENS`، `CONTINUATION` و EOF بدون finish reason نباید پاسخ موفق کامل نمایش دهند.
+- [ ] خطای واقعی `bad_request` را بازتولید کن و Request ID، HTTP status، Google status/reason و field path امن را ثبت کن؛ بدنه خام، Prompt، URL یا کلید نباید در UI/diagnostic ظاهر شود.
+- [ ] نتیجه را با Request ID به این مدخل در `Bugsbunny.md` و `PROJECT_TRACKER.md` برگردان.
+**بستن:** گفت‌وگوی عادی، Cancellation و رفتار stream روی build نصب‌شده موفق باشند و خطای واقعی با Request ID و جزئیات امن قابل تشخیص باشد. `CONTINUATION` در نسخه فعلی عمداً incomplete گزارش می‌شود؛ resume خودکار هنوز پیاده‌سازی نشده است.
+
 ## Tasks / UI acceptance
 
 ### OPT-033 — Windows junction / reparse-point behavior
