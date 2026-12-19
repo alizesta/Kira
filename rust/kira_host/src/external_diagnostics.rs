@@ -199,6 +199,40 @@ pub fn local_provider_logs(limit: usize, cancel: &AtomicBool) -> Result<Value, S
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_event_viewer_returns_bounded_structured_channels_with_text_format() {
+        let cancel = AtomicBool::new(false);
+        let result = windows_event_logs(50, &cancel).expect("wevtutil should be available on Windows");
+        assert_eq!(result["source"], "windows_event_viewer");
+        assert_eq!(result["read_only"], true);
+        let channels = result["channels"].as_array().expect("structured channels");
+        assert_eq!(channels.len(), 2);
+        for (index, expected) in ["Application", "System"].iter().enumerate() {
+            let channel = &channels[index];
+            assert_eq!(channel["channel"], *expected);
+            if channel["available"] == true {
+                let content = channel["content"].as_str().expect("available channel content");
+                assert!(content.len() <= MAX_EVENT_OUTPUT_BYTES / 2);
+                assert!(channel["truncated"].is_boolean());
+            } else {
+                let error = channel["error"].as_str().expect("explicit channel error");
+                assert!(!error.is_empty());
+                assert!(error.len() <= 2 * 1024);
+            }
+        }
+        assert_eq!(
+            result["available"],
+            channels.iter().any(|channel| channel["available"] == true)
+        );
+
+        let cancelled = AtomicBool::new(true);
+        assert_eq!(
+            windows_event_logs(10, &cancelled).unwrap_err(),
+            "cancelled"
+        );
+    }
+
     #[test]
     fn log_redaction_and_utf8_bounding_are_applied() {
         let (text, truncated) = redact_and_bound("alpha\nβeta\n".as_bytes(), 7);
