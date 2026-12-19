@@ -71,6 +71,8 @@ The DPAPI compatibility reader was retired by SEC-014 (owner confirmed 2026-12-1
 
 Secret backup/import is separate from ordinary Settings export. It requires explicit user action, authenticated encryption, a passphrase-derived key, strict bounds, all-or-nothing staging and zeroization. Ordinary Settings export never exports credentials.
 
+Google backup entries are slot-aware: each of up to 1,024 keys is encrypted as an independent ordered entry, including the persisted disabled-key marker. Import accepts the legacy combined Google field, converts it to slots, read-back-verifies the complete replacement keyset, commits its marker, and retires the old target under one rollback-capable Vault transaction. The version-1 container remains compatible; its bounded entry count is 1,280 and its encoded size is capped at 4 MiB.
+
 ## 7. Security and acceptance
 
 Protect against leakage through IPC, UI state, logs, events, crash records, diagnostics, exports, child-process environments and provider errors. A same-user malware/debugger compromise is outside the protection guarantee; do not claim the OS vault prevents it.
