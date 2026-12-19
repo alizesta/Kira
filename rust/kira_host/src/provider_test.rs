@@ -128,6 +128,14 @@ fn key_text(line: &str) -> &str {
     line.strip_prefix('#').map(str::trim).unwrap_or(line)
 }
 
+/// Move a credential String out of an owned IPC payload so its source slot is emptied and
+/// the only remaining application owner is zeroizing.
+fn take_secret_text(payload: &mut Value) -> Option<Zeroizing<String>> {
+    let value = payload.get_mut("value")?;
+    let Value::String(value) = value else { return None };
+    Some(Zeroizing::new(std::mem::take(value)))
+}
+
 /// The first switched-on Google key. A connection test checks only that one.
 fn first_key(stored: &str) -> &str {
     stored
@@ -140,7 +148,7 @@ fn first_key(stored: &str) -> &str {
 
 /// Appends `incoming` keys (one per line) to `existing`, keeping order and skipping any key that
 /// is already present. Returns the merged text and how many keys were new.
-fn merge_google_keys(existing: &str, incoming: &str) -> (String, usize) {
+fn merge_google_keys(existing: &str, incoming: &str) -> (Zeroizing<String>, usize) {
     let mut before: Vec<&str> = Vec::new();
     for line in existing.lines().map(str::trim).filter(|line| !line.is_empty()) {
         if !before.contains(&line) {
@@ -154,29 +162,38 @@ fn merge_google_keys(existing: &str, incoming: &str) -> (String, usize) {
         }
     }
     let added = merged.len() - before.len();
-    (merged.join("\n"), added)
+    (Zeroizing::new(merged.join("\n")), added)
+}
+
+/// Clone a protected line only into another zeroizing owner. No ordinary String escapes.
+fn clone_secret_lines(lines: &[Zeroizing<String>]) -> Vec<Zeroizing<String>> {
+    lines.iter().map(|line| Zeroizing::new(line.as_str().to_owned())).collect()
 }
 
 /// Removes the line at 1-based `position`, keeping the order of the others. `None` when the
 /// position is outside the list.
-fn remove_key_at(lines: &[String], position: usize) -> Option<Vec<String>> {
+fn remove_key_at(lines: &[Zeroizing<String>], position: usize) -> Option<Vec<Zeroizing<String>>> {
     if position == 0 || position > lines.len() {
         return None;
     }
-    let mut remaining = lines.to_vec();
+    let mut remaining = clone_secret_lines(lines);
     remaining.remove(position - 1);
     Some(remaining)
 }
 
 /// Switches the line at 1-based `position` on or off. The key text itself is never changed.
 /// `None` when the position is outside the list.
-fn set_key_enabled(lines: &[String], position: usize, enabled: bool) -> Option<Vec<String>> {
+fn set_key_enabled(lines: &[Zeroizing<String>], position: usize, enabled: bool) -> Option<Vec<Zeroizing<String>>> {
     if position == 0 || position > lines.len() {
         return None;
     }
-    let mut updated = lines.to_vec();
-    let key = key_text(&updated[position - 1]).to_owned();
-    updated[position - 1] = if enabled { key } else { format!("#{key}") };
+    let mut updated = clone_secret_lines(lines);
+    let key = Zeroizing::new(key_text(&updated[position - 1]).to_owned());
+    updated[position - 1] = if enabled {
+        key
+    } else {
+        Zeroizing::new(format!("#{}", key.as_str()))
+    };
     Some(updated)
 }
 
@@ -199,7 +216,7 @@ where
 }
 
 /// The stored Google lines, switched-off ones included, in stored order.
-fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<String>, IpcError>
+fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<Zeroizing<String>>, IpcError>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -209,18 +226,20 @@ where
         let text = std::str::from_utf8(lease.as_bytes()).map_err(|_| IpcError::new(
             "credential_invalid_encoding", "stored Google key is not valid UTF-8", false
         ))?;
-        lines.push(text.to_owned());
+        lines.push(Zeroizing::new(text.to_owned()));
     }
     Ok(lines)
 }
 
-/// Saves the Google credential from its lines, keeping the switch markers.
-fn save_google_lines<A>(settings: &SettingsHandle<A>, lines: &[String]) -> Result<(), IpcError>
+/// Saves Google key lines without creating any unprotected String copies.
+fn save_google_lines<A>(settings: &SettingsHandle<A>, lines: &[Zeroizing<String>]) -> Result<(), IpcError>
 where
     A: SettingsAuthorizer + 'static,
 {
     settings.update_google_key_leases(|keys| {
-        *keys = lines.iter().map(|line| Zeroizing::new(line.as_bytes().to_vec())).collect();
+        *keys = lines.iter()
+            .map(|line| Zeroizing::new(line.as_bytes().to_vec()))
+            .collect();
         Ok(())
     }).map_err(google_key_save_error)
 }
@@ -271,23 +290,22 @@ where
     d.register(
         "providers.add_google_keys",
         Box::new(move |r| {
-            let incoming = r
-                .payload
-                .get("value")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if incoming.trim().is_empty() {
-                return Err(IpcError::new("invalid_payload", "value is required", false));
-            }
+            let mut payload = r.payload;
+            let incoming = take_secret_text(&mut payload)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
             let (added, total) = add_settings.update_google_key_leases(|keys| {
-                let existing = keys.iter().map(|key| {
-                    std::str::from_utf8(key).map(str::to_owned)
+                let existing_lines: Vec<&str> = keys.iter().map(|key| {
+                    std::str::from_utf8(key.as_slice())
                         .map_err(|_| SettingsError::SecretUnavailable)
-                }).collect::<Result<Vec<_>, _>>()?.join("\n");
-                let (merged, added) = merge_google_keys(&existing, incoming);
-                let lines: Vec<String> = merged.lines().map(str::to_owned).collect();
+                }).collect::<Result<_, _>>()?;
+                let existing = Zeroizing::new(existing_lines.join("\n"));
+                let (merged, added) = merge_google_keys(&existing, incoming.as_str());
+                let lines: Vec<Zeroizing<Vec<u8>>> = merged.lines()
+                    .map(|line| Zeroizing::new(line.as_bytes().to_vec()))
+                    .collect();
                 if lines.len() > MAX_GOOGLE_KEY_COUNT { return Err(SettingsError::TooManyKeys); }
-                *keys = lines.into_iter().map(|line| Zeroizing::new(line.into_bytes())).collect();
+                *keys = lines;
                 Ok((added, keys.len()))
             }).map_err(google_key_save_error)?;
             Ok(json!({"added": added, "total": total}))
@@ -298,20 +316,23 @@ where
     d.register(
         "providers.replace_google_keys",
         Box::new(move |r| {
-            let incoming = r.payload.get("value").and_then(Value::as_str).unwrap_or_default();
-            if incoming.trim().is_empty() {
-                return Err(IpcError::new("invalid_payload", "value is required", false));
-            }
-            let lines: Vec<String> = incoming.lines().map(str::trim)
-                .filter(|line| !line.is_empty()).map(str::to_owned).collect();
+            let mut payload = r.payload;
+            let incoming = take_secret_text(&mut payload)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
+            let lines: Vec<Zeroizing<Vec<u8>>> = incoming.lines().map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(|line| Zeroizing::new(line.as_bytes().to_vec()))
+                .collect();
             if lines.len() > MAX_GOOGLE_KEY_COUNT {
                 return Err(IpcError::new("invalid_payload", "too many Google keys (maximum 1,024)", false));
             }
+            let total = lines.len();
             replace_settings.replace_google_key_leases(|keys| {
-                *keys = lines.iter().map(|line| Zeroizing::new(line.as_bytes().to_vec())).collect();
+                *keys = lines;
                 Ok(())
             }).map_err(google_key_save_error)?;
-            Ok(json!({"total": lines.len()}))
+            Ok(json!({"total": total}))
         }),
     )?;
 
@@ -582,71 +603,81 @@ mod tests {
     }
 
     #[test]
+    fn secret_lines(values: &[&str]) -> Vec<Zeroizing<String>> {
+        values.iter().map(|value| Zeroizing::new((*value).to_owned())).collect()
+    }
+
+    #[test]
+    fn secret_payload_moves_its_original_string_into_zeroizing_storage() {
+        let mut payload = json!({"value": "canary-google-key"});
+        let original = payload["value"].as_str().unwrap().as_ptr();
+        let secret = take_secret_text(&mut payload).expect("secret value");
+        assert_eq!(secret.as_str(), "canary-google-key");
+        assert_eq!(secret.as_ptr(), original);
+        assert_eq!(payload["value"], "");
+        assert!(!format!("{secret:?}").contains("canary-google-key"));
+    }
+
+    #[test]
     fn adding_keys_keeps_existing_keys_and_skips_duplicates() {
         let (merged, added) = merge_google_keys("key-a\nkey-b", "key-c\nkey-a\n\n key-d ");
-        assert_eq!(merged, "key-a\nkey-b\nkey-c\nkey-d");
+        assert_eq!(merged.as_str(), "key-a\nkey-b\nkey-c\nkey-d");
         assert_eq!(added, 2);
     }
 
     #[test]
     fn adding_to_an_empty_credential_stores_only_the_new_keys() {
         let (merged, added) = merge_google_keys("", "key-one\nkey-two");
-        assert_eq!(merged, "key-one\nkey-two");
+        assert_eq!(merged.as_str(), "key-one\nkey-two");
         assert_eq!(added, 2);
     }
 
     #[test]
     fn adding_only_duplicates_changes_nothing() {
         let (merged, added) = merge_google_keys("key-a\nkey-b", "key-b\nkey-a");
-        assert_eq!(merged, "key-a\nkey-b");
+        assert_eq!(merged.as_str(), "key-a\nkey-b");
         assert_eq!(added, 0);
     }
 
     #[test]
     fn removing_a_key_keeps_the_others_in_order() {
-        let lines = vec!["a".to_owned(), "#b".to_owned(), "c".to_owned()];
-        assert_eq!(
-            remove_key_at(&lines, 2),
-            Some(vec!["a".to_owned(), "c".to_owned()])
-        );
-        assert_eq!(
-            remove_key_at(&lines, 1),
-            Some(vec!["#b".to_owned(), "c".to_owned()])
-        );
+        let lines = secret_lines(&["a", "#b", "c"]);
+        let removed = remove_key_at(&lines, 2).unwrap();
+        assert_eq!(removed.iter().map(|line| line.as_str()).collect::<Vec<_>>(), vec!["a", "c"]);
+        let removed = remove_key_at(&lines, 1).unwrap();
+        assert_eq!(removed.iter().map(|line| line.as_str()).collect::<Vec<_>>(), vec!["#b", "c"]);
     }
 
     #[test]
     fn removing_an_out_of_range_position_is_refused() {
-        let lines = vec!["a".to_owned()];
-        assert_eq!(remove_key_at(&lines, 0), None);
-        assert_eq!(remove_key_at(&lines, 2), None);
-        assert_eq!(remove_key_at(&[], 1), None);
+        let lines = secret_lines(&["a"]);
+        assert!(remove_key_at(&lines, 0).is_none());
+        assert!(remove_key_at(&lines, 2).is_none());
+        assert!(remove_key_at(&[], 1).is_none());
     }
 
     #[test]
     fn switching_a_key_off_and_on_keeps_its_text() {
-        let lines = vec!["a".to_owned(), "b".to_owned()];
+        let lines = secret_lines(&["a", "b"]);
         let off = set_key_enabled(&lines, 2, false).unwrap();
-        assert_eq!(off, vec!["a".to_owned(), "#b".to_owned()]);
+        assert_eq!(off.iter().map(|line| line.as_str()).collect::<Vec<_>>(), vec!["a", "#b"]);
         assert!(is_disabled(&off[1]));
         let on = set_key_enabled(&off, 2, true).unwrap();
-        assert_eq!(on, vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(on.iter().map(|line| line.as_str()).collect::<Vec<_>>(), vec!["a", "b"]);
     }
 
     #[test]
     fn switching_off_twice_does_not_double_the_marker() {
-        let lines = vec!["#a".to_owned()];
-        assert_eq!(
-            set_key_enabled(&lines, 1, false),
-            Some(vec!["#a".to_owned()])
-        );
+        let lines = secret_lines(&["#a"]);
+        let switched = set_key_enabled(&lines, 1, false).unwrap();
+        assert_eq!(switched[0].as_str(), "#a");
     }
 
     #[test]
     fn switching_an_out_of_range_position_is_refused() {
-        let lines = vec!["a".to_owned()];
-        assert_eq!(set_key_enabled(&lines, 0, true), None);
-        assert_eq!(set_key_enabled(&lines, 2, false), None);
+        let lines = secret_lines(&["a"]);
+        assert!(set_key_enabled(&lines, 0, true).is_none());
+        assert!(set_key_enabled(&lines, 2, false).is_none());
     }
 
     #[test]
