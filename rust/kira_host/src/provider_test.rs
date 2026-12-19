@@ -153,7 +153,7 @@ impl std::fmt::Debug for ProtectedKeyLine {
 
 /// Move a credential String out of an owned IPC payload so its source slot is emptied and
 /// the only remaining application owner is zeroizing.
-fn take_secret_text(payload: &mut Value) -> Option<ProtectedKeyLine> {
+fn take_secret_text(payload: &mut serde_json::Map<String, Value>) -> Option<ProtectedKeyLine> {
     let value = payload.get_mut("value")?;
     let Value::String(value) = value else { return None };
     Some(ProtectedKeyLine::new(std::mem::take(value)))
@@ -631,7 +631,10 @@ mod tests {
 
     #[test]
     fn secret_payload_moves_its_original_string_into_zeroizing_storage() {
-        let mut payload = json!({"value": "canary-google-key"});
+        let mut payload = serde_json::Map::from_iter([(
+            "value".to_owned(),
+            Value::String("canary-google-key".to_owned()),
+        )]);
         let original = payload["value"].as_str().unwrap().as_ptr();
         let secret = take_secret_text(&mut payload).expect("secret value");
         assert_eq!(secret.as_str(), "canary-google-key");
