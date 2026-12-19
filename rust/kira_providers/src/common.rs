@@ -424,6 +424,7 @@ mod guarded_agent_tests {
 
         release_gate(&gate);
         wait_for_dns_idle();
+        let cancel = AtomicBool::new(false);
         let ok = resolve_bounded(
             || Ok(vec!["127.0.0.1:1".parse().expect("socket address")]),
             Duration::from_secs(1),
