@@ -624,6 +624,13 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - تلاش برای اجرای محلی در محیط فعلی انجام شد اما این محیط `cargo`، `rustc` و `rustfmt` ندارد و دسترسی DNS به GitHub نیز برقرار نیست؛ بنابراین اجرای محلی تست/فرمت از این محیط ممکن نشد. Push کد جدید مسیر اجرای Workflow مخزن را فعال می‌کند؛ بررسی نتیجه و پاک‌سازی CI با ایجنت موازی است و این اجرا را منتظر نمی‌مانیم.
 - لاگ خام Run `50531429494` فقط نشان می‌دهد پردازش تست `bootstrap` بعد از موفقیت تست custom-route با کد `0xc0000005` خاتمه یافته؛ نه Panic/Assertion علت‌دار ثبت شده و نه dump یا stack trace در دسترس است. از این لاگ به‌تنهایی Root-Cause قابل اثبات نیست.
 
+**اصلاحات تکمیلی — 2026-12-20**
+- Commit `d0b733f`: مسیر Self-Observation پس از بازگشت اجرای Diagnostics و دوباره در مرز درج Cache، Cancellation را بررسی می‌کند. اگر Turn حین خواندن لغو شود، نتیجهٔ دیررس به‌عنوان Evidence موفق برگردانده یا در Cache همان Turn ذخیره نمی‌شود؛ کنترل‌های قبلی پیش از Cache و هنگام Cache Hit نیز حفظ شده‌اند.
+- Commit `99561d7`: تست اندازه‌گیری ۱۰۰۰ نمونه‌ای اکنون p50/p95/p99 هر دو مرحلهٔ Intent Resolver و ساخت System Guidance را جداگانه برای پیام عادی و درخواست تشخیصی گزارش می‌کند؛ انتظار می‌رود اجرای CI خروجی عددی واقعی را ثبت کند.
+- Commitهای `58d272d` و `833fbd0`: Windows Workflow اکنون WER LocalDumps را برای Full User-mode Dump فعال می‌کند، Bootstrap integration suite را ابتدا با یک test thread اجرا می‌کند و در صورت Crash هر تست را در پردازش جداگانه دوباره اجرا می‌کند. لاگ اجرای کامل، لاگ هر تست، فایل Dump و PDB/EXE تست به‌عنوان Artifact نگهداری می‌شوند تا تست یا تداخل Lifecycle عامل را بتوان با Stack Trace بررسی کرد.
+- این تغییرات مسیر جمع‌آوری شواهد و ایزوله‌سازی را آماده کرده‌اند؛ هنوز هیچ Dump/Stack Trace تازه‌ای در دست نیست و بنابراین Root-Cause خطای `0xc0000005` حل‌شده اعلام نمی‌شود.
+- **وضعیت تأیید:** تست Rust، فرمت، Build و Workflow جدید در این محیط اجرا نشده‌اند؛ ابزارهای Rust موجود نیستند. CI و بررسی Artifact به ایجنت موازی واگذار شده است. BUG-044 باز می‌ماند تا اجرای واقعی تست‌ها، percentileهای ثبت‌شده، علت Crash و پذیرش Windows تأیید شوند.
+
 ### BUG-086 — Shutdown درخت Process سرور MCP در Windows هنوز تأیید نشده است
 **شدت: Major | اولویت: P1 | اطمینان: بالا از سورس؛ Windows descendant acceptance باقی است**
 
