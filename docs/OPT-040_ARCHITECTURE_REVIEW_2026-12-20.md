@@ -32,14 +32,14 @@ The review checks responsibility ownership, dependency direction, runtime/lifecy
 ## Findings
 
 ### M1 — Domain crates depend on concrete SQLite infrastructure
-**Severity: Medium · Existing exceptions: OPT-022**
+**Severity: Medium · Historical exception tags: OPT-022 (no active tracker entry found)**
 
 `kira-memory-engine` and `kira-emotional-engine` both depend on `kira-sqlite` and directly declare `rusqlite`. The dependency rules classify these crates as domain and record both edges as exceptions. This couples domain state logic to a concrete storage technology and weakens headless substitution/testing.
 
 **Required closure:** move persistence operations behind domain-owned ports or a narrowly defined persistence contract, keep SQLite implementation in the adapter layer, remove both edge and external exceptions, and run domain parity, backup/recovery and persistence suites. Do not duplicate stores or introduce a second persistence abstraction in parallel.
 
 ### M2 — Application layer directly depends on the Voice runtime adapter
-**Severity: Medium · Existing exception: OPT-023**
+**Severity: Medium · Historical exception tag: OPT-023 (no active tracker entry found)**
 
 `kira-app/Cargo.toml` directly depends on `kira-voice-runtime`, while the dependency rules explicitly record this application → adapter edge as an exception. Voice service policy and lifecycle belong in App; audio engine/device mechanics belong behind a port implemented by the runtime adapter.
 
@@ -74,11 +74,10 @@ The root tracker records green UI checks (188 tests, typecheck, production build
 
 ## Closure order
 
-1. Resolve OPT-022: remove Memory/Emotion → SQLite implementation dependencies and exception entries.
-2. Resolve OPT-023: invert App → Voice runtime dependency through a typed port.
-3. Reassess M4 encapsulation without breaking integration tests.
-4. Keep OPT-077 inactive unless the owner explicitly reactivates it; if reactivated, split only the composition function, not the Runtime/event/store ownership model.
-5. Record target-Windows build, lifecycle, credential, desktop and performance evidence. A Linux pass or source inspection is not Windows acceptance.
-6. Obtain owner acceptance and a separate final independent sign-off.
+1. Owner must explicitly authorize follow-up work for the historical OPT-022/023 dependency exceptions; neither ID currently has an active entry in the root tracker. Remove Memory/Emotion → SQLite and App → Voice adapter edges only through scoped, tested changes.
+2. Reassess M4 encapsulation without breaking integration tests.
+3. Keep OPT-077 inactive unless the owner explicitly reactivates it; if reactivated, split only the composition function, not the Runtime/event/store ownership model.
+4. Record target-Windows build, lifecycle, credential, desktop and performance evidence. A Linux pass or source inspection is not Windows acceptance.
+5. Obtain owner acceptance and a separate final independent sign-off.
 
 **Final decision:** OPT-040 remains open and uncertified. The architecture is directionally sound, but it is not 10/10 and should not be described as such.
