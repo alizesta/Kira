@@ -9,10 +9,12 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type Handler = Box<dyn Fn(&CommandRequest) -> Result<Value, IpcError> + Send + Sync>;
+pub type MutableHandler = Box<dyn Fn(&mut CommandRequest) -> Result<Value, IpcError> + Send + Sync>;
 
 pub struct Dispatcher {
     registry: Registry,
     handlers: HashMap<String, Handler>,
+    mutable_handlers: HashMap<String, MutableHandler>,
     closed: AtomicBool,
 }
 
@@ -21,6 +23,7 @@ impl Dispatcher {
         Self {
             registry,
             handlers: HashMap::new(),
+            mutable_handlers: HashMap::new(),
             closed: AtomicBool::new(false),
         }
     }
@@ -33,9 +36,23 @@ impl Dispatcher {
         if !self.registry.has_command(command) {
             return Err(format!("{command} is not in the v1 contract"));
         }
-        if self.handlers.insert(command.into(), handler).is_some() {
+        if self.handlers.contains_key(command) || self.mutable_handlers.contains_key(command) {
             return Err(format!("{command} registered twice"));
         }
+        self.handlers.insert(command.into(), handler);
+        Ok(())
+    }
+
+    /// Register a handler that may take sensitive fields out of the parsed request payload.
+    /// Use this only for commands that consume secrets, and move them into zeroizing owners.
+    pub fn register_mut(&mut self, command: &str, handler: MutableHandler) -> Result<(), String> {
+        if !self.registry.has_command(command) {
+            return Err(format!("{command} is not in the v1 contract"));
+        }
+        if self.handlers.contains_key(command) || self.mutable_handlers.contains_key(command) {
+            return Err(format!("{command} registered twice"));
+        }
+        self.mutable_handlers.insert(command.into(), handler);
         Ok(())
     }
 
@@ -48,12 +65,26 @@ impl Dispatcher {
         }
     }
 
+    /// Replace a handler registered through `register_mut`.
+    pub fn replace_mut(
+        &mut self,
+        command: &str,
+        handler: MutableHandler,
+    ) -> Result<MutableHandler, String> {
+        match self.mutable_handlers.get_mut(command) {
+            Some(slot) => Ok(std::mem::replace(slot, handler)),
+            None => Err(format!("{command} has no mutable handler to replace")),
+        }
+    }
+
     /// Commands in the contract that still have no Rust handler (migration progress).
     pub fn unimplemented(&self) -> Vec<String> {
         let mut v: Vec<String> = self
             .registry
             .command_names()
-            .filter(|c| !self.handlers.contains_key(*c))
+            .filter(|c| {
+                !self.handlers.contains_key(*c) && !self.mutable_handlers.contains_key(*c)
+            })
             .cloned()
             .collect();
         v.sort();
@@ -80,7 +111,7 @@ impl Dispatcher {
     /// Dispatch once and return the validated command metadata from the same envelope parse.
     /// Callers use this for payload-free telemetry instead of parsing the raw request again.
     pub fn dispatch_value_with_command(&self, raw: &str) -> (Value, Option<String>) {
-        let req = match parse_request(raw, &self.registry) {
+        let mut req = match parse_request(raw, &self.registry) {
             Ok(r) => r,
             Err((id, e)) => return (error_response(&id, &e), None),
         };
@@ -104,7 +135,11 @@ impl Dispatcher {
                 Some(command),
             );
         }
-        let Some(handler) = self.handlers.get(&req.command) else {
+        let outcome = if let Some(handler) = self.mutable_handlers.get(&command) {
+            catch_unwind(AssertUnwindSafe(|| handler(&mut req)))
+        } else if let Some(handler) = self.handlers.get(&command) {
+            catch_unwind(AssertUnwindSafe(|| handler(&req)))
+        } else {
             return (
                 error_response(
                     &req.request_id,
@@ -117,7 +152,6 @@ impl Dispatcher {
                 Some(command),
             );
         };
-        let outcome = catch_unwind(AssertUnwindSafe(|| handler(&req)));
         let mut resp = match outcome {
             Ok(Ok(payload)) => ok_response(&req.request_id, payload),
             Ok(Err(e)) => error_response(&req.request_id, &e),
@@ -128,5 +162,43 @@ impl Dispatcher {
         };
         redact(&mut resp);
         (resp, Some(command))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Dispatcher;
+    use crate::schema::Registry;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn mutable_handler_can_move_a_sensitive_payload_value_without_cloning() {
+        let mut dispatcher = Dispatcher::new(Registry::load().expect("IPC registry"));
+        dispatcher
+            .register_mut(
+                "providers.add_google_keys",
+                Box::new(|request| {
+                    let value = request
+                        .payload
+                        .get_mut("value")
+                        .and_then(Value::as_str)
+                        .expect("validated key field");
+                    let original = value.as_ptr();
+                    let Value::String(value) = request.payload.get_mut("value").unwrap() else {
+                        unreachable!("schema validated a string");
+                    };
+                    let moved = std::mem::take(value);
+                    assert_eq!(moved.as_ptr(), original);
+                    assert!(value.is_empty());
+                    Ok(json!({"moved": true}))
+                }),
+            )
+            .expect("mutable handler registration");
+
+        let response = dispatcher.dispatch_value(
+            r#"{"protocol_version":1,"request_id":"secret-move","command":"providers.add_google_keys","payload":{"value":"canary-key"}}"#,
+        );
+        assert_eq!(response["ok"], true);
+        assert_eq!(response["payload"]["moved"], true);
     }
 }
