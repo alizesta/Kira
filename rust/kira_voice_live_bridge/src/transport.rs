@@ -14,7 +14,6 @@ use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{protocol::WebSocketConfig, Message},
 };
-use url::Url;
 use zeroize::Zeroizing;
 use kira_core::credentials::SecretLease;
 
@@ -412,10 +411,7 @@ async fn run_one_session(
     setup: Value,
     resume_handle: &mut Option<String>,
 ) -> SessionExit {
-    let endpoint = match build_live_url(api_key) {
-        Ok(value) => SecretString::new(value),
-        Err(error) => return SessionExit::Fatal(error),
-    };
+    let endpoint = build_live_url(api_key);
 
     let websocket_config = WebSocketConfig::default()
         .max_message_size(Some(MAX_SERVER_MESSAGE_BYTES))
@@ -853,11 +849,13 @@ fn setup_with_resumption(base_setup: &Value, handle: Option<&str>) -> Result<Val
     Ok(setup)
 }
 
-fn build_live_url(api_key: &str) -> Result<String, String> {
-    let mut endpoint = Url::parse(LIVE_WS_ENDPOINT)
-        .map_err(|error| format!("Invalid Gemini Live endpoint: {error}"))?;
-    endpoint.query_pairs_mut().append_pair("key", api_key);
-    Ok(endpoint.to_string())
+fn build_live_url(api_key: &str) -> SecretString {
+    // Both the encoded key and the final WebSocket URL contain credential material. Keep
+    // both allocations zeroizing and avoid an intermediate `Url` with an ordinary String.
+    let encoded_key = SecretString::new(
+        url::form_urlencoded::byte_serialize(api_key.as_bytes()).collect(),
+    );
+    SecretString::new(format!("{LIVE_WS_ENDPOINT}?key={}", encoded_key.as_str()))
 }
 
 fn parse_duration_ms(value: &str) -> u64 {
@@ -923,8 +921,8 @@ mod tests {
 
     #[test]
     fn websocket_url_encodes_api_key_as_a_query_value() {
-        let url = Url::parse(&build_live_url("a+b/c?d&x").expect("URL should build"))
-            .expect("URL should parse");
+        let endpoint = build_live_url("a+b/c?d&x");
+        let url = url::Url::parse(endpoint.as_str()).expect("URL should parse");
         let value = url.query_pairs()
             .find(|(key, _)| key == "key")
             .map(|(_, value)| value.into_owned());
