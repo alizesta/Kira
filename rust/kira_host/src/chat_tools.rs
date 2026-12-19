@@ -661,6 +661,17 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
         }
 
         let raw_result = self.inner.execute(call, cancel);
+        // A read may finish while its turn is being cancelled. Do not convert that late
+        // completion into reusable evidence, even if the underlying adapter returned success.
+        if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
+            let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
+            return ToolResult {
+                text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+                    "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
+                }),
+                is_error: true,
+            };
+        }
         let envelope = EvidenceEnvelope::from_result(source, raw_result);
         let result = ToolResult {
             text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
@@ -669,6 +680,17 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
             is_error: envelope.status.is_error(),
         };
         if let Ok(mut cache) = self.observation_cache.lock() {
+            // Cancellation can race the adapter completion while this call waits for the
+            // cache lock. Check again at the insertion boundary so late evidence is not saved.
+            if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
+                let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
+                return ToolResult {
+                    text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+                        "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
+                    }),
+                    is_error: true,
+                };
+            }
             cache.insert(
                 cache_key,
                 CachedObservationResult {
