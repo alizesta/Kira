@@ -1534,26 +1534,27 @@ impl ChatService {
         let _ = tracker.begin(&rid, session);
         let frame = tracker.finish(&rid, session, Status::Failed, "");
         drop(tracker);
-        if let Some(Frame::Final { content, truncated, .. }) = frame {
-            // Event delivery is best-effort during panic recovery; cleanup must still run.
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                self.emit(
-                    "request_failed",
-                    job,
-                    json!({
-                        "request_id": rid,
-                        "code": "worker_panic",
-                        "message": "The request worker failed unexpectedly.",
-                        "content": content,
-                        "truncated": truncated
-                    }),
-                );
-            }));
-        }
+        let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+            Some(json!({
+                "request_id": rid,
+                "code": "worker_panic",
+                "message": "The request worker failed unexpectedly.",
+                "content": content,
+                "truncated": truncated
+            }))
+        } else {
+            None
+        };
         let _ = self.registry.begin_finalizing(&job.request_id);
         let _ = self.registry.finish(&job.request_id, Outcome::Failed);
         let _ = self.registry.reap_finished_over(1024);
         let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
+        if let Some(payload) = final_payload {
+            // Publish the terminal event only after registry/session cleanup is complete.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.emit("request_failed", job, payload);
+            }));
+        }
     }
 
     fn run(&self, job: &Job) {
@@ -1584,16 +1585,23 @@ impl ChatService {
                     details,
                 });
                 let frame = lock(&self.tracker).finish(&rid, session, status, text);
-                if let Some(Frame::Final { content, truncated, .. }) = frame {
-                    let mut p = payload;
-                    p["request_id"] = json!(rid);
-                    p["content"] = json!(content);
-                    p["truncated"] = json!(truncated);
-                    self.emit(kind, job, p);
-                }
+                let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+                    let mut payload = payload;
+                    payload["request_id"] = json!(rid);
+                    payload["content"] = json!(content);
+                    payload["truncated"] = json!(truncated);
+                    Some(payload)
+                } else {
+                    None
+                };
+                // A terminal event is the public completion signal. Publish it only after the
+                // registry and session ownership have reached their terminal state.
                 let _ = self.registry.finish(&job.request_id, outcome);
                 let _ = self.registry.reap_finished_over(1024);
                 let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
+                if let Some(payload) = final_payload {
+                    self.emit(kind, job, payload);
+                }
             };
         if job.token.is_cancelled() {
             return finish(
