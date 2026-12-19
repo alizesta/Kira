@@ -52,6 +52,7 @@ const MAX_SERVER_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const EVENT_CAPACITY: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
+const WARM_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RECONNECTS: u32 = 5;
 const TURN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(45);
@@ -238,8 +239,11 @@ impl GeminiLiveTransport {
                             )),
                         }
                     };
-                    let (initial_session, session) = tokio::join!(connect, session_rx);
-                    let Ok((audio, control)) = session else {
+                    let (initial_session, session) = tokio::join!(
+                        connect,
+                        tokio::time::timeout(WARM_SESSION_IDLE_TIMEOUT, session_rx),
+                    );
+                    let Ok(Ok((audio, control))) = session else {
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
                             let _ = send_message(&mut writer, Message::Close(None)).await;
