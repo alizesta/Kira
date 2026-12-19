@@ -335,7 +335,7 @@ fn minimal_thinking_config(model: &str) -> Option<Value> {
         // Gemini 3.5 Flash-Lite defaults to MINIMAL. Omitting the explicit level also avoids
         // requiring thought signatures that this adapter does not preserve in tool history.
         None
-    } else if model.starts_with("gemini-3.") || model.starts_with("gemini-4.") {
+    } else if model.starts_with("gemini-3.") || model.starts_with("gemini-4") {
         // Some newer Flash/4.x models reject MINIMAL; LOW is their lowest supported tier.
         Some(json!({"thinkingLevel": "LOW"}))
     } else if model.starts_with("gemini-2.5-flash") && !model.contains("pro") {
