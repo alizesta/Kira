@@ -16,6 +16,7 @@ import {
   flushPendingStreamText
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
+import { emotionKeyOf } from "./mood-wave.js";
 import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
@@ -795,6 +796,24 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     return refreshed;
   }, [refreshActiveConversation, setStreamingText]);
 
+  // The Core records Kira's emotion when a user message and a reply are committed. Re-read
+  // mood.current after each turn and periodically (emotions decay over time). A failed
+  // refresh keeps the last known mood instead of resetting the wave to its default.
+  const refreshMood = useCallback(async () => {
+    const characterId = activeCharacterRef.current;
+    if (!characterId) return;
+    try {
+      const next = await call("mood.current", { character_id: characterId }, characterId);
+      if (characterId === activeCharacterRef.current) setMood(next);
+    } catch { /* keep the previous mood */ }
+  }, [call]);
+
+  useEffect(() => {
+    if (!bridgeReady) return undefined;
+    const timer = window.setInterval(() => { if (!document.hidden) void refreshMood(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [bridgeReady, refreshMood]);
+
   useEffect(() => {
     const onEvent = raw => {
       let envelope;
@@ -1018,6 +1037,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         }
         flushStreamBuffer();
         void refreshAndClearStreamingText(completedGeneration);
+        void refreshMood();
         if (type === "request_failed") {
           const code = String(event.payload?.code || "").trim();
           const fallback = fa
@@ -1057,7 +1077,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       cancelled = true;
       unlisten?.();
     };
-  }, [fa, appendStreamChunk, flushStreamBuffer, setStreamingText, refreshActiveConversation, refreshAndClearStreamingText, loadWorkspace, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
+  }, [fa, appendStreamChunk, flushStreamBuffer, setStreamingText, refreshActiveConversation, refreshAndClearStreamingText, refreshMood, loadWorkspace, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
@@ -2044,7 +2064,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
         </div>
       </GlassSurface>
-      <MoodCard fa={fa} moodName="" moodSub="" level={moodLevel} />
+      <MoodCard fa={fa} moodName="" moodSub="" level={moodLevel} emotion={emotionKeyOf(mood)} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
     <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}

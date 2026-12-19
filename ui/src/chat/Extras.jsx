@@ -1,32 +1,15 @@
 import React, { useEffect, useId, useState } from "react";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Icon } from "../components/Icon.jsx";
+import { MoodString } from "./MoodString.jsx";
 
-const WAVE = "M2 36C22 8 40 8 58 36S94 64 112 36 148 8 166 36 202 60 218 30";
-
-/** level: Kira's current emotional intensity, 0 (calm) to 1 (strong). Drives the wave's speed and height. */
-export function MoodCard({ fa, moodName, moodSub = "", level = 0.5 }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const clamped = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0.5;
+/** emotion: canonical emotion id (sets how the string vibrates). level: intensity 0 (calm) to 1 (strong). */
+export function MoodCard({ fa, moodName, moodSub = "", level = 0.5, emotion = "" }) {
   return <GlassSurface className="kira-info-card kira-mood-card">
     <header className="kira-mood-head"><Icon name="cat" /><small>{fa ? "حال کیرا" : "Kira's Mood"}</small></header>
     <div className="kira-mood-row">
       <div className="kira-mood-text"><strong>{moodName}</strong>{moodSub && <span>{moodSub}</span>}</div>
-      <svg className="kira-wave" viewBox="0 0 220 72" preserveAspectRatio="none" aria-hidden="true"
-        style={{ "--wave-level": String(clamped) }}>
-        <defs>
-          <linearGradient id={"kw" + id} x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="#7c3aed" stopOpacity=".2" />
-            <stop offset=".3" stopColor="#c084fc" />
-            <stop offset=".52" stopColor="#fbf3ff" />
-            <stop offset=".74" stopColor="#c084fc" />
-            <stop offset="1" stopColor="#7c3aed" stopOpacity=".25" />
-          </linearGradient>
-          <filter id={"kg" + id} x="-10%" y="-80%" width="120%" height="260%"><feGaussianBlur stdDeviation="5" /></filter>
-        </defs>
-        <path className="kira-wave-glow" d={WAVE} stroke={"url(#kw" + id + ")"} filter={"url(#kg" + id + ")"} />
-        <path className="kira-wave-core" d={WAVE} stroke={"url(#kw" + id + ")"} />
-      </svg>
+      <MoodString emotion={emotion} level={level} />
     </div>
   </GlassSurface>;
 }

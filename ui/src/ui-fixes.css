@@ -72,33 +72,13 @@
   contain-intrinsic-size: auto 72px;
 }
 
-/* 7. Mood wave tied to Kira's state. --wave-level (0 calm .. 1 strong) is set inline by MoodCard.
-   Higher intensity: faster flow and a taller breath. Stops with reduced motion. */
-.kira-wave {
-  --wave-level: 0.5;
-  overflow: visible;
-  transform-origin: center;
-  animation: kira-wave-breathe calc(5.2s - 2.8s * var(--wave-level)) ease-in-out infinite;
-}
-.kira-wave-core,
-.kira-wave-glow {
-  stroke-dasharray: 64 196;
-  animation: kira-wave-flow calc(4.2s - 2.6s * var(--wave-level)) linear infinite;
-}
-@keyframes kira-wave-flow {
-  from { stroke-dashoffset: 260; }
-  to { stroke-dashoffset: 0; }
-}
-@keyframes kira-wave-breathe {
-  0%, 100% { transform: scaleY(0.9); }
-  50% { transform: scaleY(calc(1 + 0.25 * var(--wave-level))); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .kira-wave,
-  .kira-wave-core,
-  .kira-wave-glow {
-    animation: none;
-  }
+/* 7. Mood string: a canvas (MoodString.jsx); its motion comes from the current emotion. */
+.kira-mood-string {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 72px;
 }
 
 /* 8. Scroll ownership: keep one scroll container per visible column.
@@ -187,3 +167,4 @@ body,
   display: none !important;
   height: 0 !important;
 }
+
