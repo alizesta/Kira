@@ -46,7 +46,6 @@
   - `[~]` Rust desktop OPT-057 — GPT-6, 2026-12-19: OWNER OVERRIDE of Claude 2 claim; complete Persian/English fast-path actions for spoken transcripts, restrict model authorization to parsed action, and eliminate redundant model turn after known one-step action. Audit existing chat/Live wiring first.
   - `[~]` Bugsbunny BUG-044 — Claude (this session), 2026-12-18: verification follow-up for Self-Observation intent/evidence orchestration and Chat wiring. Owner reports the focused Windows tests and `kira-host` compile pass; remaining gates are full `cargo test -p kira-host`, Rust formatting, Preflight p50/p95/p99 measurement, historical `0xc0000005` root-cause evidence, and installed-Windows integration confirmation.
   - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
-  - `[~]` Bugsbunny BUG-085 — GPT-6, owner override 2026-12-20: bounded Web Fetch body-reader lifecycle, cancellation and absolute deadline.
 - The former `[~]` tracker items closed by owner instruction on 2026-12-16 are not active claims. `[a]` items remain unverified; see `PROJECT_TRACKER.md`.
 
 ## Known Linux-only test limitation

@@ -36,6 +36,16 @@ Only HTTP/HTTPS URLs without embedded credentials or credential-like query param
 
 These controls protect against SSRF, DNS rebinding, redirects to private networks and unbounded response bodies. A network error is not automatically a security incident; report the typed reason.
 
+### Body-reader lifecycle and cancellation (BUG-085, verified 2026-12-20)
+
+- `SafeFetcher` passes the remaining monotonic fetch budget to each transport hop as `total_timeout`; the transport starts its absolute deadline before the HTTP exchange. The body reader separately tracks the per-read idle timeout.
+- `read_body` polls `BodyStream` at 25 ms intervals. A poll-level `Timeout` means only that no chunk arrived in that interval; cancellation and the total deadline are checked again on the next poll.
+- `UreqTransport` uses 500 ms socket-read polls. Its reader worker checks both the absolute hop deadline and the idle deadline after each read/poll, then drops the response reader and connection when it exits.
+- Active body-reader workers are capped process-wide at eight. The capacity permit is owned by the worker and is released only when the thread actually exits, including after a bounded close grace expires; repeated cancellation therefore cannot create unbounded detached readers.
+- `ChannelBody::close` signals closure, drops the bounded-channel receiver, and waits up to 750 ms for the worker to finish and be joined. The underlying blocking read is not synchronously interrupted by the flag; the 500 ms socket-read bound ensures the worker gets a chance to observe closure and drop the connection.
+- Regression coverage includes idle-body cancellation, a reader that continues returning slow data past its absolute deadline, a real loopback Slow-Drip HTTP server, six repeated close/reap cycles, and the hard worker-cap invariant.
+- Verified on Linux and Windows with `cargo test -p kira-research --features "capability ureq-adapter"` in GitHub Actions run `50540371210`, against source commit `21036b5fe8e94f603978e8ba7d096d674672dea4`. Both platform test steps succeeded.
+
 ## 4. Extraction, provenance and ranking
 
 - HTML extraction returns title, publisher, author, dates, canonical URL, text and links.

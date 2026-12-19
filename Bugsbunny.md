@@ -17,12 +17,12 @@
 
 ## خلاصه مدیریتی
 
-پس از تطبیق 74 یافتهٔ ثبت‌شده با سورس فعلی و شواهد تست، **43 مورد بسته/منسوخ و از این فهرست حذف شدند؛ 31 مورد باز، ناقص یا نیازمند تأیید باقی ماندند.** توزیع شدت موارد باقی‌مانده: 1 Critical، 9 Major، 17 Moderate، 1 Minor و 3 مورد Informational/بدون درجه‌بندی قابل‌اتکا.
+پس از تطبیق 74 یافتهٔ ثبت‌شده با سورس فعلی و شواهد تست، **44 مورد بسته/منسوخ و از این فهرست حذف شدند؛ 30 مورد باز، ناقص یا نیازمند تأیید باقی ماندند.** توزیع شدت موارد باقی‌مانده: 1 Critical، 8 Major، 17 Moderate، 1 Minor و 3 مورد Informational/بدون درجه‌بندی قابل‌اتکا.
 
 تمرکز موارد باقی‌مانده:
 1. Secret lifecycle و کپی String در مسیر Gemini Live (BUG-006).
 2. معماری و جداسازی مسئولیت‌ها در Shared Kernel/Telemetry و Host (BUG-026، BUG-029، BUG-031 تا BUG-044).
-3. Shutdown Process Tree و DNS deadline/concurrency در MCP و Providerها (BUG-085 تا BUG-087).
+3. Shutdown Process Tree و DNS deadline/concurrency در MCP و Providerها (BUG-086 و BUG-087).
 4. اصلاحات Windows/Desktop/Voice/Provider که هنوز بخشی از پذیرش واقعی یا CI کامل را ندارند (BUG-094 تا BUG-105).
 
 **وضعیت CI ویندوز:** ناسازگاری Schema مربوط به BUG-103 اصلاح شده است؛ در Windows runهای `50528592617`، `50530608279` و `50531429494` هر ۷ تست `app_domain_parity` موفق شدند. در run `50531429494` تست `a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner` نیز `ok` شد. اجرای کامل هنوز پس از آن با `0xc0000005 (STATUS_ACCESS_VIOLATION)` در فرایند تست Bootstrap متوقف می‌شود و مراحل Installer اجرا نمی‌شوند؛ این مانع جداگانه در BUG-044 پیگیری می‌شود، نه BUG-103.
@@ -605,30 +605,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - Run تاریخی CI اکنون مشخص است: `50335084601`، commit `a3412d098febbca0db7f87b20635e16018e66efd`. Job ویندوز ۲۲۶ تست Unit را با موفقیت گذراند؛ شکست در Integration `bootstrap` و تست `a_user_added_local_route_serves_the_turn_through_the_openai_driver` رخ داد: assertion با پیام `the custom route did not answer`. سپس process با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خارج شد. خود تست در HEAD فعلی نیز وجود دارد (`rust/kira_host/tests/bootstrap.rs`، حوالی خط 629)، پس یادداشت قبلی مبنی بر نبودن آن در HEAD نادرست بود.
 - لاگ موجود علت پاسخ‌ندادن Custom route را مشخص نمی‌کند و Access Violation پس از panic ثبت شده؛ از این شواهد نمی‌توان آن را علت اصلی مستقل یا مرتبط با Self-Observation دانست. Root-Cause قطعی هنوز **UNVERIFIED** است. این تست به تغییرات Provider/Route مربوط است و خارج از محدودهٔ اصلاح BUG-044 باقی می‌ماند.
 - طبق `AGENTS.md`، اجرای مجدد GitHub Actions تا تکمیل همهٔ Tracker tasks ممنوع است؛ در این مرحله هیچ CI یا تست تازه‌ای اجرا نشده است.
-
-
-### BUG-085 — Web Fetch پس از Deadline، Reader Thread را واقعاً متوقف نمی‌کند و Slow-Drip می‌تواند Threadها را انباشته کند
-**مالکیت اجرا:** [~] GPT-6 — واگذاری مستقیم مالک پروژه، 2026-12-20.
-**شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا از مالکیت Reader و timeout semantics**
-
-**مکان‌ها**
-- `rust/kira_research/src/adapter_ureq.rs:64-101` — `ChannelBody::close`
-- `rust/kira_research/src/adapter_ureq.rs:107-164` — Thread مستقل `response.into_reader()` و حلقهٔ blocking `read`
-- `rust/kira_research/src/fetch.rs:354-400` — پایان Fetch بر اساس Total Deadline و فراخوانی `body.close()`
-
-**Root Cause**
-- `ChannelBody::close` فقط Receiver را Drop می‌کند؛ Worker مالک Response/Reader است و تنها بعد از برگشتن `read()` متوجه بسته‌شدن Channel می‌شود.
-- `ureq::timeout_read` برای هر عملیات Read اعمال می‌شود، نه Deadline کلی Fetch. سرور Slow-Drip می‌تواند پیش از هر Read Timeout یک بایت بفرستد و Timeout را مرتب Reset کند.
-- Fetcher پس از Deadline کلی برمی‌گردد، اما Reader Thread ممکن است در Read بعدی همچنان بلاک بماند؛ چون هیچ Cancellation/Absolute Deadline قابل‌اعمال به خود Reader وجود ندارد.
-
-**اثر**
-- درخواست‌های تحقیق لغوشده یا منقضی‌شده می‌توانند Threadهای detached و اتصال‌های شبکه را بعد از پایان Tool نگه دارند؛ تکرار درخواست به Hostهای Slow-Drip امکان انباشت Thread و مصرف منابع را می‌دهد.
-
-**اصلاح و پذیرش**
-- Lifecycle اتصال باید به BodyStream متصل باشد و `close` بتواند Read درحال‌انتظار را واقعاً Abort کند؛ صرف Drop کردن Receiver کافی نیست.
-- Read Worker باید Deadline monotonic کلی را مستقل از Read Timeout رعایت کند و پس از Cancel/Deadline، اتصال و Thread را در Grace Period محدود جمع‌آوری کند.
-- تست Integration با سرور واقعی Slow-Drip: Fetch در Total Deadline برگردد، Worker/Connection نیز در مهلت کوتاه و قطعی خاتمه یابد؛ تکرار چندباره نباید تعداد Threadهای زنده را افزایش دهد.
-
 
 
 ### BUG-086 — Shutdown درخت Process سرور MCP در Windows هنوز تأیید نشده است
