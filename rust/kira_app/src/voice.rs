@@ -558,7 +558,7 @@ impl VoiceHandle {
                 self.shared.changed.notify_all();
                 return Err(VoiceError::NotReady);
             }
-            Err(error) if state.cancel_requested => {
+            Err(_error) if state.cancel_requested => {
                 state.cancel_requested = false;
                 state.phase = VoicePhase::Ready;
                 state.last_error_code = Some("voice.not_ready");
