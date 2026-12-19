@@ -209,7 +209,12 @@ impl RawInput {
         if self.backend.user_took_control().unwrap_or(true) {
             return Err(takeover());
         }
-        let from = self.backend.cursor_position().map_err(convert)?;
+        // A cursor-position probe is required to plan this trajectory. Treat probe failure
+        // exactly like other takeover probes and release any input Kira may still own.
+        let from = match self.backend.cursor_position() {
+            Ok(position) => position,
+            Err(_) => return Err(takeover()),
+        };
         let to = (x, y);
         if from == to {
             return Ok(format!("pointer already at {x},{y}"));
