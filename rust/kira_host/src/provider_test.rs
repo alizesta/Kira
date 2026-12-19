@@ -315,7 +315,7 @@ where
         Box::new(move |r| {
             let mut payload = r.payload;
             let incoming = take_secret_text(&mut payload)
-                .filter(|value| !value.trim().is_empty())
+                .filter(|value| !value.as_str().trim().is_empty())
                 .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
             let (added, total) = add_settings.update_google_key_leases(|keys| {
                 let existing_lines: Vec<&str> = keys.iter().map(|key| {
@@ -341,7 +341,7 @@ where
         Box::new(move |r| {
             let mut payload = r.payload;
             let incoming = take_secret_text(&mut payload)
-                .filter(|value| !value.trim().is_empty())
+                .filter(|value| !value.as_str().trim().is_empty())
                 .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
             let lines: Vec<Zeroizing<Vec<u8>>> = incoming.as_str().lines().map(str::trim)
                 .filter(|line| !line.is_empty())
