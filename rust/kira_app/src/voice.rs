@@ -558,6 +558,18 @@ impl VoiceHandle {
                 self.shared.changed.notify_all();
                 return Err(VoiceError::NotReady);
             }
+            Err(error) if state.cancel_requested => {
+                state.cancel_requested = false;
+                state.phase = VoicePhase::Ready;
+                state.last_error_code = Some("voice.not_ready");
+                state.last_error_message = Some("Voice start was cancelled.");
+                enqueue_voice_event(&self.events, json!({
+                    "kind": "cancelled",
+                    "code": "voice.not_ready",
+                    "message": "Voice start was cancelled."
+                }));
+                Err(VoiceError::NotReady)
+            }
             Err(error) => {
                 state.last_error_code = Some(error.code());
                 state.last_error_message = Some(error.safe_message());
@@ -566,10 +578,7 @@ impl VoiceHandle {
                     "code": error.code(),
                     "message": error.safe_message()
                 }));
-                if state.cancel_requested {
-                    state.cancel_requested = false;
-                    state.phase = VoicePhase::Ready;
-                } else if state.phase == VoicePhase::Stopping {
+                if state.phase == VoicePhase::Stopping {
                     state.phase = VoicePhase::Stopped;
                 }
                 Err(error)
@@ -698,6 +707,7 @@ impl VoiceHandle {
                 let config = live_config.ok_or(VoiceError::InvalidConfiguration)?;
                 match self.open_gemini_live(config) {
                     Ok(()) => Ok(decision),
+                    Err(VoiceError::NotReady) => Err(VoiceError::NotReady),
                     Err(_error) if requested == VoiceRoute::GeminiLive
                         && allow_local_fallback
                         && local_config.is_some() =>
@@ -1497,11 +1507,11 @@ mod tests {
         assert_eq!(stopping.phase, VoicePhase::Stopping);
         assert!(stopping.opening);
 
-        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::NotReady));
         let cancelled = handle.status().unwrap();
         assert_eq!(cancelled.phase, VoicePhase::Ready);
         assert!(!cancelled.opening);
-        assert_eq!(cancelled.last_error_code, Some("voice.initialization_failed"));
+        assert_eq!(cancelled.last_error_code, Some("voice.not_ready"));
         crate::Service::stop(&mut service);
     }
 
