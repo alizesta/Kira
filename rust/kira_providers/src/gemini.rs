@@ -549,6 +549,15 @@ fn read_stream_reader(
     Ok(TurnOutput { text: full, calls })
 }
 
+fn can_retry_sse_quota(
+    error: &ProviderError,
+    emitted_text: bool,
+    cancelled: bool,
+    has_next_key: bool,
+) -> bool {
+    error.kind == "quota" && !emitted_text && !cancelled && has_next_key
+}
+
 fn read_stream(
     resp: ureq::Response,
     cancel: &AtomicBool,
@@ -698,11 +707,12 @@ impl ModelProvider for GeminiProvider {
                     if let Err(error) = &outcome {
                         // An SSE quota event may arrive after an HTTP 200. Try another key only
                         // before any user-visible output and never after cancellation.
-                        if error.kind == "quota"
-                            && !emitted_text
-                            && !cancel.load(std::sync::atomic::Ordering::SeqCst)
-                            && index + 1 < keys.len()
-                        {
+                        if can_retry_sse_quota(
+                            error,
+                            emitted_text,
+                            cancel.load(std::sync::atomic::Ordering::SeqCst),
+                            index + 1 < keys.len(),
+                        ) {
                             last_error = Some(error.clone());
                             continue;
                         }
@@ -1122,7 +1132,7 @@ mod gemini_stream_reader_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     fn event(value: serde_json::Value) -> String {
-        format!("data: {}\\n\\n", value)
+        format!("data: {}\n\n", value)
     }
 
     fn read(input: String, cancel: &AtomicBool) -> Result<String, kira_chat::retry::ProviderError> {
@@ -1187,5 +1197,24 @@ mod gemini_stream_reader_tests {
         let turn = read_stream_reader(Cursor::new(stream.into_bytes()), &cancel, &mut emit, &mut usage).unwrap();
         assert_eq!(turn.text, "partial");
         assert!(turn.calls.is_empty());
+    }
+}
+
+
+#[cfg(test)]
+mod sse_quota_retry_policy_tests {
+    use super::can_retry_sse_quota;
+    use kira_chat::retry::ProviderError;
+
+    #[test]
+    fn retries_sse_quota_only_before_output_and_when_another_key_is_available() {
+        let quota = ProviderError::new("quota", "HTTP 429", true);
+        assert!(can_retry_sse_quota(&quota, false, false, true));
+        assert!(!can_retry_sse_quota(&quota, true, false, true));
+        assert!(!can_retry_sse_quota(&quota, false, true, true));
+        assert!(!can_retry_sse_quota(&quota, false, false, false));
+
+        let unavailable = ProviderError::new("server_error", "HTTP 503", true);
+        assert!(!can_retry_sse_quota(&unavailable, false, false, true));
     }
 }
