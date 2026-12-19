@@ -1191,6 +1191,18 @@ mod backlog_guard_tests {
         assert!(control.take_video().is_none());
     }
 
+    #[test]
+    fn startup_and_active_transport_share_the_same_cancellation_token() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0))));
+        let control = TransportControl::new(shared, Arc::clone(&stopped));
+
+        control.stopped.store(true, Ordering::Release);
+
+        assert!(stopped.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(&control.stopped, &stopped));
+    }
+
     #[tokio::test]
     async fn stalled_upload_fails_instead_of_waiting() {
         let sent = send_message(&mut Stalled, Message::Text("x".into())).await;
