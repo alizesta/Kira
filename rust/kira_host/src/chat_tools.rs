@@ -76,6 +76,54 @@ fn observation_cache_key(call: &ToolCall) -> String {
     format!("{}:{}", call.name, call.arguments)
 }
 
+fn cancelled_observation_result(source: ObservationSource) -> ToolResult {
+    let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
+    ToolResult {
+        text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+            "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
+        }),
+        is_error: true,
+    }
+}
+
+/// Convert a completed adapter read into cacheable evidence only if its turn is still live.
+/// The callback is a zero-cost production no-op and a deterministic cancellation seam in tests.
+fn cache_observation_result(
+    cache: &ObservationCache,
+    inner_cancel: &AtomicBool,
+    source: ObservationSource,
+    cache_key: String,
+    raw_result: ToolResult,
+    cancel: &AtomicBool,
+    before_cache_insert: impl FnOnce(),
+) -> ToolResult {
+    if cancel.load(Ordering::Acquire) || inner_cancel.load(Ordering::Acquire) {
+        return cancelled_observation_result(source);
+    }
+    let envelope = EvidenceEnvelope::from_result(source, raw_result);
+    let result = ToolResult {
+        text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+            "{\"schema_version\":1,\"status\":\"failed\",\"error\":\"evidence serialization failed\"}".to_owned()
+        }),
+        is_error: envelope.status.is_error(),
+    };
+    before_cache_insert();
+    if let Ok(mut cache) = cache.lock() {
+        // Cancellation may race while the adapter result is converted or while the cache lock is acquired.
+        if cancel.load(Ordering::Acquire) || inner_cancel.load(Ordering::Acquire) {
+            return cancelled_observation_result(source);
+        }
+        cache.insert(
+            cache_key,
+            CachedObservationResult {
+                text: result.text.clone(),
+                is_error: result.is_error,
+            },
+        );
+    }
+    result
+}
+
 /// Asks the owner to approve one elevated action; returns the answer (false on silence/cancel).
 pub type Approver = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -632,25 +680,13 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
         // Cancellation must dominate cached evidence: a prior successful read cannot
         // turn a cancelled observation into an apparent success on a later tool call.
         if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
-            let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
-            return ToolResult {
-                text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
-                    "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
-                }),
-                is_error: true,
-            };
+            return cancelled_observation_result(source);
         }
         let cache_key = observation_cache_key(call);
         if let Ok(cache) = self.observation_cache.lock() {
             // Re-check at the cache hit boundary as cancellation may race the first check.
             if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
-                let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
-                return ToolResult {
-                    text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
-                        "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
-                    }),
-                    is_error: true,
-                };
+                return cancelled_observation_result(source);
             }
             if let Some(cached) = cache.get(&cache_key) {
                 return ToolResult {
@@ -661,45 +697,15 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
         }
 
         let raw_result = self.inner.execute(call, cancel);
-        // A read may finish while its turn is being cancelled. Do not convert that late
-        // completion into reusable evidence, even if the underlying adapter returned success.
-        if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
-            let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
-            return ToolResult {
-                text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
-                    "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
-                }),
-                is_error: true,
-            };
-        }
-        let envelope = EvidenceEnvelope::from_result(source, raw_result);
-        let result = ToolResult {
-            text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
-                "{\"schema_version\":1,\"status\":\"failed\",\"error\":\"evidence serialization failed\"}".to_owned()
-            }),
-            is_error: envelope.status.is_error(),
-        };
-        if let Ok(mut cache) = self.observation_cache.lock() {
-            // Cancellation can race the adapter completion while this call waits for the
-            // cache lock. Check again at the insertion boundary so late evidence is not saved.
-            if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
-                let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
-                return ToolResult {
-                    text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
-                        "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
-                    }),
-                    is_error: true,
-                };
-            }
-            cache.insert(
-                cache_key,
-                CachedObservationResult {
-                    text: result.text.clone(),
-                    is_error: result.is_error,
-                },
-            );
-        }
-        result
+        cache_observation_result(
+            &self.observation_cache,
+            &self.inner.cancel,
+            source,
+            cache_key,
+            raw_result,
+            cancel,
+            || {},
+        )
     }
 }
 
@@ -1605,6 +1611,58 @@ mod runtime_diagnostics_tool_tests {
         assert!(cancelled_envelope.get("payload").is_none());
 
         runtime.shutdown();
+    }
+
+    #[test]
+    fn cancellation_after_diagnostic_execution_does_not_cache_success() {
+        let cache: ObservationCache = Arc::new(Mutex::new(HashMap::new()));
+        let inner_cancel = AtomicBool::new(false);
+        let turn_cancel = AtomicBool::new(true);
+        let raw_result = ToolResult {
+            text: json!({"entries": ["late success"]}).to_string(),
+            is_error: false,
+        };
+
+        let result = cache_observation_result(
+            &cache,
+            &inner_cancel,
+            ObservationSource::ConsoleLogs,
+            "kira_console_logs:{}:late".to_owned(),
+            raw_result,
+            &turn_cancel,
+            || {},
+        );
+        let envelope: Value = serde_json::from_str(&result.text).expect("cancelled evidence envelope");
+        assert!(result.is_error);
+        assert_eq!(envelope["status"], "cancelled");
+        assert!(envelope.get("payload").is_none());
+        assert!(cache.lock().expect("observation cache").is_empty());
+    }
+
+    #[test]
+    fn cancellation_at_cache_insert_boundary_does_not_cache_success() {
+        let cache: ObservationCache = Arc::new(Mutex::new(HashMap::new()));
+        let inner_cancel = AtomicBool::new(false);
+        let turn_cancel = AtomicBool::new(false);
+        let raw_result = ToolResult {
+            text: json!({"entries": ["late success"]}).to_string(),
+            is_error: false,
+        };
+
+        let result = cache_observation_result(
+            &cache,
+            &inner_cancel,
+            ObservationSource::ConsoleLogs,
+            "kira_console_logs:{}:insert-race".to_owned(),
+            raw_result,
+            &turn_cancel,
+            || turn_cancel.store(true, Ordering::Release),
+        );
+        let envelope: Value = serde_json::from_str(&result.text).expect("cancelled evidence envelope");
+        assert!(result.is_error);
+        assert_eq!(envelope["status"], "cancelled");
+        assert!(envelope.get("payload").is_none());
+        assert!(cache.lock().expect("observation cache").is_empty());
     }
 
     #[test]
