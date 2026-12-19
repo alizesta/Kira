@@ -392,10 +392,16 @@ mod windows_tests {
 
     #[test]
     fn close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers() {
-        // start /B keeps the descendant on the parent's redirected stdout/stderr handles.
-        let command =
-            r#"start "" /B ping.exe -t 127.0.0.1 & timeout /t 300 /nobreak >NUL"#.to_owned();
-        let args = ["/D".to_owned(), "/C".to_owned(), command];
+        // A batch file avoids cmd /C quoting ambiguities while start /B inherits both pipes.
+        let dir = std::env::temp_dir().join(format!("kira-mcp-win-gc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create test directory");
+        let script = dir.join("child.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\timeout.exe /T 300 /NOBREAK >NUL\r\n",
+        )
+        .expect("write child fixture");
+        let args = ["/D".to_owned(), "/C".to_owned(), script.to_string_lossy().into_owned()];
         let mut client = StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None)
             .expect("start cmd parent");
         let parent_pid = client.child.id();
@@ -421,6 +427,7 @@ mod windows_tests {
             "taskkill /T must terminate the descendant, not only the direct child"
         );
         assert!(client.child.try_wait().expect("query parent exit").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
