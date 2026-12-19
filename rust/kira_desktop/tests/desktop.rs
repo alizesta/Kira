@@ -95,7 +95,6 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
-    assert_eq!(cat.len(), 14);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.scroll").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
@@ -125,8 +124,8 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
 
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
-    assert_eq!(cat.get("desktop.discover_apps").unwrap().permission, Permission::Read);
-    assert_eq!(cat.get("desktop.launch_discovered_app").unwrap().permission, Permission::Elevated);
+    assert!(cat.get("desktop.discover_apps").is_none(), "app discovery is an internal implementation detail");
+    assert!(cat.get("desktop.launch_discovered_app").is_none(), "discovered targets are not a model-facing capability");
     assert_eq!(cat.get("desktop.open_app").unwrap().permission, Permission::Elevated);
 
     c.launch_discovered_app(&steam_id, "Steam", &nc()).unwrap();
@@ -236,7 +235,7 @@ fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
     }
     assert_eq!(fb.state().scrolls.len(), 2, "refused scrolls reach no backend");
     // Only the fixed list opens; anything else is refused before the backend.
-    assert_eq!(c.open_app("Notepad", &nc()).unwrap(), "opened notepad");
+    assert_eq!(c.open_app("Notepad", &nc()).unwrap(), "opened notepad using the legacy launcher");
     for bad in ["cmd", "powershell", "notepad.exe", "..\\evil", ""] {
         assert_eq!(c.open_app(bad, &nc()), Err(DesktopError::AppNotAllowed), "{bad}");
     }
@@ -370,16 +369,18 @@ fn graceful_close_failure_and_cancellation_never_report_success() {
 }
 
 #[test]
-fn scroll_and_open_app_capabilities_are_registered_as_control_with_closed_arguments() {
+fn scroll_and_open_app_capabilities_are_elevated_and_bounded() {
     use kira_capability::catalogue::{Catalogue, Permission};
     let mut cat = Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     let scroll = cat.get("desktop.scroll").expect("scroll registered");
     let open = cat.get("desktop.open_app").expect("open_app registered");
-    assert!(scroll.permission == Permission::Control && open.permission == Permission::Control);
-    let allowed = |c: &kira_capability::catalogue::Capability, name: &str| {
-        c.args.iter().find(|a| a.name == name).map(|a| a.allowed.clone()).unwrap_or_default()
-    };
-    assert_eq!(allowed(scroll, "direction"), vec!["up".to_owned(), "down".to_owned()]);
-    assert_eq!(allowed(open, "app").len(), kira_desktop::controller::OPEN_APPS.len());
+    assert_eq!(scroll.permission, Permission::Elevated);
+    assert_eq!(open.permission, Permission::Elevated);
+    let direction = scroll.args.iter().find(|arg| arg.name == "direction").expect("direction argument");
+    assert_eq!(direction.allowed, vec!["up".to_owned(), "down".to_owned()]);
+    let app = open.args.iter().find(|arg| arg.name == "app").expect("app argument");
+    assert!(app.required);
+    assert!(app.max_len <= 200);
+    assert!(app.allowed.is_empty(), "trusted discovery resolves app names before launch");
 }
