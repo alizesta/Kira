@@ -168,8 +168,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Settings SecretMaterial-to-Lease ownership transfer regression failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib live_voice_transport_is_injected_and_dropped_with_the_runtime_session -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live session transport lifecycle regression failed." }
+          rustfmt --check --edition 2021 rust/kira_host/src/provider_test.rs rust/kira_host/src/device.rs rust/kira_voice_live_bridge/src/transport.rs
+          if ($LASTEXITCODE -ne 0) { throw "Provider key handling / Gemini Live security Rust formatting failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib secret_copy_tests -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live SecretLease validation regressions failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib provider_test::tests -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Google key add/list/remove/toggle zeroizing regressions failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-voice-live-bridge --lib -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live bridge zeroization, URL encoding and redaction regressions failed." }
 
