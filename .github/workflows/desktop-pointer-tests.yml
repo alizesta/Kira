@@ -1,0 +1,41 @@
+name: Desktop Pointer Regression
+
+on:
+  push:
+    branches:
+      - new-main
+    paths:
+      - "rust/kira_desktop/**"
+      - "rust/Cargo.toml"
+      - ".github/workflows/desktop-pointer-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-pointer-regression-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pointer-regressions:
+    name: Fake-backend pointer regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> rust/target
+
+      - name: Run desktop unit tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1
+
+      - name: Run raw input and pointer trajectory regressions
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
