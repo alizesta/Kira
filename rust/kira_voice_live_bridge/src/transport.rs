@@ -13,7 +13,9 @@ use tokio::time::{interval, timeout, MissedTickBehavior};
 use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{protocol::WebSocketConfig, Message},
+    MaybeTlsStream, WebSocketStream,
 };
+use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 use kira_core::credentials::SecretLease;
 
@@ -53,6 +55,8 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RECONNECTS: u32 = 5;
 const TURN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(45);
+
+type LiveWebSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -206,11 +210,12 @@ impl GeminiLiveTransport {
         if setup.get("setup").and_then(Value::as_object).is_none() {
             return Err("Live setup payload must contain a top-level setup object".to_owned());
         }
-        let runtime = LiveAudioRuntime::open(
-            &input_device, &output_device, mic_gain, output_gain, 1,
-        ).map_err(|error| error.to_string())?;
-        let control = Arc::new(TransportControl::new(Arc::clone(&runtime.shared)));
-        let worker_control = Arc::clone(&control);
+        // Start the authenticated WebSocket setup while the explicitly requested audio
+        // devices are opening. No media is sent until setup completes and the audio runtime
+        // has been handed to the session worker.
+        let startup_stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&startup_stop);
+        let (session_tx, session_rx) = tokio::sync::oneshot::channel();
         let worker = thread::Builder::new()
             .name("kira-gemini-live-transport".to_owned())
             .spawn(move || {
@@ -218,29 +223,67 @@ impl GeminiLiveTransport {
                     .worker_threads(2)
                     .enable_all()
                     .build();
-                match executor {
-                    Ok(runtime_executor) => {
-                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            runtime_executor.block_on(run_transport(
-                                runtime, worker_control.clone(), api_key, setup,
-                            ));
-                        }));
-                        if outcome.is_err() {
-                            worker_control.event("fatal_error", json!({
-                                "message": "Gemini Live transport worker panicked; audio runtime is being released"
-                            }));
+                let Ok(runtime_executor) = executor else {
+                    return;
+                };
+                let prepared = runtime_executor.block_on(async {
+                    let mut resume_handle = None;
+                    let connect = async {
+                        match api_key.as_str() {
+                            Ok(key) => connect_live_session(
+                                &worker_stop, key, &setup, &mut resume_handle,
+                            ).await,
+                            Err(_) => Err(SessionExit::Fatal(
+                                "Gemini Live credential is not valid UTF-8".to_owned(),
+                            )),
                         }
-                    }
-                    Err(error) => {
-                        worker_control.event("fatal_error", json!({
-                            "message": format!("Could not create Tokio runtime: {error}")
-                        }));
-                    }
+                    };
+                    let (initial_session, session) = tokio::join!(connect, session_rx);
+                    let Ok((audio, control)) = session else {
+                        return None;
+                    };
+                    Some((audio, control, initial_session, resume_handle))
+                });
+                let Some((audio, control, initial_session, resume_handle)) = prepared else {
+                    return;
+                };
+                let worker_control = Arc::clone(&control);
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime_executor.block_on(run_transport(
+                        audio, Arc::clone(&control), api_key, setup,
+                        initial_session, resume_handle,
+                    ));
+                }));
+                if outcome.is_err() {
+                    worker_control.event("fatal_error", json!({
+                        "message": "Gemini Live transport worker panicked; audio runtime is being released"
+                    }));
                 }
                 worker_control.stopped.store(true, Ordering::Release);
                 worker_control.event("stopped", json!({}));
             })
-            .map_err(|error| format!("Could not start Gemini Live transport worker: {error}"))?;
+            .map_err(|_| "Could not start Gemini Live transport worker".to_owned())?;
+
+        // Opening the audio devices is the consent boundary: this function is reached only
+        // from the user's voice start command. The network handshake above runs concurrently.
+        let runtime = match LiveAudioRuntime::open(
+            &input_device, &output_device, mic_gain, output_gain, 1,
+        ) {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                startup_stop.store(true, Ordering::Release);
+                drop(session_tx);
+                let _ = worker.join();
+                return Err(error.to_string());
+            }
+        };
+        let control = Arc::new(TransportControl::new(Arc::clone(&runtime.shared)));
+        if let Err(error) = session_tx.send((runtime, Arc::clone(&control))) {
+            startup_stop.store(true, Ordering::Release);
+            drop(error);
+            let _ = worker.join();
+            return Err("Gemini Live transport worker stopped during startup".to_owned());
+        }
         Ok(Self { control, worker: Some(worker) })
     }
 
@@ -299,8 +342,10 @@ async fn run_transport(
     control: Arc<TransportControl>,
     api_key: SecretLease,
     base_setup: Value,
+    initial_session: Result<LiveWebSocket, SessionExit>,
+    mut resume_handle: Option<String>,
 ) {
-    let mut resume_handle: Option<String> = None;
+    let mut first_session = Some(initial_session);
     let mut reconnect_attempt = 0u32;
     loop {
         if control.stopped.load(Ordering::Acquire) {
@@ -313,13 +358,6 @@ async fn run_transport(
             }));
             break;
         }
-        let setup = match setup_with_resumption(&base_setup, resume_handle.as_deref()) {
-            Ok(value) => value,
-            Err(error) => {
-                control.event("fatal_error", json!({"message": error}));
-                break;
-            }
-        };
         let had_resume_handle = resume_handle.is_some();
         let api_key_text = match api_key.as_str() {
             Ok(value) => value,
@@ -328,9 +366,20 @@ async fn run_transport(
                 break;
             }
         };
-        let exit = run_one_session(
-            &audio, &control, api_key_text, setup, &mut resume_handle,
-        ).await;
+        let exit = match first_session.take() {
+            Some(Ok(socket)) => run_one_session(
+                &audio, &control, api_key_text, socket, &mut resume_handle,
+            ).await,
+            Some(Err(exit)) => exit,
+            None => match connect_live_session(
+                &control.stopped, api_key_text, &base_setup, &mut resume_handle,
+            ).await {
+                Ok(socket) => run_one_session(
+                    &audio, &control, api_key_text, socket, &mut resume_handle,
+                ).await,
+                Err(exit) => exit,
+            },
+        };
         match exit {
             SessionExit::Stopped => break,
             SessionExit::Fatal(message) => {
@@ -424,15 +473,15 @@ impl PcmPacketAssembler {
     }
 }
 
-async fn run_one_session(
-    audio: &LiveAudioRuntime,
-    control: &Arc<TransportControl>,
+async fn connect_live_session(
+    stopped: &AtomicBool,
     api_key: &str,
-    setup: Value,
+    base_setup: &Value,
     resume_handle: &mut Option<String>,
-) -> SessionExit {
+) -> Result<LiveWebSocket, SessionExit> {
+    let setup = setup_with_resumption(base_setup, resume_handle.as_deref())
+        .map_err(SessionExit::Fatal)?;
     let endpoint = build_live_url(api_key);
-
     let websocket_config = WebSocketConfig::default()
         .max_message_size(Some(MAX_SERVER_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_SERVER_MESSAGE_BYTES));
@@ -441,80 +490,89 @@ async fn run_one_session(
             CONNECT_TIMEOUT,
             connect_async_with_config(endpoint.as_str(), Some(websocket_config), false),
         ) => result,
-        _ = wait_for_stop(control) => return SessionExit::Stopped,
+        _ = wait_for_stopped(stopped) => return Err(SessionExit::Stopped),
     };
     let (socket, _response) = match connected {
-        Err(_) => return SessionExit::Reconnect("WebSocket connect timed out".to_owned()),
+        Err(_) => return Err(SessionExit::Reconnect("WebSocket connect timed out".to_owned())),
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
             let status = response.status().as_u16();
             if (400..500).contains(&status) && status != 408 && status != 429 {
-                return SessionExit::Fatal(format!("Gemini WebSocket handshake rejected with HTTP {status}"));
+                return Err(SessionExit::Fatal(format!("Gemini WebSocket handshake rejected with HTTP {status}")));
             }
-            return SessionExit::Reconnect(format!("Gemini WebSocket handshake returned HTTP {status}"));
+            return Err(SessionExit::Reconnect(format!("Gemini WebSocket handshake returned HTTP {status}")));
         }
-        Ok(Err(_)) => return SessionExit::Reconnect("WebSocket connection failed (credentials and URL redacted)".to_owned()),
+        Ok(Err(_)) => return Err(SessionExit::Reconnect("WebSocket connection failed (credentials and URL redacted)".to_owned())),
         Ok(Ok(value)) => value,
     };
     drop(endpoint);
-
     let (mut writer, mut reader) = socket.split();
     if send_message(&mut writer, Message::Text(setup.to_string().into())).await.is_err() {
-        return SessionExit::Reconnect("Could not send Live setup message".to_owned());
+        return Err(SessionExit::Reconnect("Could not send Live setup message".to_owned()));
     }
-
     let setup_deadline = tokio::select! {
         result = timeout(SETUP_TIMEOUT, async {
-        loop {
-            let message = match reader.next().await {
-                Some(Ok(message)) => message,
-                Some(Err(_)) => return Err("retryable: WebSocket failed before setup completed".to_owned()),
-                None => return Err("retryable: WebSocket closed before setup completed".to_owned()),
-            };
-            match message {
-                Message::Text(text) => {
-                    let value: Value = serde_json::from_str(text.as_ref())
-                        .map_err(|_| "retryable: Gemini sent invalid JSON during setup".to_owned())?;
-                    if let Some(error) = value.get("error") {
-                        let message = safe_api_error(error, api_key);
-                        let lower_message = message.to_ascii_lowercase();
-                        let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
-                        if resume_handle.is_some()
-                            && (code == 400 || code == 404)
-                            && (lower_message.contains("resum") || lower_message.contains("handle"))
-                        {
-                            *resume_handle = None;
-                            return Err(format!("retryable: session resumption was rejected; starting a fresh session ({message})"));
+            loop {
+                let message = match reader.next().await {
+                    Some(Ok(message)) => message,
+                    Some(Err(_)) => return Err("retryable: WebSocket failed before setup completed".to_owned()),
+                    None => return Err("retryable: WebSocket closed before setup completed".to_owned()),
+                };
+                match message {
+                    Message::Text(text) => {
+                        let value: Value = serde_json::from_str(text.as_ref())
+                            .map_err(|_| "retryable: Gemini sent invalid JSON during setup".to_owned())?;
+                        if let Some(error) = value.get("error") {
+                            let message = safe_api_error(error, api_key);
+                            let lower_message = message.to_ascii_lowercase();
+                            let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
+                            if resume_handle.is_some()
+                                && (code == 400 || code == 404)
+                                && (lower_message.contains("resum") || lower_message.contains("handle"))
+                            {
+                                *resume_handle = None;
+                                return Err(format!("retryable: session resumption was rejected; starting a fresh session ({message})"));
+                            }
+                            let prefix = if is_fatal_api_error(error) { "fatal:" } else { "retryable:" };
+                            return Err(format!("{prefix} Gemini rejected Live setup: {message}"));
                         }
-                        let prefix = if is_fatal_api_error(error) { "fatal:" } else { "retryable:" };
-                        return Err(format!("{prefix} Gemini rejected Live setup: {message}"));
+                        if value.get("setupComplete").is_some() {
+                            return Ok(());
+                        }
+                        if value.get("goAway").is_some() {
+                            return Err("retryable: Gemini sent goAway before setup completed".to_owned());
+                        }
                     }
-                    if value.get("setupComplete").is_some() {
-                        return Ok(());
+                    Message::Ping(payload) => {
+                        send_message(&mut writer, Message::Pong(payload)).await
+                            .map_err(|_| "retryable: Could not answer WebSocket ping during setup".to_owned())?;
                     }
-                    if value.get("goAway").is_some() {
-                        return Err("retryable: Gemini sent goAway before setup completed".to_owned());
-                    }
+                    Message::Close(_) => return Err("retryable: Gemini closed the WebSocket during setup".to_owned()),
+                    _ => {}
                 }
-                Message::Ping(payload) => {
-                    send_message(&mut writer, Message::Pong(payload)).await
-                        .map_err(|_| "retryable: Could not answer WebSocket ping during setup".to_owned())?;
-                }
-                Message::Close(_) => return Err("retryable: Gemini closed the WebSocket during setup".to_owned()),
-                _ => {}
             }
-        }
         }) => result,
-        _ = wait_for_stop(control) => return SessionExit::Stopped,
+        _ = wait_for_stopped(stopped) => return Err(SessionExit::Stopped),
     };
     match setup_deadline {
-        Err(_) => return SessionExit::Reconnect("Gemini Live setup timed out".to_owned()),
+        Err(_) => Err(SessionExit::Reconnect("Gemini Live setup timed out".to_owned())),
         Ok(Err(error)) if error.starts_with("retryable:") => {
-            return SessionExit::Reconnect(error.trim_start_matches("retryable:").trim().to_owned());
+            Err(SessionExit::Reconnect(error.trim_start_matches("retryable:").trim().to_owned()))
         }
-        Ok(Err(error)) => return SessionExit::Fatal(error.trim_start_matches("fatal:").trim().to_owned()),
-        Ok(Ok(())) => {}
+        Ok(Err(error)) => Err(SessionExit::Fatal(error.trim_start_matches("fatal:").trim().to_owned())),
+        Ok(Ok(())) => Ok(reader.reunite(writer).map_err(|_| {
+            SessionExit::Reconnect("Could not restore the Gemini Live WebSocket after setup".to_owned())
+        })?),
     }
+}
 
+async fn run_one_session(
+    audio: &LiveAudioRuntime,
+    control: &Arc<TransportControl>,
+    api_key: &str,
+    socket: LiveWebSocket,
+    resume_handle: &mut Option<String>,
+) -> SessionExit {
+    let (mut writer, mut reader) = socket.split();
     if resume_handle.is_some() {
         control.event("session_resumed", json!({}));
     } else {
@@ -772,10 +830,14 @@ async fn run_one_session(
     }
 }
 
-async fn wait_for_stop(control: &TransportControl) {
-    while !control.stopped.load(Ordering::Acquire) {
+async fn wait_for_stopped(stopped: &AtomicBool) {
+    while !stopped.load(Ordering::Acquire) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+async fn wait_for_stop(control: &TransportControl) {
+    wait_for_stopped(&control.stopped).await;
 }
 
 async fn send_message<S>(sink: &mut S, message: Message) -> Result<(), String>
