@@ -37,6 +37,12 @@
 - Record platform-specific gaps, especially Windows-only behavior, in the relevant tracker entry. Static inspection is not a substitute for an executed test; distinguish checks that actually ran from source inspection.
 - Report briefly: task/result, GitHub files changed, commit reference, exact local/remote checks actually run and their outcomes, and remaining blockers.
 
+## Local Tester handoff
+
+- When a task or Bugsbunny finding has completed implementation and all agent-runnable checks/CI are complete, and **the only remaining acceptance is an owner-run local Windows test**, append this exact final line to that task/bug entry: `کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.`
+- Add or update the matching entry in the root `LOCAL_TESTER.md`, including its ID, a concise Windows test checklist, and the acceptance/closure condition. Keep the entry in its canonical source (`PROJECT_TRACKER.md` or `Bugsbunny.md`) as the status authority; `LOCAL_TESTER.md` is only the owner execution checklist, never a parallel tracker.
+- Do not use this handoff while implementation, root-cause analysis, CI, or any non-local verification remains. Do not mark the item `[x]`; Windows acceptance is still unverified. Release an agent claim and use the repository's owner-hold convention where applicable.
+
 ## Current project context
 
 - Phase: debugging.
