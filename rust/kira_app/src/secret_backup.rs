@@ -16,8 +16,10 @@ pub const FORMAT: &str = "kira-secret-backup";
 pub const VERSION: u64 = 1;
 pub const MIN_PASSPHRASE_BYTES: usize = 12;
 pub const MAX_PASSPHRASE_BYTES: usize = 1024;
-pub const MAX_ENTRIES: usize = 256;
-pub const MAX_BACKUP_BYTES: usize = 2 * 1024 * 1024;
+/// 1,024 independent Google keys plus other provider credentials.
+pub const MAX_ENTRIES: usize = 1_280;
+/// Accommodates the maximum Google keyset while keeping imports bounded.
+pub const MAX_BACKUP_BYTES: usize = 4 * 1024 * 1024;
 const MAX_FIELD_BYTES: usize = 256;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
@@ -208,7 +210,7 @@ pub fn seal(entries: &[BackupEntry], passphrase: &[u8], cost: KdfCost) -> Result
             Payload { msg: plaintext.as_slice(), aad: &header },
         )
         .map_err(|_| BackupError::Crypto)?;
-    serde_json::to_vec(&json!({
+    let container = serde_json::to_vec(&json!({
         "format": FORMAT,
         "version": VERSION,
         "kdf": {
@@ -221,7 +223,11 @@ pub fn seal(entries: &[BackupEntry], passphrase: &[u8], cost: KdfCost) -> Result
         "cipher": { "algorithm": "aes-256-gcm", "nonce": B64.encode(nonce) },
         "ciphertext": B64.encode(ciphertext),
     }))
-    .map_err(|_| BackupError::Format)
+    .map_err(|_| BackupError::Format)?;
+    if container.len() > MAX_BACKUP_BYTES {
+        return Err(BackupError::Format);
+    }
+    Ok(container)
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, BackupError> {
@@ -377,6 +383,39 @@ mod tests {
         assert_eq!(open(&sealed, PASS).unwrap_err(), BackupError::Entry);
         let empty_secret = vec![BackupEntry { field: "tavily_api_key".into(), secret: Zeroizing::new(vec![]) }];
         assert_eq!(seal(&empty_secret, PASS, FAST).unwrap_err(), BackupError::Entry);
+    }
+
+    #[test]
+    fn entry_limit_covers_all_google_slots_and_other_credentials() {
+        let mut values = Vec::with_capacity(1_026);
+        for index in 1..=1_024 {
+            values.push(BackupEntry {
+                field: format!("google_api_key.slot.{index:04}"),
+                secret: Zeroizing::new(b"google-slot-canary".to_vec()),
+            });
+        }
+        values.push(BackupEntry {
+            field: "tavily_api_key".into(),
+            secret: Zeroizing::new(b"tavily-canary".to_vec()),
+        });
+        values.push(BackupEntry {
+            field: "providers.custom.api_key".into(),
+            secret: Zeroizing::new(b"provider-canary".to_vec()),
+        });
+
+        let sealed = seal(&values, PASS, FAST).expect("full Google keyset plus other credentials");
+        assert_eq!(open(&sealed, PASS).expect("open full keyset").len(), 1_026);
+    }
+
+    #[test]
+    fn seal_rejects_a_container_that_exceeds_the_import_size_limit() {
+        let values = (0..MAX_ENTRIES)
+            .map(|index| BackupEntry {
+                field: format!("credential_{index:04}"),
+                secret: Zeroizing::new(vec![b'x'; crate::credentials::MAX_CREDENTIAL_BYTES]),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(seal(&values, PASS, FAST).unwrap_err(), BackupError::Format);
     }
 
     #[test]
