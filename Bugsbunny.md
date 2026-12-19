@@ -25,7 +25,7 @@
 3. Shutdown Process Tree و DNS deadline/concurrency در MCP و Providerها (BUG-085 تا BUG-087).
 4. اصلاحات Windows/Desktop/Voice/Provider که هنوز بخشی از پذیرش واقعی یا CI کامل را ندارند (BUG-094 تا BUG-105).
 
-**مانع CI فعلی:** Windows run `50526230638` در تست `app_domain_parity` به‌علت استفادهٔ fixture از schema v12 درحالی‌که محصول v13 است شکست خورد؛ BUG-103 جزو موارد باز است.
+**وضعیت CI ویندوز:** ناسازگاری Schema مربوط به BUG-103 اصلاح شده است؛ در Windows runهای `50528592617`، `50530608279` و `50531429494` هر ۷ تست `app_domain_parity` موفق شدند. در run `50531429494` تست `a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner` نیز `ok` شد. اجرای کامل هنوز پس از آن با `0xc0000005 (STATUS_ACCESS_VIOLATION)` در فرایند تست Bootstrap متوقف می‌شود و مراحل Installer اجرا نمی‌شوند؛ این مانع جداگانه در BUG-044 پیگیری می‌شود، نه BUG-103.
 
 
 ---
@@ -999,35 +999,6 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
 
 
-### BUG-103 — Host test fixtures and schema parity still fail the Windows product test gate
-**Severity: Medium | Priority: P1 | Status: SOURCE FIXES PARTIAL — LATEST WINDOWS CI FAILURE — GPT-6, 2026-12-19 | Confidence: Confirmed by Windows CI logs**
-
-**Affected paths**
-- `rust/kira_host/src/providers.rs` — GoogleKeysLookup fixture.
-- `rust/kira_host/tests/news.rs` — Host News integration fixtures.
-- `rust/kira_host/tests/app_domain_parity.rs:578` — stale Settings schema fixture.
-- `.github/workflows/windows-desktop.yml` — Windows product Rust test gate.
-
-**Repairs already completed**
-- Updated the obsolete GoogleKey unit fixture to the production GoogleKeysLookup/leases() contract.
-- Replaced the stale Ollama News mock with local Gemini SSE fixtures, a MemoryCredentialVault marker and explicit `cloud_permitted` test policy.
-- Focused Windows News/Host tests passed in run `50475952273`.
-
-**Latest Windows CI evidence**
-- Run `50526230638` at `c34c7e5`: Host lib tests passed (246 passed, 1 ignored); then `app_domain_parity` had 6 passed and 1 failed.
-- Rerun `50526593292` at `e7e195b6` also failed. Host lib tests passed (248 passed, 1 ignored), including the newly added Live relay/concurrency tests; then `app_domain_parity` again had 6 passed and 1 failed.
-- Both runs fail the same test: `settings_character_scopes_import_export_and_secret_redaction_survive_restart`, at `rust/kira_host/tests/app_domain_parity.rs:578:101`.
-- The fixture calls `SettingsSchema::from_json(include_str!("../../kira_app/settings_schema_v12.json"))`, but the current product schema is v13. Construction returns `InvalidSchema`.
-- Audit base after the documentation sync is `c843df9f23f7`; the stale v12 fixture remains present. The failure is currently isolated to test-fixture version drift; it is not evidence that production settings import/export itself failed.
-- Because the workflow stops in the product Rust test step, later Tauri/installer build and artifact upload steps do not run.
-
-**Required repair and acceptance**
-1. Update the parity fixture to load the current schema source/version instead of hard-coding v12.
-2. Run `cargo test -p kira-host --test app_domain_parity` on Windows.
-3. Re-run the complete Windows product Rust/security/storage/Host test gate and finish the installer workflow green.
-4. Retain the GoogleKey and News fixture regressions; do not revert their source repairs.
-
-**Status:** open. The two most recent Windows runs both fail on the same v12/v13 schema fixture mismatch.
 ### BUG-105 — Desktop launcher does not normalize executable aliases such as `mspaint`
 **Severity: Medium | Priority: P2 | Status: CONFIRMED SOURCE-CONTRACT GAP — GPT-6, 2026-12-19 | Confidence: High (current launcher matching/fallback and Paint mapping inspected; the supplied chat shows the model giving the executable alias as its next instruction)**
 
