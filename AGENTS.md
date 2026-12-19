@@ -43,7 +43,7 @@
 - `PROJECT_TRACKER.md` is the **only** task tracker. Do not create parallel trackers or separate `COMPLETED`/`ARCHIVE` editions. Remove completed entries from the active queue; keep only unfinished/claimed/unverified work there.
 - `Bugsbunny.md` is the active defect ledger. Do not maintain separate completed/status archive files. Remove resolved findings from its active list once completion is actually verified.
 - Active claims — do not take:
-  - `[~]` Rust desktop OPT-055 — GPT-6, 2026-12-19: UIA Invoke/Toggle activation without moving the pointer, explicit SendInput fallback, and foreground-checked typing. Linux desktop/activation/raw regressions passed; Windows compile/test and interactive smoke acceptance pending.
+  - `[~]` Rust desktop OPT-056 — GPT-6, 2026-12-19: OWNER OVERRIDE of Claude 2 claim; verify and complete Windows user-takeover detection and configurable pointer tolerance, preserving existing Controller/FakeBackend regressions.
   - `[~]` Bugsbunny BUG-044 — Claude (this session), 2026-12-18: verification follow-up for Self-Observation intent/evidence orchestration and Chat wiring. Owner reports the focused Windows tests and `kira-host` compile pass; remaining gates are full `cargo test -p kira-host`, Rust formatting, Preflight p50/p95/p99 measurement, historical `0xc0000005` root-cause evidence, and installed-Windows integration confirmation.
   - `[~]` Bugsbunny completion — Claude 6, 2026-12-17: BUG-029 leftovers, BUG-031 stream channel, BUG-032..041 and BUG-043 splits.
   - `[~]` Bugsbunny BUG-085 — DeepSeek V4.1 Flash, 2026-12-17: Web fetch body reader abort and absolute deadline lifecycle.
