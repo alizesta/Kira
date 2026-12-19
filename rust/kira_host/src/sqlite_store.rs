@@ -37,6 +37,23 @@ fn e(err: rusqlite::Error) -> String {
     err.to_string()
 }
 
+/// Expose only the small, UI-relevant subset of a message's stored metadata. The UI needs the
+/// turn id to offer edit/regenerate actions; other keys stay private to the store.
+fn public_metadata(raw: Option<String>) -> Value {
+    let parsed: Value = raw
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let mut out = serde_json::Map::new();
+    if let Some(object) = parsed.as_object() {
+        for key in ["turn_id", "request_id", "kind", "attachment_count", "has_attachments"] {
+            if let Some(value) = object.get(key) {
+                out.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
 const DDL: [&str; 7] = [
     "CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, character_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, character_id TEXT NOT NULL DEFAULT 'kira', conversation_id TEXT, metadata TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'complete')",
@@ -733,11 +750,11 @@ impl SqliteChatStore {
         }
         let con = self.con();
         let mut st = con
-            .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id>? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
+            .prepare("SELECT id, role, content, status, created_at, metadata FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id>? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
             .map_err(e)?;
         let rows = st
             .query_map(params![character, conversation, after_id, limit.clamp(1, MAX_MESSAGE_PAGE) as i64], |r| {
-                Ok(json!({"id": r.get::<_, i64>(0)?, "role": r.get::<_, String>(1)?, "content": r.get::<_, String>(2)?, "status": r.get::<_, String>(3)?, "created_at": r.get::<_, Option<String>>(4)?}))
+                Ok(json!({"id": r.get::<_, i64>(0)?, "role": r.get::<_, String>(1)?, "content": r.get::<_, String>(2)?, "status": r.get::<_, String>(3)?, "created_at": r.get::<_, Option<String>>(4)?, "metadata": public_metadata(r.get::<_, Option<String>>(5)?)}))
             })
             .map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
@@ -758,7 +775,7 @@ impl SqliteChatStore {
         }
         let con = self.con();
         let mut statement = con
-            .prepare("SELECT id, role, content, status, created_at FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id<? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
+            .prepare("SELECT id, role, content, status, created_at, metadata FROM (SELECT * FROM messages WHERE character_id=? AND conversation_id=? AND id<? ORDER BY id DESC LIMIT ?) ORDER BY id ASC")
             .map_err(e)?;
         let rows = statement
             .query_map(params![character, conversation, before_id, limit.clamp(1, MAX_MESSAGE_PAGE) as i64], |row| {
@@ -767,7 +784,8 @@ impl SqliteChatStore {
                     "role": row.get::<_, String>(1)?,
                     "content": row.get::<_, String>(2)?,
                     "status": row.get::<_, String>(3)?,
-                    "created_at": row.get::<_, Option<String>>(4)?
+                    "created_at": row.get::<_, Option<String>>(4)?,
+                    "metadata": public_metadata(row.get::<_, Option<String>>(5)?)
                 }))
             })
             .map_err(e)?;
@@ -1176,6 +1194,32 @@ mod path_selection_tests {
         assert_eq!(unchanged.len(), 3);
         assert_eq!(unchanged[1]["content"], "");
         assert_eq!(unchanged[2]["content"], "image answer");
+
+        drop(store);
+        fs::remove_dir_all(root).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn messages_expose_turn_id_metadata_for_ui_edit_actions() {
+        use serde_json::json;
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock").as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-chat-meta-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&root).expect("temporary data directory");
+        let store = SqliteChatStore::open(&root.join("chat.db")).expect("open test database");
+        store.create_conversation("kira", "conv-meta", "", &json!({})).unwrap();
+        store.append_turn("kira", "conv-meta", "user", "hello", "turn-1").unwrap();
+        store.append_turn("kira", "conv-meta", "assistant", "hi", "turn-1").unwrap();
+        store.append("kira", "conv-meta", "assistant", "no turn").unwrap();
+
+        let page = store.messages("kira", "conv-meta", 20, 0).unwrap();
+        assert_eq!(page[0]["metadata"]["turn_id"], "turn-1");
+        assert_eq!(page[1]["metadata"]["turn_id"], "turn-1");
+        assert!(page[2]["metadata"].get("turn_id").is_none());
+
+        let cursor = page[2]["id"].as_i64().unwrap();
+        let older = store.messages_before("kira", "conv-meta", 20, cursor).unwrap();
+        assert_eq!(older[0]["metadata"]["turn_id"], "turn-1");
 
         drop(store);
         fs::remove_dir_all(root).expect("remove temporary data directory");
