@@ -240,6 +240,10 @@ impl GeminiLiveTransport {
                     };
                     let (initial_session, session) = tokio::join!(connect, session_rx);
                     let Ok((audio, control)) = session else {
+                        if let Ok(socket) = initial_session {
+                            let (mut writer, _reader) = socket.split();
+                            let _ = send_message(&mut writer, Message::Close(None)).await;
+                        }
                         return None;
                     };
                     Some((audio, control, initial_session, resume_handle))
