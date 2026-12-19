@@ -80,6 +80,8 @@ jobs:
         run: |
           $desktopFiles = @(
             "rust/kira_desktop/src/raw.rs",
+            "rust/kira_desktop/src/backend.rs",
+            "rust/kira_desktop/src/controller.rs",
             "rust/kira_desktop/src/windows.rs",
             "rust/kira_desktop/src/windows_raw.rs",
             "rust/kira_desktop/src/capabilities.rs",
@@ -94,6 +96,8 @@ jobs:
         run: |
           $desktopFiles = @(
             "rust/kira_desktop/src/raw.rs",
+            "rust/kira_desktop/src/backend.rs",
+            "rust/kira_desktop/src/controller.rs",
             "rust/kira_desktop/src/windows.rs",
             "rust/kira_desktop/src/windows_raw.rs",
             "rust/kira_desktop/src/capabilities.rs",
@@ -104,6 +108,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Desktop UIA activation and focus-safe typing regressions failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop raw-input and pointer trajectory regression tests failed." }
 
@@ -114,7 +120,10 @@ jobs:
           name: kira-desktop-rustfmt-source
           path: |
             rust/kira_desktop/src/raw.rs
+            rust/kira_desktop/src/backend.rs
+            rust/kira_desktop/src/controller.rs
             rust/kira_desktop/src/windows.rs
+            rust/kira_desktop/tests/activate.rs
             rust/kira_desktop/src/windows_raw.rs
             rust/kira_desktop/src/capabilities.rs
             rust/kira_desktop/tests/raw.rs
