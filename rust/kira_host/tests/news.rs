@@ -58,6 +58,9 @@ fn configure_fake_gemini(cfg: &mut HostConfig, url: String) {
         .expect("bounded fixture Google key");
     vault.store(&slot, key).expect("store fixture Google key");
     cfg.gemini_url = url;
+    // This integration exercises the production Google route, so explicitly permit cloud routing
+    // instead of inheriting the Host's fail-closed local_only default.
+    cfg.network_policy = Some("cloud_permitted".to_owned());
     cfg.credential_vault = Some(VaultHandle(vault));
 }
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
