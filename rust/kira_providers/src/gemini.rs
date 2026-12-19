@@ -615,6 +615,7 @@ impl ModelProvider for GeminiProvider {
                 q.timeout,
                 true,
                 true,
+                cancel,
             )?;
             // header, never the query string: URLs end up in logs and error text
             let sent = agent
