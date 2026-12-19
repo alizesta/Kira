@@ -25,9 +25,11 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker,
-    TreeScope_Element, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId,
+    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationTogglePattern, IUIAutomationTreeWalker, TreeScope_Element, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_E_NOTSUPPORTED, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
+    UIA_TogglePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
@@ -179,6 +181,79 @@ impl WindowsBackend {
             snapshot_cache: Mutex::new(SnapshotCache::default()),
             next_snapshot_generation: AtomicU64::new(1),
         }
+    }
+
+    fn ensure_foreground(&self, window: &WindowId) -> Result<(), BackendError> {
+        let current = self.foreground()?;
+        if current.handle != window.handle || current.pid != window.pid {
+            return Err(BackendError::Failed("foreground window changed".into()));
+        }
+        Ok(())
+    }
+
+    fn snapshot_identity(&self, window: &WindowId, id: &str) -> Option<SnapshotIdentity> {
+        let cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+        if cache.window_handle != window.handle || cache.process_id != window.pid {
+            return None;
+        }
+        cache.elements.get(id).cloned()
+    }
+
+    /// Return a fresh, visible UIA element only when it still matches the exact model-visible target.
+    fn revalidated_live_element(
+        &self,
+        window: &WindowId,
+        expected: &Element,
+    ) -> Result<IUIAutomationElement, BackendError> {
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        self.ensure_foreground(window)?;
+        let identity = self.snapshot_identity(window, &expected.id)
+            .ok_or_else(|| BackendError::Failed("element snapshot is stale".into()))?;
+        let live = resolve_live_element(window, &identity)?
+            .ok_or_else(|| BackendError::Failed("element is no longer visible".into()))?;
+        let fresh = cached_element(&live, &expected.id)
+            .ok_or_else(|| BackendError::Failed("element is no longer actionable".into()))?;
+        if &fresh != expected || !fresh.enabled || fresh.secure {
+            return Err(BackendError::Failed("element changed since the snapshot".into()));
+        }
+        self.ensure_foreground(window)?;
+        if self.kill.tripped() {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
+        Ok(live)
+    }
+
+    fn type_text_checked(&self, text: &str, window: Option<&WindowId>) -> Result<(), BackendError> {
+        for unit_value in text.encode_utf16() {
+            if self.kill.tripped() {
+                let _ = self.release_all();
+                return Err(BackendError::Failed("interrupted".into()));
+            }
+            if let Some(window) = window {
+                if let Err(error) = self.ensure_foreground(window) {
+                    let _ = self.release_all();
+                    return Err(error);
+                }
+            }
+            match self.pointer_moved_by_user() {
+                Ok(false) => {}
+                Ok(true) => {
+                    let _ = self.release_all();
+                    return Err(BackendError::UserTookControl);
+                }
+                Err(error) => {
+                    let _ = self.release_all();
+                    return Err(error);
+                }
+            }
+            if let Err(error) = send(&[unit(unit_value, false), unit(unit_value, true)]) {
+                let _ = self.release_all();
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     fn set_expected(&self, x: i32, y: i32) {
@@ -371,6 +446,50 @@ fn runtime_id(element: &IUIAutomationElement) -> Result<Vec<i32>, BackendError> 
         SafeArrayUnaccessData(raw).map_err(fail)?;
         Ok(values)
     }
+}
+
+/// Re-resolve a generation-scoped UIA identity from its saved centre point and exact HWND root.
+/// The returned COM interface is local to the current operation and is never retained across threads.
+fn resolve_live_element(
+    window: &WindowId,
+    identity: &SnapshotIdentity,
+) -> Result<Option<IUIAutomationElement>, BackendError> {
+    let auto = automation()?;
+    let cache_request = create_cache_request(&auto)?;
+    // SAFETY: each COM object is created and consumed on this call's COM-initialized thread.
+    let root = unsafe {
+        auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?
+    };
+    let walker = unsafe { auto.ControlViewWalker().map_err(fail)? };
+    let (x, y) = identity.rect.center();
+    // Re-hit-test the original point, then walk only its bounded parent chain.
+    let mut current = unsafe {
+        auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request).map_err(fail)?
+    };
+    let mut matched = None;
+    for _ in 0..=MAX_DEPTH {
+        match unsafe { auto.CompareElements(&current, &root) } {
+            Ok(equal) if equal.as_bool() => return Ok(matched),
+            Ok(_) => {}
+            Err(_) => return Ok(None),
+        }
+        if matched.is_none() && runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
+            let process_id = unsafe { current.CachedProcessId().map_err(fail)? };
+            if process_id < 0 || process_id as u32 != window.pid {
+                return Ok(None);
+            }
+            matched = Some(current.clone());
+        }
+        current = match unsafe { walker.GetParentElementBuildCache(&current, &cache_request) } {
+            Ok(parent) => parent,
+            Err(_) => return Ok(None),
+        };
+    }
+    Ok(None)
+}
+
+fn unsupported_pattern(error: &windows::core::Error) -> bool {
+    error.code().0 as u32 == UIA_E_NOTSUPPORTED
 }
 
 fn cached_element(element: &IUIAutomationElement, id: &str) -> Option<Element> {
@@ -863,43 +982,44 @@ impl DesktopBackend for WindowsBackend {
             };
             identity.clone()
         };
+        let Some(live) = resolve_live_element(window, &identity)? else {
+            return Ok(None);
+        };
+        Ok(cached_element(&live, id))
+    }
 
-        let auto = automation()?;
-        let cache_request = create_cache_request(&auto)?;
-        let root = unsafe {
-            auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?
-        };
-        let walker = unsafe { auto.ControlViewWalker().map_err(fail)? };
-        let (x, y) = identity.rect.center();
-        // Re-hit-test only the original point, then walk its bounded parent chain. A covered,
-        // shifted, replaced or otherwise stale element cannot resolve to a different control.
-        let mut current = unsafe {
-            auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request).map_err(fail)?
-        };
-        let mut matched = None;
-        for _ in 0..=MAX_DEPTH {
-            // Process IDs alone do not distinguish two windows owned by one process. Confirm
-            // ancestry reaches the exact HWND root before accepting a runtime-id match.
-            match unsafe { auto.CompareElements(&current, &root) } {
-                Ok(equal) if equal.as_bool() => {
-                    return Ok(matched.as_ref().and_then(|element| cached_element(element, id)));
+    fn activate(&self, window: &WindowId, expected: &Element) -> Result<Activation, BackendError> {
+        let live = self.revalidated_live_element(window, expected)?;
+        // Prefer Toggle for checkable controls; a control may expose both patterns.
+        let toggle = unsafe { live.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) };
+        match toggle {
+            Ok(pattern) => {
+                // Re-check foreground immediately before invoking the already-bound UIA pattern.
+                self.ensure_foreground(window)?;
+                if self.kill.tripped() {
+                    return Err(BackendError::Failed("interrupted".into()));
                 }
-                Ok(_) => {}
-                Err(_) => return Ok(None),
+                unsafe { pattern.Toggle().map_err(fail)?; }
+                Ok(Activation::Toggled)
             }
-            if matched.is_none() && runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
-                let process_id = unsafe { current.CachedProcessId().map_err(fail)? };
-                if process_id < 0 || process_id as u32 != window.pid {
-                    return Ok(None);
+            Err(error) if unsupported_pattern(&error) => {
+                let live = self.revalidated_live_element(window, expected)?;
+                let invoke = unsafe { live.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) };
+                match invoke {
+                    Ok(pattern) => {
+                        self.ensure_foreground(window)?;
+                        if self.kill.tripped() {
+                            return Err(BackendError::Failed("interrupted".into()));
+                        }
+                        unsafe { pattern.Invoke().map_err(fail)?; }
+                        Ok(Activation::Invoked)
+                    }
+                    Err(error) if unsupported_pattern(&error) => Ok(Activation::NoPattern),
+                    Err(error) => Err(fail(error)),
                 }
-                matched = Some(current.clone());
             }
-            current = match unsafe { walker.GetParentElementBuildCache(&current, &cache_request) } {
-                Ok(parent) => parent,
-                Err(_) => return Ok(None),
-            };
+            Err(error) => Err(fail(error)),
         }
-        Ok(None)
     }
 
     fn click(&self, x: i32, y: i32) -> Result<(), BackendError> {
@@ -912,18 +1032,11 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
-        for u in text.encode_utf16() {
-            if self.kill.tripped() {
-                let _ = self.release_all();
-                return Err(BackendError::Failed("interrupted".into()));
-            }
-            if self.pointer_moved_by_user()? {
-                let _ = self.release_all();
-                return Err(BackendError::UserTookControl);
-            }
-            send(&[unit(u, false), unit(u, true)])?;
-        }
-        Ok(())
+        self.type_text_checked(text, None)
+    }
+
+    fn type_text_in(&self, window: &WindowId, text: &str) -> Result<(), BackendError> {
+        self.type_text_checked(text, Some(window))
     }
 
     fn key(&self, key: &str) -> Result<(), BackendError> {
