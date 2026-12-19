@@ -299,6 +299,10 @@ impl ScreenBackend for WindowsScreen {
                 let _ = self.release_owned_inputs();
                 return Err(error);
             }
+            if self.user_takeover_detected(&[]) {
+                let _ = self.release_owned_inputs();
+                return Err(BackendError::UserTookControl);
+            }
             if let Err(error) = send(&[mouse(up)]) {
                 let _ = self.release_owned_inputs();
                 return Err(error);
@@ -371,6 +375,10 @@ impl ScreenBackend for WindowsScreen {
                 break;
             }
             pressed.push(*code);
+            if self.user_takeover_detected(&pressed) {
+                result = Err(BackendError::UserTookControl);
+                break;
+            }
         }
         result.and(self.release_owned_inputs())
     }
@@ -389,6 +397,11 @@ impl ScreenBackend for WindowsScreen {
             if let Err(error) = send(&[unit(u, false)]) {
                 let _ = self.release_owned_inputs();
                 return Err(error);
+            }
+            // KEYEVENTF_UNICODE is represented by VK_PACKET in keyboard state queries.
+            if self.user_takeover_detected(&[0xE7]) {
+                let _ = self.release_owned_inputs();
+                return Err(BackendError::UserTookControl);
             }
             if let Err(error) = send(&[unit(u, true)]) {
                 let _ = self.release_owned_inputs();
