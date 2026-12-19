@@ -1,6 +1,7 @@
 //! Kira's deterministic, character-isolated state engine.
 mod aggregate_snapshot;
 pub mod behavior;
+pub mod checkpoint;
 pub mod classifier;
 pub mod emotion_library;
 pub mod emotion_parser;
@@ -26,6 +27,7 @@ mod snapshot;
 pub use aggregate_snapshot::{
     AggregateSnapshot, AggregateSnapshotError, DecodedAggregate, AGGREGATE_SNAPSHOT_SCHEMA,
 };
+pub use checkpoint::EmotionCheckpointStore;
 pub use emotional_engine::EmotionalEngine;
 pub use events::{
     EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, FeedbackCategory,
