@@ -7,6 +7,10 @@ const PROTECTED_ROLES: [&str; 4] = ["surface", "deep", "reflection", "memory"];
 const FAST_LOCAL_MODEL: &str = "qwen2.5:3b";
 const FAST_CLOUD_MODEL: &str = "gemini-flash-lite-latest";
 const HEAVY_MODELS: [&str; 2] = ["gemini-4-hydrogen", "gemini-3.8-flash"];
+/// Gemini models used for screen and image understanding, in priority order. Kept apart from
+/// HEAVY_MODELS so vision can change without moving chat reasoning. All are multimodal and on the
+/// Gemini API free tier (2026-12-19); a route whose model is not listed here is tried after them.
+pub const VISION_MODELS: [&str; 3] = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
@@ -102,11 +106,12 @@ fn heavy_rank(r: &Route) -> usize {
     }
 }
 
-/// Stable heavy-vision ordering that keeps an explicit preferred route first.
+/// Stable vision ordering over the dedicated VISION_MODELS list that keeps an explicit preferred
+/// route first. Google routes on a listed model come first, then other Google routes, then the rest.
 pub fn prioritize_heavy_vision(routes: &[Route], preferred_id: &str) -> Vec<Route> {
     let mut items: Vec<Route> = routes.to_vec();
     let key = |r: &Route| {
-        let pos = HEAVY_MODELS.iter().position(|m| *m == lc(&r.model));
+        let pos = VISION_MODELS.iter().position(|m| *m == lc(&r.model));
         (
             if r.is_google && pos.is_some() {
                 0
@@ -414,5 +419,45 @@ mod minimal_thinking_tests {
         for (input, expected) in fixtures {
             assert_eq!(is_bounded_question(input), expected, "{input}");
         }
+    }
+}
+
+#[cfg(test)]
+mod vision_model_tests {
+    use super::*;
+
+    fn route(id: &str, model: &str, google: bool) -> Route {
+        Route {
+            id: id.into(),
+            provider: if google { "google" } else { "other" }.into(),
+            model: model.into(),
+            kind: Kind::Cloud,
+            is_google: google,
+            supports_vision: true,
+            vision_enabled: true,
+            minimal_thinking: false,
+        }
+    }
+
+    #[test]
+    fn vision_uses_its_own_gemini_model_order() {
+        let routes = [
+            route("other", "some-vision-model", false),
+            route("lite", "gemini-flash-lite-latest", true),
+            route("g36", "gemini-3.6-flash", true),
+            route("g38", "gemini-3.8-flash", true),
+            route("h4", "gemini-4-hydrogen", true),
+        ];
+        let order: Vec<String> = prioritize_heavy_vision(&routes, "")
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(order, ["h4", "g38", "g36", "lite", "other"]);
+    }
+
+    #[test]
+    fn a_preferred_vision_route_still_goes_first() {
+        let routes = [route("h4", "gemini-4-hydrogen", true), route("g36", "gemini-3.6-flash", true)];
+        assert_eq!(prioritize_heavy_vision(&routes, "g36")[0].id, "g36");
     }
 }
