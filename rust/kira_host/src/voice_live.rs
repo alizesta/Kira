@@ -7,8 +7,13 @@ use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 pub struct HostGeminiLiveTransportFactory;
+
+// Bound the preconnected socket's wait for the user-consented audio runtime.
+// App-start prewarming remains disabled; this timeout applies only after voice.command start.
+const LIVE_WARM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Executes a tool the live model called (OPT-081). It may block, for example while the
 /// owner is asked to approve; authorization stays inside the implementation, so a live
@@ -150,6 +155,7 @@ fn start_transport(
             output_device,
             mic_gain,
             output_gain,
+            LIVE_WARM_IDLE_TIMEOUT,
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );
