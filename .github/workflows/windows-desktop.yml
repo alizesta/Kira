@@ -67,7 +67,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            ui/src-tauri -> target
+            rust -> rust/target
+            ui/src-tauri -> ui/src-tauri/target
 
       - name: Check Workspace Rust formatting
         run: rustfmt --check --edition 2021 rust/kira_kode/src/workspace.rs
