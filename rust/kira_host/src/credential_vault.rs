@@ -325,4 +325,32 @@ mod tests {
         let _ = vault.remove(&target);
         assert_vault_contract(&vault, &target);
     }
+
+    /// Exercises two canonical Google slots through the real OS vault. This test runs only on
+    /// an isolated GitHub-hosted Windows runner; it deliberately uses the two highest slot IDs.
+    #[cfg(windows)]
+    #[test]
+    fn windows_vault_keeps_google_key_slots_independent() {
+        let vault = WindowsCredentialVault;
+        let first = CredentialTarget::google_key_slot(1023).expect("valid Google slot");
+        let second = CredentialTarget::google_key_slot(1024).expect("valid Google slot");
+
+        // GitHub-hosted runners are ephemeral. Remove leftovers from a retried job before use.
+        vault.remove(&first).expect("clear first test slot");
+        vault.remove(&second).expect("clear second test slot");
+
+        vault.store(&first, SecretBytes::new(b"google-slot-one".to_vec()).expect("secret")).expect("write first slot");
+        vault.store(&second, SecretBytes::new(b"google-slot-two".to_vec()).expect("secret")).expect("write second slot");
+        assert_eq!(vault.read(&first).expect("read first slot").as_bytes(), b"google-slot-one");
+        assert_eq!(vault.read(&second).expect("read second slot").as_bytes(), b"google-slot-two");
+
+        vault.store(&first, SecretBytes::new(b"google-slot-one-rotated".to_vec()).expect("secret")).expect("replace first slot");
+        assert_eq!(vault.read(&first).expect("read rotated first slot").as_bytes(), b"google-slot-one-rotated");
+        assert_eq!(vault.read(&second).expect("second slot remains independent").as_bytes(), b"google-slot-two");
+
+        vault.remove(&first).expect("remove first slot");
+        vault.remove(&second).expect("remove second slot");
+        assert_eq!(vault.read(&first).unwrap_err(), CredentialVaultError::NotFound);
+        assert_eq!(vault.read(&second).unwrap_err(), CredentialVaultError::NotFound);
+    }
 }
