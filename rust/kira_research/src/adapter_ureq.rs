@@ -438,6 +438,35 @@ mod tests {
         (port, server)
     }
 
+    /// POST test server that waits for the full request body before answering. A single `read`
+    /// can return only the headers on Windows, so replying before Content-Length is consumed
+    /// makes the client observe a connection reset while it is still sending the body.
+    fn serve_post(response: &'static [u8]) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                loop {
+                    let Ok(n) = socket.read(&mut chunk) else { break; };
+                    if n == 0 { break; }
+                    request.extend_from_slice(&chunk[..n]);
+                    let Some(header_end) = request.windows(4).position(|w| w == b"\\r\\n\\r\\n") else {
+                        continue;
+                    };
+                    let headers = String::from_utf8_lossy(&request[..header_end]);
+                    let content_length = headers.lines().find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<usize>().ok()).flatten()
+                    }).unwrap_or(0);
+                    if request.len() >= header_end + 4 + content_length { break; }
+                }
+                let _ = socket.write_all(response);
+            }
+        });
+        port
+    }
     fn request(port: u16, pinned: Vec<IpAddr>) -> HopRequest {
         HopRequest {
             url: Url::parse(&format!("http://pinned.invalid:{port}/x")).expect("url"),
@@ -493,8 +522,9 @@ mod tests {
 
     #[test]
     fn mcp_post_pins_caps_and_refuses_internal_addresses() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
-        let port = serve(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        let port = serve_post(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
         let url = format!("http://pinned.invalid:{port}/mcp");
         let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
         let r = post_pinned(
@@ -534,6 +564,7 @@ mod tests {
 
     #[test]
     fn mcp_post_cancellation_returns_while_the_server_stalls() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let server = std::thread::spawn(move || {
