@@ -4,13 +4,20 @@ use kira_desktop::controller::{DesktopError, KillSwitch};
 use kira_desktop::raw::{parse_chord, MouseButton, RawInput, ScreenBackend};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
 
 #[derive(Default)]
 struct Recorded {
+    cursor: (i32, i32),
     moves: Vec<(i32, i32)>,
     clicks: Vec<(i32, i32, MouseButton, u8)>,
     chords: Vec<Vec<String>>,
     typed: Vec<String>,
+    user_took_control: bool,
+    takeover_after_move: Option<usize>,
+    fail_after_move: Option<usize>,
+    cancel_on_move: Option<Arc<AtomicBool>>,
+    releases: usize,
 }
 
 #[derive(Clone, Default)]
@@ -20,8 +27,25 @@ impl ScreenBackend for Screen {
     fn screen_bounds(&self) -> Result<Rect, BackendError> {
         Ok(Rect { left: 0, top: 0, right: 1920, bottom: 1080 })
     }
+    fn cursor_position(&self) -> Result<(i32, i32), BackendError> {
+        Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).cursor)
+    }
     fn move_to(&self, x: i32, y: i32) -> Result<(), BackendError> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).moves.push((x, y));
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let next = state.moves.len() + 1;
+        if state.fail_after_move == Some(next) {
+            return Err(BackendError::Failed("injected movement failure".into()));
+        }
+        state.moves.push((x, y));
+        state.cursor = (x, y);
+        if state.takeover_after_move == Some(next) {
+            state.user_took_control = true;
+        }
+        let cancel = if state.moves.len() >= 2 { state.cancel_on_move.clone() } else { None };
+        drop(state);
+        if let Some(cancel) = cancel {
+            cancel.store(true, Ordering::SeqCst);
+        }
         Ok(())
     }
     fn click_at(&self, x: i32, y: i32, button: MouseButton, count: u8) -> Result<(), BackendError> {
@@ -39,7 +63,11 @@ impl ScreenBackend for Screen {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).typed.push(text.to_owned());
         Ok(())
     }
+    fn user_took_control(&self) -> Result<bool, BackendError> {
+        Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).user_took_control)
+    }
     fn release_all(&self) -> Result<(), BackendError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).releases += 1;
         Ok(())
     }
 }
@@ -54,10 +82,11 @@ fn raw() -> (RawInput, Screen, KillSwitch) {
 fn move_and_click_reach_the_backend_inside_the_screen() {
     let (input, screen, _kill) = raw();
     let cancel = AtomicBool::new(false);
-    input.move_pointer(10, 20, &cancel).expect("move");
+    input.move_pointer(10, 20, Some(60), &cancel).expect("move");
     input.click_at(100, 200, "right", 2, &cancel).expect("click");
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
-    assert_eq!(rec.moves, [(10, 20)]);
+    assert!(rec.moves.contains(&(10, 20)));
+    assert_eq!(rec.moves.last(), Some(&(100, 200)));
     assert_eq!(rec.clicks, [(100, 200, MouseButton::Right, 2)]);
 }
 
@@ -65,8 +94,8 @@ fn move_and_click_reach_the_backend_inside_the_screen() {
 fn points_outside_the_screen_and_bad_arguments_are_refused_before_input() {
     let (input, screen, _kill) = raw();
     let cancel = AtomicBool::new(false);
-    assert!(input.move_pointer(1920, 0, &cancel).is_err());
-    assert!(input.move_pointer(-1, 5, &cancel).is_err());
+    assert!(input.move_pointer(1920, 0, None, &cancel).is_err());
+    assert!(input.move_pointer(-1, 5, None, &cancel).is_err());
     assert!(input.click_at(5, 5, "left", 4, &cancel).is_err());
     assert!(input.click_at(5, 5, "wheel", 1, &cancel).is_err());
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -78,7 +107,7 @@ fn a_tripped_kill_switch_blocks_every_raw_action() {
     let (input, screen, kill) = raw();
     let cancel = AtomicBool::new(false);
     kill.trip();
-    assert_eq!(input.move_pointer(1, 1, &cancel), Err(DesktopError::Interrupted));
+    assert_eq!(input.move_pointer(1, 1, None, &cancel), Err(DesktopError::Interrupted));
     assert_eq!(input.key_combo("ctrl+c", &cancel), Err(DesktopError::Interrupted));
     assert_eq!(input.type_text("hi", &cancel), Err(DesktopError::Interrupted));
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -132,4 +161,58 @@ fn scan_lists_windows_with_positions_and_hides_sensitive_ones() {
     assert!(map.contains("Button|Save|120,210|40x20"), "{map}");
     assert!(map.contains("hidden: sensitive window"));
     assert!(!map.contains("Secret") && !map.contains("KeePass"));
+}
+
+#[test]
+fn pointer_motion_uses_intermediate_eased_samples_and_reaches_the_exact_target() {
+    let (input, screen, _kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).cursor = (100, 100);
+    input.move_pointer(500, 300, Some(240), &AtomicBool::new(false)).expect("smooth move");
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert!((10..=125).contains(&rec.moves.len()), "unexpected frame count: {}", rec.moves.len());
+    assert_eq!(rec.moves.last(), Some(&(500, 300)));
+    let first = rec.moves[0];
+    assert_ne!(first, (500, 300), "the first sample must not jump to the destination");
+    let first_delta = (first.0 - 100).abs() + (first.1 - 100).abs();
+    let middle = rec.moves[rec.moves.len() / 2];
+    let middle_delta = (middle.0 - rec.moves[rec.moves.len() / 2 - 1].0).abs()
+        + (middle.1 - rec.moves[rec.moves.len() / 2 - 1].1).abs();
+    assert!(middle_delta > 0, "the trajectory must keep advancing");
+    assert!(first_delta < 100, "ease-in should start with a small movement");
+}
+
+#[test]
+fn invalid_move_durations_are_refused_before_any_cursor_input() {
+    let (input, screen, _kill) = raw();
+    let cancel = AtomicBool::new(false);
+    for duration in [Some(-1), Some(59), Some(2_001)] {
+        assert!(input.move_pointer(100, 100, duration, &cancel).is_err());
+    }
+    assert!(screen.0.lock().unwrap_or_else(|e| e.into_inner()).moves.is_empty());
+}
+
+#[test]
+fn cancellation_and_user_takeover_stop_a_pointer_trajectory_and_release_input() {
+    let (input, screen, _kill) = raw();
+    let cancel = Arc::new(AtomicBool::new(false));
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).cancel_on_move = Some(cancel.clone());
+    assert_eq!(
+        input.move_pointer(900, 700, Some(240), &cancel),
+        Err(DesktopError::Interrupted)
+    );
+    {
+        let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(rec.moves.len(), 2, "movement should stop on the next frame after cancellation");
+        assert!(rec.releases > 0);
+    }
+
+    let (input, screen, _kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).takeover_after_move = Some(1);
+    assert_eq!(
+        input.move_pointer(900, 700, Some(240), &AtomicBool::new(false)),
+        Err(DesktopError::UserTookControl)
+    );
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(rec.moves.len(), 1, "takeover must stop before another sample");
+    assert!(rec.releases > 0);
 }
