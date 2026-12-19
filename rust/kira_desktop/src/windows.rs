@@ -165,8 +165,11 @@ pub struct WindowsBackend {
     pointer_tolerance: PointerToleranceProvider,
     /// Where Kira last placed the pointer; `None` until Kira has moved it (OPT-056).
     expected: Mutex<Option<((i32, i32), std::time::Instant)>>,
-    /// True only while Kira itself holds the left button (inside `drag`).
+    /// True only while Kira itself holds the left button (inside click/drag).
     kira_button_down: AtomicBool,
+    /// Inputs Kira may have partially pressed; retained until the matching key-up is sent.
+    held_keys: Mutex<Vec<u16>>,
+    held_text_units: Mutex<Vec<u16>>,
     /// One bounded snapshot's portable UIA runtime identities; no COM interfaces cross threads.
     snapshot_cache: Mutex<SnapshotCache>,
     next_snapshot_generation: AtomicU64,
@@ -189,6 +192,8 @@ impl WindowsBackend {
             pointer_tolerance,
             expected: Mutex::new(None),
             kira_button_down: AtomicBool::new(false),
+            held_keys: Mutex::new(Vec::new()),
+            held_text_units: Mutex::new(Vec::new()),
             snapshot_cache: Mutex::new(SnapshotCache::default()),
             next_snapshot_generation: AtomicU64::new(1),
         }
@@ -252,9 +257,18 @@ impl WindowsBackend {
                 let _ = self.release_all();
                 return Err(BackendError::UserTookControl);
             }
-            if let Err(error) = send(&[unit(unit_value, false), unit(unit_value, true)]) {
+            self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).push(unit_value);
+            if let Err(error) = send(&[unit(unit_value, false)]) {
                 let _ = self.release_all();
                 return Err(error);
+            }
+            if let Err(error) = send(&[unit(unit_value, true)]) {
+                let _ = self.release_all();
+                return Err(error);
+            }
+            let mut held = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(index) = held.iter().rposition(|value| *value == unit_value) {
+                held.remove(index);
             }
         }
         Ok(())
@@ -1094,7 +1108,20 @@ impl DesktopBackend for WindowsBackend {
         if self.user_takeover_detected(&[]) {
             return Err(BackendError::UserTookControl);
         }
-        send(&[vkey(vk, false), vkey(vk, true)])
+        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(vk);
+        if let Err(error) = send(&[vkey(vk, false)]) {
+            let _ = self.release_all();
+            return Err(error);
+        }
+        if let Err(error) = send(&[vkey(vk, true)]) {
+            let _ = self.release_all();
+            return Err(error);
+        }
+        let mut held = self.held_keys.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = held.iter().rposition(|value| *value == vk) {
+            held.remove(index);
+        }
+        Ok(())
     }
 
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError> {
@@ -1324,11 +1351,28 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn release_all(&self) -> Result<(), BackendError> {
-        if !self.kira_button_down.load(Ordering::SeqCst) {
+        let left_down = self.kira_button_down.load(Ordering::SeqCst);
+        let held_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let held_text = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut inputs = Vec::with_capacity(
+            (if left_down { 1 } else { 0 }) + held_keys.len() + held_text.len(),
+        );
+        if left_down {
+            inputs.push(mouse(MOUSEEVENTF_LEFTUP));
+        }
+        for value in held_text.iter().rev() {
+            inputs.push(unit(*value, true));
+        }
+        for key in held_keys.iter().rev() {
+            inputs.push(vkey(*key, true));
+        }
+        if inputs.is_empty() {
             return Ok(());
         }
-        send(&[mouse(MOUSEEVENTF_LEFTUP)])?;
+        send(&inputs)?;
         self.kira_button_down.store(false, Ordering::SeqCst);
+        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clear();
         Ok(())
     }
 }
