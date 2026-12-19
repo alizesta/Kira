@@ -356,12 +356,17 @@ mod windows_tests {
         std::fs::create_dir_all(&dir).expect("create test directory");
         let pidfile = dir.join("grandchild.pid");
         let command = format!(
-            "start \"\" /B powershell.exe -NoProfile -NonInteractive -Command \"$PID | Set-Content -LiteralPath '{}'; Start-Sleep -Seconds 300\" & ping -n 300 127.0.0.1 >NUL",
+            "$child = Start-Process -FilePath 'ping.exe' -ArgumentList @('-t','127.0.0.1') -PassThru -NoNewWindow; $child.Id | Set-Content -LiteralPath '{}'; Start-Sleep -Seconds 300",
             pidfile.display()
         );
-        let args = ["/D".to_owned(), "/S".to_owned(), "/C".to_owned(), command];
-        let mut client = StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None)
-            .expect("start cmd parent");
+        let args = [
+            "-NoProfile".to_owned(),
+            "-NonInteractive".to_owned(),
+            "-Command".to_owned(),
+            command,
+        ];
+        let mut client = StdioClient::start("powershell.exe", &args, &BTreeMap::new(), None)
+            .expect("start PowerShell parent");
         let parent_pid = client.child.id();
         let grandchild_pid = wait_for_pid(&pidfile);
         assert!(process_exists(parent_pid), "parent must be alive before close");
