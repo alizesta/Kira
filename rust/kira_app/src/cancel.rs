@@ -149,6 +149,23 @@ impl RequestRegistry {
         Ok(true)
     }
 
+    /// Cooperatively cancel every request that has not entered finalization.
+    /// Finalizing requests have already won the completion/cancellation race and stay terminal.
+    pub fn cancel_all_live(&self) -> usize {
+        let entries = lock(&self.entries);
+        let mut cancelled = 0;
+        for entry in entries.values() {
+            if entry.outcome.is_none()
+                && entry.phase != RequestPhase::Finalizing
+                && !entry.token.is_cancelled()
+            {
+                entry.token.cancel();
+                cancelled += 1;
+            }
+        }
+        cancelled
+    }
+
     /// Records the single terminal outcome; the first one wins, later calls return the stored one.
     pub fn finish(&self, id: &RequestId, outcome: Outcome) -> Result<Outcome, RegistryError> {
         let mut e = lock(&self.entries);
@@ -380,6 +397,25 @@ mod tests {
             r.begin(id("r1"), None).err(),
             Some(RegistryError::Duplicate)
         );
+    }
+
+    #[test]
+    fn cancel_all_live_cancels_admitted_and_running_but_not_finalizing_requests() {
+        let registry = RequestRegistry::new(4);
+        let admitted = id("admitted");
+        let running = id("running");
+        let finalizing = id("finalizing");
+        let admitted_token = registry.begin(admitted.clone(), None).unwrap();
+        let running_token = registry.begin(running.clone(), None).unwrap();
+        let finalizing_token = registry.begin(finalizing.clone(), None).unwrap();
+        registry.mark_running(&running).unwrap();
+        registry.begin_finalizing(&finalizing).unwrap();
+
+        assert_eq!(registry.cancel_all_live(), 2);
+        assert!(admitted_token.is_cancelled());
+        assert!(running_token.is_cancelled());
+        assert!(!finalizing_token.is_cancelled());
+        assert_eq!(registry.cancel_all_live(), 0);
     }
 
     #[test]
