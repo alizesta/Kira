@@ -415,6 +415,11 @@ pub struct ChatService {
     queues: Mutex<ChatQueues>,
     tracker: Mutex<ResponseTracker>,
     jobs: Mutex<HashMap<String, Job>>,
+    /// Serializes request admission against shutdown so no worker can escape the drain.
+    admission_gate: Mutex<()>,
+    shutdown_started: AtomicBool,
+    /// Finished handles are reaped on later submissions; live handles are joined on shutdown.
+    worker_handles: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Test seam (BUG-051): runs between queue registration and the dispatch/queue decision.
     after_submit_hook: Mutex<Option<SubmitHook>>,
     /// (turn id, character, session, raw attachments); in memory only, newest last.
@@ -540,6 +545,29 @@ fn spawn_or_run_inline(
                 task();
             }
             false
+        }
+    }
+}
+
+/// Start a chat worker while retaining its JoinHandle for deterministic Host shutdown.
+fn spawn_or_run_tracked(
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
+    task: Box<dyn FnOnce() + Send>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let pending = Arc::new(Mutex::new(Some(task)));
+    let worker_pending = Arc::clone(&pending);
+    let worker: Box<dyn FnOnce() + Send> = Box::new(move || {
+        if let Some(task) = lock(&worker_pending).take() {
+            task();
+        }
+    });
+    match spawn(worker) {
+        Ok(handle) => Some(handle),
+        Err(_) => {
+            if let Some(task) = lock(&pending).take() {
+                task();
+            }
+            None
         }
     }
 }
@@ -674,6 +702,9 @@ impl ChatService {
             queues: Mutex::new(ChatQueues::new(max_pending)),
             tracker: Mutex::new(ResponseTracker::default()),
             jobs: Mutex::new(HashMap::new()),
+            admission_gate: Mutex::new(()),
+            shutdown_started: AtomicBool::new(false),
+            worker_handles: Mutex::new(Vec::new()),
             after_submit_hook: Mutex::new(None),
             turn_attachments: Mutex::new(VecDeque::new()),
             attachments_file: Mutex::new(None),
@@ -771,6 +802,21 @@ impl ChatService {
     /// Stop background Brain reviews. Call before the Runtime stops Emotion and Brain (SELF-12).
     pub fn shutdown_reflection(&self) {
         self.reflector.shutdown();
+    }
+
+    /// Stop admitting turns, cancel live requests and join every chat worker before Runtime teardown.
+    pub fn shutdown_workers(&self) {
+        let admission = lock(&self.admission_gate);
+        self.shutdown_started.store(true, Ordering::Release);
+        self.registry.cancel_all_live();
+        drop(admission);
+
+        let workers = std::mem::take(&mut *lock(&self.worker_handles));
+        for worker in workers {
+            if worker.thread().id() != std::thread::current().id() {
+                let _ = worker.join();
+            }
+        }
     }
 
     /// Wall time for Brain work in a turn: the Emotion clock when attached (SELF-09).
@@ -1172,6 +1218,16 @@ impl ChatService {
     }
 
     pub fn submit(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
+        // Hold the admission gate through dispatch/worker registration. Shutdown takes the same
+        // gate before cancelling and joining, so a just-submitted worker cannot escape the drain.
+        let _admission = lock(&self.admission_gate);
+        if self.shutdown_started.load(Ordering::Acquire) {
+            return Err(IpcError::new(
+                "service_unavailable",
+                "Chat service is shutting down.",
+                false,
+            ));
+        }
         if !self.deadline_sweeper_ready.load(Ordering::Acquire) {
             return Err(IpcError::new(
                 "service_unavailable",
@@ -1397,7 +1453,19 @@ impl ChatService {
                 // The queue already owns this request as its active lane item. If the OS
                 // cannot create a worker thread, run the same FIFO worker loop inline rather
                 // than leaving the request permanently active with no terminal event.
-                let _ = spawn_or_run_inline(
+                let mut workers = lock(&self.worker_handles);
+                // Reap completed workers so a long-lived Host does not retain one OS handle
+                // for every historical chat turn.
+                let mut index = 0;
+                while index < workers.len() {
+                    if workers[index].is_finished() {
+                        let finished = workers.swap_remove(index);
+                        let _ = finished.join();
+                    } else {
+                        index += 1;
+                    }
+                }
+                let handle = spawn_or_run_tracked(
                     |task| std::thread::Builder::new()
                         .name(format!("kira-chat-{rid_text}"))
                         .spawn(task),
@@ -1406,6 +1474,9 @@ impl ChatService {
                         me.worker(job);
                     }),
                 );
+                if let Some(handle) = handle {
+                    workers.push(handle);
+                }
                 Ok(json!({"request_id": rid_text, "status": "dispatched"}))
             }
             Ok(Submission::Queued) => {
