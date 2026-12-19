@@ -672,7 +672,13 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - رابط Settings ورودی امن فارسی/انگلیسی Google/Gemini و ردیف تست اتصال built-in را نشان می‌دهد. تست‌های Rust و UI برای این مسیر اضافه شده‌اند.
 - مراجع تغییرکرده: `rust/kira_app/settings_schema_v12.json`, `rust/kira_app/src/credentials.rs`, `settings.rs`, `secret_migration.rs`, `rust/kira_host/src/settings_runtime.rs`, `bootstrap.rs`, `provider_test.rs`, `ui/packages/settings/src/index.tsx`, `provider-connection-test-panel.tsx`, `secret-isolation.test.js`, `docs/SETTINGS_SECRETS_ARCHITECTURE.md`.
 - پاک‌سازی صریح Google نیز به‌روزرسانی شد: اگر فقط alias قدیمی `providers.google.api_key` مقدار DPAPI داشته باشد، دکمهٔ پاک‌سازی هر دو alias و فیلد جدید را زیر یک Tombstone بازنشستگی خالی می‌کند؛ تست Rust اضافه‌شده بررسی می‌کند Migration بعدی دوباره `needs_reentry` نسازد. خواندن Vault هم پیش از marker قدیمی `needs_reentry` انجام می‌شود تا Credential نوشته‌شده پیش از crash و Commit ناقص از دسترس خارج نشود.
-- **راستی‌آزمایی اجرا نشده است:** طبق `AGENTS.md` اجرای Local Build/Test و اجرای GitHub Actions تا پایان Tracker ممنوع است. پذیرش Windows Credential Manager و تست اتصال واقعی همچنان باز است؛ BUG-094 تکمیل‌شده محسوب نمی‌شود.
+- **به‌روزرسانی ۱۴۰۵/۰۹/۲۹ — Backup/Restore چندکلیدی:** ریشهٔ شکاف جدید تأیید شد: Google credentials اکنون به‌صورت slotهای مستقل در Credential Manager ذخیره می‌شوند، اما Backup/Restore قدیمی فقط Target تک‌کلیدی را پوشش می‌داد؛ بنابراین Backup ظاهراً موفق می‌توانست بخشی از Keyset و وضعیت فعال/غیرفعال را جا بیندازد.
+- Backup جدید تمام Google key slotها را با ترتیب و وضعیت enabled/disabled حفظ می‌کند. Import همچنان فرمت قدیمی را می‌پذیرد و داده‌های legacy را به ساختار slot منتقل می‌کند.
+- Restore پیش از هر side effect داده‌ها را اعتبارسنجی می‌کند؛ نوشتن/حذف‌ها با Read-back verification بررسی می‌شوند، slotهای منسوخ و Target قدیمی مدیریت می‌شوند، Journal فقط یک‌بار Commit می‌شود و در شکست عملیات Vault به وضعیت قبلی Rollback می‌شود.
+- سقف ورودی Backup به ۱٬۲۸۰ مورد و ۴ MiB افزایش یافته است.
+- **Windows CI واقعی:** Secret Lifecycle run [50542093360](https://github.com/alizesta/Kira/actions/runs/50542093360)، روی commit `433d579d5aedc3c787a29b5e5eb6e538de9dcb32`، با نتیجهٔ نهایی `success` تکمیل شد. Google Backup/Restore: ۱۹، Google Key Management: ۱۵، Host Secret Lease: ۳، Providerها: ۶۱ و Gemini Live Bridge: ۱۹ تست موفق؛ مراحل Core، App، IPC و Host نیز سبز بودند. این اعداد مربوط به مراحل مستقل‌اند و نباید به‌عنوان شمار کل یکتای تست‌های Workflow تفسیر شوند.
+- **هنوز نیازمند پذیرش مالک روی پروفایل واقعی Windows:** مهاجرت Credential Manager، بازیابی کلیدهای غیرقابل‌خواندن/needs-reentry، افزودن/ویرایش/حذف/تغییر وضعیت slotها، Failover هنگام عبور از Quota و Backup/Restore end-to-end.
+- **وضعیت:** اصلاح منبع و Windows CI تأیید شده‌اند؛ پذیرش عملی Credential Manager روی پروفایل مالک باقی است. BUG-094 باز می‌ماند و نباید [x] شود.
 
 
 ### BUG-095 — Desktop Agent قابلیت عمومی ویندوز و نمایش Tool progress در Chat
