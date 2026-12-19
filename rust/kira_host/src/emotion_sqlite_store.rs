@@ -473,15 +473,15 @@ mod tests {
 
         fs::write(db_path(&directory, &kira), b"corrupt primary database").unwrap();
 
-        assert_eq!(
-            store.load_checkpoint(&kira).unwrap(),
-            Some((50.0, payload))
-        );
+        assert_eq!(store.load_checkpoint(&kira).unwrap(), Some((50.0, payload)));
         let preserved = fs::read_dir(&directory)
             .unwrap()
             .filter_map(Result::ok)
             .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt."));
-        assert!(preserved, "the damaged primary database must remain preserved");
+        assert!(
+            preserved,
+            "the damaged primary database must remain preserved"
+        );
 
         fs::remove_dir_all(directory).unwrap();
     }
