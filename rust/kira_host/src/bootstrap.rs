@@ -316,7 +316,13 @@ impl Host {
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
         let emotion_profiles = profiles.clone();
+        let emotion_checkpoint_store = Arc::new(
+            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+                cfg.data_dir.join("emotion_runtime"),
+            ),
+        );
         let domain = MemoryEmotionServices::new_with_legacy_files(
+            emotion_checkpoint_store,
             cfg.data_dir.join("emotion_runtime"),
             cfg.data_dir.clone(),
             supported,
