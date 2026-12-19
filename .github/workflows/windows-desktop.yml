@@ -162,6 +162,14 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "News pagination lookahead regression failed." }
 
+      - name: Measure BUG-044 Self-Observation overhead
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::preflight_reads_persian_log_request_through_the_capability_broker -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 cancellation/cache replay regression failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
+
       - name: Capture Windows Bootstrap crashes and isolate each test
         shell: pwsh
         env:
@@ -244,12 +252,6 @@ jobs:
             }
             throw "Bootstrap suite crashes only when tests share a process; every individually isolated test passed. Crash dumps/logs are uploaded as artifacts."
           }
-
-      - name: Measure BUG-044 Self-Observation overhead
-        shell: pwsh
-        run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
 
       - name: Upload BUG-044 Windows crash diagnostics
         if: always()
