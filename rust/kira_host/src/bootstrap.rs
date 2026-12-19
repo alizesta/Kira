@@ -604,9 +604,23 @@ impl Host {
             diagnostics_files.clone(),
         ).with_emotion(emotion.clone())));
         let desktop_kill = kira_desktop::controller::KillSwitch::default();
-        tool_factories.push(Arc::new(crate::desktop::DesktopTools::new(
-            crate::desktop::platform_backend(&desktop_kill),
+        let desktop_settings = settings_handle.clone();
+        let desktop_pointer_tolerance: kira_desktop::backend::PointerToleranceProvider =
+            Arc::new(move || {
+                desktop_settings
+                    .get("desktop_pointer_tolerance_px", None)
+                    .ok()
+                    .and_then(|value| value.as_i64())
+                    .map(kira_desktop::backend::clamp_pointer_tolerance_px)
+                    .unwrap_or(kira_desktop::backend::DEFAULT_POINTER_TOLERANCE_PX)
+            });
+        tool_factories.push(Arc::new(crate::desktop::DesktopTools::new_with_tolerance_provider(
+            crate::desktop::platform_backend_with_tolerance_provider(
+                &desktop_kill,
+                Arc::clone(&desktop_pointer_tolerance),
+            ),
             desktop_kill.clone(),
+            desktop_pointer_tolerance,
         )));
         chat.with_attachment_file(cfg.data_dir.join("turn_attachments.json"));
         // Brain reads Memory through the same Runtime-owned handle. Its current
