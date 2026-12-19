@@ -16,6 +16,7 @@ use tokio_tungstenite::{
 };
 use url::Url;
 use zeroize::Zeroizing;
+use kira_core::credentials::SecretLease;
 
 const MAX_TOOL_RESPONSE_BYTES: usize = 256 * 1024;
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -171,15 +172,14 @@ pub struct GeminiLiveTransport {
 
 impl GeminiLiveTransport {
     pub fn start(
-        api_key: Zeroizing<String>,
+        api_key: SecretLease,
         setup_payload: String,
         input_device: String,
         output_device: String,
         mic_gain: f32,
         output_gain: f32,
     ) -> Result<Self, String> {
-        let api_key = api_key;
-        if api_key.as_str().trim().is_empty() {
+        if api_key.as_str().map(|key| key.trim().is_empty()).unwrap_or(true) {
             return Err("Google API key is empty".to_owned());
         }
         let setup: Value = serde_json::from_str(&setup_payload)
@@ -278,7 +278,7 @@ enum SessionExit {
 async fn run_transport(
     mut audio: LiveAudioRuntime,
     control: Arc<TransportControl>,
-    api_key: SecretString,
+    api_key: SecretLease,
     base_setup: Value,
 ) {
     let mut resume_handle: Option<String> = None;
@@ -302,8 +302,15 @@ async fn run_transport(
             }
         };
         let had_resume_handle = resume_handle.is_some();
+        let api_key_text = match api_key.as_str() {
+            Ok(value) => value,
+            Err(_) => {
+                control.event("fatal_error", json!({"message": "Gemini Live credential is not valid UTF-8"}));
+                break;
+            }
+        };
         let exit = run_one_session(
-            &audio, &control, api_key.as_str(), setup, &mut resume_handle,
+            &audio, &control, api_key_text, setup, &mut resume_handle,
         ).await;
         match exit {
             SessionExit::Stopped => break,
