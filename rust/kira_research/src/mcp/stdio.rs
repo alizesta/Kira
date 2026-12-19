@@ -378,7 +378,7 @@ mod windows_tests {
         std::fs::create_dir_all(&dir).expect("create test directory");
         let pidfile = dir.join("grandchild.pid");
         let command = format!(
-            "$psi = New-Object System.Diagnostics.ProcessStartInfo; $psi.FileName = \"$env:SystemRoot\\System32\\ping.exe\"; $psi.Arguments = '-t 127.0.0.1'; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $child = [System.Diagnostics.Process]::Start($psi); [System.IO.File]::WriteAllText('{}', [string]$child.Id); Start-Sleep -Seconds 300",
+            "try {{ $child = Start-Process -FilePath \"$env:SystemRoot\\System32\\ping.exe\" -ArgumentList \"-t 127.0.0.1\" -PassThru -NoNewWindow -ErrorAction Stop; [System.IO.File]::WriteAllText('{}', [string]$child.Id); [Console]::Error.WriteLine(\"GRANDCHILD_PID=$($child.Id)\") }} catch {{ [Console]::Error.WriteLine($_.ToString()); exit 2 }}; Start-Sleep -Seconds 300",
             pidfile.display()
         );
         let args = [
