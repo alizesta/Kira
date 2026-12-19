@@ -11,6 +11,7 @@ use kira_voice_runtime::{
     AsrExitKind, AsrExitObserver, TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 use std::collections::VecDeque;
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::thread::{self, JoinHandle};
@@ -259,22 +260,12 @@ fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
 /// Ephemeral Gemini Live connection input. The API key is never formatted, logged or
 /// persisted by this service; callers obtain it from the secure provider adapter.
 pub struct GeminiLiveConfig {
-    pub api_key: String,
+    pub api_key: Zeroizing<String>,
     pub setup_payload: String,
     pub input_device: String,
     pub output_device: String,
     pub mic_gain: f32,
     pub output_gain: f32,
-}
-
-impl Drop for GeminiLiveConfig {
-    fn drop(&mut self) {
-        // SAFETY: this config exclusively owns its API-key String buffer.
-        let bytes = unsafe { self.api_key.as_mut_vec() };
-        for byte in bytes {
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
-    }
 }
 
 impl GeminiLiveConfig {
@@ -1364,7 +1355,7 @@ mod tests {
 
     impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
         fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-            assert_eq!(config.api_key, "test-key");
+            assert_eq!(config.api_key.as_str(), "test-key");
             self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Box::new(FakeLiveTransport {
                 dropped: Arc::clone(&self.dropped),
@@ -1374,7 +1365,7 @@ mod tests {
 
     fn valid_live_config() -> GeminiLiveConfig {
         GeminiLiveConfig {
-            api_key: "test-key".into(),
+            api_key: Zeroizing::new("test-key".to_owned()),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: "test-input".into(),
             output_device: "test-output".into(),
