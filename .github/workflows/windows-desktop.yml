@@ -325,45 +325,6 @@ jobs:
           path: ui/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 30
-) { $Matches[1] }
-            })
-            if ($testNames.Count -eq 0) { throw "Bootstrap test enumeration returned no test names." }
-
-            $failures = @()
-            foreach ($testName in $testNames) {
-              $testLog = Join-Path $logDir ("bootstrap-" + $testName + ".log")
-              Write-Host "Isolated Bootstrap test: $testName"
-              cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap $testName -- --exact --test-threads=1 --nocapture 2>&1 |
-                Tee-Object -FilePath $testLog
-              $testExit = $LASTEXITCODE
-              if ($testExit -ne 0) {
-                $failures += "$testName (exit $testExit)"
-                Write-Warning "Isolated test failed: $testName (exit $testExit)"
-              }
-            }
-            if ($failures.Count -gt 0) {
-              throw "Bootstrap isolation identified failing test(s): $($failures -join ', '). Crash dumps/logs are uploaded as artifacts."
-            }
-            throw "Bootstrap suite crashes only when tests share a process; every individually isolated test passed. Crash dumps/logs are uploaded as artifacts."
-          }
-
-      - name: Measure BUG-044 Self-Observation overhead
-        shell: pwsh
-        run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
-
-      - name: Upload BUG-044 Windows crash diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: BUG-044-Windows-Bootstrap-Diagnostics
-          path: |
-            ${{ runner.temp }}/kira-bug044-crash-dumps/**
-            ${{ runner.temp }}/kira-bug044-bootstrap-logs/**
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: Run product Rust security, storage and Host tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
