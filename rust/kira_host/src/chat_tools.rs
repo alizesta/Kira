@@ -295,9 +295,6 @@ pub(crate) struct CapabilityToolPort {
     pub(crate) approve: Approver,
     pub(crate) specs: Vec<ToolSpec>,
     pub(crate) names: HashMap<String, String>,
-    /// Shared per-turn storage retained for specialized capability-port constructors.
-    /// Diagnostics reads are wrapped and cached by RuntimeDiagnosticsToolPort.
-    pub(crate) observation_cache: ObservationCache,
 }
 
 fn err(text: &str) -> ToolResult {
