@@ -1,6 +1,6 @@
 use kira_app::brain::{BrainDecision, UserNameLookupUnavailable, UserNameReader};
 use kira_app::brain_runtime::BrainRuntimeService;
-use kira_app::memory_emotion::MemoryEmotionServices;
+use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::cancel::CancelToken;
 use kira_app::session::{IdentityError, SessionContext, SessionManager};
 use kira_app::settings::{SecretStore, SettingsAuthorizer, SettingsError, SettingsOperation, SettingsSchema, SettingsService};
@@ -16,9 +16,9 @@ use kira_core::kernel::{
     Clock, ConversationId, ManualClock, MonotonicClock, RequestId, SessionId,
 };
 use kira_core::CharacterId;
-use kira_emotional_engine::CharacterProfile;
+use kira_emotional_engine::{CharacterProfile, EmotionCheckpointStore, SelfAwarenessRuntime};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -535,6 +535,121 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     assert_eq!(closeness(&ren_after), ren_closeness);
     assert_eq!(closeness(&mika_after), mika_closeness);
     assert!(closeness(&kira_after) > closeness(&ren_after));
+    restored_runtime.shutdown();
+}
+
+#[test]
+fn legacy_emotion_sidecar_migrates_to_host_sqlite_and_survives_restart() {
+    let temp = TempDir::new();
+    let emotion_directory = temp.path().join("emotion");
+    let memory_directory = temp.path().join("memory");
+    let sidecar_directory = temp.path().join("legacy-sidecars");
+    fs::create_dir_all(&sidecar_directory).unwrap();
+
+    let profile = |id: &str, display_name: &str| CharacterProfile {
+        id: CharacterId::new(id).unwrap(),
+        display_name: display_name.to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::new(),
+    };
+    let profiles = vec![
+        profile("kira", "Kira"),
+        profile("ren", "Ren"),
+        profile("mika", "Mika"),
+    ];
+    let kira_id = CharacterId::new("kira").unwrap();
+
+    let mut legacy_runtime = SelfAwarenessRuntime::new();
+    legacy_runtime.register(profiles[0].clone(), 100.0).unwrap();
+    assert!(legacy_runtime
+        .observe_memory_event(
+            &kira_id,
+            "interaction",
+            "Legacy memory survives the one-time migration",
+            12.0,
+            101.0,
+            Some("down"),
+            "legacy-memory-event",
+        )
+        .unwrap());
+    let aggregate = legacy_runtime
+        .aggregate_snapshot_json(&kira_id, 101.0)
+        .unwrap();
+    let sidecar_path = sidecar_directory.join("kira.emotion.json");
+    fs::write(&sidecar_path, aggregate).unwrap();
+
+    let mut legacy_sources = HashMap::new();
+    legacy_sources.insert(
+        kira_id.clone(),
+        LegacyEmotionFiles::new(
+            temp.path().join("missing-runtime.json"),
+            temp.path().join("missing-mood.json"),
+            sidecar_directory.clone(),
+        ),
+    );
+    for id in ["ren", "mika"] {
+        legacy_sources.insert(
+            CharacterId::new(id).unwrap(),
+            LegacyEmotionFiles::new(
+                temp.path().join(format!("{id}-runtime.json")),
+                temp.path().join(format!("{id}-mood.json")),
+                sidecar_directory.clone(),
+            ),
+        );
+    }
+
+    let checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
+    let services = MemoryEmotionServices::new_with_legacy_files(
+        checkpoint_store.clone(),
+        emotion_directory.clone(),
+        memory_directory.clone(),
+        profiles.clone(),
+        legacy_sources,
+        Arc::new(ManualClock::new(200)),
+    )
+    .unwrap();
+    let emotion = services.emotion.clone();
+    let mut runtime = RuntimeBuilder::new()
+        .register(services.emotion_service)
+        .register(services.memory_service)
+        .build()
+        .unwrap();
+    runtime.start().unwrap();
+
+    assert_eq!(emotion.view(&kira_id).unwrap().memory_count, 1);
+    assert!(checkpoint_store.has_database(&kira_id));
+    assert!(sidecar_path.is_file());
+
+    runtime.shutdown();
+
+    let restored_checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
+    let restored = MemoryEmotionServices::new(
+        restored_checkpoint_store,
+        emotion_directory,
+        memory_directory,
+        profiles,
+        Arc::new(ManualClock::new(300)),
+    )
+    .unwrap();
+    let restored_emotion = restored.emotion.clone();
+    let mut restored_runtime = RuntimeBuilder::new()
+        .register(restored.emotion_service)
+        .register(restored.memory_service)
+        .build()
+        .unwrap();
+    restored_runtime.start().unwrap();
+
+    let restored_view = restored_emotion.view(&kira_id).unwrap();
+    assert_eq!(restored_view.memory_count, 1);
+    assert!(sidecar_path.is_file());
     restored_runtime.shutdown();
 }
 
