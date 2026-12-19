@@ -432,6 +432,26 @@ fn validate_finish_reason(reason: Option<&str>) -> Result<(), ProviderError> {
     }
 }
 
+/// Gemini can send a structured error as an SSE data event even when the HTTP status is 200.
+/// Route it through the same bounded status/reason sanitizer as ordinary HTTP failures.
+fn gemini_stream_error(event: &Value) -> Option<ProviderError> {
+    let error = event.get("error")?.as_object()?;
+    let code = error.get("code").and_then(Value::as_u64)
+        .and_then(|code| u16::try_from(code).ok())
+        .filter(|code| (400..=599).contains(code));
+    match code {
+        Some(code) => {
+            let body = serde_json::to_vec(event).ok()?;
+            Some(map_status_with_detail(code, &body))
+        }
+        None => Some(ProviderError::new(
+            "bad_response",
+            "Gemini returned an invalid provider error event",
+            false,
+        )),
+    }
+}
+
 /// Parse a Gemini functionCall part strictly before handing it to the tool runtime.
 fn parse_function_call_part(part: &Value) -> Result<Option<ToolCall>, ProviderError> {
     let Some(function_call) = part.get("functionCall") else {
@@ -480,6 +500,9 @@ fn read_stream(
         let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
             ProviderError::new("bad_response", "provider sent an unreadable stream", true)
         })?;
+        if let Some(error) = gemini_stream_error(&v) {
+            return Err(error);
+        }
         if let Some(reported) = crate::usage::gemini_usage(&v) {
             usage = Some(reported);
         }
@@ -1007,5 +1030,50 @@ mod function_call_payload_tests {
     #[test]
     fn ignores_parts_without_function_calls() {
         assert!(parse_function_call_part(&json!({"text": "hello"})).unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod stream_error_event_tests {
+    use super::gemini_stream_error;
+    use serde_json::json;
+
+    #[test]
+    fn maps_sse_http_200_quota_error_to_retryable_quota() {
+        let error = gemini_stream_error(&json!({
+            "error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                      "message": "provider text must not be surfaced"}
+        })).unwrap();
+        assert_eq!(error.kind, "quota");
+        assert!(error.retryable);
+        assert!(error.message.contains("HTTP 429"));
+        assert!(error.message.contains("RESOURCE_EXHAUSTED"));
+        assert!(!error.message.contains("provider text"));
+    }
+
+    #[test]
+    fn maps_sse_server_error_to_retryable_server_failure() {
+        let error = gemini_stream_error(&json!({
+            "error": {"code": 503, "status": "UNAVAILABLE"}
+        })).unwrap();
+        assert_eq!(error.kind, "server_error");
+        assert!(error.retryable);
+    }
+
+    #[test]
+    fn malformed_sse_error_is_explicit_and_non_retryable() {
+        let error = gemini_stream_error(&json!({
+            "error": {"message": "private provider detail"}
+        })).unwrap();
+        assert_eq!(error.kind, "bad_response");
+        assert!(!error.retryable);
+        assert!(!error.message.contains("private provider detail"));
+    }
+
+    #[test]
+    fn ordinary_candidate_events_are_not_provider_errors() {
+        assert!(gemini_stream_error(&json!({
+            "candidates": [{"finishReason": "STOP"}]
+        })).is_none());
     }
 }
