@@ -961,32 +961,44 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
 
 
-### BUG-105 — Desktop launcher does not normalize executable aliases such as `mspaint`
-**Severity: Medium | Priority: P2 | Status: CONFIRMED SOURCE-CONTRACT GAP — GPT-6, 2026-12-19 | Confidence: High (current launcher matching/fallback and Paint mapping inspected; the supplied chat shows the model giving the executable alias as its next instruction)**
+### BUG-105 — Desktop launcher does not resolve colloquial / executable aliases such as `mspaint`
+**Severity: Medium | Priority: P2 | Status: SOURCE REPAIR COMMITTED — FINAL WINDOWS CI / OWNER RUNTIME ACCEPTANCE PENDING — GPT-6, 2026-12-20 | Confidence: High (launcher contract, Fast Path dispatch and Runtime Memory path inspected; changes committed)**
 
 **Affected paths**
-- `rust/kira_desktop/src/controller.rs` — `Controller::open_app`, trusted display-name discovery and `OPEN_APPS` fallback.
-- `rust/kira_desktop/src/windows.rs` — legacy `paint` → `mspaint.exe` mapping.
-- `rust/kira_host/src/desktop.rs` — `desktop_open_app` description and Chat system guidance.
+- `rust/kira_desktop/src/controller.rs` and `rust/kira_desktop/tests/desktop.rs` — safe executable-alias normalization and fixed legacy launcher fallback.
+- `rust/kira_host/src/chat.rs` — Fast Path miss handoff, Gemini tool loop, Memory alias lookup/learning and regressions.
+- `rust/kira_host/src/bootstrap.rs` — attach the existing Runtime-owned Memory handle to Chat.
+- `rust/kira_host/src/desktop.rs` — model-facing ordinary-display-name guidance and approval contract.
+- `rust/kira_desktop/src/windows.rs` — trusted Start Menu discovery and Paint launcher mapping (no arbitrary executable path is introduced).
 
 **Root cause**
-- The model-facing launcher expects an installed application's ordinary display name and searches trusted discovery results using exact/substring matching against `AppLaunchTarget.display_name`.
-- The legacy fallback allowlist contains `paint`, not `mspaint`; the Windows backend maps only the internal legacy token `paint` to `mspaint.exe`.
-- Consequently, passing the executable alias `mspaint` is not normalized to the trusted display name/token `Paint`. If discovery exposes the app as `Paint` or `Microsoft Paint`, substring matching against `mspaint` does not resolve it, and the legacy fallback also rejects it.
-- In the supplied conversation, after the first `desktop_open_app("Paint")` response returned “no trusted installed application matched that name”, Kira told the owner to retry using `mspaint`, which is an internal executable name rather than the model-facing display-name contract. The transcript ends before the retry result, so no claim is made that the second invocation actually ran.
+- The Windows discovery path returns trusted Start Menu shortcut display names and the launcher compares the supplied `app` against those names. It does not itself understand Persian labels or all executable aliases.
+- The safe legacy launcher knows the internal token `paint` and maps it to `mspaint.exe`, but previously did not normalize `mspaint` / `mspaint.exe` to `paint`; similarly for `notepad.exe` and `calc.exe`.
+- Fast Path could extract a non-English app label such as `پینت` and send it unchanged to `desktop_open_app`. A trusted-discovery miss then became the final reply; Gemini did not get the original request to infer that “پینت” meant Paint.
+- When Gemini handled a phrase that Fast Path could not parse, successful tool execution was not retained as a reusable alias in persistent character Memory.
 
 **Impact**
-A common Windows app request can fail due to a naming mismatch, and the assistant can compound the failure by coaching the owner to use an alias the public tool does not accept. It must not solve this by passing executable names or model text directly to a shell.
+A user can clearly identify an app in natural language while the Windows launcher cannot match the raw string to an installed display name. The failure can also lead Kira to request an internal executable name from the user, even though the user’s intent was already clear.
 
-**Required repair**
-1. Normalize a small, explicit set of safe aliases (at minimum `mspaint` → Paint, `notepad.exe` → Notepad, `calc.exe` → Calculator) to ordinary display-name queries before trusted discovery; keep the alias table separate from executable launch paths.
-2. Keep the model-facing contract in ordinary app display names. Update the Host guidance so it never tells the user to retry with an internal executable name.
-3. Preserve trusted discovery, ambiguity refusal, explicit Elevated owner approval, canonical shortcut validation and post-launch process/window verification. Never execute an alias as a shell command or arbitrary path.
-4. Add deterministic tests for alias normalization, exact/partial display-name matching, ambiguity and unknown aliases; add Windows acceptance for Paint opened by both “Paint” and “mspaint”, with fresh process/window evidence after approval.
+**Implemented repair**
+1. A small explicit safe alias table now maps `mspaint` / `mspaint.exe` → `paint`, `notepad.exe` → `notepad`, and `calc` / `calc.exe` → `calculator`. It does not accept paths or commands and does not expand the allowlist.
+2. An unknown non-English Fast Path app label is not passed raw to the OS. Kira gives Gemini the original request and conversation context and instructs it to identify the ordinary installed display name, then invoke the same `desktop_open_app` ToolPort. An ASCII Fast Path miss falls back only for the exact trusted-discovery “no match” result; owner denial, ambiguity, cancellation and real launch errors are not replayed.
+3. Chat reuses the one Runtime-owned, character-scoped `MemoryHandle` already used by Kira; no parallel store or runtime is introduced. After exactly one successful `desktop_open_app` call, Kira saves the safe parsed alias and the exact natural-language request as Memory notes. It checks for an exact normalized alias before Fast Path parsing on later turns; a unique saved mapping becomes the canonical app display name and uses Fast Path without another Gemini round. Conflicting aliases, invalid strings and failed launches are not learned. A read-only process/window verification after the one launch does not suppress learning; repeated app-launch tool calls do.
+4. The Elevated owner-approval boundary, trusted Start Menu shortcut validation, ambiguity refusal, kill/cancellation rules and fresh process/window verification remain in place.
 
-**Evidence**
-- Current `new-main` `controller.rs`: `OPEN_APPS` contains `"paint"`; `open_app` uses lowercase exact/substring matching against discovered display names and falls back only when `OPEN_APPS` contains the entire requested token.
-- Current `new-main` `windows.rs`: the fixed launcher maps `"paint"` to `"mspaint.exe"`; it does not expose `"mspaint"` as a public alias.
-- Owner-provided conversation dated 2026-12-19: Kira reported no trusted installed application match for Paint, then advised retrying with `mspaint`. The final retry outcome was not included.
-- **UNVERIFIED:** no Windows runtime reproduction or automated tests for the alias gap were run in this session.
+**Commits**
+- [`450756b4`](https://github.com/alizesta/Kira/commit/450756b4ccac62f8fec84b1c2e366a6a7967b735) — Gemini fallback, safe executable aliases and Runtime Memory integration.
+- [`b14e624b`](https://github.com/alizesta/Kira/commit/b14e624bba7c117d441d21adb46afd40cff6b558) — allow read-only post-launch verification while still requiring one successful app launch.
+- [`da8c6ce`](https://github.com/alizesta/Kira/commit/da8c6ce384f31b40cb0f662e1145e74b820a7577) — persist and recall exact natural-language app requests even when the static Fast Path parser does not recognize the phrase.
 
+**Verification evidence**
+- Latest [Desktop Pointer Regression run 50543068065](https://github.com/alizesta/Kira/actions/runs/50543068065), commit `da8c6ce`: **success**. All steps passed, including desktop unit tests, Settings schema/migration, Host desktop check, spoken Fast Path regression, UIA activation/focus-safe typing and raw-input/pointer regressions.
+- [Windows Desktop Installer run 50542639985](https://github.com/alizesta/Kira/actions/runs/50542639985), parent commit `5d0869c`: completed its desktop formatting/build/test step successfully, including `cargo check -p kira-desktop -p kira-host`, focused spoken Fast Path and desktop activation/raw regressions. The full product suite and installer stages were still in progress at the time of this update.
+- Latest-head [Windows Desktop Installer run 50543068130](https://github.com/alizesta/Kira/actions/runs/50543068130), commit `da8c6ce`: queued; final-head Windows compilation/full Host test result is not yet available.
+- **Not yet verified:** launch of Paint in the owner’s installed Windows app and the second-request no-Gemini behavior.
+
+**Remaining acceptance**
+1. On the installed Windows Kira build, issue a Persian/colloquial Paint request once; confirm Gemini identifies Paint, the normal owner-approval dialog appears, Paint launches and fresh process/window observation confirms the target.
+2. Confirm the learned alias and exact natural-language request are stored in Kira’s existing character Memory.
+3. Repeat the exact natural-language request; confirm the saved alias resolves before Gemini and runs through Fast Path without an additional model round.
+4. Confirm denied, ambiguous and failed launches do not create a Memory mapping. Keep this finding active until latest-head Windows CI and owner runtime acceptance are complete.
