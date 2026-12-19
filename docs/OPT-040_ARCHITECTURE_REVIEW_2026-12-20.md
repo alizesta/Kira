@@ -31,12 +31,12 @@ The review checks responsibility ownership, dependency direction, runtime/lifecy
 
 ## Findings
 
-### M1 — Domain crates depend on concrete SQLite infrastructure
-**Severity: Medium · Historical exception tags: OPT-022 (no active tracker entry found)**
+### M1 — Domain crates own concrete SQLite persistence mechanics
+**Severity: Medium · Follow-up tasks: OPT-082 (Emotion), OPT-083 (Memory)**
 
-`kira-memory-engine` and `kira-emotional-engine` both depend on `kira-sqlite` and directly declare `rusqlite`. The dependency rules classify these crates as domain and record both edges as exceptions. This couples domain state logic to a concrete storage technology and weakens headless substitution/testing.
+Both domain crates depend on `kira-sqlite` and directly declare `rusqlite`; this is not a manifest-only dependency leak. Emotion's `journaled_store.rs` owns the complete checkpoint/journal transaction, generation counter, schema contract, rotating backup, corruption preservation and restore flow. Memory's `MemoryStore` contains `Mutex<Connection>`, a pooled read-connection collection, and SQL-backed transaction/recovery operations across its `store/` modules. `kira-app::MemoryEmotionServices` directly calls `MemoryStore::open` and the Emotion `save_checkpoint` / `load_checkpoint` / `has_database` functions. Removing the Cargo edges without relocating these mechanics and injecting typed ports would either break behavior or merely hide the dependency.
 
-**Required closure:** move persistence operations behind domain-owned ports or a narrowly defined persistence contract, keep SQLite implementation in the adapter layer, remove both edge and external exceptions, and run domain parity, backup/recovery and persistence suites. Do not duplicate stores or introduce a second persistence abstraction in parallel.
+**Required closure:** OPT-082 moves Emotion checkpoint persistence behind an Emotion-owned port and a Host-provided SQLite adapter; OPT-083 separately does the same for Memory's much broader store API. Preserve all existing database formats, transaction semantics, character isolation, recovery and backup behavior; no new crate or second store without owner approval. Do not duplicate stores or introduce a second persistence abstraction in parallel.
 
 ### M2 — Application layer directly depends on the Voice runtime adapter
 **Severity: Medium · Historical exception tag: OPT-023 (no active tracker entry found)**
