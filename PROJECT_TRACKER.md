@@ -9,11 +9,11 @@
 
 ## Verification context
 
-Source audit base: `new-main` at `7b05766c2d46015a674b026155d07eca854b5b6d` (2026-12-20). Latest CI evidence:
+Source audit base: `new-main` at `d899c2761c68226958a85b220c1c4dec8fddbfa2` (2026-12-20). Latest CI evidence:
 
 - IPC Dispatch Verification `50553397908`: Linux IPC library/dispatch tests, manual-compaction integration test and generated UI contract check passed. Windows IPC library/dispatch tests, Event Viewer regression, manual-compaction integration test and ASR release build passed. The final Tauri Host dispatch-pool test failed because `ui/src-tauri/Cargo.lock` requires an update while the command uses `--locked`; this is a separate lockfile blocker, not a failure in BUG-096/098 coverage.
 - Web Fetch Cancellation `50553882069`: Linux passed `kira-research` 130/130, `safe_fetch` 21/21 and `web_fetch` 1/1. Windows passed `kira-research` 124/124 (including both MCP process-tree/abnormal-exit regressions), `safe_fetch` 21/21 and `web_fetch` 1/1. BUG-086 Windows descendant shutdown and inherited-pipe reader lifecycle are verified.
-- MCP Process Tree Lifecycle `50553641161`: Linux and Windows focused process-tree tests passed, including bounded shutdown and abnormal-child exit. Formatting follow-up is tracked by run `50554064544`.
+- MCP Process Tree Lifecycle `50554264933`: Linux and Windows jobs passed. `rustfmt --check` passed on both; Windows Child+Grandchild inherited-pipe shutdown and abnormal-child/idempotent-close regressions passed; Linux process-group shutdown regression passed.
 - Windows Desktop Installer `50553941983`: pending. The older Host guidance assertion/`0xc0000005` result from `50543068130` remains a separate OPT-070 issue; it is not evidence against the three fixes in this workstream.
 - Gemini Provider Reliability `50552205182`: Linux and Windows each passed 150 provider/chat tests; BUG-100 remains owner-held only for installed-Windows runtime correlation.
 - Windows Secret Lifecycle `50550684318`: all 14 workflow steps passed, including Backup/Restore, Google key slots, Credential Manager and Gemini Live bridge; BUG-094 remains owner-held for installed profile acceptance.
