@@ -233,6 +233,8 @@ jobs:
           path: |
             ${{ runner.temp }}/kira-bug044-crash-dumps/**
             ${{ runner.temp }}/kira-bug044-bootstrap-logs/**
+            rust/target/debug/deps/bootstrap-*.exe
+            rust/target/debug/deps/bootstrap-*.pdb
           if-no-files-found: warn
           retention-days: 14
 
