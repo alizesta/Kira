@@ -799,7 +799,7 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 
 #### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-101)
 
-**Severity: Major | Priority: P1 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
+**Severity: Major | Priority: P1 | Status: SOURCE + LINUX/WINDOWS PROVIDER CI VERIFIED — INSTALLED-WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
 
 **Affected paths**
 - `rust/kira_providers/src/gemini.rs::read_stream`
@@ -848,7 +848,7 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 
 #### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-102)
 
-**Severity: Major | Priority: P1 | Status: SCHEMA FIX EXPANDED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
+**Severity: Major | Priority: P1 | Status: SCHEMA FIX + LINUX/WINDOWS PROVIDER CI VERIFIED — INSTALLED-KIRA REQUEST CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
 
 **Affected paths**
 - `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
