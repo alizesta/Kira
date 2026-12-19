@@ -1899,3 +1899,28 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 3. An app-launch request reaches `desktop_open_app` and the existing owner-approval flow.
 4. Kode still rejects empty and oversized tasks at execution time.
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
+
+### BUG-103 — kira-host test fixture still constructs GoogleKey through the retired single-key API
+**Severity: Medium | Priority: P1 | Status: CONFIRMED TEST-COMPILE FAILURE — GPT-6, 2026-12-19 | Confidence: Confirmed by Windows CI and current HEAD source**
+
+**Affected paths**
+- `rust/kira_host/src/providers.rs` — `GoogleKey` definition and `route_limits_tests::google_key_uses_one_lookup_and_has_no_environment_fallback`.
+- `.github/workflows/windows-desktop.yml` — full product Rust test step.
+
+**Root cause**
+The production `GoogleKey` adapter was migrated to the multi-key interface: it now stores `keys: GoogleKeysLookup` and implements `GoogleKeySource::leases()`. The unit test still initializes the removed `secret` field and calls the removed `lease()` method. The current Windows CI run therefore fails compiling `kira-host` tests with Rust errors E0560 and E0599 before the product test suite can complete.
+
+**Impact**
+`cargo test -p kira-host` and the combined Windows product Rust test step cannot compile. This blocks verification of Host regressions and can mask independent test failures in other packages. The observed failure is in test-only code; it does not by itself establish that the production Host binary fails to build.
+
+**Acceptance**
+1. Update the fixture to construct `GoogleKey { keys: ... }` using a deterministic lookup closure compatible with `GoogleKeysLookup`.
+2. Assert through `leases()` that an unconfigured lookup returns `CredentialAvailability::NotConfigured` and is called exactly once.
+3. Run the focused test `cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib google_key_uses_one_lookup_and_has_no_environment_fallback`.
+4. Run `cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib` and confirm the Windows product Rust test step proceeds past test compilation.
+
+**Evidence**
+- Windows run 50416939136, commit `492a7e2`, failed while compiling `kira-host` test code: `GoogleKey` has no field `secret` (available field: `keys`) and no method `lease()` (current method: `leases()`).
+- Re-read of current `new-main` source confirms the production type exposes only the multi-key API while the unit test still uses the retired API.
+- No source repair has been applied in this session.
+
