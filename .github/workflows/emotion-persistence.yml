@@ -12,6 +12,8 @@ on:
       - "rust/kira_app/src/memory_emotion.rs"
       - "rust/kira_host/Cargo.toml"
       - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/chat_tools.rs"
+      - "rust/kira_host/src/memory_observer.rs"
       - "rust/kira_host/src/emotion_sqlite_store.rs"
       - "rust/kira_host/tests/app_domain_parity.rs"
       - "scripts/dependency_rules.json"
