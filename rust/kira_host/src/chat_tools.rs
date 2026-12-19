@@ -712,22 +712,28 @@ impl ObservationPlan {
         ]);
         let response_timing_question = contains(&[
             "how long did your previous answer", "previous answer actually take",
-            "how long was your last answer", "response time", "request latency", "ttft",
-            "زمان پاسخ", "چقدر طول کشید", "مدت پاسخ قبلی", "پاسخ قبلی چقدر طول کشید",
+            "how long was your last answer", "how long did your last reply take",
+            "چقدر طول کشید", "مدت پاسخ قبلی", "پاسخ قبلی چقدر طول کشید",
+        ]) || (self_reference && contains(&[
+            "response time", "request latency", "ttft", "زمان پاسخ",
+        ]));
+        let observation_request = self_reference || contains(&[
+            "show", "read", "inspect", "check", "look at", "list", "fetch", "open",
+            "بررسی کن", "بخوان", "ببین", "نمایش بده", "نشون بده",
         ]);
-        let windows_event_question = contains(&[
+        let windows_event_question = observation_request && contains(&[
             "event viewer", "windows event", "event log", "application event",
             "system event", "رویداد ویندوز", "رویدادهای ویندوز", "ایونت ویوئر",
         ]);
-        let local_provider_question = contains(&[
-            "ollama logs", "ollama server logs", "local provider logs", "provider logs",
-            "provider log", "لاگ اولاما", "لاگ‌های اولاما", "لاگ پروایدر",
+        let local_provider_question = observation_request && contains(&[
+            "ollama", "local provider logs", "provider logs", "provider log",
+            "لاگ اولاما", "لاگ‌های اولاما", "لاگ پروایدر",
         ]);
-        let crash_question = self_reference && contains(&[
+        let crash_question = observation_request && contains(&[
             "crash", "crashes", "panic", "worker exit", "worker panic", "crash evidence",
             "کرش", "پانیک", "خروج ورکر", "خروج پردازش", "سقوط",
         ]);
-        let health_question = self_reference && contains(&[
+        let health_question = observation_request && contains(&[
             "health", "health status", "status", "latency", "slow", "delay", "hang", "freeze",
             "سلامت", "وضعیت", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ",
         ]);
@@ -747,7 +753,7 @@ impl ObservationPlan {
             add_source(ObservationSource::CapabilityInventory);
         }
         // Broad logs are used only when the user did not name a narrower source.
-        if log_question
+        if (log_question || (observation_request && (explicit_console || explicit_telemetry)))
             && !startup_error_question
             && !crash_question
             && !windows_event_question
@@ -784,6 +790,7 @@ impl ObservationPlan {
         if response_timing_question || (self_reference && explicit_telemetry) {
             add_source(ObservationSource::Telemetry);
         }
+        drop(add_source);
 
         (!sources.is_empty()).then_some(Self { sources })
     }
@@ -1752,7 +1759,10 @@ mod runtime_diagnostics_tool_tests {
         assert_eq!(source_names("Please show me Kira's crash logs"), vec!["crash_evidence"]);
         assert_eq!(source_names("How long did your previous answer actually take?"), vec!["telemetry"]);
         assert_eq!(source_names("Kira Windows Event Viewer logs"), vec!["windows_event_logs"]);
+        assert_eq!(source_names("Show Windows Event Viewer logs"), vec!["windows_event_logs"]);
         assert_eq!(source_names("Kira Ollama logs"), vec!["provider_logs"]);
+        assert_eq!(source_names("Check Ollama logs"), vec!["provider_logs"]);
+        assert!(source_names("What is Windows Event Viewer?").is_empty());
         assert_eq!(source_names("Kira Gemini server logs"), vec!["capability_inventory"]);
         assert_eq!(source_names("خودآگاهی کیرا را بررسی کن"), vec!["capability_inventory"]);
         assert!(source_names("مفهوم لاگ در نرم‌افزار چیست؟").is_empty());
