@@ -162,6 +162,141 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "News pagination lookahead regression failed." }
 
+      - name: Capture Windows Bootstrap crashes and isolate each test
+        shell: pwsh
+        env:
+          RUST_BACKTRACE: full
+          RUST_LIB_BACKTRACE: "1"
+        run: |
+          $dumpDir = Join-Path $env:RUNNER_TEMP "kira-bug044-crash-dumps"
+          $logDir = Join-Path $env:RUNNER_TEMP "kira-bug044-bootstrap-logs"
+          New-Item -ItemType Directory -Force -Path $dumpDir, $logDir | Out-Null
+
+          # Windows Error Reporting writes a full user-mode dump when the Rust test
+          # process terminates with STATUS_ACCESS_VIOLATION (or another unhandled exception).
+          try {
+            $werKey = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps"
+            New-Item -Path $werKey -Force | Out-Null
+            New-ItemProperty -Path $werKey -Name DumpFolder -Value $dumpDir -PropertyType ExpandString -Force | Out-Null
+            New-ItemProperty -Path $werKey -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $werKey -Name DumpCount -Value 10 -PropertyType DWord -Force | Out-Null
+            Write-Host "WER full dumps enabled at $dumpDir"
+          } catch {
+            Write-Warning "Could not enable WER LocalDumps: $_"
+          }
+
+          $bootstrapLog = Join-Path $logDir "bootstrap-full-suite.log"
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --test-threads=1 --nocapture 2>&1 |
+            Tee-Object -FilePath $bootstrapLog
+          $bootstrapExit = $LASTEXITCODE
+          if ($bootstrapExit -ne 0) {
+            Write-Warning "Bootstrap suite exited with $bootstrapExit; rerunning each test in its own process."
+            $listLog = Join-Path $logDir "bootstrap-test-list.log"
+            $testList = cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --list 2>&1
+            $listExit = $LASTEXITCODE
+            $testList | Tee-Object -FilePath $listLog
+            if ($listExit -ne 0) { throw "Could not enumerate Bootstrap tests after the suite crash." }
+
+            $testNames = @($testList | ForEach-Object {
+              if ("$_" -match '^\s*([A-Za-z0-9_]+): test
+      - name: Build local speech recognition host
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
+          if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
+          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
+            throw "kira_voice_asr_host.exe was not produced."
+          }
+
+      - name: Test Tauri desktop Host bridge and bounded dispatch pool
+        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate UI contracts, typecheck and test
+        working-directory: ui
+        shell: pwsh
+        run: |
+          npm run contracts:check
+          if ($LASTEXITCODE -ne 0) { throw "UI bridge contracts are stale or invalid." }
+          npm run typecheck
+          if ($LASTEXITCODE -ne 0) { throw "UI typecheck failed." }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "UI tests failed." }
+
+      - name: Build NSIS installer
+        working-directory: ui
+        run: npm run tauri:build
+
+      - name: Verify installer bundles the speech recognition host
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "ui/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Installer was not produced." }
+          $sevenZipPath = $null
+          $sevenZipCommand = Get-Command 7z -ErrorAction SilentlyContinue
+          if ($sevenZipCommand) {
+            $sevenZipPath = $sevenZipCommand.Source
+          } elseif (Test-Path "C:\Program Files\7-Zip\7z.exe") {
+            $sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
+          }
+          if (-not $sevenZipPath) { throw "7-Zip is required to inspect the installer contents." }
+          $extract = Join-Path $env:RUNNER_TEMP "kira-installer-contents"
+          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+          New-Item -ItemType Directory -Path $extract | Out-Null
+          & $sevenZipPath x -y "-o$extract" $installer.FullName | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the installer for verification." }
+          $bundled = Get-ChildItem -Path $extract -Recurse -Filter "kira_voice_asr_host.exe" | Select-Object -First 1
+          if (-not $bundled) { throw "Installer does not contain kira_voice_asr_host.exe." }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kira-Windows-Installer
+          path: ui/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
+) { $Matches[1] }
+            })
+            if ($testNames.Count -eq 0) { throw "Bootstrap test enumeration returned no test names." }
+
+            $failures = @()
+            foreach ($testName in $testNames) {
+              $testLog = Join-Path $logDir ("bootstrap-" + $testName + ".log")
+              Write-Host "Isolated Bootstrap test: $testName"
+              cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap $testName -- --exact --test-threads=1 --nocapture 2>&1 |
+                Tee-Object -FilePath $testLog
+              $testExit = $LASTEXITCODE
+              if ($testExit -ne 0) {
+                $failures += "$testName (exit $testExit)"
+                Write-Warning "Isolated test failed: $testName (exit $testExit)"
+              }
+            }
+            if ($failures.Count -gt 0) {
+              throw "Bootstrap isolation identified failing test(s): $($failures -join ', '). Crash dumps/logs are uploaded as artifacts."
+            }
+            throw "Bootstrap suite crashes only when tests share a process; every individually isolated test passed. Crash dumps/logs are uploaded as artifacts."
+          }
+
+      - name: Measure BUG-044 Self-Observation overhead
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
+
+      - name: Upload BUG-044 Windows crash diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUG-044-Windows-Bootstrap-Diagnostics
+          path: |
+            ${{ runner.temp }}/kira-bug044-crash-dumps/**
+            ${{ runner.temp }}/kira-bug044-bootstrap-logs/**
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run product Rust security, storage and Host tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
