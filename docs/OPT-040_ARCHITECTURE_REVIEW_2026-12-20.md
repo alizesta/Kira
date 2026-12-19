@@ -70,7 +70,7 @@ The review checks responsibility ownership, dependency direction, runtime/lifecy
 
 ## Evidence status
 
-The root tracker records green UI checks (188 tests, typecheck, production build), Windows Secret Lifecycle and Gemini Provider Reliability workflows, plus unresolved Windows/owner acceptance. At review time, IPC Dispatch Verification run `50552889562` was still in progress. These are repository-recorded results, not tests executed by this review. The tracker also records unresolved Windows lifecycle and installed-profile checks; none are silently promoted to passes here.
+The root tracker records green UI checks (188 tests, typecheck, production build), Windows Secret Lifecycle and Gemini Provider Reliability workflows, plus unresolved Windows/owner acceptance. IPC Dispatch Verification run `50552889562` has now completed: cross-platform IPC dispatcher regressions passed; on Windows, IPC library tests, dispatch-metadata regressions, Event Viewer regression and the release build of `kira-voice-asr-host` passed, but the Tauri Host dispatch-pool test step failed before running because Cargo refused to update `ui/src-tauri/Cargo.lock` under `--locked`. This is a lockfile/reproducibility blocker, not evidence of an architecture runtime failure; it still prevents a green Windows desktop verification result. These are repository-recorded results, not tests executed by this review. The tracker also records unresolved Windows lifecycle and installed-profile checks; none are silently promoted to passes here.
 
 ## Closure order
 
