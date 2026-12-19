@@ -89,6 +89,7 @@ jobs:
             "rust/kira_desktop/tests/activate.rs",
             "rust/kira_desktop/tests/raw.rs",
             "rust/kira_host/src/desktop.rs",
+            "rust/kira_host/src/chat_tools.rs",
             "rust/kira_host/src/bootstrap.rs",
             "rust/kira_host/tests/chat.rs",
             "rust/kira_chat/src/fastpath.rs",
@@ -110,6 +111,7 @@ jobs:
             "rust/kira_desktop/tests/activate.rs",
             "rust/kira_desktop/tests/raw.rs",
             "rust/kira_host/src/desktop.rs",
+            "rust/kira_host/src/chat_tools.rs",
             "rust/kira_host/src/bootstrap.rs",
             "rust/kira_host/tests/chat.rs",
             "rust/kira_chat/src/fastpath.rs",
@@ -145,6 +147,7 @@ jobs:
             rust/kira_desktop/src/capabilities.rs
             rust/kira_desktop/tests/raw.rs
             rust/kira_host/src/desktop.rs
+            rust/kira_host/src/chat_tools.rs
           if-no-files-found: error
           retention-days: 1
       - name: Run focused AIWU News and Host IPC tests
