@@ -15,6 +15,7 @@ use base64::Engine;
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 use kira_voice_runtime::routing::VoiceRoute;
 use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
@@ -491,14 +492,9 @@ fn voice_session_in_progress(active: bool, opening: bool) -> bool {
     active || opening
 }
 
-fn copy_usable_secret(bytes: &[u8]) -> Option<String> {
-    use zeroize::Zeroize;
-    let mut copy = std::str::from_utf8(bytes).ok()?.to_owned();
-    if copy.trim().is_empty() {
-        copy.zeroize();
-        return None;
-    }
-    Some(copy)
+fn copy_usable_secret(bytes: &[u8]) -> Option<Zeroizing<String>> {
+    let copy = std::str::from_utf8(bytes).ok()?.to_owned();
+    (!copy.trim().is_empty()).then(|| Zeroizing::new(copy))
 }
 
 fn gemini_live_config<A, R, C>(
@@ -1649,7 +1645,7 @@ mod secret_copy_tests {
 
     #[test]
     fn usable_secret_is_copied_verbatim() {
-        assert_eq!(copy_usable_secret(b"abc123").as_deref(), Some("abc123"));
+        assert_eq!(copy_usable_secret(b"abc123").as_deref().map(|value| value.as_str()), Some("abc123"));
     }
 
     #[test]
