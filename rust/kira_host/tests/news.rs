@@ -1,16 +1,29 @@
 use kira_host::bootstrap::{Host, HostConfig};
+use kira_host::credential_vault::{MemoryCredentialVault, VaultHandle};
+use kira_app::credentials::{CredentialTarget, CredentialVault, SecretBytes};
 use kira_news::store::{NewItem, NewsStore};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-/// An Ollama look-alike whose whole reply is `content`.
-fn fake_model(content: &str, request_count: usize) -> (String, std::thread::JoinHandle<()>) {
+/// A local Gemini GenerateContent SSE endpoint used by Host integration tests.
+fn fake_gemini(content: &str, request_count: usize) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     listener.set_nonblocking(true).unwrap();
-    let line = json!({"message": {"content": content}, "done": true}).to_string();
+    let candidate = json!({
+        "candidates": [{
+            "content": {"parts": [{"text": content}]},
+            "finishReason": "STOP"
+        }]
+    }).to_string();
+    let body = format!("data: {candidate}\n\n");
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.as_bytes().len(),
+        body
+    );
     let server = std::thread::spawn(move || {
         for _ in 0..request_count {
             let deadline = Instant::now() + Duration::from_secs(25);
@@ -20,23 +33,33 @@ fn fake_model(content: &str, request_count: usize) -> (String, std::thread::Join
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
                         && Instant::now() < deadline =>
                     {
-                        // Bounded accept poll on the fake socket server (not Host sync).
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    Err(error) => panic!("fake model did not receive expected request: {error}"),
+                    Err(error) => panic!("fake Gemini server did not receive expected request: {error}"),
                 }
             };
             stream.set_read_timeout(Some(Duration::from_millis(500))).ok();
-            let mut request = [0u8; 16384];
+            let mut request = [0u8; 65536];
             let _ = stream.read(&mut request);
-            stream.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{line}\n").as_bytes(),
-            ).expect("write fake model response");
+            stream.write_all(response.as_bytes()).expect("write fake Gemini SSE response");
         }
     });
     (url, server)
 }
 
+fn configure_fake_gemini(cfg: &mut HostConfig, url: String) {
+    let vault = Arc::new(MemoryCredentialVault::new());
+    let marker = CredentialTarget::google_keyset_marker();
+    let marker_secret = SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())
+        .expect("bounded Google keyset marker");
+    vault.store(&marker, marker_secret).expect("store keyset marker");
+    let slot = CredentialTarget::google_key_slot(1).expect("valid Google key slot");
+    let key = SecretBytes::new(b"fixture-google-key".to_vec())
+        .expect("bounded fixture Google key");
+    vault.store(&slot, key).expect("store fixture Google key");
+    cfg.gemini_url = url;
+    cfg.credential_vault = Some(VaultHandle(vault));
+}
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
     serde_json::from_str(&h.handle(
         &json!({"protocol_version":1,"request_id":"q","command":cmd,"payload":payload}).to_string(),
@@ -63,11 +86,11 @@ fn refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it() {
         .upsert_items("kira", &[raw], "", now)
         .unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    let (model_url, model_server) = fake_model(
+    let (model_url, model_server) = fake_gemini(
         r#"{"posts":[{"source_ids":[0],"title":"خبر تازه کیرا","body":"این خبر جزئیات تازه‌ای را درباره موضوع بازی گزارش می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
         1,
     );
-    cfg.ollama_url = model_url;
+    configure_fake_gemini(&mut cfg, model_url);
     cfg.news_offline = true;
     let (h, mut rt) = Host::start(cfg).unwrap();
     assert_eq!(
@@ -128,11 +151,11 @@ fn ipc_refresh_and_list_keep_concurrent_character_feeds_isolated() {
     }
 
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    let (model_url, model_server) = fake_model(
+    let (model_url, model_server) = fake_gemini(
         r#"{"posts":[{"source_ids":[0],"title":"گزارش تازه درباره موضوع","body":"این گزارش جزئیات تازه‌ای را درباره موضوع مورد بررسی ارائه می‌کند","confidence":"reported","sentiment":"neutral"}]}"#,
         3,
     );
-    cfg.ollama_url = model_url;
+    configure_fake_gemini(&mut cfg, model_url);
     cfg.news_offline = true;
     let (host, mut runtime) = Host::start(cfg).unwrap();
 
