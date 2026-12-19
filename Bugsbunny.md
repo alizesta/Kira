@@ -48,7 +48,10 @@
 - اصلاح جدید، `SecretLease` اصلی را بدون Clone یا تبدیل به String از Settings به `GeminiLiveConfig`، Host adapter و Gemini Live bridge منتقل می‌کند.
 - Transport کلید را به‌صورت borrow از lease می‌خواند؛ رشته‌های مشتق‌شدهٔ URL و Redaction داخل Wrapper مبتنی بر `Zeroizing<String>` نگهداری می‌شوند و Debug آن‌ها صریحاً `[REDACTED]` است.
 - ساخت WebSocket URL دیگر یک `Url` معمولی حاوی کلید نمی‌سازد؛ مقدار percent-encoded و URL نهایی هر دو بافرهای zeroizing دارند.
-- تست‌های Regression اکنون حفظ همان allocation در `usable_secret_lease`، رد Secret خالی و UTF-8 نامعتبر، Debug redaction و encoding کلید در query را پوشش می‌دهند؛ اجرای آن‌ها هنوز منتظر CI است.
+- مسیر ورودی Secret نیز بدون کپی غیرضروری است: `parse_request` payload را از JSON Value با move جدا می‌کند؛ IPC schema روی `Map` قرض‌گرفته‌شده validate می‌کند؛ Dispatcher برای دو فرمان مدیریت Google از `register_mut` استفاده می‌کند و مقدار را به `ProtectedKeyLine` مبتنی بر `Zeroizing<String>` منتقل می‌کند. `CommandRequest` عمداً `Clone` ندارد.
+- Windows Secret Lifecycle run `50537304872` روی commit `a41e74c7` با موفقیت کامل شد: Core Lease (۱)، Settings allocation transfer (۱)، Live session lifetime (۱)، Host lease validation (۳)، مدیریت کلیدهای Google (۱۵)، Providerها (۴۱) و Gemini Live Bridge (۱۹ تست) همگی سبز؛ مجموع ۸۱ تست متمرکز، بدون شکست.
+- Windows/Linux IPC verification run `50537522746` روی commit `a9364dc2`: تست‌های کتابخانه IPC و Dispatch metadata روی هر دو سیستم‌عامل موفق شدند؛ تست mutable-handler نیز تأیید کرد مقدار payload با همان allocation منتقل می‌شود. در ادامهٔ همان Workflow، مرحلهٔ Tauri Host dispatch pool به‌علت ناهماهنگی مستقل `ui/src-tauri/Cargo.lock` با `--locked` متوقف شد؛ این خطا از تست‌های IPC/Secret نیست.
+- اجرای ترکیبی جدیدتر `50537578227` روی commit `43aa3019` هنوز در حال اجراست و پس از تست Core به مرحلهٔ Settings رسیده؛ آن را به‌عنوان اجرای نهایی روی همان revision در انتظار نگه می‌داریم.
 
 **اثر**
 نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
@@ -56,10 +59,13 @@
 **کار باقی‌مانده**
 - [x] انتقال move-only `SecretLease` تا مرز Gemini Live Transport بدون کپی String.
 - [x] استفاده از `Zeroizing<String>` برای رشته‌های مشتق‌شدهٔ موقت URL و Redaction.
-- [ ] اجرای تست‌های Rust مربوط به Host، App و Gemini Live Bridge و بررسی CI ویندوز.
-- [ ] تأیید عدم افشای Secret در Debug/Log و رفتار واقعی Gemini Live روی Windows.
+- [x] اجرای تست‌های متمرکز Rust مربوط به Core، App، Host، Google key management، Providerها و Gemini Live Bridge روی Windows در run `50537304872`.
+- [x] اجرای تست‌های IPC library و Dispatch metadata روی Linux و Windows در run `50537522746`؛ تغییر جدید `CommandRequest` بدون Clone و انتقال mutable payload هم پوشش داده شد.
+- [x] تست عدم افشای Secret در Debug و پیام خطای Transport، URL encoding و ردکردن کلید خالی/UTF-8 نامعتبر.
+- [ ] تکمیل اجرای ترکیبی جدیدتر `50537578227` و ثبت نتیجه روی revision شامل همهٔ اصلاحات IPC.
+- [ ] تأیید عملی روی Kira نصب‌شده در Windows: اتصال واقعی Gemini Live، توقف Session، reconnect و خروج در مسیر خطا بدون تغییر رفتار اتصال.
 
-**وضعیت:** پیاده‌سازی اصلاح شده؛ تا اجرای تست‌های مرتبط و تأیید CI باز و Claim شده باقی می‌ماند.
+**وضعیت:** اصلاح منبع و تست‌های متمرکز Windows تأیید شده‌اند؛ BUG-006 به‌دلیل اجرای ترکیبی تازه و پذیرش عملی Gemini Live روی Windows هنوز باز و Claim شده است.
 
 ### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
 **شدت: Moderate | اطمینان: بالا**
