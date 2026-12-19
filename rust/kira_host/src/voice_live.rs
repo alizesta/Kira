@@ -133,20 +133,16 @@ fn start_transport(
     mut config: GeminiLiveConfig,
     executor: Option<Arc<dyn LiveToolExecutor>>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-    // Move the credential directly into the bridge's zeroizing owner. The
-    // config's Drop then clears any credential not transferred successfully.
-    let api_key = std::mem::take(&mut config.api_key);
-    let setup_payload = std::mem::take(&mut config.setup_payload);
-    let input_device = std::mem::take(&mut config.input_device);
-    let output_device = std::mem::take(&mut config.output_device);
+    // Transfer the move-only vault lease directly to the bridge; no plaintext String copy.
+    let GeminiLiveConfig { api_key, setup_payload, input_device, output_device, mic_gain, output_gain } = config;
     let transport = Arc::new(
         GeminiLiveTransport::start(
             api_key,
             setup_payload,
             input_device,
             output_device,
-            config.mic_gain,
-            config.output_gain,
+            mic_gain,
+            output_gain,
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );
@@ -316,7 +312,7 @@ mod tests {
     #[test]
     fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
         let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
-            api_key: zeroize::Zeroizing::new(String::new()),
+            api_key: kira_app::credentials::SecretLease::new(Vec::new()).unwrap(),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: String::new(),
             output_device: String::new(),
