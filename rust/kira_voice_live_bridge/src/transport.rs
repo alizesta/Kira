@@ -88,18 +88,26 @@ struct TransportControl {
     tool_responses: Mutex<VecDeque<Value>>,
     events: Mutex<VecDeque<String>>,
     audio_shared: Arc<super::Shared>,
+    startup_started: Instant,
+    first_audio_recorded: AtomicBool,
     stable_session: AtomicBool,
     reconnect_delay_ms: AtomicU64,
 }
 
 impl TransportControl {
-    fn new(audio_shared: Arc<super::Shared>, stopped: Arc<AtomicBool>) -> Self {
+    fn new(
+        audio_shared: Arc<super::Shared>,
+        stopped: Arc<AtomicBool>,
+        startup_started: Instant,
+    ) -> Self {
         Self {
             stopped,
             video: Mutex::new(None),
             tool_responses: Mutex::new(VecDeque::new()),
             events: Mutex::new(VecDeque::with_capacity(EVENT_CAPACITY)),
             audio_shared,
+            startup_started,
+            first_audio_recorded: AtomicBool::new(false),
             stable_session: AtomicBool::new(false),
             reconnect_delay_ms: AtomicU64::new(0),
         }
@@ -203,6 +211,7 @@ impl GeminiLiveTransport {
         output_gain: f32,
         warm_idle_timeout: Duration,
     ) -> Result<Self, String> {
+        let startup_started = Instant::now();
         if api_key.as_str().map(|key| key.trim().is_empty()).unwrap_or(true) {
             return Err("Google API key is empty".to_owned());
         }
@@ -286,7 +295,7 @@ impl GeminiLiveTransport {
             }
         };
         let control = Arc::new(TransportControl::new(
-            Arc::clone(&runtime.shared), Arc::clone(&startup_stop),
+            Arc::clone(&runtime.shared), Arc::clone(&startup_stop), startup_started,
         ));
         if let Err(error) = session_tx.send((runtime, Arc::clone(&control))) {
             startup_stop.store(true, Ordering::Release);
@@ -648,6 +657,17 @@ async fn run_one_session(
                     });
                     if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
                         return SessionExit::Reconnect("WebSocket audio send failed or timed out".to_owned());
+                    }
+                    if !control.first_audio_recorded.swap(true, Ordering::AcqRel) {
+                        let elapsed = control.startup_started.elapsed();
+                        kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                            component: "voice_live".to_owned(),
+                            operation: "start_to_first_model_audio".to_owned(),
+                            status: "sent".to_owned(),
+                            duration_ms: Some(elapsed.as_secs_f64() * 1_000.0),
+                            trace_id: None,
+                            details: vec![("measurement".to_owned(), "first_model_bound_audio_packet".to_owned())],
+                        });
                     }
                 }
                 while let Some(message) = control.take_tool_response() {
@@ -1196,7 +1216,7 @@ mod backlog_guard_tests {
     fn video_backlog_keeps_only_the_latest_frame() {
         let audio = super::super::Shared::new(Arc::new(AtomicU64::new(0)));
         let control = TransportControl::new(
-            Arc::new(audio), Arc::new(AtomicBool::new(false)),
+            Arc::new(audio), Arc::new(AtomicBool::new(false)), Instant::now(),
         );
         assert!(control.queue_video(&[0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]));
         assert!(control.queue_video(&[0xff, 0xd8, 9, 2, 3, 4, 0xff, 0xd9]));
@@ -1208,7 +1228,7 @@ mod backlog_guard_tests {
     fn startup_and_active_transport_share_the_same_cancellation_token() {
         let stopped = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0))));
-        let control = TransportControl::new(shared, Arc::clone(&stopped));
+        let control = TransportControl::new(shared, Arc::clone(&stopped), Instant::now());
 
         control.stopped.store(true, Ordering::Release);
 
@@ -1227,6 +1247,7 @@ mod backlog_guard_tests {
         let control = TransportControl::new(
             Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0)))),
             Arc::new(AtomicBool::new(false)),
+            Instant::now(),
         );
         assert!(!control.queue_tool_response("not json"));
         assert!(!control.queue_tool_response("[]"));
