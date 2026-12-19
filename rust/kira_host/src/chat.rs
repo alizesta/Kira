@@ -2366,7 +2366,7 @@ fn estimate_history_tokens(messages: &[Message]) -> u64 {
 
 #[cfg(test)]
 mod worker_spawn_tests {
-    use super::spawn_or_run_inline;
+    use super::spawn_or_run_tracked;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
