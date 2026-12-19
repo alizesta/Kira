@@ -159,24 +159,6 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "News pagination lookahead regression failed." }
 
-      - name: Verify zeroizing secret lease lifecycle and Gemini Live transport
-        shell: pwsh
-        run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-core --lib secret_lease_exposes_borrowed_utf8_without_creating_a_string_copy -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Core SecretLease borrowed-buffer regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib secret_material_transfers_the_same_allocation_into_a_request_lease -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Settings SecretMaterial-to-Lease ownership transfer regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib live_voice_transport_is_injected_and_dropped_with_the_runtime_session -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Gemini Live session transport lifecycle regression failed." }
-          rustfmt --check --edition 2021 rust/kira_host/src/provider_test.rs rust/kira_host/src/device.rs rust/kira_voice_live_bridge/src/transport.rs
-          if ($LASTEXITCODE -ne 0) { throw "Provider key handling / Gemini Live security Rust formatting failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib secret_copy_tests -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live SecretLease validation regressions failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib provider_test::tests -- --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Google key add/list/remove/toggle zeroizing regressions failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-voice-live-bridge --lib -- --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Gemini Live bridge zeroization, URL encoding and redaction regressions failed." }
-
       - name: Run product Rust security, storage and Host tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
