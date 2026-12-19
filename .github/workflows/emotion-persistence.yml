@@ -18,6 +18,7 @@ on:
       - "rust/kira_host/src/memory_observer.rs"
       - "rust/kira_host/src/emotion_sqlite_store.rs"
       - "rust/kira_host/tests/app_domain_parity.rs"
+      - "rust/kira_host/tests/chat.rs"
       - "scripts/dependency_rules.json"
       - ".github/workflows/emotion-persistence.yml"
   workflow_dispatch:
@@ -78,3 +79,9 @@ jobs:
 
       - name: Test legacy Emotion sidecar migration and restart
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test app_domain_parity legacy_emotion_sidecar_migrates_to_host_sqlite_and_survives_restart -- --exact --test-threads=1
+
+      - name: Test chat tool outcomes persist through Emotion adapter
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat tool_outcomes_of_a_chat_turn_reach_the_self_model -- --exact --test-threads=1
+
+      - name: Test chat turn Emotion events persist through Emotion adapter
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat chat_turn_records_user_and_reply_emotions_in_the_self_model -- --exact --test-threads=1
