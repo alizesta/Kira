@@ -1794,8 +1794,15 @@ mod runtime_diagnostics_tool_tests {
 
         let directory = std::env::temp_dir().join(format!("kira-self10-{}", std::process::id()));
         let kira = kira_core::CharacterId::new("kira").unwrap();
+        let emotion_directory = directory.join("emotion");
+        let checkpoint_store = Arc::new(
+            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+                emotion_directory.clone(),
+            ),
+        );
         let services = MemoryEmotionServices::new(
-            directory.join("emotion"),
+            checkpoint_store,
+            emotion_directory,
             directory.join("memory"),
             vec![EmotionProfile {
                 id: kira.clone(),
