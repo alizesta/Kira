@@ -14,6 +14,8 @@ struct Recorded {
     chords: Vec<Vec<String>>,
     typed: Vec<String>,
     user_took_control: bool,
+    takeover_probe_fails: bool,
+    cursor_probe_fails: bool,
     takeover_after_move: Option<usize>,
     fail_after_move: Option<usize>,
     cancel_on_move: Option<Arc<AtomicBool>>,
@@ -30,7 +32,11 @@ impl ScreenBackend for Screen {
         Ok(Rect { left: 0, top: 0, right: 1920, bottom: 1080 })
     }
     fn cursor_position(&self) -> Result<(i32, i32), BackendError> {
-        Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).cursor)
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.cursor_probe_fails {
+            return Err(BackendError::Failed("injected cursor probe failure".into()));
+        }
+        Ok(state.cursor)
     }
     fn move_to(&self, x: i32, y: i32) -> Result<(), BackendError> {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -70,7 +76,11 @@ impl ScreenBackend for Screen {
         Ok(())
     }
     fn user_took_control(&self) -> Result<bool, BackendError> {
-        Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).user_took_control)
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.takeover_probe_fails {
+            return Err(BackendError::Failed("injected takeover probe failure".into()));
+        }
+        Ok(state.user_took_control)
     }
     fn release_all(&self) -> Result<(), BackendError> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).releases += 1;
@@ -225,6 +235,32 @@ fn cancellation_and_user_takeover_stop_a_pointer_trajectory_and_release_input() 
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(rec.moves.len(), 1, "takeover must stop before another sample");
     assert!(rec.releases > 0);
+}
+
+#[test]
+fn takeover_probe_failure_fails_closed_and_releases_input() {
+    let (input, screen, _kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).takeover_probe_fails = true;
+    assert_eq!(
+        input.move_pointer(900, 700, Some(120), &AtomicBool::new(false)),
+        Err(DesktopError::UserTookControl)
+    );
+    let state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(state.moves.is_empty());
+    assert!(state.releases > 0);
+}
+
+#[test]
+fn initial_cursor_position_probe_failure_fails_closed_and_releases_input() {
+    let (input, screen, _kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).cursor_probe_fails = true;
+    assert_eq!(
+        input.move_pointer(900, 700, Some(120), &AtomicBool::new(false)),
+        Err(DesktopError::UserTookControl)
+    );
+    let state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(state.moves.is_empty());
+    assert!(state.releases > 0);
 }
 
 #[test]
