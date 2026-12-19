@@ -2406,6 +2406,17 @@ mod worker_spawn_tests {
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .expect("spawned worker should execute");
     }
+
+    #[test]
+    fn tracked_chat_worker_handle_joins_before_runtime_teardown() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = spawn_or_run_tracked(
+            |task| std::thread::Builder::new().spawn(task),
+            Box::new(move || { let _ = tx.send(()); }),
+        ).expect("successful spawn returns a join handle");
+        handle.join().expect("tracked worker should terminate cleanly");
+        rx.try_recv().expect("worker completion must precede join return");
+    }
 }
 
 
