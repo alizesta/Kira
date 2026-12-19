@@ -211,7 +211,7 @@ fn set_key_enabled(lines: &[ProtectedKeyLine], position: usize, enabled: bool) -
         return None;
     }
     let mut updated = clone_secret_lines(lines);
-    let key = ProtectedKeyLine::new(key_text(&updated[position - 1]).to_owned());
+    let key = ProtectedKeyLine::new(key_text(updated[position - 1].as_str()).to_owned());
     updated[position - 1] = if enabled {
         key
     } else {
@@ -368,7 +368,7 @@ where
             let mut entries = Vec::with_capacity(total.min(MAX_LISTED_GOOGLE_KEYS));
             let mut probed = 0usize;
             for (position, line) in lines.iter().take(MAX_LISTED_GOOGLE_KEYS).enumerate() {
-                if is_disabled(line) {
+                if is_disabled(line.as_str()) {
                     // Switched off: shown for control, never tested or tried.
                     entries.push(json!({
                         "index": position + 1,
@@ -389,7 +389,7 @@ where
                     }));
                     continue;
                 }
-                let report = probe_google_key(key_text(line));
+                let report = probe_google_key(key_text(line.as_str()));
                 probed += 1;
                 entries.push(json!({
                     "index": position + 1,
@@ -625,7 +625,6 @@ mod tests {
         assert_eq!(first_key("#gsk_off"), "");
     }
 
-    #[test]
     fn secret_lines(values: &[&str]) -> Vec<ProtectedKeyLine> {
         values.iter().map(|value| ProtectedKeyLine::new((*value).to_owned())).collect()
     }
