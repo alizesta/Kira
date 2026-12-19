@@ -1,0 +1,45 @@
+name: Gemini Provider Reliability
+
+on:
+  push:
+    branches:
+      - new-main
+    paths:
+      - "rust/kira_providers/**"
+      - "rust/kira_chat/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/gemini-provider.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini-provider-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  provider-tests:
+    name: Provider and gateway tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+
+      - name: Test Gemini provider and chat gateway
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers -p kira-chat -- --test-threads=1
