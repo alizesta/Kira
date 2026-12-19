@@ -11,7 +11,7 @@ use kira_voice_runtime::{
     AsrExitKind, AsrExitObserver, TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
 use serde_json::{json, Value};
-use zeroize::Zeroizing;
+use crate::credentials::SecretLease;
 use std::collections::VecDeque;
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::thread::{self, JoinHandle};
@@ -260,7 +260,7 @@ fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
 /// Ephemeral Gemini Live connection input. The API key is never formatted, logged or
 /// persisted by this service; callers obtain it from the secure provider adapter.
 pub struct GeminiLiveConfig {
-    pub api_key: Zeroizing<String>,
+    pub api_key: SecretLease,
     pub setup_payload: String,
     pub input_device: String,
     pub output_device: String,
@@ -270,7 +270,7 @@ pub struct GeminiLiveConfig {
 
 impl GeminiLiveConfig {
     fn validate(&self) -> Result<(), VoiceError> {
-        if self.api_key.trim().is_empty() || self.api_key.len() > 4096 {
+        if self.api_key.as_str().map(|key| key.trim().is_empty() || key.len() > 4096).unwrap_or(true) {
             return Err(VoiceError::InvalidConfiguration);
         }
         if self.setup_payload.is_empty() || self.setup_payload.len() > 128 * 1024 {
@@ -1355,7 +1355,7 @@ mod tests {
 
     impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
         fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-            assert_eq!(config.api_key.as_str(), "test-key");
+            assert_eq!(config.api_key.as_str(), Ok("test-key"));
             self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Box::new(FakeLiveTransport {
                 dropped: Arc::clone(&self.dropped),
@@ -1365,7 +1365,7 @@ mod tests {
 
     fn valid_live_config() -> GeminiLiveConfig {
         GeminiLiveConfig {
-            api_key: Zeroizing::new("test-key".to_owned()),
+            api_key: SecretLease::new(b"test-key".to_vec()).expect("test secret lease"),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: "test-input".into(),
             output_device: "test-output".into(),
