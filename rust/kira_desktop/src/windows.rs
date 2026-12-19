@@ -286,7 +286,10 @@ impl WindowsBackend {
         }
         let mut cursor = POINT::default();
         // SAFETY: GetCursorPos writes one POINT through a valid pointer to a local we own.
-        unsafe { GetCursorPos(&mut cursor).map_err(fail)? };
+        if unsafe { GetCursorPos(&mut cursor) }.is_err() {
+            let _ = self.release_all();
+            return Err(BackendError::UserTookControl);
+        }
         let from = (cursor.x, cursor.y);
         let to = (x, y);
         if from == to {
