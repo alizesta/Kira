@@ -1643,15 +1643,26 @@ mod secret_copy_tests {
     }
 
     #[test]
-    fn usable_secret_lease_is_retained() {
-        let lease = usable_secret_lease(SecretLease::new(b"abc123".to_vec()).unwrap())
+    fn usable_secret_lease_is_retained_without_copying_its_buffer() {
+        let lease = SecretLease::new(b"abc123".to_vec()).unwrap();
+        let original_buffer = lease.as_bytes().as_ptr();
+        let retained = usable_secret_lease(lease)
             .expect("usable lease should be retained");
-        assert_eq!(lease.as_str(), Ok("abc123"));
+        assert_eq!(retained.as_str(), Ok("abc123"));
+        assert_eq!(
+            retained.as_bytes().as_ptr(),
+            original_buffer,
+            "validating the lease must preserve its original zeroizing allocation"
+        );
     }
 
     #[test]
-    fn blank_or_invalid_utf8_secret_is_rejected() {
+    fn blank_and_invalid_utf8_secrets_are_rejected() {
         assert!(usable_secret_lease(SecretLease::new(b"  \n".to_vec()).unwrap()).is_none());
+        assert!(
+            usable_secret_lease(SecretLease::new(vec![0xff, 0xfe, b'k']).unwrap()).is_none(),
+            "invalid UTF-8 must be rejected without creating a String copy"
+        );
     }
 }
 
