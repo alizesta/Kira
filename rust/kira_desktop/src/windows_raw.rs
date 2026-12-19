@@ -28,6 +28,8 @@ pub struct WindowsScreen {
     held_mouse_button: AtomicU16,
     /// Keys held by a Kira-generated chord; user keys are never stored here.
     held_keys: Mutex<Vec<u16>>,
+    /// Unicode key-downs retained until a successful matching key-up.
+    held_text_units: Mutex<Vec<u16>>,
 }
 
 impl WindowsScreen {
@@ -45,6 +47,7 @@ impl WindowsScreen {
             expected: Mutex::new(None),
             held_mouse_button: AtomicU16::new(0),
             held_keys: Mutex::new(Vec::new()),
+            held_text_units: Mutex::new(Vec::new()),
         }
     }
 
@@ -88,7 +91,10 @@ impl WindowsScreen {
     fn release_owned_inputs(&self) -> Result<(), BackendError> {
         let button = self.held_mouse_button.load(Ordering::SeqCst);
         let keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut inputs = Vec::with_capacity(keys.len() + usize::from(button != 0));
+        let text_units = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut inputs = Vec::with_capacity(
+            keys.len() + text_units.len() + if button != 0 { 1 } else { 0 },
+        );
         let mouse_up = match button {
             0x01 => Some(MOUSEEVENTF_LEFTUP),
             0x02 => Some(MOUSEEVENTF_RIGHTUP),
@@ -97,6 +103,9 @@ impl WindowsScreen {
         };
         if let Some(flag) = mouse_up {
             inputs.push(mouse(flag));
+        }
+        for value in text_units.iter().rev() {
+            inputs.push(unit(*value, true));
         }
         for key in keys.iter().rev() {
             inputs.push(vkey(*key, true));
@@ -107,6 +116,7 @@ impl WindowsScreen {
         send(&inputs)?;
         self.held_mouse_button.store(0, Ordering::SeqCst);
         self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clear();
         Ok(())
     }
 
@@ -355,9 +365,18 @@ impl ScreenBackend for WindowsScreen {
                 let _ = self.release_owned_inputs();
                 return Err(BackendError::UserTookControl);
             }
-            if let Err(error) = send(&[unit(u, false), unit(u, true)]) {
+            self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).push(u);
+            if let Err(error) = send(&[unit(u, false)]) {
                 let _ = self.release_owned_inputs();
                 return Err(error);
+            }
+            if let Err(error) = send(&[unit(u, true)]) {
+                let _ = self.release_owned_inputs();
+                return Err(error);
+            }
+            let mut held = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(index) = held.iter().rposition(|value| *value == u) {
+                held.remove(index);
             }
         }
         Ok(())
