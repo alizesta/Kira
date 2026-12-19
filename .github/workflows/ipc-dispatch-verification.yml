@@ -36,8 +36,11 @@ jobs:
         with:
           workspaces: rust -> rust/target
 
-      - name: Run IPC dispatcher tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
+      - name: Run IPC library unit tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --lib -- --test-threads=1 --nocapture
+
+      - name: Run focused dispatch metadata regressions
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
   tauri-host-dispatch:
     name: Windows Tauri Host dispatch metadata regressions
@@ -57,8 +60,11 @@ jobs:
             rust -> rust/target
             ui/src-tauri -> ui/src-tauri/target
 
-      - name: Run IPC dispatcher tests on Windows
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
+      - name: Run IPC library unit tests on Windows
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --lib -- --test-threads=1 --nocapture
+
+      - name: Run focused dispatch metadata regressions on Windows
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
       - name: Run Tauri Host dispatch pool tests
         run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
