@@ -499,7 +499,7 @@ mod tests {
         assert!(guidance.contains("explicit per-action owner approval"));
         assert!(guidance.contains("desktop_processes"));
         assert!(guidance.contains("desktop_windows"));
-        assert!(describe("desktop.open_app").contains("ordinary display name"));
+        assert!(describe("desktop.open_app").contains("ordinary installed display name"));
     }
 
     #[test]
