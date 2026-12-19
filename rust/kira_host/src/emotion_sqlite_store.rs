@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn checkpoint_port_round_trips_through_the_host_sqlite_adapter() {
         let directory = test_directory();
-        let store = EmotionSqliteCheckpointStore::new(&directory);
+        let store = EmotionSqliteCheckpointStore::new(directory.clone());
         let kira = character("kira");
         let payload = aggregate(&kira, 42.0);
 
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn corrupt_primary_is_preserved_and_recovered_from_a_verified_backup() {
         let directory = test_directory();
-        let store = EmotionSqliteCheckpointStore::new(&directory);
+        let store = EmotionSqliteCheckpointStore::new(directory.clone());
         let kira = character("kira");
         let payload = aggregate(&kira, 50.0);
         store.save_checkpoint(&kira, 50.0, &payload).unwrap();
