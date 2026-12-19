@@ -10,7 +10,6 @@ pub mod emotional_engine;
 pub mod events;
 pub mod identity;
 pub mod introspection;
-pub mod journaled_store;
 pub mod learning;
 pub mod legacy_import;
 pub mod legacy_restore;
