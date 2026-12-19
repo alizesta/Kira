@@ -650,30 +650,40 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 
 ### BUG-087 — DNS مربوط به Provider هنوز سقف هم‌زمانی و Cancel سراسری ندارد
 **مالکیت اجرا:** [~] GPT-6، ۱۴۰۵/۰۹/۲۹
-**شدت: Major | اولویت: P1 | اطمینان: بالا از مسیر فراخوانی**
+**شدت: Major | اولویت: P1 | وضعیت: اصلاح سورس انجام شده؛ CI ویندوز در انتظار نتیجه | اطمینان: بالا**
 
-**مکان‌های فعلی**
-- `rust/kira_research/src/fetch.rs::SafeFetcher::fetch`
-- `rust/kira_research/src/resolver.rs`
-- `rust/kira_providers/src/common.rs::resolve_bounded`
-- `rust/kira_providers/src/common.rs::guarded_agent`
+**مسیرهای اصلاح‌شده**
+- `rust/kira_providers/src/common.rs` — `resolve_bounded` و `guarded_agent`.
+- `rust/kira_providers/src/{openai,gemini,anthropic,ollama}.rs` — انتقال Cancel همان درخواست به DNS guard.
+- `rust/kira_providers/src/connection_test.rs` — استفاده از قرارداد جدید guard برای تست اتصال.
+- `rust/kira_research/src/resolver.rs` — مسیر Research از قبل سقف سراسری مستقل ۸ Lookup داشت؛ برای این باگ نیازی به تغییر آن نبود.
 
-**اصلاح موجود در SafeFetcher**
-- مسیر `SafeFetcher::fetch` اکنون قبل از هر Hop، Cancel و Deadline کلی را بررسی می‌کند.
-- `check_destination_bounded` زمان باقی‌ماندهٔ Deadline و Cancel را دریافت می‌کند؛ بنابراین یافتهٔ قدیمی دربارهٔ blocking DNS در همان Thread برای مسیر SafeFetcher دیگر توصیف دقیقی از سورس فعلی نیست.
+**Root Cause**
+- Resolver سیستم‌عامل blocking و غیرقابل‌لغو است.
+- Provider برای هر Lookup یک Thread جدا می‌ساخت؛ با Timeout فقط Caller از انتظار خارج می‌شد و Thread معطل بدون سقف باقی می‌ماند.
+- Cancel درخواست به انتظار DNS Provider منتقل نمی‌شد.
 
-**شکاف باقی‌مانده در Provider**
-- `guarded_agent` برای Hostهای Domain از `resolve_bounded` استفاده می‌کند.
-- `resolve_bounded` برای هر Lookup یک Thread به نام `kira-provider-dns` می‌سازد و پس از `recv_timeout`، در صورت Timeout فقط از انتظار Caller خارج می‌شود.
-- هیچ سقف سراسری/Pool برای تعداد DNS Workerهای معطل وجود ندارد و Cancel Token همان Request نیز به Helper منتقل نمی‌شود.
-- در نتیجه چند Lookup کند یا گیرکرده می‌توانند Threadهای detached را انباشته کنند؛ Deadline پنج‌ثانیه‌ای جلوی انتظار Caller را می‌گیرد اما تعداد Workerهای باقی‌مانده را محدود نمی‌کند.
+**اصلاح پیاده‌سازی‌شده**
+- سقف process-wide برابر ۸ DNS Worker با `AtomicUsize`، افزایش اتمیک و RAII slot اضافه شد؛ Lookup نهم در زمان اشباع بدون ساخت Thread و بدون صف با `WouldBlock` رد می‌شود.
+- مالکیت Slot تا پایان واقعی فراخوانی OS resolver داخل Worker باقی می‌ماند؛ Timeout یا Cancel ظرفیت را زودتر آزاد نمی‌کند و بنابراین Workerهای معطل نمی‌توانند از سقف عبور کنند.
+- Caller در بازه‌های حداکثر ۲۵ میلی‌ثانیه Cancel را بررسی می‌کند و در صورت لغو با `Interrupted` و در صورت پایان مهلت با `TimedOut` برمی‌گردد.
+- علامت Abandoned به Worker منتقل می‌شود تا اگر هنوز وارد Resolver نشده باشد، پس از لغو/Timeout کار DNS را شروع نکند. اگر OS call شروع شده باشد، فقط با بازگشت خود OS خاتمه می‌یابد؛ سقف ۸ همچنان برقرار می‌ماند.
+- هر چهار Provider adapter توکن Cancel همان Turn را به Guard می‌دهند. Connection test چون API مستقل و بدون Cancel دارد، از توکن محلی غیرقابل‌لغو استفاده می‌کند.
+- سیاست‌های قبلی اعتبارسنجی Host/IP، جلوگیری از SSRF، pin کردن DNS، عدم Redirect و غیرفعال‌بودن proxy محیطی دست‌نخورده باقی مانده‌اند.
 
-**کار باقی‌مانده**
-- Resolve را به یک Pool/سرویس محدود با سقف In-flight و lifecycle مشخص منتقل کنید؛ Spawn detached به‌تنهایی کافی نیست.
-- Cancel و Deadline Request را تا حد ممکن به عملیات DNS متصل کنید و Workerهای دیررس را به‌شکل bounded مدیریت کنید.
-- تست چند Lookup مسدودشوندهٔ هم‌زمان، سقف تعداد Worker، Cancel، Deadline و recovery را اضافه کنید.
+**Regression tests اضافه‌شده**
+1. Lookup مسدودشونده با Deadline متوقف‌شدن Caller را تأیید می‌کند؛ بعد از پایان Worker، Slot آزاد و Lookup بعدی موفق می‌شود.
+2. هشت Lookup هم‌زمان Slotها را پر می‌کنند؛ Lookup نهم باید با `WouldBlock` رد شود و Closure آن اجرا نشود؛ پس از آزادشدن Workerها بازیابی ظرفیت بررسی می‌شود.
+3. Cancel درخواست حین انتظار باید سریعاً با `Interrupted` برگردد؛ Cancel از پیش فعال نباید اصلاً Worker ایجاد یا Closure را اجرا کند.
+4. تست‌های قبلی سیاست Provider با قرارداد جدید Guard سازگار شده‌اند.
 
-**وضعیت:** SafeFetcher تا حد زیادی اصلاح شده؛ مسیر Provider `guarded_agent` هنوز بدون سقف سراسری Lookup است و مورد باز می‌ماند.
+**Verification**
+- بازبینی درخت کامل `rust/kira_providers/src` انجام شد؛ تمام Call siteهای `guarded_agent` در OpenAI-compatible، Gemini، Anthropic، Ollama، Connection Test و تست‌های Common بررسی شدند.
+- CI ویندوز روی commit `43aa3019c68b9852d3bb80ff053cbf4c376bc732` اجرا شده است: run `50537578334`. تا آخرین بررسی، Job در حال اجرا بود و هنوز به مرحلهٔ `cargo test` شامل `-p kira-providers` نرسیده بود.
+- **باز مانده تا اعلام نتیجهٔ CI:** format/check و اجرای تست‌های واقعی Rust روی Windows. هیچ تست محلی در این نشست اجرا نشده است؛ محیط محلی checkout و Rust toolchain قابل‌استفاده نداشت.
+- محدودیت ذاتی: Cancel نمی‌تواند یک `getaddrinfo` در حال اجرای داخل OS را قطع کند؛ تضمین این اصلاح، توقف انتظار Caller و سقف سخت ۸ Worker/Thread معطل است، نه kill کردن فراخوانی OS.
+
+**وضعیت:** اصلاح منبع و تست‌های Regression ثبت شده‌اند؛ تا موفقیت CI ویندوز، BUG-087 تکمیل‌شده محسوب نمی‌شود.
 
 ### BUG-094 — کلید Google/Gemini مسیر امن و قابل‌استفاده برای ورود مجدد ندارد
 **شدت: Major | اولویت: P1 | وضعیت: IN PROGRESS | اطمینان: بالا از مسیرهای Production**
