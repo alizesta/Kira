@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn windows_event_viewer_returns_bounded_structured_channels_with_text_format() {
         let cancel = AtomicBool::new(false);
-        let result = windows_event_logs(50, &cancel).expect("wevtutil should be available on Windows");
+        let result = windows_event_logs(4, &cancel).expect("wevtutil should be available on Windows");
         assert_eq!(result["source"], "windows_event_viewer");
         assert_eq!(result["read_only"], true);
         let channels = result["channels"].as_array().expect("structured channels");
@@ -224,6 +224,11 @@ mod tests {
         assert_eq!(
             result["available"],
             channels.iter().any(|channel| channel["available"] == true)
+        );
+        assert_eq!(
+            result["available"],
+            true,
+            "at least one allowlisted Event Viewer channel must be readable"
         );
 
         let cancelled = AtomicBool::new(true);
