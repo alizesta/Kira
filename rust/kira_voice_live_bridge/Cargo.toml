@@ -18,3 +18,4 @@ futures-util = { version = "0.3", features = ["sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 url = "2.5"
+zeroize = "1.9.2"
