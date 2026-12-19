@@ -445,10 +445,10 @@
   background-repeat: no-repeat !important;
 }
 .kira-app[data-kira-character="kira"] .kira-chat-main .kira-chat-card.glass-surface {
-  background-image: linear-gradient(rgba(10, 6, 24, .12), rgba(10, 6, 24, .4)), url("/backgrounds/kira.jpg") !important;
+  background-image: linear-gradient(rgba(10, 6, 24, .58), rgba(10, 6, 24, .8)), url("/backgrounds/kira.jpg") !important;
 }
 .kira-app[data-kira-character="ren"] .kira-chat-main .kira-chat-card.glass-surface {
-  background-image: linear-gradient(rgba(10, 6, 24, .12), rgba(10, 6, 24, .4)), url("/backgrounds/ren.jpg") !important;
+  background-image: linear-gradient(rgba(10, 6, 24, .58), rgba(10, 6, 24, .8)), url("/backgrounds/ren.jpg") !important;
 }
 .kira-app[data-kira-character="mika"] .kira-chat-main .kira-chat-card.glass-surface {
   background-image: linear-gradient(rgba(10, 6, 24, .58), rgba(10, 6, 24, .8)), url("/backgrounds/mika.jpg") !important;
