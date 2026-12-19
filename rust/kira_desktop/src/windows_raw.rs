@@ -272,10 +272,10 @@ impl ScreenBackend for WindowsScreen {
         for n in 0..count.clamp(1, 3) {
             if n > 0 {
                 std::thread::sleep(Duration::from_millis(50));
-                if self.user_takeover_detected(&[]) {
-                    let _ = self.release_owned_inputs();
-                    return Err(BackendError::UserTookControl);
-                }
+            }
+            if self.user_takeover_detected(&[]) {
+                let _ = self.release_owned_inputs();
+                return Err(BackendError::UserTookControl);
             }
             self.held_mouse_button.store(match button { MouseButton::Left => 1, MouseButton::Right => 2, MouseButton::Middle => 4 }, Ordering::SeqCst);
             if let Err(error) = send(&[mouse(down)]) {
@@ -297,6 +297,9 @@ impl ScreenBackend for WindowsScreen {
             return Err(BackendError::UserTookControl);
         }
         self.place(from.0, from.1)?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         self.held_mouse_button.store(1, Ordering::SeqCst);
         if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
             let _ = self.release_owned_inputs();
@@ -345,12 +348,12 @@ impl ScreenBackend for WindowsScreen {
                 result = Err(BackendError::UserTookControl);
                 break;
             }
+            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
             if let Err(error) = send(&[vkey(*code, false)]) {
                 result = Err(error);
                 break;
             }
             pressed.push(*code);
-            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
         }
         result.and(self.release_owned_inputs())
     }
