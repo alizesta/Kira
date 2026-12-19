@@ -20,10 +20,9 @@ use kira_core::{
     CharacterId,
 };
 use kira_emotional_engine::{
-    legacy_import, persistence as emotion_legacy_store, EmotionCheckpointStore,
-    restore_stored_envelope, CharacterProfile, EmotionalEngine, EmotionalMemory, EmotionEvent,
-    EmotionEventPayload, EventProvenance, FeedbackCategory, SelfAwarenessRuntime,
-    SelfAwarenessView, UserSignal, UserTurn,
+    legacy_import, persistence as emotion_legacy_store, CharacterProfile, EmotionalEngine,
+    EmotionalMemory, EmotionCheckpointStore, EmotionEvent, EmotionEventPayload, EventProvenance,
+    FeedbackCategory, SelfAwarenessRuntime, SelfAwarenessView, UserSignal, UserTurn,
 };
 use kira_memory_engine::{
     ingest::{self, ModelIngestReport, ModelSource, ObservationFlags, ObservationReport},
@@ -2598,16 +2597,36 @@ mod tests {
 
     impl EmotionCheckpointStore for TestEmotionCheckpointStore {
         fn has_database(&self, character_id: &CharacterId) -> bool {
-            self.0.lock().map(|records| records.contains_key(character_id)).unwrap_or(false)
+            self.0
+                .lock()
+                .map(|records| records.contains_key(character_id))
+                .unwrap_or(false)
         }
 
-        fn load_checkpoint(&self, character_id: &CharacterId) -> Result<Option<(f64, String)>, String> {
-            self.0.lock().map(|records| records.get(character_id).cloned()).map_err(|_| "test checkpoint lock poisoned".to_owned())
+        fn load_checkpoint(
+            &self,
+            character_id: &CharacterId,
+        ) -> Result<Option<(f64, String)>, String> {
+            self.0
+                .lock()
+                .map(|records| records.get(character_id).cloned())
+                .map_err(|_| "test checkpoint lock poisoned".to_owned())
         }
 
-        fn save_checkpoint(&self, character_id: &CharacterId, captured_at: f64, aggregate_json: &str) -> Result<(), String> {
-            let mut records = self.0.lock().map_err(|_| "test checkpoint lock poisoned".to_owned())?;
-            if records.get(character_id).is_some_and(|(previous, _)| *previous > captured_at) {
+        fn save_checkpoint(
+            &self,
+            character_id: &CharacterId,
+            captured_at: f64,
+            aggregate_json: &str,
+        ) -> Result<(), String> {
+            let mut records = self
+                .0
+                .lock()
+                .map_err(|_| "test checkpoint lock poisoned".to_owned())?;
+            if records
+                .get(character_id)
+                .is_some_and(|(previous, _)| *previous > captured_at)
+            {
                 return Err("refusing to overwrite a newer test checkpoint".to_owned());
             }
             records.insert(character_id.clone(), (captured_at, aggregate_json.to_owned()));
@@ -3656,7 +3675,7 @@ mod tests {
         values.push(values[0].clone());
         assert!(matches!(
             MemoryEmotionServices::new(
-            test_checkpoint_store(),
+                test_checkpoint_store(),
                 test_root("duplicates"),
                 test_root("duplicates-memory"),
                 values,
