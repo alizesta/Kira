@@ -1980,33 +1980,28 @@ A common Windows app request can fail due to a naming mismatch, and the assistan
 - Owner-provided conversation dated 2026-12-19: Kira reported no trusted installed application match for Paint, then advised retrying with `mspaint`. The final retry outcome was not included.
 - **UNVERIFIED:** no Windows runtime reproduction or automated tests for the alias gap were run in this session.
 
-### BUG-106 — UI JavaScript typecheck rejects mood keyword regex patterns
-**Severity: Medium | Priority: P2 | Status: CONFIRMED BY UI CI — GPT-6, 2026-12-19 | Confidence: High (exact failing compiler diagnostic and source declaration inspected)**
+### BUG-106 — UI JavaScript typecheck rejected mood keyword regex patterns
+**Severity: Medium | Priority: P2 | Status: FIXED AND VERIFIED — GPT-6, 2026-12-19 | Confidence: High**
 
 **Affected paths**
 - `ui/src/chat/mood-wave.js` — `KEYWORDS` and `resolveId`.
-- `.github/workflows/ui-check.yml` — UI typecheck gate.
-- `.github/workflows/windows-desktop.yml` — aggregate UI validation.
+- `ui/src/chat/mood-wave.test.js` — English/Persian fallback regressions.
+- `ui/scripts/typecheck-js.mjs` — existing strict-new-error gate; unchanged.
 
 **Root cause**
-`KEYWORDS` was declared as an unannotated mutable array of nested arrays. Under the JavaScript typecheck configuration, the destructured `pattern` is inferred as `string | RegExp`, so `pattern.test(key)` is rejected even though every first tuple element is a regular expression. The mapping is semantically a fixed list of readonly `[RegExp, string]` pairs, but its type is not declared.
+`KEYWORDS` was an unannotated array of nested arrays. Under `checkJs`, the destructured `pattern` inferred as `string | RegExp`, so `pattern.test(key)` failed typecheck.
 
-**Source repair — GPT-6, 2026-12-19**
-- Added a JSDoc `ReadonlyArray<readonly [RegExp, string]>` contract to the keyword table. `resolveId` remains unchanged and still calls `.test` only on regex entries.
-- Added regression coverage for all eight English keyword fallback families. Existing Persian fallback coverage remains intact.
-- **CI verification pending:** full typecheck, UI tests and production build must pass before closing this bug.
+**Repair**
+- Added the explicit JSDoc type `ReadonlyArray<readonly [RegExp, string]>`. No typecheck gate was weakened and no file was added to `KNOWN_DEBT`.
+- Added fallback coverage for all eight English keyword families and Persian equivalents; existing mappings remain unchanged.
 
-**Impact**
-The UI typecheck gate fails before UI unit tests and the production UI build run. This prevents the batch workflow from producing full UI verification evidence and blocks BUG-100 / UI-001 verification, even though the generated bridge-contract check now passes.
+**Verification**
+- Initial failing run: UI Checks `50473729310` at `67a1524` reproduced the exact `TS2339` error.
+- Final green run: UI Checks `50474370854` at `1685c940fcb5460b4cd48785da7de5db60736b83`.
+- Bridge contract generation check passed.
+- TypeScript and JavaScript typecheck passed.
+- UI tests: **188 passed, 0 failed**.
+- Production Vite build passed.
+- Run: https://github.com/alizesta/Kira/actions/runs/50474370854
 
-**Evidence**
-- Windows-independent UI Checks run `50473729310`, commit `67a1524ad6d2106930d45354a6ca0d2913596ed6`: contracts check passed; JavaScript typecheck failed with one new error and 77 known-debt errors:
-  `src/chat/mood-wave.js(82,57): error TS2339: Property 'test' does not exist on type 'string | RegExp'.`
-- Current source: `KEYWORDS` contains only regex/string pairs; `resolveId` destructures the first item and calls `pattern.test(key)`.
-- No source repair has been applied.
-
-**Acceptance**
-1. Declare the keyword table as readonly `[RegExp, string]` tuples using a JSDoc type that is accepted by the repository's `checkJs` configuration; do not weaken the typecheck gate or add `mood-wave.js` to `KNOWN_DEBT`.
-2. Preserve all existing English and Persian fallback matches.
-3. Run the mood-wave tests, `npm run typecheck`, `npm test`, and `npm run build` successfully.
-4. Re-run UI Checks and confirm contracts, typecheck, tests and production build all pass.
+**Acceptance:** all four items met. This issue is closed.
