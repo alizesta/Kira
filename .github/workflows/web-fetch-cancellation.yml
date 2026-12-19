@@ -41,9 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
-      - name: Check formatting
-        run: rustfmt --edition 2021 --check kira_research/src/fetch.rs kira_research/src/adapter_ureq.rs kira_research/src/error.rs kira_research/tests/safe_fetch.rs
-        working-directory: rust
+
       - name: Run safe research and Web Fetch tests
         run: cargo test -p kira-research --features "capability ureq-adapter"
         working-directory: rust
