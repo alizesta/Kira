@@ -325,6 +325,20 @@ fn submit(r: &Rig, sid: &str, text: &str) -> Value {
     )
 }
 
+fn submit_voice(r: &Rig, sid: &str, transcript: &str) -> Value {
+    call(
+        r,
+        "chat.submit_message",
+        None,
+        json!({
+            "session_id": sid,
+            "character_id": "kira",
+            "text": transcript,
+            "voice": true
+        }),
+    )
+}
+
 fn events_until(r: &Rig, terminals: usize) -> Vec<(&'static str, Value)> {
     let mut got = Vec::new();
     let mut seen = 0;
@@ -694,8 +708,8 @@ impl kira_host::chat_tools::ToolFactory for RuntimeEvidenceFactory {
     }
 }
 
-struct ScrollFactory(Arc<std::sync::Mutex<Vec<String>>>);
-impl kira_host::chat_tools::ToolFactory for ScrollFactory {
+struct FastDesktopFactory(Arc<std::sync::Mutex<Vec<String>>>);
+impl kira_host::chat_tools::ToolFactory for FastDesktopFactory {
     fn open(
         &self,
         _: kira_host::chat_tools::ToolContext,
@@ -704,11 +718,14 @@ impl kira_host::chat_tools::ToolFactory for ScrollFactory {
         struct Port(Arc<std::sync::Mutex<Vec<String>>>);
         impl kira_chat::tools::ToolPort for Port {
             fn specs(&self) -> Vec<ToolSpec> {
-                vec![ToolSpec { name: "desktop_scroll".into(), description: "d".into(), schema: json!({"type": "object"}) }]
+                vec![
+                    ToolSpec { name: "desktop_scroll".into(), description: "d".into(), schema: json!({"type": "object"}) },
+                    ToolSpec { name: "desktop_open_app".into(), description: "d".into(), schema: json!({"type": "object"}) },
+                ]
             }
             fn execute(&self, c: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
                 self.0.lock().unwrap().push(format!("{} {}", c.name, c.arguments));
-                kira_chat::tools::ToolResult { text: "scrolled".into(), is_error: false }
+                kira_chat::tools::ToolResult { text: format!("fast-path:{}", c.name), is_error: false }
             }
         }
         Some(Box::new(Port(self.0.clone())))
@@ -716,21 +733,55 @@ impl kira_host::chat_tools::ToolFactory for ScrollFactory {
 }
 
 #[test]
-fn known_desktop_phrases_run_without_the_model_and_unknown_ones_reach_it() {
+fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model() {
     let r = rig(4);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
-    r.chat.set_tools(Arc::new(ScrollFactory(calls.clone())));
+    r.chat.set_tools(Arc::new(FastDesktopFactory(calls.clone())));
     let sid = open(&r);
-    submit(&r, &sid, "اسکرول پایین");
+    let clock_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let clock_counter = Arc::clone(&clock_calls);
+    r.chat.set_voice_turn_clock(Arc::new(move || {
+        clock_counter.fetch_add(1, Ordering::SeqCst);
+        let now = Instant::now();
+        Some((now, now))
+    }));
+
+    // Persian spoken transcript: exactly one local scroll action, no model round.
+    let response = submit_voice(&r, &sid, "اسکرول پایین");
+    assert_eq!(response["ok"], json!(true), "{response}");
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 1);
-    assert!(calls.lock().unwrap()[0].starts_with("desktop_scroll") && calls.lock().unwrap()[0].contains("down"));
-    assert!(!saved(&r).last().unwrap().1.starts_with("echo:"), "the model must not answer a fast-path turn");
-    // a compound or unknown phrase is never matched: it goes to the model unchanged
-    submit(&r, &sid, "scroll down and click save");
+    assert!(calls.lock().unwrap()[0].starts_with("desktop_scroll"));
+    assert!(calls.lock().unwrap()[0].contains("\"direction\":\"down\""));
+    assert!(saved(&r).last().unwrap().1.starts_with("fast-path:desktop_scroll"));
+    assert!(!saved(&r).last().unwrap().1.starts_with("echo:"));
+
+    // English spoken transcript: exactly one bounded app action, not a model-selected tool.
+    let response = submit_voice(&r, &sid, "open notepad");
+    assert_eq!(response["ok"], json!(true), "{response}");
     events_until(&r, 1);
-    assert_eq!(calls.lock().unwrap().len(), 1, "no extra tool call");
-    assert_eq!(saved(&r).last().unwrap().1, "echo:scroll down and click save");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    assert!(calls.lock().unwrap()[1].starts_with("desktop_open_app"));
+    assert!(calls.lock().unwrap()[1].contains("\"app\":\"notepad\""));
+    assert_eq!(saved(&r).last().unwrap().1, "fast-path:desktop_open_app");
+
+    // The fixed Downloads shortcut maps to the same allowlisted launcher, never to a shell.
+    let response = submit_voice(&r, &sid, "باز کن دانلود ها");
+    assert_eq!(response["ok"], json!(true), "{response}");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 3);
+    assert!(calls.lock().unwrap()[2].starts_with("desktop_open_app"));
+    assert!(calls.lock().unwrap()[2].contains("\"app\":\"downloads\""));
+    assert_eq!(saved(&r).last().unwrap().1, "fast-path:desktop_open_app");
+
+    // Compound speech is not fast-matched: Gemini sees the unchanged transcript.
+    let compound = "scroll down and click save";
+    let response = submit_voice(&r, &sid, compound);
+    assert_eq!(response["ok"], json!(true), "{response}");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 3, "no chained/model-selected desktop action");
+    assert_eq!(saved(&r).last().unwrap().1, format!("echo:{compound}"));
+    assert_eq!(clock_calls.load(Ordering::SeqCst), 4, "all submissions exercised voice:true");
 }
 
 #[test]
