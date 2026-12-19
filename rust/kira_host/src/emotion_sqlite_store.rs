@@ -464,6 +464,29 @@ mod tests {
     }
 
     #[test]
+    fn corrupt_primary_is_preserved_and_recovered_from_a_verified_backup() {
+        let directory = test_directory();
+        let store = EmotionSqliteCheckpointStore::new(&directory);
+        let kira = character("kira");
+        let payload = aggregate(&kira, 50.0);
+        store.save_checkpoint(&kira, 50.0, &payload).unwrap();
+
+        fs::write(db_path(&directory, &kira), b"corrupt primary database").unwrap();
+
+        assert_eq!(
+            store.load_checkpoint(&kira).unwrap(),
+            Some((50.0, payload))
+        );
+        let preserved = fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(preserved, "the damaged primary database must remain preserved");
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn missing_primary_database_is_restored_from_a_valid_backup() {
         let directory = test_directory();
         let kira = character("kira");
