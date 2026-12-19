@@ -254,7 +254,6 @@ impl ToolFactory for DesktopTools {
             approve,
             specs,
             names,
-            observation_cache: ctx.observation_cache,
         }))
     }
 }
