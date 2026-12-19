@@ -413,7 +413,7 @@ mod tests {
                 let _ = socket.write_all(
                     b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 104857600\r\nConnection: keep-alive\r\n\r\n",
                 );
-                let Ok(observer) = socket.try_clone() else { return; };
+                let Ok(mut observer) = socket.try_clone() else { return; };
                 let _ = observer.set_read_timeout(Some(Duration::from_millis(50)));
                 let observer = thread::spawn(move || {
                     let mut byte = [0u8; 1];
