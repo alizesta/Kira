@@ -1880,14 +1880,32 @@ mod runtime_diagnostics_tool_tests {
             let percentile = |p: usize| samples[((samples.len() - 1) * p).div_ceil(100)];
             (percentile(50), percentile(95), percentile(99))
         };
+        let measure_intent = |text: &str| {
+            let mut samples = Vec::with_capacity(1_000);
+            for _ in 0..1_000 {
+                let started = std::time::Instant::now();
+                std::hint::black_box(ObservationPlan::resolve(text));
+                samples.push(started.elapsed().as_nanos());
+            }
+            samples.sort_unstable();
+            let percentile = |p: usize| samples[((samples.len() - 1) * p).div_ceil(100)];
+            (percentile(50), percentile(95), percentile(99))
+        };
 
-        let ordinary = measure("سلام، چه خبر؟");
-        let diagnostic = measure("Please inspect Kira's crash logs");
+        let ordinary_text = "سلام، چه خبر؟";
+        let diagnostic_text = "Please inspect Kira's crash logs";
+        let ordinary = measure(ordinary_text);
+        let diagnostic = measure(diagnostic_text);
+        let ordinary_intent = measure_intent(ordinary_text);
+        let diagnostic_intent = measure_intent(diagnostic_text);
+        assert!(ObservationPlan::resolve(ordinary_text).is_none());
+        assert!(ObservationPlan::resolve(diagnostic_text).is_some());
         eprintln!(
-            "BUG-044 observation guidance overhead (ns): ordinary p50/p95/p99={ordinary:?}; diagnostic p50/p95/p99={diagnostic:?}"
+            "BUG-044 observation overhead (ns): guidance ordinary p50/p95/p99={ordinary:?}; diagnostic={diagnostic:?}; intent ordinary={ordinary_intent:?}; diagnostic={diagnostic_intent:?}"
         );
-        assert!(ordinary.0 <= ordinary.1 && ordinary.1 <= ordinary.2);
-        assert!(diagnostic.0 <= diagnostic.1 && diagnostic.1 <= diagnostic.2);
+        for samples in [ordinary, diagnostic, ordinary_intent, diagnostic_intent] {
+            assert!(samples.0 <= samples.1 && samples.1 <= samples.2);
+        }
     }
 
     #[test]
