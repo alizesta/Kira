@@ -1404,6 +1404,13 @@ where
             changes.push((target.clone(), Some(zeroize::Zeroizing::new(secret.to_vec()))));
         }
         if !google_keys.is_empty() {
+            let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+            // The transient marker makes an interrupted restore fail closed instead of allowing
+            // readers to treat a partly replaced slot set as authoritative.
+            changes.push((
+                marker.clone(),
+                Some(zeroize::Zeroizing::new(b"KIRA_GOOGLE_KEYSET_RESTORE_PENDING_V1".to_vec())),
+            ));
             for (index, (_, secret)) in google_keys.iter().enumerate() {
                 let target = crate::credentials::CredentialTarget::google_key_slot(index + 1)
                     .map_err(|_| SettingsError::BackupInvalid)?;
@@ -1418,7 +1425,7 @@ where
                     Err(error) => return Err(map_credential_vault_error(error)),
                 }
             }
-            let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+            // Publish the authoritative marker only after every desired slot is verified.
             changes.push((
                 marker,
                 Some(zeroize::Zeroizing::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())),
@@ -3448,14 +3455,12 @@ mod tests {
 
         let mut target = open_service(MemoryRepository::default(), None);
         let old_vault = MapVault::default();
-        {
-            let mut values = old_vault.0.lock().unwrap();
-            values.insert(first.as_str().into(), b"previous-one".to_vec());
-            values.insert(second.as_str().into(), b"previous-two".to_vec());
-        }
+        old_vault.0.lock().unwrap().insert(first.as_str().into(), b"previous-one".to_vec());
+        // Fail after the temporary marker and first slot were written. Rollback must restore
+        // the previous slot and remove the transient marker, without creating slot two.
         let failing = FailingStoreVault {
             inner: old_vault,
-            failing_target: "kira:provider:google:keyset:v1",
+            failing_target: "kira:provider:google:key:0002",
         };
         let revision = target.revision();
         assert_eq!(
@@ -3463,7 +3468,7 @@ mod tests {
             Err(SettingsError::SecretVaultUnavailable)
         );
         assert_eq!(vault_bytes(&failing.inner, first.as_str()), Some(b"previous-one".to_vec()));
-        assert_eq!(vault_bytes(&failing.inner, second.as_str()), Some(b"previous-two".to_vec()));
+        assert_eq!(vault_bytes(&failing.inner, second.as_str()), None);
         assert_eq!(vault_bytes(&failing.inner, marker.as_str()), None);
         assert_eq!(target.revision(), revision);
     }
