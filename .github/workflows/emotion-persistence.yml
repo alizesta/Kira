@@ -1,0 +1,59 @@
+name: Emotion Persistence Boundary
+
+on:
+  push:
+    branches:
+      - new-main
+    paths:
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - "rust/emotional_engine/**"
+      - "rust/kira_app/src/memory_emotion.rs"
+      - "rust/kira_host/Cargo.toml"
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/emotion_sqlite_store.rs"
+      - "rust/kira_host/tests/app_domain_parity.rs"
+      - "scripts/dependency_rules.json"
+      - ".github/workflows/emotion-persistence.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emotion-persistence-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Emotion persistence on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Reject domain-to-SQLite dependency regressions
+        shell: bash
+        run: |
+          cargo tree --manifest-path rust/Cargo.toml -p kira-emotional-engine --edges normal > emotion-domain-tree.txt
+          if grep -E 'kira-sqlite|rusqlite' emotion-domain-tree.txt; then
+            echo "kira-emotional-engine must remain independent of SQLite infrastructure."
+            exit 1
+          fi
+
+      - name: Test Emotion domain and App persistence-port consumers
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-emotional-engine -p kira-app --lib -- --test-threads=1
+
+      - name: Test Host SQLite adapter
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib emotion_sqlite_store::tests -- --test-threads=1
+
+      - name: Test durable Emotion recovery across Runtime restart
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test app_domain_parity emotion_state_is_character_scoped_and_survives_runtime_restart -- --exact --test-threads=1
