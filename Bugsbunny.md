@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: `f14b864c64d6a5b3d23e4b763bc5e97616b94d23` (پس از ادغام اسناد)
+- Commit مبنا: `d899c2761c68226958a85b220c1c4dec8fddbfa2` (پس از ادغام اسناد)
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -27,7 +27,7 @@
 
 **CI مربوط به BUG-085 (بسته‌شده):** Run `50540371210` روی commit `21036b5fe8e94f603978e8ba7d096d674672dea4` با نتیجهٔ نهایی `success` تمام شد. Windows: کتابخانه `122/122`، تست‌های `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. Linux: کتابخانه `130/130`، `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. تست‌های hard worker cap، absolute deadline، Slow-Drip deadline و لغو تکراری Reader در هر دو سیستم‌عامل موفق شدند. جزئیات Lifecycle و محدودیت 500 ms برای socket-read در `docs/WEB_RESEARCH.md` ثبت شده است. BUG-087 نیز پیش‌تر پس از Windows Provider verification در Run `50538916738` از فهرست فعال حذف شده است.
 
-**BUG-086 بسته شد — Windows MCP Process Tree:** Web Fetch Cancellation Run `50553882069` سبز شد. Linux: `kira-research 130/130`؛ Windows: `kira-research 124/124`. هر دو تست Windows برای پایان‌دادن Child/Grandchild، بسته‌شدن inherited pipes، join شدن Readerها، bounded shutdown و خروج غیرعادی Child موفق شدند. `safe_fetch` و `web_fetch` نیز در هر دو سیستم‌عامل سبز بودند.
+**BUG-086 بسته شد — Windows MCP Process Tree:** Web Fetch Cancellation Run `50553882069` سبز شد. Linux: `kira-research 130/130`؛ Windows: `kira-research 124/124`. هر دو تست Windows برای پایان‌دادن Child/Grandchild، بسته‌شدن inherited pipes، join شدن Readerها، bounded shutdown و خروج غیرعادی Child موفق شدند. `safe_fetch` و `web_fetch` نیز در هر دو سیستم‌عامل سبز بودند. Dedicated MCP Process Tree Run `50554264933` نیز در Linux و Windows سبز شد؛ `rustfmt --check` و تست‌های focused، شامل abnormal-child/idempotent-close، موفق شدند.
 
 **BUG-098 بسته شد — Event Viewer:** IPC Dispatch Verification Run `50553397908` تست واقعی Windows `wevtutil qe` را با حداقل یک کانال قابل‌خواندن، خروجی ساختاریافته، سقف خروجی و cancellation تأیید کرد.
 
