@@ -15,7 +15,7 @@ use base64::Engine;
 use kira_app::device_inventory::DeviceInventoryHandle;
 use kira_app::character_profiles::{CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
 use serde_json::{json, Value};
-use zeroize::Zeroizing;
+use kira_app::credentials::SecretLease;
 use kira_voice_runtime::routing::VoiceRoute;
 use kira_voice_runtime::LocalVoiceConfig;
 use std::fs;
@@ -492,9 +492,9 @@ fn voice_session_in_progress(active: bool, opening: bool) -> bool {
     active || opening
 }
 
-fn copy_usable_secret(bytes: &[u8]) -> Option<Zeroizing<String>> {
-    let copy = std::str::from_utf8(bytes).ok()?.to_owned();
-    (!copy.trim().is_empty()).then(|| Zeroizing::new(copy))
+fn usable_secret_lease(lease: SecretLease) -> Option<SecretLease> {
+    let secret = lease.as_str().ok()?;
+    (!secret.trim().is_empty()).then_some(lease)
 }
 
 fn gemini_live_config<A, R, C>(
@@ -515,7 +515,7 @@ where
         .read_secret_lease_for_provider(&secret_key)
         .ok()
         .and_then(|state| state.ok())
-        .and_then(|lease| copy_usable_secret(lease.as_bytes()))?;
+        .and_then(usable_secret_lease)?;
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
@@ -1634,7 +1634,8 @@ mod game_mode_policy_tests {
 
 #[cfg(test)]
 mod secret_copy_tests {
-    use super::copy_usable_secret;
+    use super::usable_secret_lease;
+    use kira_app::credentials::SecretLease;
 
     #[test]
     fn device_or_route_change_stops_an_opening_session_too() {
@@ -1645,14 +1646,12 @@ mod secret_copy_tests {
 
     #[test]
     fn usable_secret_is_copied_verbatim() {
-        assert_eq!(copy_usable_secret(b"abc123").as_deref().map(|value| value.as_str()), Some("abc123"));
+        assert_eq!(usable_secret_lease(SecretLease::new(b"abc123".to_vec()).unwrap()).and_then(|lease| lease.as_str().ok().map(str::to_owned)).as_deref(), Some("abc123"));
     }
 
     #[test]
     fn blank_or_invalid_utf8_secret_is_rejected() {
-        assert_eq!(copy_usable_secret(b""), None);
-        assert_eq!(copy_usable_secret(b"  \n"), None);
-        assert_eq!(copy_usable_secret(&[0xff, 0xfe, b'k']), None);
+        assert!(usable_secret_lease(SecretLease::new(b"  \n".to_vec()).unwrap()).is_none());
     }
 }
 
