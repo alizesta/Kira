@@ -250,8 +250,8 @@ impl StdioClient {
     }
 }
 
-/// Kills the server and every descendant: the process group on Unix, `taskkill /T` on Windows
-/// (no Windows target is available to test the latter), then the direct child as a fallback.
+/// Kills the server and every descendant: the process group on Unix, bounded `taskkill /T` on Windows,
+/// then the direct child as a fallback.
 fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
