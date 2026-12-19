@@ -629,6 +629,17 @@ impl ToolPort for RuntimeDiagnosticsToolPort {
         let Some(source) = self.sources.get(&call.name).copied() else {
             return err("unknown diagnostic source");
         };
+        // Cancellation must dominate cached evidence: a prior successful read cannot
+        // turn a cancelled observation into an apparent success on a later tool call.
+        if cancel.load(Ordering::Acquire) || self.inner.cancel.load(Ordering::Acquire) {
+            let envelope = EvidenceEnvelope::from_result(source, err("cancelled"));
+            return ToolResult {
+                text: serde_json::to_string(&envelope.to_value()).unwrap_or_else(|_| {
+                    "{\"schema_version\":1,\"status\":\"cancelled\",\"error\":\"cancelled\"}".to_owned()
+                }),
+                is_error: true,
+            };
+        }
         let cache_key = observation_cache_key(call);
         if let Ok(cache) = self.observation_cache.lock() {
             if let Some(cached) = cache.get(&cache_key) {
