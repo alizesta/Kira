@@ -173,6 +173,10 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::preflight_reads_persian_log_request_through_the_capability_broker -- --exact --nocapture
           if ($LASTEXITCODE -ne 0) { throw "BUG-044 cancellation/cache replay regression failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::cancellation_after_diagnostic_execution_does_not_cache_success -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 post-execution cancellation regression failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::cancellation_at_cache_insert_boundary_does_not_cache_success -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 cache insertion cancellation race regression failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99 -- --exact --nocapture
           if ($LASTEXITCODE -ne 0) { throw "BUG-044 Self-Observation overhead measurement failed." }
 
