@@ -82,7 +82,12 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     // Absolute-coordinate screen control (see `raw`): every action is Elevated and owner-approved.
     cat.register(cap("desktop.screen", Permission::Read, vec![], &[]))?;
     cat.register(cap("desktop.scan", Permission::Read, vec![], &[]))?;
-    cat.register(cap("desktop.mouse_move", Permission::Elevated, vec![ri("x"), ri("y")], &[]))?;
+    cat.register(cap(
+        "desktop.mouse_move",
+        Permission::Elevated,
+        vec![ri("x"), ri("y"), i("duration_ms")],
+        &[],
+    ))?;
     let mut button = s("button", false);
     button.allowed = vec!["left".into(), "right".into(), "middle".into()];
     cat.register(cap(
@@ -185,7 +190,19 @@ impl Adapter for DesktopAdapter {
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
             "desktop.screen" => self.raw()?.screen(),
             "desktop.scan" => self.ctl.scan(cancel),
-            "desktop.mouse_move" => self.raw()?.move_pointer(int(args, "x")?, int(args, "y")?, cancel),
+            "desktop.mouse_move" => {
+                let duration_ms = args.get("duration_ms").map(|value| {
+                    value.as_i64().ok_or_else(|| AdapterError::Failed(
+                        "duration_ms must be an integer between 60 and 2000".into()
+                    ))
+                }).transpose()?;
+                self.raw()?.move_pointer(
+                    int(args, "x")?,
+                    int(args, "y")?,
+                    duration_ms,
+                    cancel,
+                )
+            },
             "desktop.mouse_click" => {
                 let count = match args.get("count") {
                     None => 1,
