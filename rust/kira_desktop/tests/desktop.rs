@@ -238,10 +238,21 @@ fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
     assert_eq!(fb.state().scrolls.len(), 2, "refused scrolls reach no backend");
     // Only the fixed list opens; anything else is refused before the backend.
     assert_eq!(c.open_app("Notepad", &nc()).unwrap(), "opened notepad using the legacy launcher");
-    for bad in ["cmd", "powershell", "notepad.exe", "..\\evil", ""] {
+    assert_eq!(c.open_app("notepad.exe", &nc()).unwrap(), "opened notepad using the legacy launcher");
+    assert_eq!(c.open_app("mspaint", &nc()).unwrap(), "opened paint using the legacy launcher");
+    assert_eq!(c.open_app("calc.exe", &nc()).unwrap(), "opened calculator using the legacy launcher");
+    for bad in ["cmd", "powershell", "..\\evil", ""] {
         assert_eq!(c.open_app(bad, &nc()), Err(DesktopError::AppNotAllowed), "{bad}");
     }
-    assert_eq!(fb.state().opened, vec!["notepad".to_owned()]);
+    assert_eq!(
+        fb.state().opened,
+        vec![
+            "notepad".to_owned(),
+            "notepad".to_owned(),
+            "paint".to_owned(),
+            "calculator".to_owned()
+        ]
+    );
     // Kill switch, cancel and takeover stop scrolling like every other input.
     k.trip();
     assert_eq!(c.scroll("down", 1, &nc()), Err(DesktopError::Interrupted));

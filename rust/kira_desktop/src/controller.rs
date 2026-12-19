@@ -11,6 +11,15 @@ pub const MAX_SCROLL_NOTCHES: u32 = 10;
 /// Programs and folders `open_app` may start. Adding one is an owner decision.
 pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
 
+fn normalize_installed_app_alias(requested: &str) -> String {
+    match requested.trim().to_ascii_lowercase().as_str() {
+        "mspaint" | "mspaint.exe" => "paint".to_owned(),
+        "notepad.exe" => "notepad".to_owned(),
+        "calc" | "calc.exe" => "calculator".to_owned(),
+        _ => requested.trim().to_owned(),
+    }
+}
+
 pub const MAX_NODES: usize = 400;
 /// Whole-screen scan limits: windows read per scan and elements listed per window.
 pub const SCAN_MAX_WINDOWS: usize = 6;
@@ -422,6 +431,7 @@ impl Controller {
         if requested.is_empty() || requested.chars().count() > 200 {
             return Err(DesktopError::AppNotAllowed);
         }
+        let canonical = normalize_installed_app_alias(requested);
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -429,9 +439,9 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let needle = requested.to_lowercase();
+        let needle = canonical.to_lowercase();
         let exact: Vec<AppLaunchTarget> = observed.iter()
-            .filter(|target| target.display_name.trim().eq_ignore_ascii_case(requested))
+            .filter(|target| target.display_name.trim().eq_ignore_ascii_case(&canonical))
             .take(2)
             .cloned()
             .collect();
@@ -445,7 +455,7 @@ impl Controller {
         };
         match matches.as_slice() {
             [] => {
-                let legacy = requested.to_ascii_lowercase();
+                let legacy = canonical.to_ascii_lowercase();
                 if OPEN_APPS.contains(&legacy.as_str()) {
                     self.backend.open_app(&legacy).map_err(be)?;
                     Ok(format!("opened {legacy} using the legacy launcher"))

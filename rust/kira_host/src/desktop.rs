@@ -168,7 +168,7 @@ fn describe(id: &str) -> String {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
         }
         "desktop.scroll" => ". direction up or down, amount 1-10 notches (default 3); needs no snapshot",
-        "desktop.open_app" => ". Unified application launcher. Give the installed application's ordinary display name (for example, Steam). The backend discovers it from trusted Windows sources, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
+        "desktop.open_app" => ". Unified application launcher. Interpret colloquial and non-English app names from the user's original request and conversation, translating them to the ordinary installed display name before calling this tool. The backend discovers trusted Windows targets, rejects ambiguous matches, and launches only the resolved target. This call requires explicit owner approval before discovery/launch; never supply executable paths, shell commands or arguments. Verify the result with fresh desktop.processes/desktop.windows observations.",
 
         "desktop.screen" => ". Returns the virtual screen origin, size and current pointer x,y; coordinates for mouse tools must lie inside the virtual screen",
         "desktop.scan" => ". Scans the whole screen: visible windows (front first) with their buttons, fields and links, each with centre x,y and size in screen pixels, ready for desktop_mouse_click. Read-only; secure fields and password-manager or banking windows are never listed",
@@ -198,7 +198,7 @@ impl ToolFactory for DesktopTools {
             "For an explicit retry of the immediately preceding user app-launch request, invoke desktop_open_app again with the same app name. ",
             "Never infer current ACL or permission state from previous turns, and never claim a tool was invoked unless a result from this turn confirms it. ",
             "If no current-turn tool result exists, say no attempt was made instead of inventing an error or security diagnosis. ",
-            "Pass the ordinary app display name in the app argument. The operation performs bounded trusted discovery, rejects ambiguous matches, ",
+            "Pass the ordinary app display name in the app argument. If the user's label is colloquial or non-English, infer the intended installed app from the original request and conversation before choosing that display name; do not ask for executable aliases or paths. The operation performs bounded trusted discovery, rejects ambiguous matches, ",
             "and launches only the resolved installed-app target after explicit per-action owner approval. Never claim success before approval and a successful result. ",
             "After success, verify with fresh desktop_processes and desktop_windows observations. If the target is missing, ambiguous, denied or fails to launch, report that exact outcome. ",
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",

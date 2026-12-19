@@ -693,6 +693,7 @@ impl Host {
             settings_for_character: settings_for_brain,
             memory: Arc::new(memory.clone()),
         })?;
+        chat.attach_memory(memory.clone())?;
 
         chat.attach_emotion(emotion.clone())?;
         let voice_clock = voice.clone();

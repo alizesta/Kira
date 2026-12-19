@@ -404,6 +404,8 @@ pub struct ChatService {
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
     brain: Mutex<Option<BrainChatConfig>>,
+    /// The Runtime-owned long-term Memory handle, shared with observation and Brain.
+    memory: Mutex<Option<kira_app::memory_emotion::MemoryHandle>>,
     /// Self-Model evidence sink for tool outcomes (SELF-13); None until the host attaches it.
     emotion: Mutex<Option<kira_app::memory_emotion::EmotionHandle>>,
     voice_clock: Mutex<Option<VoiceTurnClock>>,
@@ -427,6 +429,88 @@ pub struct ChatService {
     deadline_sweeper: Mutex<Option<std::thread::JoinHandle<()>>>,
     tools: Mutex<Option<Arc<dyn ToolFactory>>>,
     approvals: Arc<ApprovalBoard>,
+}
+
+const DESKTOP_APP_ALIAS_NOTE_PREFIX: &str = "desktop-app-alias:v1:";
+const APP_RESOLUTION_MISS: &str = "no trusted installed application matched that name";
+const APP_RESOLUTION_GUIDANCE: &str = concat!(
+    "The local fast path could not map the user's app label to an installed display name. ",
+    "Interpret the original request in its language and use conversation context to identify the ordinary installed application display name. ",
+    "When the target is clear, call desktop_open_app with that display name. Never ask for or pass an executable path, shell command or executable filename. ",
+    "If the intended application is still genuinely ambiguous, ask one direct clarification instead of guessing."
+);
+
+fn normalize_desktop_app_alias(input: &str) -> String {
+    let mapped: String = input
+        .chars()
+        .map(|ch| match ch {
+            'ي' | 'ى' => 'ی',
+            'ك' => 'ک',
+            '\u{200c}' | '\u{200d}' | '\u{200e}' | '\u{200f}' => ' ',
+            other => other,
+        })
+        .flat_map(char::to_lowercase)
+        .collect();
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn valid_desktop_app_alias(alias: &str) -> bool {
+    let trimmed = alias.trim();
+    let normalized = normalize_desktop_app_alias(trimmed);
+    (2..=64).contains(&trimmed.chars().count())
+        && !trimmed.chars().any(|ch| ch.is_control())
+        && !trimmed.chars().any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
+        && !trimmed.contains("=>")
+        && !matches!(
+            normalized.as_str(),
+            "app" | "application" | "program" | "the app" | "this app" | "that app"
+                | "it" | "this" | "that" | "برنامه" | "نرم افزار" | "این برنامه"
+                | "اون برنامه" | "همون برنامه"
+        )
+}
+
+fn valid_desktop_app_display_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    (2..=80).contains(&trimmed.chars().count())
+        && !trimmed.chars().any(|ch| ch.is_control())
+        && !trimmed.chars().any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
+        && !trimmed.contains("=>")
+}
+
+fn canonical_desktop_app_name(name: &str) -> Option<String> {
+    if !valid_desktop_app_display_name(name) {
+        return None;
+    }
+    Some(match name.trim().to_ascii_lowercase().as_str() {
+        "paint" | "mspaint" | "mspaint.exe" => "Paint".to_owned(),
+        "notepad" | "notepad.exe" => "Notepad".to_owned(),
+        "calculator" | "calc" | "calc.exe" => "Calculator".to_owned(),
+        _ => name.trim().to_owned(),
+    })
+}
+
+fn parse_desktop_app_alias_note(value: &str) -> Option<(&str, &str)> {
+    let payload = value.strip_prefix(DESKTOP_APP_ALIAS_NOTE_PREFIX)?;
+    let (alias, canonical) = payload.split_once(" => ")?;
+    let alias = alias.trim();
+    let canonical = canonical.trim();
+    (valid_desktop_app_alias(alias) && valid_desktop_app_display_name(canonical))
+        .then_some((alias, canonical))
+}
+
+fn is_desktop_app_resolution_miss(result: &str) -> bool {
+    result.contains(APP_RESOLUTION_MISS)
+}
+
+fn successful_desktop_app_target(exchanges: &[ToolExchange]) -> Option<&str> {
+    if exchanges.len() != 1 {
+        return None;
+    }
+    let exchange = exchanges.first()?;
+    if exchange.call.name != "desktop_open_app" || exchange.is_error {
+        return None;
+    }
+    exchange.call.arguments.get("app")?.as_str()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -582,6 +666,7 @@ impl ChatService {
             gateway,
             planner,
             brain: Mutex::new(None),
+            memory: Mutex::new(None),
             emotion: Mutex::new(None),
             voice_clock: Mutex::new(None),
             reflector,
@@ -651,6 +736,19 @@ impl ChatService {
         Ok(())
     }
 
+    /// Attach the same Runtime-owned Memory handle already used by observation and Brain.
+    pub fn attach_memory(
+        &self,
+        handle: kira_app::memory_emotion::MemoryHandle,
+    ) -> Result<(), &'static str> {
+        let mut current = lock(&self.memory);
+        if current.is_some() {
+            return Err("Memory is already attached to this ChatService");
+        }
+        *current = Some(handle);
+        Ok(())
+    }
+
     /// Install the Emotion facade so completed tool calls become Self-Model evidence.
     pub fn attach_emotion(
         &self,
@@ -680,6 +778,112 @@ impl ChatService {
         lock(&self.emotion)
             .as_ref()
             .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
+    }
+
+    /// Resolve a previously learned user-language app label using this character's Memory only.
+    fn lookup_desktop_app_alias(
+        &self,
+        character: &CharacterId,
+        alias: &str,
+    ) -> Result<Option<String>, ()> {
+        if !valid_desktop_app_alias(alias) {
+            return Ok(None);
+        }
+        let memory = lock(&self.memory).clone().ok_or(())?;
+        let facts = memory.retrieve(character, alias, 16).map_err(|_| ())?;
+        let expected = normalize_desktop_app_alias(alias);
+        let mut found: Option<String> = None;
+        for fact in facts {
+            if fact.predicate != "note" || fact.status != "active" {
+                continue;
+            }
+            let Some((stored_alias, canonical)) = parse_desktop_app_alias_note(&fact.value) else {
+                continue;
+            };
+            if normalize_desktop_app_alias(stored_alias) != expected {
+                continue;
+            }
+            match &found {
+                Some(existing)
+                    if normalize_desktop_app_alias(existing)
+                        != normalize_desktop_app_alias(canonical) =>
+                {
+                    // Conflicting learned names are not safe to resolve automatically.
+                    return Err(());
+                }
+                Some(_) => {}
+                None => found = Some(canonical.to_owned()),
+            }
+        }
+        Ok(found)
+    }
+
+    /// Learn only from one successful model-issued app launch, never from a guess or failed action.
+    fn remember_desktop_app_alias(
+        &self,
+        character: &CharacterId,
+        alias: &str,
+        exchanges: &[ToolExchange],
+        request_id: &str,
+    ) {
+        if !valid_desktop_app_alias(alias) {
+            return;
+        }
+        let Some(raw_canonical) = successful_desktop_app_target(exchanges) else {
+            return;
+        };
+        let Some(canonical) = canonical_desktop_app_name(raw_canonical) else {
+            return;
+        };
+        if normalize_desktop_app_alias(alias) == normalize_desktop_app_alias(&canonical) {
+            return;
+        }
+        let memory = match lock(&self.memory).clone() {
+            Some(memory) => memory,
+            None => return,
+        };
+        match self.lookup_desktop_app_alias(character, alias) {
+            Ok(Some(existing)) => {
+                if normalize_desktop_app_alias(&existing)
+                    == normalize_desktop_app_alias(&canonical)
+                {
+                    return;
+                }
+                // Never create a second, conflicting interpretation for the same alias.
+                telemetry::record(RuntimeEvent {
+                    component: "chat".to_owned(),
+                    operation: "desktop_app_alias_memory".to_owned(),
+                    status: "conflict".to_owned(),
+                    duration_ms: None,
+                    trace_id: Some(request_id.to_owned()),
+                    details: Vec::new(),
+                });
+                return;
+            }
+            Ok(None) => {}
+            Err(()) => return,
+        }
+        let note = format!(
+            "{DESKTOP_APP_ALIAS_NOTE_PREFIX}{} => {}",
+            alias.trim(),
+            canonical.trim()
+        );
+        if note.chars().count() > 200 {
+            return;
+        }
+        let status = if memory.add_note(character, &note, None).is_ok() {
+            "stored"
+        } else {
+            "rejected"
+        };
+        telemetry::record(RuntimeEvent {
+            component: "chat".to_owned(),
+            operation: "desktop_app_alias_memory".to_owned(),
+            status: status.to_owned(),
+            duration_ms: None,
+            trace_id: Some(request_id.to_owned()),
+            details: Vec::new(),
+        });
     }
 
     /// Record this turn's tool outcomes as Self-Model evidence. Best effort: a refused or
@@ -1632,8 +1836,37 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let fast_call = kira_chat::fastpath::parse_fast_command_with_history(&user_text, &fastpath_history)
-                    .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                let parsed_call = kira_chat::fastpath::parse_fast_command_with_history(
+                    &user_text,
+                    &fastpath_history,
+                )
+                .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                let requested_app_alias = parsed_call
+                    .as_ref()
+                    .filter(|call| call.name == "desktop_open_app")
+                    .and_then(|call| call.arguments.get("app"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let mut fast_call = parsed_call;
+                let mut alias_needs_model = false;
+                if let Some(alias) = requested_app_alias.as_deref() {
+                    match self.lookup_desktop_app_alias(&job.scope.character, alias) {
+                        Ok(Some(canonical)) => {
+                            if let Some(call) = fast_call.as_mut() {
+                                if let Some(arguments) = call.arguments.as_object_mut() {
+                                    arguments.insert("app".to_owned(), Value::String(canonical));
+                                }
+                            }
+                        }
+                        Ok(None) | Err(()) if !alias.is_ascii() => {
+                            // Do not submit an untranslated non-English label to the OS launcher.
+                            // Gemini receives the original request and performs semantic mapping.
+                            fast_call = None;
+                            alias_needs_model = true;
+                        }
+                        _ => {}
+                    }
+                }
                 if let Some(call) = fast_call {
                     clocks.borrow_mut().action_started(std::time::Instant::now());
                     self.emit(
@@ -1662,27 +1895,96 @@ impl ChatService {
                         kira_chat::fastpath::Dispatch::Rejected(err) => (true, err),
                     };
                     clocks.borrow_mut().action_finished(std::time::Instant::now());
-                    let kind = if is_error { "tool_error" } else { "tool_result" };
-                    self.emit(
-                        "chat.code_output",
-                        job,
-                        json!({"run_id": rid, "kind": kind, "text": call.name}),
-                    );
-                    emit_chunk(&output_text);
-                    (
-                        kira_chat::gateway::Outcome::Completed {
-                            route_id: "fastpath".to_owned(),
-                            text: output_text,
-                        },
-                        1,
-                        "fastpath".to_owned(),
-                    )
+                    if call.name == "desktop_open_app"
+                        && is_error
+                        && is_desktop_app_resolution_miss(&output_text)
+                    {
+                        self.emit(
+                            "chat.code_output",
+                            job,
+                            json!({
+                                "run_id": rid,
+                                "kind": "tool_error",
+                                "text": "Local app-name lookup was unresolved; asking Gemini to interpret the original request."
+                            }),
+                        );
+                        let mut fallback_model = model.clone();
+                        fallback_model.system_prompt.push_str("\n\n");
+                        fallback_model.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                        let mut progress = Progress {
+                            svc: self,
+                            job,
+                            rid: &rid,
+                            clocks: &clocks,
+                        };
+                        let (outcome, exchanges) = run_tool_loop(
+                            &self.gateway,
+                            &plan,
+                            &fallback_model,
+                            port.as_ref(),
+                            &LoopConfig::default(),
+                            &flag,
+                            &mut progress,
+                            &mut emit_chunk,
+                        );
+                        let mut all_exchanges = Vec::with_capacity(exchanges.len() + 1);
+                        all_exchanges.push(ToolExchange {
+                            call,
+                            result: output_text,
+                            is_error: true,
+                        });
+                        all_exchanges.extend(exchanges.iter().cloned());
+                        self.record_tool_evidence(
+                            &job.scope.character,
+                            &rid,
+                            &all_exchanges,
+                        );
+                        if let Some(alias) = requested_app_alias.as_deref() {
+                            self.remember_desktop_app_alias(
+                                &job.scope.character,
+                                alias,
+                                &exchanges,
+                                &rid,
+                            );
+                        }
+                        (
+                            outcome,
+                            all_exchanges.len(),
+                            "fastpath_to_gemini".to_owned(),
+                        )
+                    } else {
+                        let kind = if is_error { "tool_error" } else { "tool_result" };
+                        self.emit(
+                            "chat.code_output",
+                            job,
+                            json!({"run_id": rid, "kind": kind, "text": call.name}),
+                        );
+                        emit_chunk(&output_text);
+                        (
+                            kira_chat::gateway::Outcome::Completed {
+                                route_id: "fastpath".to_owned(),
+                                text: output_text,
+                            },
+                            1,
+                            "fastpath".to_owned(),
+                        )
+                    }
                 } else {
-                    let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
+                    let mut model_for_tools = model.clone();
+                    if alias_needs_model {
+                        model_for_tools.system_prompt.push_str("\n\n");
+                        model_for_tools.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                    }
+                    let mut progress = Progress {
+                        svc: self,
+                        job,
+                        rid: &rid,
+                        clocks: &clocks,
+                    };
                     let (outcome, exchanges) = run_tool_loop(
                         &self.gateway,
                         &plan,
-                        &model,
+                        &model_for_tools,
                         port.as_ref(),
                         &LoopConfig::default(),
                         &flag,
@@ -1691,7 +1993,23 @@ impl ChatService {
                     );
                     let count = exchanges.len();
                     self.record_tool_evidence(&job.scope.character, &rid, &exchanges);
-                    (outcome, count, String::new())
+                    if let Some(alias) = requested_app_alias.as_deref() {
+                        self.remember_desktop_app_alias(
+                            &job.scope.character,
+                            alias,
+                            &exchanges,
+                            &rid,
+                        );
+                    }
+                    (
+                        outcome,
+                        count,
+                        if alias_needs_model {
+                            "gemini_app_resolution".to_owned()
+                        } else {
+                            String::new()
+                        },
+                    )
                 }
             }
             None => {
@@ -2083,5 +2401,74 @@ mod deadline_sweeper_tests {
         assert!(matches!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled)));
         stop.store(true, Ordering::Release);
         worker.join().unwrap();
+    }
+}
+
+
+#[cfg(test)]
+mod desktop_app_alias_memory_tests {
+    use super::*;
+    use kira_app::memory_emotion::MemoryEmotionServices;
+    use kira_core::kernel::SystemClock;
+    use kira_emotional_engine::CharacterProfile;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    #[test]
+    fn alias_notes_are_normalized_exact_and_misses_are_narrow() {
+        let note = format!("{DESKTOP_APP_ALIAS_NOTE_PREFIX}پينت => Paint");
+        let (alias, canonical) =
+            parse_desktop_app_alias_note(&note).expect("valid persisted alias note");
+        assert_eq!(normalize_desktop_app_alias(alias), "پینت");
+        assert_eq!(canonical, "Paint");
+        assert!(parse_desktop_app_alias_note("ordinary note").is_none());
+        assert!(!valid_desktop_app_alias("اون برنامه"));
+        assert!(!valid_desktop_app_alias(r"C:\Windows\System32\mspaint.exe"));
+        assert!(is_desktop_app_resolution_miss(
+            "AppNotAllowed: no trusted installed application matched that name"
+        ));
+        assert!(!is_desktop_app_resolution_miss("the owner did not approve this action"));
+        assert!(!is_desktop_app_resolution_miss("ambiguous target (2 matches)"));
+        assert_eq!(canonical_desktop_app_name("mspaint.exe").as_deref(), Some("Paint"));
+    }
+
+    #[test]
+    fn learned_app_alias_is_persisted_in_the_existing_character_memory() {
+        let directory = tempfile::tempdir().expect("memory test directory");
+        let profile = CharacterProfile {
+            id: CharacterId::new("kira").expect("Kira character id"),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let services = MemoryEmotionServices::new(
+            directory.path().join("emotion"),
+            directory.path().join("memory"),
+            vec![profile],
+            Arc::new(SystemClock),
+        )
+        .expect("memory services");
+        let (builder, _emotion, memory) =
+            services.register_into(kira_app::RuntimeBuilder::new());
+        let mut runtime = builder.build().expect("memory runtime");
+        runtime.start().expect("start memory runtime");
+
+        let character = CharacterId::new("kira").expect("Kira character id");
+        let note = format!("{DESKTOP_APP_ALIAS_NOTE_PREFIX}پینت => Paint");
+        memory.add_note(&character, &note, None).expect("persist alias");
+        let recalled = memory
+            .retrieve(&character, "پینت", 16)
+            .expect("retrieve learned alias");
+        assert!(
+            recalled.iter().any(|fact| {
+                fact.predicate == "note"
+                    && fact.status == "active"
+                    && parse_desktop_app_alias_note(&fact.value)
+                        .is_some_and(|(alias, app)| alias == "پینت" && app == "Paint")
+            }),
+            "the learned alias must be available to the next Fast Path turn"
+        );
+
+        runtime.shutdown();
     }
 }
