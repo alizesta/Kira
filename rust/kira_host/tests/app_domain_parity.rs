@@ -575,7 +575,7 @@ fn open_test_settings(path: &Path) -> SettingsService<
     TestSecretStore,
     AllowSettingsMutations,
 > {
-    let schema = SettingsSchema::from_json(include_str!("../../kira_app/settings_schema_v12.json")).unwrap();
+    let schema = SettingsSchema::current().unwrap();
     SettingsService::open(
         JsonFileSettingsRepository::new(path),
         TestSecretStore,
