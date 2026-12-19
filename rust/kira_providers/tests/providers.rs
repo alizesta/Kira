@@ -123,7 +123,7 @@ impl GoogleKeySource for Key {
     }
 }
 
-const SSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Sa\"}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lam\"}]}}]}\n\n";
+const SSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Sa\"}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lam\"}]},\"finishReason\":\"STOP\"}]}\n\n";
 
 #[test]
 fn gemini_streams_sse_with_key_in_header_only() {
@@ -398,7 +398,7 @@ fn anthropic_tool_use_turn_roundtrip() {
 
 #[test]
 fn gemini_and_ollama_tool_call_turns() {
-    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_time\",\"args\":{\"tz\":\"UTC\"}}}]}}]}\n\n";
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_time\",\"args\":{\"tz\":\"UTC\"}}}]},\"finishReason\":\"STOP\"}]}\n\n";
     let (url, seen) = serve(resp);
     let out = turn(&GeminiProvider::new(&url, Arc::new(Key(Some("k")))), &[]);
     assert_eq!(out.calls[0].name, "get_time");
@@ -417,6 +417,19 @@ fn gemini_and_ollama_tool_call_turns() {
     let (url, seen) = serve(NDJSON);
     turn(&OllamaProvider::new(&url), &[exchange()]);
     assert!(seen.lock().unwrap().contains("\"role\":\"tool\""));
+}
+
+#[test]
+fn gemini_echoes_thought_signature_on_function_call_in_history() {
+    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_time\",\"args\":{}},\"thoughtSignature\":\"SIG123\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+    let (url, _) = serve(resp);
+    let provider = GeminiProvider::new(&url, Arc::new(Key(Some("k"))));
+    let out = turn(&provider, &[]);
+    let mut ex = exchange();
+    ex.call = out.calls[0].clone();
+    let (url, seen) = serve(SSE);
+    turn(&GeminiProvider::new(&url, Arc::new(Key(Some("k")))), &[ex]);
+    assert!(seen.lock().unwrap().contains("\"thoughtSignature\":\"SIG123\""));
 }
 
 #[test]
