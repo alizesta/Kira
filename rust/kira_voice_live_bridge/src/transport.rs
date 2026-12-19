@@ -20,8 +20,28 @@ use kira_core::credentials::SecretLease;
 const MAX_TOOL_RESPONSE_BYTES: usize = 256 * 1024;
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
-/// Zeroizing owner for credential-derived strings held by the transport.
-type SecretString = Zeroizing<String>;
+/// Zeroizing, redacted owner for credential-derived strings held by the transport.
+struct SecretString(Zeroizing<String>);
+
+impl SecretString {
+    fn new(value: String) -> Self {
+        Self(Zeroizing::new(value))
+    }
+
+    fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for SecretString {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretString([REDACTED])")
+    }
+}
 
 const INPUT_PACKET_BYTES: usize = 640 * 2;
 const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
@@ -917,6 +937,13 @@ mod tests {
         assembler.clear();
         assert!(assembler.flush_padded().is_none());
         assert!(assembler.push(&[1]).is_err());
+    }
+
+    #[test]
+    fn secret_string_debug_never_discloses_credential_material() {
+        let secret = SecretString::new("canary-gemini-live-key".to_owned());
+        assert_eq!(format!("{secret:?}"), "SecretString([REDACTED])");
+        assert!(!format!("{secret:?}").contains("canary-gemini-live-key"));
     }
 
     #[test]
