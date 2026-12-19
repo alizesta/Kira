@@ -15,36 +15,13 @@ use tokio_tungstenite::{
     tungstenite::{protocol::WebSocketConfig, Message},
 };
 use url::Url;
+use zeroize::Zeroizing;
 
 const MAX_TOOL_RESPONSE_BYTES: usize = 256 * 1024;
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
-/// Owned credential text that is overwritten when the live transport releases it.
-struct SecretString(String);
-
-impl SecretString {
-    fn new(value: String) -> Self {
-        Self(value)
-    }
-
-    fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl Drop for SecretString {
-    fn drop(&mut self) {
-        // SAFETY: this wrapper exclusively owns its String buffer.
-        let bytes = unsafe { self.0.as_mut_vec() };
-        for byte in bytes {
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
-    }
-}
+/// Zeroizing owner for credential-derived strings held by the transport.
+type SecretString = Zeroizing<String>;
 
 const INPUT_PACKET_BYTES: usize = 640 * 2;
 const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
@@ -194,14 +171,14 @@ pub struct GeminiLiveTransport {
 
 impl GeminiLiveTransport {
     pub fn start(
-        api_key: String,
+        api_key: Zeroizing<String>,
         setup_payload: String,
         input_device: String,
         output_device: String,
         mic_gain: f32,
         output_gain: f32,
     ) -> Result<Self, String> {
-        let api_key = SecretString::new(api_key);
+        let api_key = api_key;
         if api_key.as_str().trim().is_empty() {
             return Err("Google API key is empty".to_owned());
         }
