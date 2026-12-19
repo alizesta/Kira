@@ -423,7 +423,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
         CreateFileW, GetFileInformationByHandle, GetFileType, BY_HANDLE_FILE_INFORMATION,
         FILE_APPEND_DATA, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-        FILE_TYPE_DISK, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
+        FILE_SHARE_READ, FILE_TYPE_DISK, OPEN_ALWAYS, READ_CONTROL, WRITE_DAC,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -582,7 +582,9 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
                 | FILE_READ_ATTRIBUTES
                 | WRITE_DAC
                 | READ_CONTROL,
-            0,
+            // Other processes (Notepad, PowerShell, Kira's own tools) may read the file while
+            // the app runs. Write and delete stay exclusive so nobody can alter or swap it.
+            FILE_SHARE_READ,
             &security,
             OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
