@@ -284,6 +284,7 @@ mod contract_regression_tests {
             "game_audio.level",
             "news.list",
             "news.refresh",
+            "presence.current",
             "mcp.list",
         ] {
             assert!(registry.has_command(command), "missing schema command {command}");

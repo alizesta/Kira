@@ -5,7 +5,7 @@ import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
-import { call as callCore } from "./bridge/call.js";
+import { call as callCore, isTauriAvailable } from "./bridge/call.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
@@ -106,7 +106,8 @@ const PRESENCE_LINES = {
   ren: [["همیشه یه راه پیدا می‌کنیم.", "We always find a way."], ["کمی استراحت کن.", "Rest a little."]],
   mika: [["دلم برای حرف زدن تنگ شده.", "I miss talking with you."], ["بیا یه چیز قشنگ بسازیم.", "Let's make something nice."]]
 };
-function presenceLine(id, fa) {
+// Built-in line (rotates every three hours) used until the Core has written today's line.
+function fallbackPresenceLine(id, fa) {
   const lines = PRESENCE_LINES[id] || [];
   if (lines.length === 0) return "";
   const slot = Math.floor(Date.now() / (3 * 60 * 60 * 1000));
@@ -114,10 +115,52 @@ function presenceLine(id, fa) {
   return fa ? pair[0] : pair[1];
 }
 
+function presenceText(stored, id, fa) {
+  const line = stored[id];
+  return line ? (fa ? line.fa : line.en) : fallbackPresenceLine(id, fa);
+}
+
+const PRESENCE_IDS = ["kira", "ren", "mika"];
+const PRESENCE_POLL_MS = 30 * 60 * 1000;
+const PRESENCE_RETRY_MS = 20 * 1000;
+
+/**
+ * The Core rewrites each character's line once a day (presence.current). The first call after a
+ * day starts the rewrite and returns the old line, so poll again shortly while it is running.
+ * Without the Core, or when a read fails, the built-in line stays.
+ */
+function usePresenceLines() {
+  const [lines, setLines] = useState({});
+  useEffect(() => {
+    if (!isTauriAvailable()) return undefined;
+    let cancelled = false;
+    let timer = 0;
+    const load = async () => {
+      let refreshing = false;
+      await Promise.all(PRESENCE_IDS.map(async id => {
+        try {
+          const result = await callCore("presence.current", { character_id: id }, id);
+          if (cancelled) return;
+          refreshing = refreshing || result?.refreshing === true;
+          if (typeof result?.fa === "string" && typeof result?.en === "string") {
+            setLines(current => current[id]?.fa === result.fa && current[id]?.en === result.en
+              ? current : { ...current, [id]: { fa: result.fa, en: result.en } });
+          }
+        } catch { /* keep the previous or built-in line */ }
+      }));
+      if (!cancelled) timer = window.setTimeout(load, refreshing ? PRESENCE_RETRY_MS : PRESENCE_POLL_MS);
+    };
+    void load();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, []);
+  return lines;
+}
+
 // Pulls the sidebar up so it starts at the top edge of the window, above the old header row.
 const sidebarStyle = { marginTop: -30 };
 
 function AppContent() {
+  const presence = usePresenceLines();
   const {
     locale, setLocale,
     fontScale, setFontScale,
@@ -233,7 +276,7 @@ function AppContent() {
           <h4>{fa ? "افراد" : "Quick People"}</h4>
           {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button" data-character={name.toLowerCase()}
             onClick={() => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id: name.toLowerCase() } }); }}>
-            <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {presenceLine(name.toLowerCase(), fa)}</em></small>
+            <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> <span dir="auto">{presenceText(presence, name.toLowerCase(), fa)}</span></em></small>
           </button>)}
         </div>
       </GlassSurface>

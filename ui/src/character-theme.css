@@ -435,3 +435,28 @@
   color: #b5dfc4;
   background: linear-gradient(110deg, rgba(8, 57, 36, .48), rgba(8, 8, 12, .88));
 }
+
+/* Chat page background: one picture per character (the chat backgrounds of the old Qt UI).
+   A dark veil keeps the messages readable; solid-surface accessibility modes drop the picture.
+   The glass tiers reset every glass surface with `background: ... !important`, so these are !important too. */
+.kira-app[data-kira-character] .kira-chat-main .kira-chat-card.glass-surface {
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+}
+.kira-app[data-kira-character="kira"] .kira-chat-main .kira-chat-card.glass-surface {
+  background-image: linear-gradient(rgba(10, 6, 24, .12), rgba(10, 6, 24, .4)), url("/backgrounds/kira.jpg") !important;
+}
+.kira-app[data-kira-character="ren"] .kira-chat-main .kira-chat-card.glass-surface {
+  background-image: linear-gradient(rgba(10, 6, 24, .12), rgba(10, 6, 24, .4)), url("/backgrounds/ren.jpg") !important;
+}
+.kira-app[data-kira-character="mika"] .kira-chat-main .kira-chat-card.glass-surface {
+  background-image: linear-gradient(rgba(10, 6, 24, .58), rgba(10, 6, 24, .8)), url("/backgrounds/mika.jpg") !important;
+}
+[data-kira-reduce-transparency="true"] .kira-app[data-kira-character] .kira-chat-main .kira-chat-card.glass-surface,
+[data-kira-contrast="high"] .kira-app[data-kira-character] .kira-chat-main .kira-chat-card.glass-surface {
+  background-image: none !important;
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .kira-app[data-kira-character] .kira-chat-main .kira-chat-card.glass-surface { background-image: none !important; }
+}

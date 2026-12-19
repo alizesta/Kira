@@ -36,6 +36,7 @@ pub mod startup_health;
 pub mod mic_test;
 pub mod model_install;
 pub mod news;
+pub mod presence;
 pub mod project;
 pub mod research_store;
 pub mod provider_test;

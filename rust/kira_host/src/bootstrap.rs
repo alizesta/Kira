@@ -539,6 +539,8 @@ impl Host {
                 kira_news::fetch::Guard::strict()
             },
         )?;
+        // Daily one-line status under each character's name, written by the character's own model.
+        let presence = crate::presence::PresenceService::open(&cfg.data_dir, gateway.clone(), planner.clone());
         // News authorship reads only the canonical profile owner. The projection is
         // character-scoped and passed as untrusted style context, never as news evidence.
         let news_profiles = profiles.clone();
@@ -734,6 +736,7 @@ impl Host {
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
         crate::news::register(&mut dispatcher, news)?;
+        crate::presence::register(&mut dispatcher, presence)?;
         crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
