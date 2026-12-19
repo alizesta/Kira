@@ -398,7 +398,7 @@ mod windows_tests {
         let script = dir.join("child.cmd");
         std::fs::write(
             &script,
-            "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\timeout.exe /T 300 /NOBREAK >NUL\r\n",
+            "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 300 127.0.0.1 >NUL\r\n",
         )
         .expect("write child fixture");
         let args = ["/D".to_owned(), "/C".to_owned(), script.to_string_lossy().into_owned()];
