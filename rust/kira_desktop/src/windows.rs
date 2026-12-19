@@ -4,16 +4,18 @@
 use crate::backend::*;
 use crate::controller::KillSwitch;
 use crate::raw::{trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS};
+use std::collections::HashMap;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::os::windows::ffi::OsStrExt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
+use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -22,7 +24,11 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetProcessTimes, OpenProcess, WaitForSingleObject,
     PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
 };
-use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTreeWalker};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker,
+    TreeScope_Element, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsEnabledPropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_LBUTTON, GetAsyncKeyState,
@@ -139,17 +145,39 @@ const TAKEOVER_TOLERANCE_PX: i32 = 8;
 /// use the mouse, so only movement inside one action sequence counts as a takeover.
 const BASELINE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
+#[derive(Clone)]
+struct SnapshotIdentity {
+    runtime_id: Vec<i32>,
+    rect: Rect,
+}
+
+#[derive(Default)]
+struct SnapshotCache {
+    window_handle: u64,
+    process_id: u32,
+    elements: HashMap<String, SnapshotIdentity>,
+}
+
 pub struct WindowsBackend {
     kill: KillSwitch,
     /// Where Kira last placed the pointer; `None` until Kira has moved it (OPT-056).
     expected: Mutex<Option<((i32, i32), std::time::Instant)>>,
     /// True only while Kira itself holds the left button (inside `drag`).
     kira_button_down: AtomicBool,
+    /// One bounded snapshot's portable UIA runtime identities; no COM interfaces cross threads.
+    snapshot_cache: Mutex<SnapshotCache>,
+    next_snapshot_generation: AtomicU64,
 }
 
 impl WindowsBackend {
     pub fn new(kill: KillSwitch) -> Self {
-        Self { kill, expected: Mutex::new(None), kira_button_down: AtomicBool::new(false) }
+        Self {
+            kill,
+            expected: Mutex::new(None),
+            kira_button_down: AtomicBool::new(false),
+            snapshot_cache: Mutex::new(SnapshotCache::default()),
+            next_snapshot_generation: AtomicU64::new(1),
+        }
     }
 
     fn set_expected(&self, x: i32, y: i32) {
@@ -240,104 +268,204 @@ const SNAPSHOT_BUDGET: std::time::Duration = std::time::Duration::from_millis(60
 const MAX_DEPTH: usize = 40;
 /// Elements visited (kept or skipped) per walk, so a tree of hidden nodes cannot spin forever.
 const MAX_VISITED: usize = 4000;
+/// Runtime IDs are small SAFEARRAYs; reject malformed or unexpectedly large provider values.
+const MAX_RUNTIME_ID_PARTS: usize = 64;
 
 struct Walk<'a> {
     auto: &'a IUIAutomation,
     walker: &'a IUIAutomationTreeWalker,
+    cache_request: &'a IUIAutomationCacheRequest,
     deadline: std::time::Instant,
     max: usize,
     visited: usize,
+    generation: u64,
     out: Vec<Element>,
+    identities: HashMap<String, SnapshotIdentity>,
 }
 
 fn interactive(role: &str) -> bool {
     !matches!(role, "text" | "other")
 }
 
-/// True when the element at the centre of `el` is `el` itself or one of its descendants.
-/// Any failure keeps the element: only a positive "something else is on top" drops it.
+/// True only when the element at its centre is the candidate or a descendant.
+/// UIA failures fail closed: an interactive target is omitted unless hit-testing proves visibility.
 fn on_top(w: &Walk<'_>, el: &IUIAutomationElement, r: &RECT) -> bool {
     let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-    // SAFETY: plain COM calls on interfaces we own.
+    // SAFETY: plain COM calls on interfaces we own; every failed lookup rejects the target.
     unsafe {
-        let Ok(mut hit) = w.auto.ElementFromPoint(POINT { x: cx, y: cy }) else { return true };
-        for _ in 0..8 {
-            if w.auto.CompareElements(&hit, el).map(|b| b.as_bool()).unwrap_or(true) {
-                return true;
-            }
-            match w.walker.GetParentElement(&hit) {
-                Ok(parent) => hit = parent,
+        let Ok(mut hit) = w.auto.ElementFromPointBuildCache(POINT { x: cx, y: cy }, w.cache_request) else {
+            return false;
+        };
+        for _ in 0..=MAX_DEPTH {
+            match w.auto.CompareElements(&hit, el) {
+                Ok(equal) if equal.as_bool() => return true,
+                Ok(_) => {}
                 Err(_) => return false,
             }
+            let Ok(parent) = w.walker.GetParentElementBuildCache(&hit, w.cache_request) else {
+                return false;
+            };
+            hit = parent;
         }
         false
     }
 }
 
-fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
-    // SAFETY: plain COM calls on interfaces we own; every failure just skips the element.
+/// Create one element-scoped property cache used by every UIA traversal and point lookup.
+fn create_cache_request(auto: &IUIAutomation) -> Result<IUIAutomationCacheRequest, BackendError> {
+    // SAFETY: the request is configured before it is passed to UI Automation.
     unsafe {
-        let mut child = w.walker.GetFirstChildElement(el).ok();
+        let request = auto.CreateCacheRequest().map_err(fail)?;
+        request.SetTreeScope(TreeScope_Element).map_err(fail)?;
+        for property in [
+            UIA_BoundingRectanglePropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_IsEnabledPropertyId,
+            UIA_IsOffscreenPropertyId,
+            UIA_IsPasswordPropertyId,
+            UIA_NamePropertyId,
+            UIA_ProcessIdPropertyId,
+        ] {
+            request.AddProperty(property).map_err(fail)?;
+        }
+        Ok(request)
+    }
+}
+
+struct SafeArrayGuard(*const SAFEARRAY);
+
+impl Drop for SafeArrayGuard {
+    fn drop(&mut self) {
+        // SAFETY: `GetRuntimeId` transfers ownership of this SAFEARRAY to the caller.
+        unsafe {
+            let _ = SafeArrayDestroy(self.0);
+        }
+    }
+}
+
+/// Copy the UIA runtime identity into process-local memory and always release the SAFEARRAY.
+fn runtime_id(element: &IUIAutomationElement) -> Result<Vec<i32>, BackendError> {
+    // SAFETY: the returned SAFEARRAY is owned by this function and checked before access.
+    unsafe {
+        let raw = element.GetRuntimeId().map_err(fail)?;
+        if raw.is_null() {
+            return Err(BackendError::Failed("UI Automation returned an empty runtime identity".into()));
+        }
+        let _guard = SafeArrayGuard(raw);
+        if SafeArrayGetDim(raw) != 1 {
+            return Err(BackendError::Failed("UI Automation returned an invalid runtime identity".into()));
+        }
+        let lower = SafeArrayGetLBound(raw, 1).map_err(fail)?;
+        let upper = SafeArrayGetUBound(raw, 1).map_err(fail)?;
+        let length = upper.checked_sub(lower).and_then(|n| usize::try_from(n).ok()).and_then(|n| n.checked_add(1))
+            .filter(|n| (1..=MAX_RUNTIME_ID_PARTS).contains(n))
+            .ok_or_else(|| BackendError::Failed("UI Automation runtime identity size is invalid".into()))?;
+        let mut data = std::ptr::null_mut();
+        SafeArrayAccessData(raw, &mut data).map_err(fail)?;
+        if data.is_null() {
+            let _ = SafeArrayUnaccessData(raw);
+            return Err(BackendError::Failed("UI Automation runtime identity data is unavailable".into()));
+        }
+        let values = std::slice::from_raw_parts(data.cast::<i32>(), length).to_vec();
+        SafeArrayUnaccessData(raw).map_err(fail)?;
+        Ok(values)
+    }
+}
+
+fn cached_element(element: &IUIAutomationElement, id: &str) -> Option<Element> {
+    // All values below were prefetched by `create_cache_request`; no live per-property RPCs.
+    unsafe {
+        if element.CachedIsOffscreen().ok()?.as_bool() {
+            return None;
+        }
+        let rect = element.CachedBoundingRectangle().ok()?;
+        if rect.right <= rect.left || rect.bottom <= rect.top {
+            return None;
+        }
+        let control_type = element.CachedControlType().ok()?.0;
+        let role = role(control_type);
+        let name = element.CachedName().map(|value| value.to_string()).unwrap_or_default();
+        let enabled = element.CachedIsEnabled().map(|value| value.as_bool()).unwrap_or(false);
+        let secure = match element.CachedIsPassword() {
+            Ok(value) => value.as_bool(),
+            Err(_) => control_type == UIA_EDIT_CONTROL_TYPE,
+        };
+        Some(Element {
+            id: id.to_owned(),
+            role: role.to_owned(),
+            name,
+            rect: Rect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            enabled,
+            secure,
+        })
+    }
+}
+
+fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
+    // SAFETY: plain COM calls on interfaces we own; every failure just skips that branch.
+    unsafe {
+        let mut child = w.walker.GetFirstChildElementBuildCache(el, w.cache_request).ok();
         while let Some(c) = child {
             if w.out.len() >= w.max || w.visited >= MAX_VISITED || std::time::Instant::now() >= w.deadline {
                 return;
             }
             w.visited += 1;
-            // An offscreen element hides its whole subtree from the user: skip both.
-            let offscreen = c.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(false);
+            // An offscreen element or an unreadable offscreen flag hides its whole subtree.
+            let offscreen = c.CachedIsOffscreen().map(|value| value.as_bool()).unwrap_or(true);
             if !offscreen {
-                let r: RECT = c.CurrentBoundingRectangle().unwrap_or_default();
-                let ct = c.CurrentControlType().map(|x| x.0).unwrap_or(0);
-                let role = role(ct);
-                let sized = r.right > r.left && r.bottom > r.top;
-                if sized && (!interactive(role) || on_top(w, &c, &r)) {
-                    let name = c.CurrentName().map(|b| b.to_string()).unwrap_or_default();
-                    let enabled = c.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(false);
-                    let password = c.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
-                    // Fail closed: an edit whose password flag is unreadable is treated as secure.
-                    let unreadable = ct == UIA_EDIT_CONTROL_TYPE && c.CurrentIsPassword().is_err();
-                    let i = w.out.len();
-                    w.out.push(Element {
-                        id: format!("{i}:{role}:{name}"),
-                        role: role.into(),
-                        name,
-                        rect: Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-                        enabled,
-                        secure: password || unreadable,
-                    });
-                }
-                if depth < MAX_DEPTH {
-                    visit(w, &c, depth + 1);
+                let rect = c.CachedBoundingRectangle();
+                let control_type = c.CachedControlType();
+                if let (Ok(rect), Ok(control_type)) = (rect, control_type) {
+                    let role_name = role(control_type.0);
+                    let sized = rect.right > rect.left && rect.bottom > rect.top;
+                    if sized && (!interactive(role_name) || on_top(w, &c, &rect)) {
+                        if let Ok(runtime_id) = runtime_id(&c) {
+                            let index = w.out.len();
+                            let id = format!("uia#{}-{index}", w.generation);
+                            if let Some(element) = cached_element(&c, &id) {
+                                w.identities.insert(id.clone(), SnapshotIdentity { runtime_id, rect: element.rect });
+                                w.out.push(element);
+                            }
+                        }
+                    }
+                    if depth < MAX_DEPTH {
+                        visit(w, &c, depth + 1);
+                    }
                 }
             }
-            child = w.walker.GetNextSiblingElement(&c).ok();
+            child = w.walker.GetNextSiblingElementBuildCache(&c, w.cache_request).ok();
         }
     }
 }
 
-/// Bounded walk of the control view: node cap, time budget, offscreen and covered controls
-/// dropped. `budget` is longer for revalidation so ids stay stable between snapshot and use.
-fn walk_with(window: &WindowId, max: usize, budget: std::time::Duration) -> Result<Vec<Element>, BackendError> {
+/// Bounded Control View walk. All properties are cached, and the resulting runtime identities
+/// allow later revalidation at the saved point without walking the complete tree again.
+fn walk_with(
+    window: &WindowId,
+    max: usize,
+    budget: std::time::Duration,
+    generation: u64,
+) -> Result<(Vec<Element>, HashMap<String, SnapshotIdentity>), BackendError> {
     let auto = automation()?;
-    // SAFETY: plain COM calls on interfaces we own; every failure maps to BackendError.
+    let cache_request = create_cache_request(&auto)?;
+    // SAFETY: the root and each traversed child are fetched with the configured property cache.
     unsafe {
-        let root = auto.ElementFromHandle(HWND(window.handle as isize)).map_err(fail)?;
+        let root = auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?;
         let walker = auto.ControlViewWalker().map_err(fail)?;
-        let mut w = Walk {
+        let mut walk = Walk {
             auto: &auto,
             walker: &walker,
+            cache_request: &cache_request,
             deadline: std::time::Instant::now() + budget,
             max,
             visited: 0,
+            generation,
             out: Vec::new(),
+            identities: HashMap::new(),
         };
-        visit(&mut w, &root, 0);
-        Ok(w.out)
+        visit(&mut walk, &root, 0);
+        Ok((walk.out, walk.identities))
     }
-}
-
-fn walk(window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError> {
-    walk_with(window, max, SNAPSHOT_BUDGET)
 }
 
 fn send(inputs: &[INPUT]) -> Result<(), BackendError> {
@@ -707,11 +835,50 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn snapshot(&self, window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError> {
-        walk(window, max)
+        let generation = self.next_snapshot_generation.fetch_add(1, Ordering::Relaxed).max(1);
+        let (elements, identities) = walk_with(window, max.min(crate::controller::MAX_NODES), SNAPSHOT_BUDGET, generation)?;
+        let mut cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+        cache.window_handle = window.handle;
+        cache.process_id = window.pid;
+        cache.elements = identities;
+        Ok(elements)
     }
 
     fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError> {
-        Ok(walk_with(window, crate::controller::MAX_NODES, std::time::Duration::from_millis(1500))?.into_iter().find(|e| e.id == id))
+        let identity = {
+            let cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+            if cache.window_handle != window.handle || cache.process_id != window.pid {
+                return Ok(None);
+            }
+            let Some(identity) = cache.elements.get(id) else {
+                return Ok(None);
+            };
+            identity.clone()
+        };
+
+        let auto = automation()?;
+        let cache_request = create_cache_request(&auto)?;
+        let walker = unsafe { auto.ControlViewWalker().map_err(fail)? };
+        let (x, y) = identity.rect.center();
+        // Re-hit-test only the original point, then walk its bounded parent chain. A covered,
+        // shifted, replaced or otherwise stale element cannot resolve to a different control.
+        let mut current = unsafe {
+            auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request).map_err(fail)?
+        };
+        for _ in 0..=MAX_DEPTH {
+            if runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
+                let process_id = unsafe { current.CachedProcessId().map_err(fail)? };
+                if process_id < 0 || process_id as u32 != window.pid {
+                    return Ok(None);
+                }
+                return Ok(cached_element(&current, id));
+            }
+            current = match unsafe { walker.GetParentElementBuildCache(&current, &cache_request) } {
+                Ok(parent) => parent,
+                Err(_) => return Ok(None),
+            };
+        }
+        Ok(None)
     }
 
     fn click(&self, x: i32, y: i32) -> Result<(), BackendError> {
