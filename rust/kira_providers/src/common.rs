@@ -3,9 +3,9 @@ use kira_chat::gateway::ToolCall;
 use kira_chat::retry::ProviderError;
 use std::io::{self, BufRead};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use url::{Host, Url};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
 static SYNTHETIC_CALL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -186,23 +186,87 @@ fn public_provider_ip(ip: IpAddr) -> bool {
     }
 }
 
-/// Upper bound for the DNS lookup of a provider host (the OS resolver call itself cannot be cancelled).
+/// Upper bound for one provider-host DNS lookup.
 const DNS_DEADLINE: Duration = Duration::from_secs(5);
 
-/// Runs a blocking name lookup on a helper thread and gives up after `deadline`; a lookup that
-/// never returns is abandoned on its own thread instead of blocking the caller (BUG-085).
+/// The OS resolver cannot be interrupted once it enters its system call. Keep the number of
+/// active/abandoned lookups bounded process-wide; saturation fails fast instead of spawning
+/// another detached thread or building an unbounded queue.
+static DNS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+const MAX_DNS_IN_FLIGHT: usize = 8;
+
+struct DnsSlot;
+
+impl DnsSlot {
+    fn acquire() -> io::Result<Self> {
+        let mut current = DNS_IN_FLIGHT.load(Ordering::Acquire);
+        loop {
+            if current >= MAX_DNS_IN_FLIGHT {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "provider DNS worker limit reached",
+                ));
+            }
+            match DNS_IN_FLIGHT.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Ok(Self),
+                Err(actual) => current = actual,
+            }
+        }
+    }
+}
+
+impl Drop for DnsSlot {
+    fn drop(&mut self) {
+        DNS_IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Run blocking DNS away from the caller. A timed-out/cancelled caller stops waiting, but the
+/// slot stays owned by the helper until the OS call actually returns. This bounds abandoned
+/// lookups and their threads (BUG-087).
 fn resolve_bounded(
     lookup: impl FnOnce() -> io::Result<Vec<SocketAddr>> + Send + 'static,
     deadline: Duration,
+    cancel: &AtomicBool,
 ) -> io::Result<Vec<SocketAddr>> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, "provider DNS lookup cancelled"));
+    }
+    if deadline.is_zero() {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"));
+    }
+
+    let slot = DnsSlot::acquire()?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("kira-provider-dns".into())
         .spawn(move || {
+            let _slot = slot;
             let _ = tx.send(lookup());
         })?;
-    rx.recv_timeout(deadline)
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"))?
+
+    let started = Instant::now();
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "provider DNS lookup cancelled"));
+        }
+        let remaining = deadline.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "provider DNS lookup timed out"));
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_millis(25))) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "provider DNS worker stopped"));
+            }
+        }
+    }
 }
 
 /// Construct a provider HTTP agent only for pinned loopback endpoints or public HTTPS.
@@ -214,6 +278,7 @@ pub fn guarded_agent(
     read_timeout: Duration,
     allow_loopback: bool,
     allow_public_https: bool,
+    cancel: &AtomicBool,
 ) -> Result<ureq::Agent, ProviderError> {
     let invalid = || ProviderError::new("invalid_endpoint", "provider endpoint is not allowed", false);
     let mut url = Url::parse(endpoint).map_err(|_| invalid())?;
@@ -249,6 +314,7 @@ pub fn guarded_agent(
             resolve_bounded(
                 move || (name.as_str(), port).to_socket_addrs().map(Iterator::collect),
                 connect_timeout.min(DNS_DEADLINE),
+                cancel,
             )
             .map_err(|_| invalid())?
         }
@@ -295,33 +361,182 @@ pub fn guarded_agent(
 
 #[cfg(test)]
 mod guarded_agent_tests {
-    #[test]
-    fn a_blocked_dns_lookup_is_abandoned_at_the_deadline() {
-        let started = std::time::Instant::now();
-        let result = super::resolve_bounded(
-            || {
-                std::thread::sleep(std::time::Duration::from_secs(30));
-                Ok(Vec::new())
-            },
-            std::time::Duration::from_millis(100),
-        );
-        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
-        let ok = super::resolve_bounded(|| Ok(vec!["127.0.0.1:1".parse().unwrap()]), std::time::Duration::from_secs(1));
-        assert_eq!(ok.unwrap().len(), 1);
+    use super::*;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread;
+
+    static DNS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn release_gate(gate: &Arc<(Mutex<bool>, Condvar)>) {
+        let (lock, condition) = &**gate;
+        *lock.lock().expect("DNS test gate") = true;
+        condition.notify_all();
     }
 
-    use super::*;
+    fn wait_for_dns_idle() {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while DNS_IN_FLIGHT.load(Ordering::Acquire) != 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(DNS_IN_FLIGHT.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn blocked_dns_lookup_is_bounded_by_deadline_and_releases_its_slot() {
+        let _serial = DNS_TEST_LOCK.lock().expect("DNS test lock");
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let worker_gate = Arc::clone(&gate);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let cancel = AtomicBool::new(false);
+        let result = resolve_bounded(
+            move || {
+                started_tx.send(()).expect("lookup started");
+                let (lock, condition) = &*worker_gate;
+                let mut released = lock.lock().expect("DNS test gate");
+                while !*released {
+                    released = condition.wait(released).expect("DNS test gate wait");
+                }
+                Ok(Vec::new())
+            },
+            Duration::from_millis(100),
+            &cancel,
+        );
+        started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("DNS worker started");
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+
+        release_gate(&gate);
+        wait_for_dns_idle();
+        let ok = resolve_bounded(
+            || Ok(vec!["127.0.0.1:1".parse().expect("socket address")]),
+            Duration::from_secs(1),
+            &cancel,
+        );
+        assert_eq!(ok.expect("DNS worker recovers").len(), 1);
+    }
+
+    #[test]
+    fn provider_dns_worker_count_is_capped_and_recovers_after_saturation() {
+        let _serial = DNS_TEST_LOCK.lock().expect("DNS test lock");
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let mut callers = Vec::with_capacity(MAX_DNS_IN_FLIGHT);
+
+        for _ in 0..MAX_DNS_IN_FLIGHT {
+            let worker_gate = Arc::clone(&gate);
+            let started = started_tx.clone();
+            callers.push(thread::spawn(move || {
+                let cancel = AtomicBool::new(false);
+                resolve_bounded(
+                    move || {
+                        started.send(()).expect("DNS worker started");
+                        let (lock, condition) = &*worker_gate;
+                        let mut released = lock.lock().expect("DNS test gate");
+                        while !*released {
+                            released = condition.wait(released).expect("DNS test gate wait");
+                        }
+                        Ok(Vec::new())
+                    },
+                    Duration::from_secs(3),
+                    &cancel,
+                )
+            }));
+        }
+        drop(started_tx);
+
+        for _ in 0..MAX_DNS_IN_FLIGHT {
+            started_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("every bounded DNS worker started");
+        }
+        assert_eq!(DNS_IN_FLIGHT.load(Ordering::Acquire), MAX_DNS_IN_FLIGHT);
+
+        let not_started = std::sync::atomic::AtomicBool::new(false);
+        let rejected = resolve_bounded(
+            move || {
+                not_started.store(true, Ordering::Release);
+                Ok(Vec::new())
+            },
+            Duration::from_secs(1),
+            &AtomicBool::new(false),
+        );
+        assert_eq!(rejected.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert!(!not_started.load(Ordering::Acquire));
+
+        release_gate(&gate);
+        for caller in callers {
+            assert!(caller.join().expect("DNS caller thread").is_ok());
+        }
+        wait_for_dns_idle();
+        assert_eq!(
+            resolve_bounded(|| Ok(Vec::new()), Duration::from_secs(1), &AtomicBool::new(false))
+                .expect("DNS recovers after saturation")
+                .len(),
+            0
+        );
+    }
+
+    #[test]
+    fn provider_dns_wait_observes_request_cancellation() {
+        let _serial = DNS_TEST_LOCK.lock().expect("DNS test lock");
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let worker_gate = Arc::clone(&gate);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let caller_cancel = Arc::clone(&cancel);
+        let caller = thread::spawn(move || {
+            resolve_bounded(
+                move || {
+                    started_tx.send(()).expect("DNS worker started");
+                    let (lock, condition) = &*worker_gate;
+                    let mut released = lock.lock().expect("DNS test gate");
+                    while !*released {
+                        released = condition.wait(released).expect("DNS test gate wait");
+                    }
+                    Ok(Vec::new())
+                },
+                Duration::from_secs(3),
+                &caller_cancel,
+            )
+        });
+        started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("DNS worker started");
+
+        cancel.store(true, Ordering::Release);
+        assert_eq!(
+            caller.join().expect("DNS caller thread").unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        release_gate(&gate);
+        wait_for_dns_idle();
+
+        let already_cancelled = AtomicBool::new(true);
+        let executed = std::sync::atomic::AtomicBool::new(false);
+        let result = resolve_bounded(
+            move || {
+                executed.store(true, Ordering::Release);
+                Ok(Vec::new())
+            },
+            Duration::from_secs(1),
+            &already_cancelled,
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(!executed.load(Ordering::Acquire));
+    }
 
     #[test]
     fn provider_agents_allow_loopback_only_for_local_hosts_and_pin_public_https() {
+        let _serial = DNS_TEST_LOCK.lock().expect("DNS test lock");
         let connect = Duration::from_secs(2);
         let read = Duration::from_secs(5);
-        assert!(guarded_agent("http://127.0.0.1:1234", connect, read, true, false).is_ok());
-        assert!(guarded_agent("http://192.168.1.1:1234", connect, read, true, true).is_err());
-        assert!(guarded_agent("http://example.com", connect, read, true, true).is_err());
-        assert!(guarded_agent("https://127.0.0.1:443", connect, read, false, true).is_err());
-        assert!(guarded_agent("https://example.com/?api_key=canary", connect, read, true, true).is_err());
+        let cancel = AtomicBool::new(false);
+        assert!(guarded_agent("http://127.0.0.1:1234", connect, read, true, false, &cancel).is_ok());
+        assert!(guarded_agent("http://192.168.1.1:1234", connect, read, true, true, &cancel).is_err());
+        assert!(guarded_agent("http://example.com", connect, read, true, true, &cancel).is_err());
+        assert!(guarded_agent("https://127.0.0.1:443", connect, read, false, true, &cancel).is_err());
+        assert!(guarded_agent("https://example.com/?api_key=canary", connect, read, true, true, &cancel).is_err());
         assert!(!public_provider_ip("2002:7f00:0001::1".parse().unwrap()));
     }
 }
