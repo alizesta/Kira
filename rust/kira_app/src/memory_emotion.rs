@@ -20,7 +20,7 @@ use kira_core::{
     CharacterId,
 };
 use kira_emotional_engine::{
-    journaled_store as emotion_store, legacy_import, persistence as emotion_legacy_store,
+    legacy_import, persistence as emotion_legacy_store, EmotionCheckpointStore,
     restore_stored_envelope, CharacterProfile, EmotionalEngine, EmotionalMemory, EmotionEvent,
     EmotionEventPayload, EventProvenance, FeedbackCategory, SelfAwarenessRuntime,
     SelfAwarenessView, UserSignal, UserTurn,
@@ -147,6 +147,7 @@ pub struct EmotionHandle {
     state: Arc<Mutex<EmotionState>>,
     drained: Arc<Condvar>,
     directory: Arc<PathBuf>,
+    checkpoint_store: Arc<dyn EmotionCheckpointStore>,
     clock: Arc<dyn Clock>,
 }
 
@@ -226,7 +227,7 @@ impl EmotionHandle {
             .publish_reflection_from_evidence(character_id, text, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         if published {
-            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
             *current = Arc::new(candidate);
         }
         Ok(published)
@@ -263,7 +264,7 @@ impl EmotionHandle {
         let signals = candidate
             .process_user_message(character_id, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(signals)
     }
@@ -293,7 +294,7 @@ impl EmotionHandle {
         candidate
             .observe_user_turn(character_id, turn, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(())
     }
@@ -320,7 +321,7 @@ impl EmotionHandle {
         let result = candidate
             .process_reply(character_id, emotions, intensity, text, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(result)
     }
@@ -372,7 +373,7 @@ impl EmotionHandle {
         let accepted = candidate
             .process_model_signals(character_id, signals, now, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(accepted)
     }
@@ -413,7 +414,7 @@ impl EmotionHandle {
             .apply_event(&event)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         if applied {
-            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
             *current = Arc::new(candidate);
         }
         Ok(applied)
@@ -443,7 +444,7 @@ impl EmotionHandle {
             .observe_memory_event(character_id, kind, text, impact, now, signal, event_id)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
         if applied {
-            persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+            persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
             *current = Arc::new(candidate);
         }
         Ok(applied)
@@ -468,7 +469,7 @@ impl EmotionHandle {
         let outcome = candidate
             .observe_tool_evidence_json(character_id, tools_json, hint_json, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(outcome)
     }
@@ -506,7 +507,7 @@ impl EmotionHandle {
                 correction,
             )
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(outcome)
     }
@@ -522,7 +523,7 @@ impl EmotionHandle {
         candidate
             .advance(character_id, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(())
     }
@@ -604,7 +605,7 @@ impl EmotionHandle {
         let snapshot = candidate
             .snapshot_json(character_id, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(snapshot)
     }
@@ -626,7 +627,7 @@ impl EmotionHandle {
         candidate
             .restore_snapshot_json(character_id, payload, now)
             .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-        persist_emotion(&mut candidate, &self.directory, character_id, now)?;
+        persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), character_id, now)?;
         *current = Arc::new(candidate);
         Ok(())
     }
@@ -645,14 +646,15 @@ impl EmotionHandle {
 
 fn persist_emotion(
     runtime: &mut SelfAwarenessRuntime,
-    directory: &Path,
+    checkpoint_store: &dyn EmotionCheckpointStore,
     character_id: &CharacterId,
     now: f64,
 ) -> Result<(), MemoryEmotionError> {
     let aggregate = runtime
         .aggregate_snapshot_json(character_id, now)
         .map_err(|error| MemoryEmotionError::Emotion(error.to_string()))?;
-    emotion_store::save_checkpoint(directory, character_id, now, &aggregate)
+    checkpoint_store
+        .save_checkpoint(character_id, now, &aggregate)
         .map_err(MemoryEmotionError::Persistence)?;
     Ok(())
 }
@@ -688,6 +690,7 @@ type EmotionProfileProvider =
 
 pub struct EmotionService {
     handle: EmotionHandle,
+    checkpoint_store: Arc<dyn EmotionCheckpointStore>,
     profiles: Vec<CharacterProfile>,
     legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
     profile_provider: Option<EmotionProfileProvider>,
@@ -696,6 +699,7 @@ pub struct EmotionService {
 impl EmotionService {
     fn new(
         directory: PathBuf,
+        checkpoint_store: Arc<dyn EmotionCheckpointStore>,
         profiles: Vec<CharacterProfile>,
         legacy_files: HashMap<CharacterId, LegacyEmotionFiles>,
         clock: Arc<dyn Clock>,
@@ -710,10 +714,12 @@ impl EmotionService {
                 })),
                 drained: Arc::new(Condvar::new()),
                 directory: Arc::new(directory),
+                checkpoint_store: Arc::clone(&checkpoint_store),
                 clock,
             },
             profiles,
             legacy_files,
+            checkpoint_store,
             profile_provider: None,
         }
     }
@@ -867,8 +873,8 @@ impl Service for EmotionService {
             let id = &profile.id;
             let mut candidate = SelfAwarenessRuntime::new();
 
-            if emotion_store::has_database(directory, id) {
-                let (captured_at, payload) = emotion_store::load_checkpoint(directory, id)?
+            if self.checkpoint_store.has_database(id) {
+                let (captured_at, payload) = self.checkpoint_store.load_checkpoint(id)?
                     .ok_or_else(|| {
                         format!(
                             "Emotion database for '{}' exists without a recoverable checkpoint; data was preserved",
@@ -912,7 +918,7 @@ impl Service for EmotionService {
 
                 // The new SQLite journal becomes authoritative only after a validated sidecar or
                 // legacy-file import has been applied completely in Rust. Source files are retained.
-                persist_emotion(&mut candidate, directory, id, now)
+                persist_emotion(&mut candidate, self.checkpoint_store.as_ref(), id, now)
                     .map_err(|error| format!("Emotion initial checkpoint failed: {error}"))?;
             }
 
@@ -1014,7 +1020,7 @@ impl Service for EmotionService {
                             }
                         };
                         if let Err(error) =
-                            persist_emotion(&mut snapshot, &self.handle.directory, &id, timestamp)
+                            persist_emotion(&mut snapshot, self.checkpoint_store.as_ref(), &id, timestamp)
                         {
                             failures.push(format!("{}: {error}", id.as_str()));
                         }
@@ -2394,12 +2400,14 @@ impl MemoryEmotionServices {
     /// Fresh-install constructor. Existing installations must supply explicit legacy file
     /// paths through `new_with_legacy_files`; this constructor is not a migration shortcut.
     pub fn new(
+        checkpoint_store: Arc<dyn EmotionCheckpointStore>,
         emotion_directory: impl Into<PathBuf>,
         memory_data_directory: impl Into<PathBuf>,
         profiles: Vec<CharacterProfile>,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MemoryEmotionError> {
         Self::new_with_legacy_files(
+            checkpoint_store,
             emotion_directory,
             memory_data_directory,
             profiles,
@@ -2411,6 +2419,7 @@ impl MemoryEmotionServices {
     /// Construct the services with explicit previous-runtime input paths for each managed
     /// character. Callers must pass the same paths used by the former RustEmotionRuntime owner.
     pub fn new_with_legacy_files(
+        checkpoint_store: Arc<dyn EmotionCheckpointStore>,
         emotion_directory: impl Into<PathBuf>,
         memory_data_directory: impl Into<PathBuf>,
         profiles: Vec<CharacterProfile>,
@@ -2418,6 +2427,7 @@ impl MemoryEmotionServices {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, MemoryEmotionError> {
         Self::new_with_legacy_files_and_embedding(
+            checkpoint_store,
             emotion_directory,
             memory_data_directory,
             profiles,
@@ -2431,6 +2441,7 @@ impl MemoryEmotionServices {
     /// The binding contains only a model/index contract and provider interface; Settings and
     /// credentials stay in their own application owner.
     pub fn new_with_legacy_files_and_embedding(
+        checkpoint_store: Arc<dyn EmotionCheckpointStore>,
         emotion_directory: impl Into<PathBuf>,
         memory_data_directory: impl Into<PathBuf>,
         profiles: Vec<CharacterProfile>,
@@ -2446,6 +2457,7 @@ impl MemoryEmotionServices {
             None => HashMap::new(),
         };
         Self::new_with_legacy_files_and_embeddings(
+            checkpoint_store,
             emotion_directory,
             memory_data_directory,
             profiles,
@@ -2458,6 +2470,7 @@ impl MemoryEmotionServices {
     /// Build Memory with independent embedding settings/providers per registered character.
     /// The Settings owner is responsible for producing the validated bindings.
     pub fn new_with_legacy_files_and_embeddings(
+        checkpoint_store: Arc<dyn EmotionCheckpointStore>,
         emotion_directory: impl Into<PathBuf>,
         memory_data_directory: impl Into<PathBuf>,
         profiles: Vec<CharacterProfile>,
@@ -2505,6 +2518,7 @@ impl MemoryEmotionServices {
 
         let emotion_service = EmotionService::new(
             emotion_directory.into(),
+            checkpoint_store,
             profiles.clone(),
             legacy_files,
             clock.clone(),
@@ -2579,6 +2593,32 @@ mod tests {
             .collect()
     }
 
+    #[derive(Default)]
+    struct TestEmotionCheckpointStore(Mutex<HashMap<CharacterId, (f64, String)>>);
+
+    impl EmotionCheckpointStore for TestEmotionCheckpointStore {
+        fn has_database(&self, character_id: &CharacterId) -> bool {
+            self.0.lock().map(|records| records.contains_key(character_id)).unwrap_or(false)
+        }
+
+        fn load_checkpoint(&self, character_id: &CharacterId) -> Result<Option<(f64, String)>, String> {
+            self.0.lock().map(|records| records.get(character_id).cloned()).map_err(|_| "test checkpoint lock poisoned".to_owned())
+        }
+
+        fn save_checkpoint(&self, character_id: &CharacterId, captured_at: f64, aggregate_json: &str) -> Result<(), String> {
+            let mut records = self.0.lock().map_err(|_| "test checkpoint lock poisoned".to_owned())?;
+            if records.get(character_id).is_some_and(|(previous, _)| *previous > captured_at) {
+                return Err("refusing to overwrite a newer test checkpoint".to_owned());
+            }
+            records.insert(character_id.clone(), (captured_at, aggregate_json.to_owned()));
+            Ok(())
+        }
+    }
+
+    fn test_checkpoint_store() -> Arc<dyn EmotionCheckpointStore> {
+        Arc::new(TestEmotionCheckpointStore::default())
+    }
+
     fn flags() -> ObservationFlags {
         ObservationFlags {
             local_date: "2026-12-08".to_owned(),
@@ -2593,6 +2633,7 @@ mod tests {
         let held = root.with_extension("held");
         let mut service = EmotionService::new(
             root.clone(),
+            test_checkpoint_store(),
             profiles(),
             HashMap::new(),
             Arc::new(ManualClock::new(1_800_000_000)),
@@ -2620,6 +2661,7 @@ mod tests {
         let root = test_root("self-model-evidence");
         let mut service = EmotionService::new(
             root.clone(),
+            test_checkpoint_store(),
             profiles(),
             HashMap::new(),
             Arc::new(ManualClock::new(1_800_000_000)),
@@ -2654,6 +2696,7 @@ mod tests {
         let root = test_root("self-model-hint");
         let mut service = EmotionService::new(
             root.clone(),
+            test_checkpoint_store(),
             profiles(),
             HashMap::new(),
             Arc::new(ManualClock::new(1_800_000_000)),
@@ -2692,6 +2735,7 @@ mod tests {
         let root = test_root("emotion-event-replay");
         let mut service = EmotionService::new(
             root.clone(),
+            test_checkpoint_store(),
             profiles(),
             HashMap::new(),
             Arc::new(ManualClock::new(1_800_000_000)),
@@ -2763,6 +2807,7 @@ mod tests {
 
         let root = test_root("memory-worker-exit");
         let services = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -2805,6 +2850,7 @@ mod tests {
             .insert("warmth".to_owned(), 0.76);
         let provider_profiles = resolved.clone();
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -2833,6 +2879,7 @@ mod tests {
     fn emotion_operations_keep_signals_feedback_memories_and_snapshot_character_scoped() {
         let root = test_root("emotion-operations");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -2891,6 +2938,7 @@ mod tests {
     fn emotion_runtime_locks_are_character_local() {
         let root = test_root("emotion-character-locks");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -2927,7 +2975,9 @@ mod tests {
         let emotion_dir = root.join("emotion");
         let memory_dir = root.join("memory");
         let clock = Arc::new(ManualClock::new(1_800_000_000));
+        let checkpoint_store = test_checkpoint_store();
         let domains = MemoryEmotionServices::new(
+            checkpoint_store.clone(),
             emotion_dir.clone(),
             memory_dir.clone(),
             profiles(),
@@ -2981,6 +3031,7 @@ mod tests {
 
         // Reopening reconstructs the same character-scoped owners from the existing stores.
         let domains = MemoryEmotionServices::new(
+            checkpoint_store,
             &emotion_dir,
             &memory_dir,
             profiles(),
@@ -3011,6 +3062,7 @@ mod tests {
         );
         let wall = Arc::new(ManualClock::new(1_800_000_000));
         let domains = MemoryEmotionServices::new_with_legacy_files_and_embedding(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3058,6 +3110,7 @@ mod tests {
     fn memory_backfill_uses_monotonic_watermark_and_idempotent_message_transactions() {
         let root = test_root("memory-backfill");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3130,6 +3183,7 @@ mod tests {
     fn memory_writer_cursor_and_model_fact_batches_are_character_scoped_and_idempotent() {
         let root = test_root("memory-writer");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3175,6 +3229,7 @@ mod tests {
     fn memory_observation_queue_flushes_in_order_and_replays_idempotently() {
         let root = test_root("memory-observation-queue");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3313,6 +3368,7 @@ mod tests {
 
         let root = test_root("memory-vector-queue");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3374,6 +3430,7 @@ mod tests {
     fn memory_owner_preserves_scoped_crud_forget_and_history_watermark_operations() {
         let root = test_root("memory-use-cases");
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3431,6 +3488,7 @@ mod tests {
         .unwrap();
 
         let domains = MemoryEmotionServices::new(
+            test_checkpoint_store(),
             root.join("emotion"),
             root.join("memory"),
             profiles(),
@@ -3475,7 +3533,9 @@ mod tests {
             );
         }
         let clock = Arc::new(ManualClock::new(1_800_000_100));
+        let checkpoint_store = test_checkpoint_store();
         let domains = MemoryEmotionServices::new_with_legacy_files(
+            checkpoint_store.clone(),
             emotion_dir.clone(),
             memory_dir,
             profiles(),
@@ -3489,7 +3549,7 @@ mod tests {
 
         let kira = CharacterId::new("kira").unwrap();
         assert_eq!(emotion.view(&kira).unwrap().character_id, kira);
-        assert!(emotion_store::has_database(&emotion_dir, &kira));
+        assert!(checkpoint_store.has_database(&kira));
         assert!(runtime_state.is_file());
         assert!(legacy_mood.is_file());
 
@@ -3499,6 +3559,7 @@ mod tests {
 
         // The second open must use the new SQLite checkpoint, not re-import the retained source.
         let domains = MemoryEmotionServices::new(
+            checkpoint_store,
             emotion_dir,
             root.join("memory"),
             profiles(),
@@ -3565,7 +3626,9 @@ mod tests {
                 ),
             );
         }
+        let checkpoint_store = test_checkpoint_store();
         let domains = MemoryEmotionServices::new_with_legacy_files(
+            checkpoint_store.clone(),
             emotion_dir.clone(),
             memory_dir,
             profiles(),
@@ -3580,7 +3643,7 @@ mod tests {
         let view = emotion.view(&kira_profile.id).unwrap();
         assert_eq!(view.character_id, kira_profile.id);
         assert_eq!(view.memory_count, 1);
-        assert!(emotion_store::has_database(&emotion_dir, &kira_profile.id));
+        assert!(checkpoint_store.has_database(&kira_profile.id));
         assert!(sidecar_path.is_file());
 
         runtime.shutdown();
@@ -3593,6 +3656,7 @@ mod tests {
         values.push(values[0].clone());
         assert!(matches!(
             MemoryEmotionServices::new(
+            test_checkpoint_store(),
                 test_root("duplicates"),
                 test_root("duplicates-memory"),
                 values,
@@ -3609,6 +3673,7 @@ mod tests {
         }];
         assert!(matches!(
             MemoryEmotionServices::new(
+            test_checkpoint_store(),
                 test_root("custom"),
                 test_root("custom-memory"),
                 custom,
