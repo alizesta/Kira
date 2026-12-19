@@ -135,11 +135,11 @@ fn discovered_apps_are_bounded_opaque_generation_scoped_and_launchable() {
     let second = c.discover_apps(Some("Steam"), &nc()).unwrap();
     assert!(!second.contains("|Paint"), "query filters unrelated applications before the result cap");
     assert_eq!(second.lines().filter(|line| line.ends_with("|Steam")).count(), 2);
-    assert_ne!(first.lines().next(), second.lines().next());
     assert_eq!(c.launch_discovered_app(&steam_id, "Steam", &nc()), Err(DesktopError::NotFound));
 
     let current_id = second.lines().find(|line| line.ends_with("|Steam")).unwrap()
         .split('|').next().unwrap().to_owned();
+    assert_ne!(steam_id, current_id, "a new discovery must issue a fresh generation-scoped target id");
     assert_eq!(c.launch_discovered_app(&current_id, "Not Steam", &nc()), Err(DesktopError::NotFound));
     assert_eq!(fb.state().launched_apps.len(), 1, "mismatched approval identity must not launch");
     kill.trip();
