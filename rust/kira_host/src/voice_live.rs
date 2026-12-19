@@ -5,7 +5,7 @@ use kira_app::voice::{
 use kira_voice_live_bridge::GeminiLiveTransport;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -137,6 +137,7 @@ struct HostGeminiLiveTransport {
 fn start_transport(
     config: GeminiLiveConfig,
     executor: Option<Arc<dyn LiveToolExecutor>>,
+    cancel: Arc<AtomicBool>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
     // Transfer the move-only vault lease directly to the bridge; no plaintext String copy.
     let GeminiLiveConfig {
@@ -156,6 +157,7 @@ fn start_transport(
             mic_gain,
             output_gain,
             LIVE_WARM_IDLE_TIMEOUT,
+            cancel,
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );
@@ -200,14 +202,22 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveTransportFactory {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, None)
+    fn start(
+        &self,
+        config: GeminiLiveConfig,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, None, cancel)
     }
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveToolFactory {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, Some(Arc::clone(&self.executor)))
+    fn start(
+        &self,
+        config: GeminiLiveConfig,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, Some(Arc::clone(&self.executor)), cancel)
     }
 }
 
