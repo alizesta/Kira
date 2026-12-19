@@ -579,104 +579,6 @@ mod tests {
             Some(TransportError::Connect)
         );
     }
-    #[test]
-    fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
-        let (port, server) = slow_drip_server(1);
-        let baseline = BODY_WORKERS.active();
-        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
-        let mut req = request(port, vec![lo]);
-        req.total_timeout = Duration::from_millis(300);
-        let started = Instant::now();
-        let response = UreqTransport.get(&req).expect("response headers");
-        let mut body = response.body;
-        let mut received = false;
-        let mut timed_out = false;
-        loop {
-            match body.next_chunk(Duration::from_millis(50)) {
-                Ok(ChunkEvent::Data(_)) => received = true,
-                Ok(ChunkEvent::Timeout) => {},
-                Ok(ChunkEvent::End) => break,
-                Err(TransportError::Timeout) => { timed_out = true; break; },
-                Err(error) => panic!("unexpected body error: {error:?}"),
-            }
-        }
-        assert!(received, "server should have delivered slow-drip chunks");
-        assert!(timed_out, "absolute deadline must terminate the reader");
-        body.close();
-        assert!(started.elapsed() < Duration::from_millis(1200), "reader exceeded bounded cleanup: {:?}", started.elapsed());
-        assert_eq!(BODY_WORKERS.active(), baseline, "reader worker must be joined");
-        server.join().expect("slow-drip server");
-    }
-
-    #[test]
-    fn repeated_cancellation_reaps_slow_drip_reader_workers() {
-        const REQUESTS: usize = 6;
-        let (port, server) = slow_drip_server(REQUESTS);
-        let baseline = BODY_WORKERS.active();
-        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
-        for _ in 0..REQUESTS {
-            let response = UreqTransport.get(&request(port, vec![lo])).expect("response headers");
-            let mut body = response.body;
-            assert!(matches!(body.next_chunk(Duration::from_secs(1)), Ok(ChunkEvent::Data(_))));
-            let closed_at = Instant::now();
-            body.close();
-            assert!(closed_at.elapsed() <= BODY_CLOSE_GRACE + Duration::from_millis(100));
-            assert_eq!(BODY_WORKERS.active(), baseline, "cancelled worker did not exit");
-        }
-        server.join().expect("slow-drip server");
-    }
-
-
-}
-ener.local_addr().expect("addr").port();
-        let server = std::thread::spawn(move || {
-            if let Ok((mut socket, _)) = listener.accept() {
-                let mut buffer = [0u8; 2048];
-                let _ = socket.read(&mut buffer);
-                std::thread::sleep(Duration::from_millis(350));
-            }
-        });
-        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
-        let url = format!("http://pinned.invalid:{port}/mcp");
-        let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
-        let cancel = Arc::new(AtomicBool::new(false));
-        let toggler = cancel.clone();
-        let trigger = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            toggler.store(true, Ordering::SeqCst);
-        });
-        let started = std::time::Instant::now();
-        let error = post_pinned(
-            &url,
-            lo,
-            &h,
-            b"{}",
-            Duration::from_secs(5),
-            &cancel,
-        )
-        .err()
-        .expect("cancelled request must fail");
-        trigger.join().unwrap();
-        assert_eq!(error.0, "cancelled");
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "cancel should not wait for the stalled server"
-        );
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn proxy_mode_and_refused_connections_fail_closed() {
-        assert_eq!(
-            UreqTransport.get(&request(80, vec![])).err(),
-            Some(TransportError::Connect)
-        );
-        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
-        assert_eq!(
-            UreqTransport.get(&request(1, vec![lo])).err(),
-            Some(TransportError::Connect)
-        );
-    }
 
     #[test]
     fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
@@ -733,6 +635,7 @@ mod pump_tests {
     use std::sync::atomic::AtomicUsize;
 
     struct Drip(Arc<AtomicUsize>);
+
     impl Read for Drip {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             thread::sleep(Duration::from_millis(20));
@@ -746,7 +649,13 @@ mod pump_tests {
     fn worker_enforces_the_absolute_deadline_even_when_reads_keep_succeeding() {
         let (tx, rx) = mpsc::sync_channel(16);
         let started = Instant::now();
-        pump(Drip(Arc::new(AtomicUsize::new(0))), tx, &AtomicBool::new(false), started + Duration::from_millis(100), Duration::from_secs(5));
+        pump(
+            Drip(Arc::new(AtomicUsize::new(0))),
+            tx,
+            &AtomicBool::new(false),
+            started + Duration::from_millis(100),
+            Duration::from_secs(5),
+        );
         assert!(started.elapsed() < Duration::from_millis(400));
         assert!(rx.try_iter().any(|e| matches!(e, Err(io::ErrorKind::TimedOut))));
     }
