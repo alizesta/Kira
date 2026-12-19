@@ -384,7 +384,10 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::net::TcpListener;
+    use std::sync::Mutex;
     use url::Url;
+
+    static UREQ_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn serve(response: &'static [u8]) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -448,6 +451,7 @@ mod tests {
 
     #[test]
     fn connects_only_to_the_pinned_address_and_streams_the_body() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         let port = serve(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let resp = UreqTransport
@@ -472,6 +476,7 @@ mod tests {
 
     #[test]
     fn redirects_and_error_statuses_are_returned_not_followed() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         let port = serve(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
         let resp = UreqTransport
@@ -569,6 +574,7 @@ mod tests {
 
     #[test]
     fn proxy_mode_and_refused_connections_fail_closed() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         assert_eq!(
             UreqTransport.get(&request(80, vec![])).err(),
             Some(TransportError::Connect)
@@ -582,6 +588,7 @@ mod tests {
 
     #[test]
     fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         let (port, server) = slow_drip_server(1);
         let baseline = BODY_WORKERS.active();
         let lo: IpAddr = "127.0.0.1".parse().expect("ip");
@@ -611,6 +618,7 @@ mod tests {
 
     #[test]
     fn repeated_cancellation_reaps_slow_drip_reader_workers() {
+        let _guard = UREQ_TEST_LOCK.lock().expect("test lock");
         const REQUESTS: usize = 6;
         let (port, server) = slow_drip_server(REQUESTS);
         let baseline = BODY_WORKERS.active();
