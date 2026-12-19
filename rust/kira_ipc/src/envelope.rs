@@ -50,7 +50,7 @@ pub fn parse_request(raw: &str, reg: &Registry) -> Result<CommandRequest, (Strin
     if raw.len() > MAX_REQUEST_BYTES {
         return bad("", "request too large");
     }
-    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else {
+    let Ok(Value::Object(mut obj)) = serde_json::from_str::<Value>(raw) else {
         return bad("", "request must be a JSON object");
     };
     let id = obj
@@ -89,10 +89,15 @@ pub fn parse_request(raw: &str, reg: &Registry) -> Result<CommandRequest, (Strin
             return bad(echo, "character_id mismatch");
         }
     }
+    let request_id = request_id.to_owned();
+    let command = command.to_owned();
+    let Some(Value::Object(payload)) = obj.remove("payload") else {
+        return bad(&request_id, "payload must be an object");
+    };
     Ok(CommandRequest {
-        request_id: request_id.into(),
-        command: command.into(),
-        payload: payload.clone(),
+        request_id,
+        command,
+        payload,
         character_id,
     })
 }
