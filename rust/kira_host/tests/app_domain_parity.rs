@@ -453,8 +453,15 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
         profile("mika", "Mika"),
     ];
 
+    let emotion_directory = temp.path().join("emotion");
+    let checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
     let services = MemoryEmotionServices::new(
-        temp.path().join("emotion"),
+        checkpoint_store,
+        emotion_directory.clone(),
         temp.path().join("memory"),
         profiles.clone(),
         Arc::new(clock.clone()),
@@ -500,8 +507,14 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
 
     runtime.shutdown();
 
+    let restored_checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
     let restored = MemoryEmotionServices::new(
-        temp.path().join("emotion"),
+        restored_checkpoint_store,
+        emotion_directory,
         temp.path().join("memory"),
         profiles,
         Arc::new(clock),
