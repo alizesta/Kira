@@ -1900,29 +1900,37 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 4. Kode still rejects empty and oversized tasks at execution time.
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
 
-### BUG-103 — kira-host test fixture still constructs GoogleKey through the retired single-key API
-**Severity: Medium | Priority: P1 | Status: CONFIRMED TEST-COMPILE FAILURE — GPT-6, 2026-12-19 | Confidence: Confirmed by Windows CI and current HEAD source**
+### BUG-103 — Host test fixtures were stale after the Google multi-key migration and the production News route change
+**Severity: Medium | Priority: P1 | Status: SOURCE FIXES APPLIED — WINDOWS CI VERIFICATION PENDING — GPT-6, 2026-12-19 | Confidence: High**
 
 **Affected paths**
-- `rust/kira_host/src/providers.rs` — `GoogleKey` definition and `route_limits_tests::google_key_uses_one_lookup_and_has_no_environment_fallback`.
-- `.github/workflows/windows-desktop.yml` — full product Rust test step.
+- `rust/kira_host/src/providers.rs` — `route_limits_tests::google_key_uses_one_lookup_and_has_no_environment_fallback`.
+- `rust/kira_host/tests/news.rs` — Host News integration fixtures.
+- `rust/kira_host/src/bootstrap.rs` — production policy/provider selection contract (read-only for this repair).
+- `.github/workflows/windows-desktop.yml` — focused News and full product Rust test gates.
 
-**Root cause**
-The production `GoogleKey` adapter was migrated to the multi-key interface: it now stores `keys: GoogleKeysLookup` and implements `GoogleKeySource::leases()`. The unit test still initializes the removed `secret` field and calls the removed `lease()` method. The current Windows CI run therefore fails compiling `kira-host` tests with Rust errors E0560 and E0599 before the product test suite can complete.
+**Root causes**
+1. The unit test still initialized the retired `GoogleKey { secret: ... }` shape and called `lease()`, although production now stores `keys: GoogleKeysLookup` and implements `leases()`.
+2. Host News integration tests mocked Ollama at `cfg.ollama_url`, but production Host planner now allowlists Google for the surface role. The fake Ollama server was never called, so the refresh waited for the bounded polling deadline and published no post.
+3. The replacement fake Gemini fixture initially inherited `local_only`, correctly blocking its cloud route. The fixture now opts into `cloud_permitted` explicitly; production defaults and routing policy remain unchanged.
 
-**Impact**
-`cargo test -p kira-host` and the combined Windows product Rust test step cannot compile. This blocks verification of Host regressions and can mask independent test failures in other packages. The observed failure is in test-only code; it does not by itself establish that the production Host binary fails to build.
+**Source repairs — GPT-6, 2026-12-19**
+- Replaced the stale Google key unit fixture with a zero-argument `GoogleKeysLookup`, asserted `leases()` returns `NotConfigured`, and retained the exactly-once lookup assertion.
+- Replaced the Ollama mock in both Host News integration tests with a local Gemini GenerateContent SSE fixture.
+- Injected `MemoryCredentialVault` with a test-only Google keyset marker and key slot; no real credentials or external Google network access are used.
+- Set `HostConfig.network_policy = Some("cloud_permitted")` only in that test fixture. The production route selector still fails closed by default.
+
+**Verification history**
+- Windows run `50472225409` at `3c34fd1` exposed the stale `GoogleKey.secret/lease()` compile error (E0560/E0599).
+- After the first fixture repair, Windows run `50474212439` progressed past Host test compilation but its old News fixture failed after 21.22s because no model-backed post was produced.
+- Windows run `50474685873` uses the Gemini SSE fixture but predates the explicit `cloud_permitted` test override; it is an intermediate revision and is not final acceptance.
+- Latest fix commit: `030997eed7147a0d31c280ffca51bc7ced4776af`. Windows product run `50474945013` is queued for this exact revision.
 
 **Acceptance**
-1. Update the fixture to construct `GoogleKey { keys: ... }` using a deterministic lookup closure compatible with `GoogleKeysLookup`.
-2. Assert through `leases()` that an unconfigured lookup returns `CredentialAvailability::NotConfigured` and is called exactly once.
-3. Run the focused test `cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib google_key_uses_one_lookup_and_has_no_environment_fallback`.
-4. Run `cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib` and confirm the Windows product Rust test step proceeds past test compilation.
-
-**Evidence**
-- Windows run 50416939136, commit `492a7e2`, failed while compiling `kira-host` test code: `GoogleKey` has no field `secret` (available field: `keys`) and no method `lease()` (current method: `leases()`).
-- Re-read of current `new-main` source confirms the production type exposes only the multi-key API while the unit test still uses the retired API.
-- No source repair has been applied in this session.
+1. GoogleKey test fixture now uses the production multi-key API — source change complete, CI pending.
+2. `leases()` returns `NotConfigured` and the lookup counter remains exactly one — source assertion present, CI pending.
+3. Focused News tests prove the production Google/Gemini route with no external calls — source fixture complete, CI pending.
+4. Full `cargo test -p kira-host` and the aggregate Windows product test/install workflow pass — pending.
 
 ### BUG-104 — Controller bypasses UIA activation and focus-checked typing
 **Severity: High | Priority: P1 | Status: CONFIRMED BY WINDOWS CI TEST FAILURES — GPT-6, 2026-12-19 | Confidence: Confirmed by test failures and source inspection**
