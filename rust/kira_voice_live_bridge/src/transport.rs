@@ -16,6 +16,7 @@ use tokio_tungstenite::{
 };
 use url::Url;
 
+const MAX_TOOL_RESPONSE_BYTES: usize = 256 * 1024;
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 /// Owned credential text that is overwritten when the live transport releases it.
@@ -83,6 +84,7 @@ struct VideoFrame {
 struct TransportControl {
     stopped: AtomicBool,
     video: Mutex<Option<VideoFrame>>,
+    tool_responses: Mutex<VecDeque<Value>>,
     events: Mutex<VecDeque<String>>,
     audio_shared: Arc<super::Shared>,
     stable_session: AtomicBool,
@@ -94,6 +96,7 @@ impl TransportControl {
         Self {
             stopped: AtomicBool::new(false),
             video: Mutex::new(None),
+            tool_responses: Mutex::new(VecDeque::new()),
             events: Mutex::new(VecDeque::with_capacity(EVENT_CAPACITY)),
             audio_shared,
             stable_session: AtomicBool::new(false),
@@ -123,6 +126,37 @@ impl TransportControl {
         }
         *lock(&self.video) = Some(VideoFrame { mime_type, bytes: image.to_vec() });
         true
+    }
+
+    /// Queue a `toolResponse` for the live session. `functionResponses` must be a
+    /// non-empty JSON array of `{id, name, response}` objects; anything else is rejected.
+    fn queue_tool_response(&self, function_responses: &str) -> bool {
+        if self.stopped.load(Ordering::Acquire) || function_responses.len() > MAX_TOOL_RESPONSE_BYTES {
+            return false;
+        }
+        let Ok(Value::Array(items)) = serde_json::from_str::<Value>(function_responses) else {
+            return false;
+        };
+        let well_formed = !items.is_empty()
+            && items.len() <= 16
+            && items.iter().all(|item| {
+                item.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+                    && item.get("name").and_then(Value::as_str).is_some_and(|name| !name.is_empty())
+                    && item.get("response").is_some_and(Value::is_object)
+            });
+        if !well_formed {
+            return false;
+        }
+        let mut queue = lock(&self.tool_responses);
+        if queue.len() >= 32 {
+            return false;
+        }
+        queue.push_back(json!({"toolResponse": {"functionResponses": items}}));
+        true
+    }
+
+    fn take_tool_response(&self) -> Option<Value> {
+        lock(&self.tool_responses).pop_front()
     }
 
     fn take_video(&self) -> Option<VideoFrame> {
@@ -220,6 +254,11 @@ impl GeminiLiveTransport {
 
     pub fn clear_video_frame(&self) {
         self.control.clear_video();
+    }
+
+    /// Answer one or more model tool calls (`toolCall` events) in the live session.
+    pub fn send_tool_response(&self, function_responses: &str) -> bool {
+        self.control.queue_tool_response(function_responses)
     }
 
     pub fn drain_events(&self) -> Vec<String> {
@@ -536,6 +575,11 @@ async fn run_one_session(
                     });
                     if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
                         return SessionExit::Reconnect("WebSocket audio send failed or timed out".to_owned());
+                    }
+                }
+                while let Some(message) = control.take_tool_response() {
+                    if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket tool response send failed or timed out".to_owned());
                     }
                 }
                 if let Some(frame) = control.take_video() {
@@ -1076,5 +1120,20 @@ mod backlog_guard_tests {
     async fn stalled_upload_fails_instead_of_waiting() {
         let sent = send_message(&mut Stalled, Message::Text("x".into())).await;
         assert_eq!(sent, Err("WebSocket send timed out".to_owned()));
+    }
+
+    #[test]
+    fn tool_responses_are_validated_bounded_and_wrapped_for_the_live_protocol() {
+        let control = TransportControl::new(Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0)))));
+        assert!(!control.queue_tool_response("not json"));
+        assert!(!control.queue_tool_response("[]"));
+        assert!(!control.queue_tool_response(r#"[{"id":"","name":"a","response":{}}]"#));
+        assert!(!control.queue_tool_response(r#"[{"id":"1","name":"a","response":"text"}]"#));
+        assert!(control.queue_tool_response(r#"[{"id":"1","name":"desktop_screen","response":{"output":"ok"}}]"#));
+        let sent = control.take_tool_response().expect("queued");
+        assert_eq!(sent["toolResponse"]["functionResponses"][0]["id"], "1");
+        assert!(control.take_tool_response().is_none());
+        control.stopped.store(true, Ordering::Release);
+        assert!(!control.queue_tool_response(r#"[{"id":"1","name":"a","response":{}}]"#));
     }
 }
