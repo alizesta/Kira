@@ -68,7 +68,8 @@ fn wav_upload_uses_the_extended_but_bounded_envelope_limit() {
         "request_id": "wav-upload",
         "command": "voice.transcribe_file",
         "payload": {"filename": "sample.wav", "audio_b64": audio_b64}
-    }).to_string();
+    })
+    .to_string();
     assert!(wav.len() > MAX_STANDARD_REQUEST_BYTES);
     assert!(wav.len() <= MAX_REQUEST_BYTES);
     assert!(parse_request(&wav, &registry).is_ok());
