@@ -1316,6 +1316,7 @@ mod tests {
 
     struct FakeLiveTransport {
         dropped: Arc<std::sync::atomic::AtomicBool>,
+        frames_sent: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl Drop for FakeLiveTransport {
@@ -1326,7 +1327,12 @@ mod tests {
 
     impl LiveVoiceTransport for FakeLiveTransport {
         fn send_video_frame(&self, jpeg: &[u8]) -> bool {
-            jpeg == b"jpeg"
+            if jpeg == b"jpeg" {
+                self.frames_sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                true
+            } else {
+                false
+            }
         }
 
         fn clear_video_frame(&self) {}
@@ -1351,6 +1357,7 @@ mod tests {
     struct FakeLiveTransportFactory {
         starts: Arc<std::sync::atomic::AtomicUsize>,
         dropped: Arc<std::sync::atomic::AtomicBool>,
+        frames_sent: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
@@ -1359,6 +1366,7 @@ mod tests {
             self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Box::new(FakeLiveTransport {
                 dropped: Arc::clone(&self.dropped),
+                frames_sent: Arc::clone(&self.frames_sent),
             }))
         }
     }
@@ -1378,18 +1386,24 @@ mod tests {
     fn live_voice_transport_is_injected_and_dropped_with_the_runtime_session() {
         let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let frames_sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let factory = Arc::new(FakeLiveTransportFactory {
             starts: Arc::clone(&starts),
             dropped: Arc::clone(&dropped),
+            frames_sent: Arc::clone(&frames_sent),
         });
         let service = VoiceRuntimeService::new().with_live_transport_factory(factory);
         let handle = service.handle();
         let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
         runtime.start().unwrap();
 
+        // No transport, microphone capture or frame forwarding exists before explicit consent.
+        assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(frames_sent.load(std::sync::atomic::Ordering::SeqCst), 0);
         handle.open_gemini_live(valid_live_config()).unwrap();
         assert_eq!(starts.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(handle.send_live_video_frame(b"jpeg"), Ok(true));
+        assert_eq!(frames_sent.load(std::sync::atomic::Ordering::SeqCst), 1);
         handle.clear_live_video_frame().unwrap();
         assert_eq!(handle.drain_live_events().unwrap(), vec!["connected"]);
         assert_eq!(handle.interrupt().unwrap(), 77);
