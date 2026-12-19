@@ -784,10 +784,13 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 - Gemini SSE events containing a structured `error` object now use the same bounded provider-status sanitizer as HTTP failures; HTTP-200 SSE quota/server errors retain correct retryability without exposing provider free text.
 - Gemini function-call parts now require a non-empty bounded function name and object-shaped arguments; malformed provider calls fail as `bad_response` before reaching tool execution.
 - Added regression coverage for malformed function calls, structured SSE provider errors and safe request field-path extraction.
+- Extracted the SSE parser into a reader-backed function so the actual event-to-turn path can be tested without a live provider. Regression tests now cover complete STOP, EOF after partial output, MAX_TOKENS, CONTINUATION, HTTP-200 structured quota errors, malformed error events and cancellation after partial output.
+- Fixed a second quota path: HTTP-200 SSE quota events now advance to the next configured Google key only when no text has been emitted and the request has not been cancelled. Once any user-visible text exists, the adapter returns the error without replaying the turn or duplicating output/tool effects. Added explicit policy tests for all retry boundaries.
 
 **Verification**
 - UI Checks run `50474370854` at `1685c940` passed contracts, TypeScript/JavaScript typecheck, all 188 UI tests and production build; this covers the safe error formatter regression tests.
 - Gemini Provider Reliability run `50551557227` on commit `bea441917104daf149b1c28458995edd3d88fa3f`: complete `kira-providers` + `kira-chat` test command passed on both `ubuntu-latest` and `windows-latest`; this includes schema normalization, finish-reason, malformed-call, SSE error and provider diagnostic regressions.
+- Latest Gemini Provider Reliability run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) on commit `96bf455`: `cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers -p kira-chat -- --test-threads=1` passed on both `ubuntu-latest` and `windows-latest`; each platform reported 150 passed, 0 failed. This includes the new end-to-end SSE reader, cancellation, truncation, malformed-event and quota-retry-boundary tests.
 - Still needed: reproduce the owner's actual provider `bad_request` on the installed Windows app, correlate request ID and confirm only safe HTTP/SSE status, reason and field-path diagnostics appear. CI does not replace installed-app runtime correlation.
 
 **Required repair and acceptance**
@@ -843,7 +846,7 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 
 **Verification**
 - Source-path defect confirmed by inspection on `new-main`.
-- **UNVERIFIED:** no Rust build/tests or Windows runtime test executed. The supplied 22:06 transcript has no request ID, so its exact provider terminal reason is not yet known.
+- Gemini Provider Reliability run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) passed the provider and gateway suites on Windows and Linux (150 passed, 0 failed per platform). **Installed-app runtime correlation remains pending:** the supplied 22:06 transcript has no request ID, so its exact terminal reason is still unknown.
 - This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
 
 #### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-102)
@@ -880,6 +883,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Source re-read from `new-main`: every outgoing declaration is built through `gemini_function_declaration`, which invokes the recursive schema normalizer; production bootstrap still exposes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
 - Official Gemini Function Calling documentation lists the supported schema attributes and identifies `parameters` as optional for zero-argument functions.
 - Gemini Provider Reliability run `50551557227` on `bea4419` passed the full `kira-providers` and `kira-chat` test suites on Linux and Windows, including all schema-normalization regressions. The run is a real cross-platform execution, not source-only inspection.
+- Follow-up run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) on `96bf455` re-ran the complete provider/gateway suites after the SSE quota retry and stream-reader test additions: Windows and Linux each passed 150 tests with zero failures.
 - **Still pending:** reproduce the exact user-side HTTP 400 in installed Kira and correlate its request ID/field path. The provider tests prove the implemented contract cases, not that every possible Gemini request shape or model-specific parameter is accepted.
 
 **Acceptance**
@@ -888,4 +892,6 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 3. An app-launch request reaches `desktop_open_app` and the existing owner-approval flow.
 4. Kode still rejects empty and oversized tasks at execution time.
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
+
+کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
 
