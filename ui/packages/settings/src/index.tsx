@@ -77,6 +77,7 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   ui_reduce_transparency: ["کاهش شفافیت", "Reduce transparency"],
   ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
   ui_font_scale: ["اندازه متن", "Text scale"],
+  desktop_pointer_tolerance_px: ["آستانه تشخیص دخالت کاربر (پیکسل)", "Pointer takeover threshold (px)"],
   active_character_id: ["شخصیت فعال", "Active character"],
   google_api_key: ["کلید API گوگل / Gemini", "Google / Gemini API key"],
   temperature: ["خلاقیت پاسخ", "Response temperature"],
