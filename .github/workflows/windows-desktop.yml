@@ -213,6 +213,27 @@ jobs:
                 Write-Warning "Isolated test failed: $testName (exit $testExit)"
               }
             }
+
+            # Prefer an automatic native stack extraction when the Windows runner has CDB.
+            # Otherwise the full dump and matching PDB/EXE are retained for offline WinDbg.
+            $cdb = Get-Command cdb.exe -ErrorAction SilentlyContinue
+            if (-not $cdb) {
+              $cdbPath = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+              if (Test-Path $cdbPath) { $cdb = Get-Item $cdbPath }
+            }
+            $dumps = @(Get-ChildItem -Path $dumpDir -Filter "*.dmp" -ErrorAction SilentlyContinue)
+            if ($cdb -and $dumps.Count -gt 0) {
+              foreach ($dump in $dumps) {
+                $stackLog = Join-Path $logDir ($dump.BaseName + "-stack.txt")
+                & $cdb.Source -z $dump.FullName -c ".symfix; .sympath+ rust/target/debug/deps; .reload; !analyze -v; .ecxr; kp; q" 2>&1 |
+                  Tee-Object -FilePath $stackLog
+              }
+            } elseif ($dumps.Count -gt 0) {
+              Write-Warning "CDB is unavailable; upload includes full dumps and matching PDB/EXE for WinDbg stack extraction."
+            } else {
+              Write-Warning "No WER dump was produced; inspect isolated per-test logs and exit codes."
+            }
+
             if ($failures.Count -gt 0) {
               throw "Bootstrap isolation identified failing test(s): $($failures -join ', '). Crash dumps/logs are uploaded as artifacts."
             }
