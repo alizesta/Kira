@@ -432,13 +432,8 @@ mod windows_tests {
             !process_exists(grandchild_pid),
             "taskkill /T must terminate the descendant, not only the direct child"
         );
-        assert!(
-            client
-                .child
-                .try_wait()
-                .expect("query parent exit")
-                .is_some()
-        );
+        let parent_exit = client.child.try_wait().expect("query parent exit");
+        assert!(parent_exit.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
