@@ -33,7 +33,7 @@ The Cargo layer map is enforced by `scripts/dependency_rules.json`. The table be
 | Kernel — `kira-core` | Stable identity, typed contracts, policy/version primitives and shared clock/boundary abstractions | UI, OS APIs, concrete persistence or provider SDKs |
 | Kernel — `kira-ipc` | Canonical IPC schema, validation, dispatch metadata and safe envelopes | Tauri window lifecycle or domain use-case policy |
 | Domain — `kira-chat` | Context assembly, route policy, provider-neutral gateway/queue contracts and tool orchestration | Provider wire formats, UI state or concrete stores |
-| Domain — `kira-memory-engine`, `kira-emotional-engine` | Character-scoped memory/emotional state, domain rules and typed projections | SQLite implementation details; current SQLite edges are tracked exceptions under OPT-022 |
+| Domain — `kira-memory-engine`, `kira-emotional-engine` | Character-scoped memory/emotional state, domain rules and typed persistence ports | SQLite implementation details; Emotion inversion is tracked in OPT-082 and Memory inversion in OPT-083; until those tasks pass, the current edges remain explicit exceptions |
 | Domain — `kira-capability`, `kira-vision` | Capability authorization/execution policy and consent/frame-gating policy | Direct OS input/capture implementation |
 | Application — `kira-app` | Use cases, Settings/credential policy, service lifecycle and typed ports | Concrete OS, provider or audio-device adapters; its current Voice runtime edge is tracked under OPT-023 |
 | Adapters — `kira-providers` | Provider-specific request/response and streaming wire translation | Route selection, retries and application authorization |
