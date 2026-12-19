@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 const STDERR_TAIL: usize = 2000;
 const READER_GRACE: Duration = Duration::from_secs(2);
+#[cfg(windows)]
+const TREE_KILL_GRACE: Duration = Duration::from_secs(2);
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
@@ -261,10 +263,30 @@ fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill")
+        // Do not use Command::output(): a stuck taskkill must not make Host shutdown unbounded.
+        if let Ok(mut killer) = Command::new("taskkill")
             .args(["/T", "/F", "/PID", &child.id().to_string()])
             .creation_flags(0x0800_0000)
-            .output();
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            let deadline = Instant::now() + TREE_KILL_GRACE;
+            loop {
+                match killer.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => {
+                        let _ = killer.kill();
+                        let _ = killer.wait();
+                        break;
+                    }
+                }
+            }
+        }
     }
     let _ = child.kill();
     let _ = child.wait();
