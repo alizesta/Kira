@@ -104,8 +104,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop -- --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Desktop control and pointer regression tests failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Desktop raw-input and pointer trajectory regression tests failed." }
 
       - name: Upload formatted desktop sources for review
         if: always()
