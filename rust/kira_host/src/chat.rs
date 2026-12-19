@@ -1836,17 +1836,32 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let parsed_call = kira_chat::fastpath::parse_fast_command_with_history(
+                let mut parsed_call = kira_chat::fastpath::parse_fast_command_with_history(
                     &user_text,
                     &fastpath_history,
                 )
                 .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
-                let requested_app_alias = parsed_call
+                let mut requested_app_alias = parsed_call
                     .as_ref()
                     .filter(|call| call.name == "desktop_open_app")
                     .and_then(|call| call.arguments.get("app"))
                     .and_then(Value::as_str)
                     .map(str::to_owned);
+
+                // A previously learned full natural-language request may not be parseable by the
+                // static Fast Path table. Resolve only an exact, character-scoped Memory alias.
+                if parsed_call.is_none() && valid_desktop_app_alias(&user_text) {
+                    if let Ok(Some(canonical)) =
+                        self.lookup_desktop_app_alias(&job.scope.character, &user_text)
+                    {
+                        parsed_call = Some(ToolCall {
+                            id: "memory_desktop_open_app".to_owned(),
+                            name: "desktop_open_app".to_owned(),
+                            arguments: json!({"app": canonical}),
+                        });
+                        requested_app_alias = Some(user_text.clone());
+                    }
+                }
                 let mut fast_call = parsed_call;
                 let mut alias_needs_model = false;
                 if let Some(alias) = requested_app_alias.as_deref() {
@@ -1947,6 +1962,16 @@ impl ChatService {
                                 &rid,
                             );
                         }
+                        if valid_desktop_app_alias(&user_text)
+                            && requested_app_alias.as_deref() != Some(user_text.as_str())
+                        {
+                            self.remember_desktop_app_alias(
+                                &job.scope.character,
+                                &user_text,
+                                &exchanges,
+                                &rid,
+                            );
+                        }
                         (
                             outcome,
                             all_exchanges.len(),
@@ -1997,6 +2022,16 @@ impl ChatService {
                         self.remember_desktop_app_alias(
                             &job.scope.character,
                             alias,
+                            &exchanges,
+                            &rid,
+                        );
+                    }
+                    if valid_desktop_app_alias(&user_text)
+                        && requested_app_alias.as_deref() != Some(user_text.as_str())
+                    {
+                        self.remember_desktop_app_alias(
+                            &job.scope.character,
+                            &user_text,
                             &exchanges,
                             &rid,
                         );
@@ -2423,6 +2458,7 @@ mod desktop_app_alias_memory_tests {
         assert_eq!(canonical, "Paint");
         assert!(parse_desktop_app_alias_note("ordinary note").is_none());
         assert!(!valid_desktop_app_alias("اون برنامه"));
+        assert!(valid_desktop_app_alias("اون برنامه نقاشی رو باز کن"));
         assert!(!valid_desktop_app_alias(r"C:\Windows\System32\mspaint.exe"));
         assert!(is_desktop_app_resolution_miss(
             "AppNotAllowed: no trusted installed application matched that name"
