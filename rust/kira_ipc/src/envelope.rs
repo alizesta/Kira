@@ -27,7 +27,8 @@ impl IpcError {
     }
 }
 
-#[derive(Clone, Debug)]
+/// Owned request envelope. It is intentionally not Clone because payloads may contain secrets.
+#[derive(Debug)]
 pub struct CommandRequest {
     pub request_id: String,
     pub command: String,
