@@ -9,13 +9,15 @@
 
 ## Verification context
 
-Source audit base: `new-main` at `37e89d722264419f07472e082c768e5258b2a354` (2026-12-19). Latest relevant GitHub CI evidence:
+Source audit base: `new-main` at `c9961b50b706e4df169b10687becc4b8803a9034` (2026-12-19). Latest relevant GitHub CI evidence:
 
 - UI Checks `50474370854` at `1685c940`: contracts, TypeScript/JavaScript typecheck, all 188 UI tests and production build passed.
 - IPC Dispatch Verification `50473729461` at `67a1524a`: Linux and Windows jobs passed.
 - Desktop Pointer Regression `50494872756` at `bcbf4283`: Windows UIA activation, focus-checked typing and pointer regression job passed.
 - Windows Desktop Installer `50526230638` at `c34c7e5`: Host lib tests passed (246 passed, 1 ignored); the `app_domain_parity` target then failed because its fixture loads schema v12 while product schema is v13 (`InvalidSchema`).
-- Latest Windows rerun `50526593292` at `e7e195b6`: Host lib tests passed (248 passed, 1 ignored), including the Live tool relay/concurrency tests; `app_domain_parity` again failed at `rust/kira_host/tests/app_domain_parity.rs:578` with the same stale-v12 `InvalidSchema`. This is the current CI blocker tracked by BUG-103; the installer workflow did not progress to its later build/upload steps.
+- Latest historical Windows rerun `50526593292` at `e7e195b6`: Host lib tests passed (248 passed, 1 ignored), including the Live tool relay/concurrency tests; `app_domain_parity` failed on the stale-v12 fixture. That schema fixture was repaired in commit `d23f7be5`.
+- Windows Desktop Installer `50528592617` at `d23f7be5`: `app_domain_parity` passed all 7 tests, including `settings_character_scopes_import_export_and_secret_redaction_survive_restart`; the full Rust job then exposed an obsolete Bootstrap test that expected a manually added custom route to bypass the production Planner allowlist.
+- Windows Desktop Installer `50530608279` at `23a4e1da` and `50531429494` at `e122d6a5`: `app_domain_parity` passed 7/7 in both runs. The latter also passed `a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner`. The product Rust job still exits with `0xc0000005 (STATUS_ACCESS_VIOLATION)` in the Bootstrap test process after that passing test; later Tauri/installer stages are skipped. This is a separate known blocker tracked by BUG-044, not BUG-103.
 
 No local product build or test was run during this documentation audit. Windows interactive acceptance items remain owner-side checks.
 - [a] OPT-033 — unverified: Windows junction/reparse tests
