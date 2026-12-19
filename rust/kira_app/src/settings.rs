@@ -13,7 +13,7 @@ use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 12;
+pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 13;
 pub const MAX_SETTING_KEY_LEN: usize = 256;
 pub const MAX_SECRET_LEN: usize = 2560;
 
@@ -318,9 +318,9 @@ impl SettingsSchema {
 
     /// Loads the build-generated projection of kira/settings_schema.py and settings_catalog.py.
     /// The generator is developer tooling; the installed application does not execute Python.
-    /// The schema compiled into this build (v12).
+    /// The schema compiled into this build (v13).
     pub fn current() -> Result<Self, SettingsError> {
-        Self::from_json(include_str!("../settings_schema_v12.json"))
+        Self::from_json(include_str!("../settings_schema_v13.json"))
     }
 
     pub fn from_json(input: &str) -> Result<Self, SettingsError> {
@@ -2284,6 +2284,7 @@ fn migrate_settings(
             9 => migrate_v9_to_v10(settings, schema),
             10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
             11 => migrate_v11_to_v12(settings),
+            12 => {}, // v12 -> v13 adds schema defaults; `merge_defaults` applies the new live input setting.
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -3405,7 +3406,7 @@ mod tests {
 
     #[test]
     fn generated_schema_projection_matches_v11_sensitive_and_default_contracts() {
-        let generated = include_str!("../settings_schema_v12.json");
+        let generated = include_str!("../settings_schema_v13.json");
         let schema = SettingsSchema::from_json(generated).expect("generated v11 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
@@ -3428,6 +3429,38 @@ mod tests {
     }
 
     #[test]
+    fn desktop_pointer_tolerance_is_a_live_bounded_global_setting() {
+        let schema = SettingsSchema::current().expect("current settings schema");
+        let spec = schema.resolve("desktop_pointer_tolerance_px").expect("desktop takeover tolerance");
+        assert_eq!(spec.value_type, SettingValueType::Integer);
+        assert_eq!(spec.default, Value::from(8));
+        assert_eq!(spec.scope, SettingScope::Global);
+        assert_eq!(spec.minimum, Some(2.0));
+        assert_eq!(spec.maximum, Some(32.0));
+        assert_eq!(spec.apply_mode, ApplyMode::Live);
+        assert!(spec.validate(&Value::from(2)).is_ok());
+        assert!(spec.validate(&Value::from(32)).is_ok());
+        assert!(spec.validate(&Value::from(1)).is_err());
+        assert!(spec.validate(&Value::from(33)).is_err());
+    }
+
+    #[test]
+    fn v12_settings_gain_the_default_takeover_tolerance_during_migration() {
+        let schema = SettingsSchema::current().expect("current settings schema");
+        let mut settings = serde_json::json!({
+            "settings_version": 12,
+            "desktop_vision_enabled": true,
+            "custom_extension": {"preserve": true}
+        });
+        migrate_settings(&mut settings, 12, &schema, &mut Vec::new()).expect("v12 migration");
+        merge_defaults(&mut settings, &schema.defaults);
+        assert_eq!(settings["settings_version"], 13);
+        assert_eq!(settings["desktop_pointer_tolerance_px"], 8);
+        assert_eq!(settings["desktop_vision_enabled"], true);
+        assert_eq!(settings["custom_extension"]["preserve"], true);
+    }
+
+    #[test]
     fn v11_voice_profiles_merge_into_character_voice_without_losing_fields() {
         let mut settings = serde_json::json!({
             "settings_version": 11,
@@ -3437,7 +3470,7 @@ mod tests {
                 "mika": {"voice_id": "mika-voice"}
             }
         });
-        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v12.json")).unwrap();
+        let schema = SettingsSchema::from_json(include_str!("../settings_schema_v13.json")).unwrap();
         let mut warnings = Vec::new();
         migrate_settings(&mut settings, 11, &schema, &mut warnings).unwrap();
         assert!(settings.get("character_tts_profiles").is_none());
@@ -3448,7 +3481,7 @@ mod tests {
 
     fn schema() -> SettingsSchema {
         let defaults = serde_json::json!({
-            "settings_version": 12,
+            "settings_version": 13,
             "enabled": true,
             "temperature": 0.7,
             "character_notes": {},
@@ -3472,7 +3505,7 @@ mod tests {
         temperature.maximum = Some(2.0);
         let mut font = spec("ui_font_scale", SettingValueType::Integer, Value::from(100), SettingScope::Global, "appearance", false);
         font.choices = vec![100.into(), 110.into(), 125.into(), 150.into()];
-        SettingsSchema::new(12, defaults, vec![
+        SettingsSchema::new(13, defaults, vec![
             spec("enabled", SettingValueType::Boolean, true.into(), SettingScope::Global, "preferences", false),
             temperature,
             spec("character_notes", SettingValueType::String, "".into(), SettingScope::Character, "characters", false),
@@ -3689,7 +3722,7 @@ mod tests {
     }
 
     #[test]
-    fn every_legacy_schema_version_migrates_to_v12_without_losing_unknown_data() {
+    fn every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data() {
         for version in 0..CURRENT_SETTINGS_SCHEMA_VERSION {
             let mut settings = serde_json::json!({
                 "settings_version": version,
@@ -3701,10 +3734,10 @@ mod tests {
             assert_eq!(settings["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
             assert_eq!(settings["custom_extension"]["preserve"], true);
         }
-        let mut future = serde_json::json!({"settings_version": 13});
+        let mut future = serde_json::json!({"settings_version": 14});
         assert_eq!(
             migrate_settings(&mut future, 13, &schema(), &mut Vec::new()),
-            Err(SettingsError::FutureSchema(13))
+            Err(SettingsError::FutureSchema(14))
         );
     }
 
@@ -3722,7 +3755,7 @@ mod tests {
         migrate_settings(&mut old, 6, &schema, &mut warnings).expect("migration");
         assert_eq!(old["network_policy"], "cloud_permitted");
         assert_eq!(old["custom_extension"]["kept"], true);
-        assert_eq!(old["settings_version"], 12);
+        assert_eq!(old["settings_version"], 13);
         assert!(old.get("route_notes").is_none());
     }
 
