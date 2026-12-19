@@ -250,9 +250,9 @@ impl GeminiLiveTransport {
                     };
                     let (initial_session, session) = tokio::join!(
                         connect,
-                        tokio::time::timeout(warm_idle_timeout, session_rx),
+                        wait_for_activation(session_rx, warm_idle_timeout),
                     );
-                    let Ok(Ok((audio, control))) = session else {
+                    let Some((audio, control)) = session else {
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
                             let _ = send_message(&mut writer, Message::Close(None)).await;
@@ -865,6 +865,13 @@ async fn run_one_session(
     }
 }
 
+async fn wait_for_activation<T>(
+    receiver: tokio::sync::oneshot::Receiver<T>,
+    idle_timeout: Duration,
+) -> Option<T> {
+    tokio::time::timeout(idle_timeout, receiver).await.ok()?.ok()
+}
+
 async fn wait_for_stopped(stopped: &AtomicBool) {
     while !stopped.load(Ordering::Acquire) {
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1234,6 +1241,31 @@ mod backlog_guard_tests {
 
         assert!(stopped.load(Ordering::Acquire));
         assert!(Arc::ptr_eq(&control.stopped, &stopped));
+    }
+
+    #[tokio::test]
+    async fn warm_session_expires_when_audio_activation_is_idle() {
+        let (_sender, receiver) = tokio::sync::oneshot::channel::<()>();
+        assert!(wait_for_activation(receiver, Duration::from_millis(5)).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn consent_revocation_wakes_the_pending_live_startup() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0))));
+        let control = TransportControl::new(
+            shared, Arc::clone(&stopped), Instant::now(),
+        );
+        let revoke = Arc::clone(&stopped);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            revoke.store(true, Ordering::Release);
+        });
+
+        tokio::time::timeout(Duration::from_secs(1), wait_for_stopped(&control.stopped))
+            .await
+            .expect("consent revocation should wake startup");
+        assert!(stopped.load(Ordering::Acquire));
     }
 
     #[tokio::test]
