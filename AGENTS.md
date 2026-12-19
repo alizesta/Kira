@@ -2,16 +2,18 @@
 
 **MANDATORY: Read this entire file before doing anything. These rules apply to every agent, every tool, and every session.**
 
-## 1. GitHub-only development — absolute prohibition on local work
+## 1. GitHub source of truth and safe local verification
 
-- The only writable project source is `alizesta/Kira` on branch `new-main`. Make every code, tracker, Bugsbunny, and documentation change through GitHub-native tools.
-- The local repository is **READ-ONLY**. It may be inspected for diagnosis or comparison only.
-- **NEVER** create, edit, patch, format, generate, delete, rename, or move any local project file.
-- **NEVER** run local builds, tests, scripts, migrations, installers, code generators, formatters, or commands that create/modify project artifacts.
+- The only writable project source of record is `alizesta/Kira` on branch `new-main`. Make every code, tracker, Bugsbunny, and documentation source change through GitHub-native tools.
+- The local repository is **read-only for tracked project source**. Agents may inspect it and may execute local verification; local execution does not grant permission to edit tracked source files.
+- **Allowed local verification:** Rust builds and tests (`cargo build`, `cargo check`, `cargo test`, Clippy), UI builds/tests/typechecks, relevant integration and smoke tests, read-only diagnostics, and validation scripts. Run focused checks after changes and broader suites when practical.
+- Build and test outputs may be written only to ignored build/cache directories (for example `target/` or ignored dependency/cache folders) or temporary directories. Do not let local verification modify tracked source, documentation, tracker files, generated source, or dependency lockfiles. For formatters and code generators, use check/dry-run modes or a temporary output and review the result; apply source changes through GitHub-native tools.
+- **NEVER** create, edit, patch, format, generate, delete, rename, or move tracked project source files in the local checkout.
 - **NEVER** stage, commit, push, pull, fetch, stash, reset, clean, checkout, switch, merge, rebase, cherry-pick, or create branches in the local repository. Read-only file inspection and diagnostics such as `git status`, `git log`, and `git diff` are allowed.
-- Never download/copy GitHub files into the local checkout for editing. If GitHub-native tools cannot safely perform an operation, **STOP and report the blocker**. Never fall back to local development.
+- Do not run migrations, installers, cleanup scripts, or other commands that modify user data, credentials, system configuration, or external services merely because they are free. Such actions still require task scope, a safe rollback/backup where applicable, and the relevant owner approval.
+- Never download/copy GitHub files into the local checkout for editing. If GitHub-native tools cannot safely perform a source change, **STOP and report the blocker**. Never fall back to local source editing.
 - Target `new-main` only. Before each GitHub write, re-fetch the exact target file and verify the current branch HEAD. Preserve concurrent and unrelated work; on a conflict, refresh and reconcile. **Never force-overwrite or force-push.**
-- Until all tracker tasks are complete, end every commit message with `[skip ci]`. Run existing GitHub Actions only after all tracker tasks are finished. Never add temporary workflows or run Actions for an individual task.
+- **GitHub Actions on this public repository:** standard GitHub-hosted runners (such as `ubuntu-latest`, `windows-latest`, and standard `macos-latest`) are free and unlimited for public repositories. Agents may run relevant existing workflows at any task stage; do not wait for the tracker to be empty. When existing coverage is insufficient, add or improve a permanent reusable project workflow rather than a throwaway workflow. Do not select paid Larger Runners or paid external services without explicit owner approval. Do not add `[skip ci]` merely to suppress free CI.
 
 ## 2. Task ownership and scope
 
@@ -31,9 +33,9 @@
 
 ## 4. Verification and reporting
 
-- Local builds and tests are prohibited. Use existing remote verification evidence where available; otherwise mark checks **UNVERIFIED** and state exactly what was not run.
-- Record platform-specific gaps, especially Windows-only behavior, in the relevant tracker entry. Static inspection is not a substitute for an executed test.
-- Report briefly: task/result, GitHub files changed, commit reference, actual verification, and remaining blockers.
+- Run relevant local builds/tests and permanent GitHub Actions workflows; use standard public GitHub-hosted runners for Windows/Linux/macOS verification when useful. Do not leave a task unverified merely because tests are executable locally or CI is available.
+- Record platform-specific gaps, especially Windows-only behavior, in the relevant tracker entry. Static inspection is not a substitute for an executed test; distinguish checks that actually ran from source inspection.
+- Report briefly: task/result, GitHub files changed, commit reference, exact local/remote checks actually run and their outcomes, and remaining blockers.
 
 ## Current project context
 
