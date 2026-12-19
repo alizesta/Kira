@@ -40,6 +40,7 @@ pub const IMAGE_BINARY_TYPES: [&str; 2] = ["application/octet-stream", "binary/o
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const MAX_LOCATION_LEN: usize = 8192;
 const MAX_EMPTY_CHUNKS: u32 = 1024;
+const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Debug)]
 pub struct FetchLimits {
@@ -90,6 +91,7 @@ pub enum TransportError {
     Tls,
     Connect,
     Interrupted,
+    WorkerLimit,
 }
 
 impl From<TransportError> for GuardError {
@@ -99,6 +101,7 @@ impl From<TransportError> for GuardError {
             TransportError::Tls => GuardError::Tls,
             TransportError::Connect => GuardError::Connect,
             TransportError::Interrupted => GuardError::BodyInterrupted,
+            TransportError::WorkerLimit => GuardError::WorkerLimit,
         }
     }
 }
@@ -111,7 +114,10 @@ pub struct HopRequest {
     /// When non-empty, connect ONLY to these already validated addresses.
     pub pinned: Vec<IpAddr>,
     pub connect_timeout: Duration,
+    /// Maximum idle time between body chunks.
     pub read_timeout: Duration,
+    /// Remaining global fetch budget when this hop starts; independent of the idle timeout.
+    pub total_timeout: Duration,
 }
 
 pub enum ChunkEvent {
@@ -121,7 +127,7 @@ pub enum ChunkEvent {
 }
 
 pub trait BodyStream: Send {
-    /// Waits at most `wait` for the next chunk.
+    /// Waits at most `wait` for the next chunk; `Timeout` means this poll found no chunk.
     fn next_chunk(&mut self, wait: Duration) -> Result<ChunkEvent, TransportError>;
     /// Releases the connection. Must be idempotent.
     fn close(&mut self);
@@ -314,6 +320,7 @@ impl SafeFetcher<'_> {
                 pinned: destination.pinned,
                 connect_timeout: limits.timeout.min(Duration::from_secs(8)).min(remaining),
                 read_timeout: limits.timeout.min(remaining),
+                total_timeout: remaining,
             };
             let response = self.transport.get(&request).map_err(GuardError::from)?;
             let HopResponse {
@@ -384,7 +391,7 @@ impl SafeFetcher<'_> {
                 budget.mark_truncated();
                 break;
             }
-            match body.next_chunk(remaining) {
+            match body.next_chunk(remaining.min(CANCELLATION_POLL_INTERVAL)) {
                 Ok(ChunkEvent::Data(chunk)) => {
                     if chunk.is_empty() {
                         empty_streak += 1;
@@ -400,10 +407,9 @@ impl SafeFetcher<'_> {
                         break;
                     }
                 }
-                Ok(ChunkEvent::Timeout) => {
-                    budget.mark_truncated();
-                    break;
-                }
+                // A poll timeout only means no chunk arrived during this short wait. Keep
+                // polling so cancellation and the absolute deadline remain observable.
+                Ok(ChunkEvent::Timeout) => continue,
                 Ok(ChunkEvent::End) => break,
                 Err(e) => {
                     if !received_any {
