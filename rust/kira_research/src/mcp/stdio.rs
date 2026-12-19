@@ -359,7 +359,7 @@ mod windows_tests {
         String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\","))
     }
 
-    fn wait_for_pid(path: &std::path::Path, client: &StdioClient) -> u32 {
+    fn wait_for_pid(path: &std::path::Path, client: &mut StdioClient) -> u32 {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Ok(value) = std::fs::read_to_string(path) {
@@ -390,7 +390,7 @@ mod windows_tests {
         let mut client = StdioClient::start("powershell.exe", &args, &BTreeMap::new(), None)
             .expect("start PowerShell parent");
         let parent_pid = client.child.id();
-        let grandchild_pid = wait_for_pid(&pidfile, &client);
+        let grandchild_pid = wait_for_pid(&pidfile, &mut client);
         assert!(process_exists(parent_pid), "parent must be alive before close");
         assert!(process_exists(grandchild_pid), "grandchild must be alive before close");
 
