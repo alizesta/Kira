@@ -89,6 +89,8 @@ jobs:
             "rust/kira_desktop/tests/raw.rs",
             "rust/kira_host/src/desktop.rs",
             "rust/kira_host/src/bootstrap.rs",
+            "rust/kira_host/tests/chat.rs",
+            "rust/kira_chat/src/fastpath.rs",
             "rust/kira_app/src/settings.rs"
           )
           rustfmt --edition 2021 $desktopFiles
@@ -108,6 +110,8 @@ jobs:
             "rust/kira_desktop/tests/raw.rs",
             "rust/kira_host/src/desktop.rs",
             "rust/kira_host/src/bootstrap.rs",
+            "rust/kira_host/tests/chat.rs",
+            "rust/kira_chat/src/fastpath.rs",
             "rust/kira_app/src/settings.rs"
           )
           rustfmt --check --edition 2021 $desktopFiles
@@ -122,6 +126,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop UIA activation and focus-safe typing regressions failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop raw-input and pointer trajectory regression tests failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Spoken Persian/English desktop fast-path regression failed." }
 
       - name: Upload formatted desktop sources for review
         if: always()
