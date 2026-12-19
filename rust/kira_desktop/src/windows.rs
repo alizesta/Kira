@@ -153,6 +153,7 @@ struct SnapshotIdentity {
 
 #[derive(Default)]
 struct SnapshotCache {
+    generation: u64,
     window_handle: u64,
     process_id: u32,
     elements: HashMap<String, SnapshotIdentity>,
@@ -840,9 +841,14 @@ impl DesktopBackend for WindowsBackend {
         let generation = self.next_snapshot_generation.fetch_add(1, Ordering::Relaxed).max(1);
         let (elements, identities) = walk_with(window, max.min(crate::controller::MAX_NODES), SNAPSHOT_BUDGET, generation)?;
         let mut cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
-        cache.window_handle = window.handle;
-        cache.process_id = window.pid;
-        cache.elements = identities;
+        // Concurrent captures may finish out of order. Never let an older walk replace the
+        // identity map belonging to a newer model-visible snapshot.
+        if generation > cache.generation {
+            cache.generation = generation;
+            cache.window_handle = window.handle;
+            cache.process_id = window.pid;
+            cache.elements = identities;
+        }
         Ok(elements)
     }
 
