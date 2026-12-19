@@ -435,7 +435,14 @@ fn validate_finish_reason(reason: Option<&str>) -> Result<(), ProviderError> {
 /// Gemini can send a structured error as an SSE data event even when the HTTP status is 200.
 /// Route it through the same bounded status/reason sanitizer as ordinary HTTP failures.
 fn gemini_stream_error(event: &Value) -> Option<ProviderError> {
-    let error = event.get("error")?.as_object()?;
+    let value = event.get("error")?;
+    let Some(error) = value.as_object() else {
+        return Some(ProviderError::new(
+            "bad_response",
+            "Gemini returned an invalid provider error event",
+            false,
+        ));
+    };
     let code = error.get("code").and_then(Value::as_u64)
         .and_then(|code| u16::try_from(code).ok())
         .filter(|code| (400..=599).contains(code));
@@ -483,8 +490,8 @@ fn parse_function_call_part(part: &Value) -> Result<Option<ToolCall>, ProviderEr
 }
 
 /// Reads one successful streaming response into text and tool calls.
-fn read_stream(
-    resp: ureq::Response,
+fn read_stream_reader(
+    reader: impl std::io::Read + Send + 'static,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(&str),
     on_usage: &mut dyn FnMut(u64, u64),
@@ -493,12 +500,12 @@ fn read_stream(
     let mut usage: Option<(u64, u64)> = None;
     let mut finish_reason: Option<String> = None;
     let mut calls: Vec<ToolCall> = Vec::new();
-    for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
+    for_each_line(BufReader::new(reader), cancel, |line| {
         let Some(data) = line.strip_prefix("data:") else {
             return Ok(false);
         };
         let v: Value = serde_json::from_str(data.trim()).map_err(|_| {
-            ProviderError::new("bad_response", "provider sent an unreadable stream", true)
+            ProviderError::new("bad_response", "provider sent an unreadable stream", false)
         })?;
         if let Some(error) = gemini_stream_error(&v) {
             return Err(error);
@@ -506,10 +513,10 @@ fn read_stream(
         if let Some(reported) = crate::usage::gemini_usage(&v) {
             usage = Some(reported);
         }
-        if let Some(reason) = v["promptFeedback"]["blockReason"].as_str() {
+        if v.get("promptFeedback").and_then(|value| value.get("blockReason")).is_some() {
             return Err(ProviderError::new(
                 "blocked",
-                &format!("prompt blocked: {reason}"),
+                "Gemini blocked the prompt",
                 false,
             ));
         }
@@ -540,6 +547,15 @@ fn read_stream(
     }
     validate_finish_reason(finish_reason.as_deref())?;
     Ok(TurnOutput { text: full, calls })
+}
+
+fn read_stream(
+    resp: ureq::Response,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(&str),
+    on_usage: &mut dyn FnMut(u64, u64),
+) -> Result<TurnOutput, ProviderError> {
+    read_stream_reader(resp.into_reader(), cancel, emit, on_usage)
 }
 
 impl ModelProvider for GeminiProvider {
@@ -671,7 +687,26 @@ impl ModelProvider for GeminiProvider {
                     let mut record = |input: u64, output: u64| {
                         self.usage.record("google", &label, &route.model, input, output);
                     };
-                    let outcome = read_stream(resp, cancel, emit, &mut record);
+                    let mut emitted_text = false;
+                    let mut attempt_emit = |chunk: &str| {
+                        if !chunk.is_empty() {
+                            emitted_text = true;
+                        }
+                        emit(chunk);
+                    };
+                    let outcome = read_stream(resp, cancel, &mut attempt_emit, &mut record);
+                    if let Err(error) = &outcome {
+                        // An SSE quota event may arrive after an HTTP 200. Try another key only
+                        // before any user-visible output and never after cancellation.
+                        if error.kind == "quota"
+                            && !emitted_text
+                            && !cancel.load(std::sync::atomic::Ordering::SeqCst)
+                            && index + 1 < keys.len()
+                        {
+                            last_error = Some(error.clone());
+                            continue;
+                        }
+                    }
                     match &outcome {
                         Ok(_) => self.usage.clear_error(&route.model),
                         Err(error) => {
@@ -1075,5 +1110,82 @@ mod stream_error_event_tests {
         assert!(gemini_stream_error(&json!({
             "candidates": [{"finishReason": "STOP"}]
         })).is_none());
+    }
+}
+
+
+#[cfg(test)]
+mod gemini_stream_reader_tests {
+    use super::read_stream_reader;
+    use serde_json::json;
+    use std::io::Cursor;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn event(value: serde_json::Value) -> String {
+        format!("data: {}\\n\\n", value)
+    }
+
+    fn read(input: String, cancel: &AtomicBool) -> Result<String, kira_chat::retry::ProviderError> {
+        let mut output = String::new();
+        let mut usage = |_: u64, _: u64| {};
+        let mut emit = |chunk: &str| output.push_str(chunk);
+        let result = read_stream_reader(Cursor::new(input.into_bytes()), cancel, &mut emit, &mut usage);
+        result.map(|turn| turn.text)
+    }
+
+    #[test]
+    fn complete_sse_returns_text_only_after_stop() {
+        let stream = event(json!({"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}))
+            + &event(json!({"candidates":[{"finishReason":"STOP"}]}));
+        assert_eq!(read(stream, &AtomicBool::new(false)).unwrap(), "hello");
+    }
+
+    #[test]
+    fn eof_after_partial_text_is_not_success() {
+        let stream = event(json!({"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}));
+        let error = read(stream, &AtomicBool::new(false)).unwrap_err();
+        assert_eq!(error.kind, "stream_incomplete");
+    }
+
+    #[test]
+    fn max_tokens_and_continuation_are_not_successful_streams() {
+        for (reason, expected) in [
+            ("MAX_TOKENS", "response_truncated"),
+            ("CONTINUATION", "response_incomplete"),
+        ] {
+            let stream = event(json!({"candidates":[{"finishReason":reason}]}));
+            assert_eq!(read(stream, &AtomicBool::new(false)).unwrap_err().kind, expected);
+        }
+    }
+
+    #[test]
+    fn structured_sse_quota_error_is_returned_as_quota() {
+        let stream = event(json!({"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}));
+        let error = read(stream, &AtomicBool::new(false)).unwrap_err();
+        assert_eq!(error.kind, "quota");
+        assert!(error.retryable);
+    }
+
+    #[test]
+    fn malformed_error_event_is_not_treated_as_an_empty_candidate() {
+        let stream = event(json!({"error":"invalid"}));
+        assert_eq!(read(stream, &AtomicBool::new(false)).unwrap_err().kind, "bad_response");
+    }
+
+    #[test]
+    fn cancellation_after_emitted_text_returns_cancelled_partial_turn() {
+        let cancel = AtomicBool::new(false);
+        let stream = event(json!({"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}))
+            + &event(json!({"candidates":[{"finishReason":"STOP"}]}));
+        let mut output = String::new();
+        let mut usage = |_: u64, _: u64| {};
+        let flag = &cancel;
+        let mut emit = |chunk: &str| {
+            output.push_str(chunk);
+            flag.store(true, Ordering::SeqCst);
+        };
+        let turn = read_stream_reader(Cursor::new(stream.into_bytes()), &cancel, &mut emit, &mut usage).unwrap();
+        assert_eq!(turn.text, "partial");
+        assert!(turn.calls.is_empty());
     }
 }
