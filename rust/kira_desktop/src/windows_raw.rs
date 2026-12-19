@@ -1,37 +1,51 @@
 //! Windows implementation of [`crate::raw::ScreenBackend`]: absolute pointer moves, clicks with any
 //! button, key chords, drags and typing through SendInput. UNVERIFIED on Windows.
-use crate::backend::{BackendError, Rect};
+use crate::backend::{clamp_pointer_tolerance_px, has_unowned_pressed_key, BackendError, PointerToleranceProvider, Rect, DEFAULT_POINTER_TOLERANCE_PX};
 use crate::controller::KillSwitch;
 use crate::raw::{trajectory_point, trajectory_steps, MouseButton, ScreenBackend, DEFAULT_DRAG_DURATION_MS};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_LBUTTON,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN,
 };
 
-/// How far the pointer may drift from where Kira left it before the user is assumed to have taken over.
-const TAKEOVER_TOLERANCE_PX: i32 = 8;
 /// After this long without Kira input the pointer position is no longer compared.
 const BASELINE_WINDOW: Duration = Duration::from_secs(2);
 
 pub struct WindowsScreen {
     kill: KillSwitch,
+    pointer_tolerance: PointerToleranceProvider,
     expected: Mutex<Option<((i32, i32), Instant)>>,
-    /// True only while Kira itself holds the left button (inside `drag`).
-    button_down: AtomicBool,
+    /// Virtual-key code for the single mouse button Kira currently owns, or zero.
+    held_mouse_button: AtomicU16,
+    /// Keys held by a Kira-generated chord; user keys are never stored here.
+    held_keys: Mutex<Vec<u16>>,
 }
 
 impl WindowsScreen {
     pub fn new(kill: KillSwitch) -> Self {
-        Self { kill, expected: Mutex::new(None), button_down: AtomicBool::new(false) }
+        Self::with_tolerance_provider(kill, std::sync::Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX))
+    }
+
+    pub fn with_tolerance_provider(
+        kill: KillSwitch,
+        pointer_tolerance: PointerToleranceProvider,
+    ) -> Self {
+        Self {
+            kill,
+            pointer_tolerance,
+            expected: Mutex::new(None),
+            held_mouse_button: AtomicU16::new(0),
+            held_keys: Mutex::new(Vec::new()),
+        }
     }
 
     fn set_expected(&self, x: i32, y: i32) {
@@ -48,7 +62,52 @@ impl WindowsScreen {
         let mut p = POINT::default();
         // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
         unsafe { GetCursorPos(&mut p).map_err(fail)? };
-        Ok((p.x - ex).abs() > TAKEOVER_TOLERANCE_PX || (p.y - ey).abs() > TAKEOVER_TOLERANCE_PX)
+        let tolerance = clamp_pointer_tolerance_px(i64::from((self.pointer_tolerance)()));
+        Ok(p.x.abs_diff(ex) > tolerance as u32 || p.y.abs_diff(ey) > tolerance as u32)
+    }
+
+    /// Keyboard and mouse probes fail closed. Only inputs in the Kira-owned sets are ignored.
+    fn user_takeover_detected(&self, kira_pressed_keys: &[u16]) -> bool {
+        if self.pointer_moved_by_user().unwrap_or(true) {
+            return true;
+        }
+        let owned_button = self.held_mouse_button.load(Ordering::SeqCst);
+        for key in [0x01_i32, 0x02, 0x04, 0x05, 0x06] {
+            if unsafe { GetAsyncKeyState(key) } < 0 && key as u16 != owned_button {
+                return true;
+            }
+        }
+        let mut owned_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        owned_keys.extend_from_slice(kira_pressed_keys);
+        let pressed: Vec<u16> = (0x08_u16..=0xFE)
+            .filter(|key| unsafe { GetAsyncKeyState(i32::from(*key)) } < 0)
+            .collect();
+        has_unowned_pressed_key(&pressed, &owned_keys)
+    }
+
+    fn release_owned_inputs(&self) -> Result<(), BackendError> {
+        let button = self.held_mouse_button.load(Ordering::SeqCst);
+        let keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut inputs = Vec::with_capacity(keys.len() + usize::from(button != 0));
+        let mouse_up = match button {
+            0x01 => Some(MOUSEEVENTF_LEFTUP),
+            0x02 => Some(MOUSEEVENTF_RIGHTUP),
+            0x04 => Some(MOUSEEVENTF_MIDDLEUP),
+            _ => None,
+        };
+        if let Some(flag) = mouse_up {
+            inputs.push(mouse(flag));
+        }
+        for key in keys.iter().rev() {
+            inputs.push(vkey(*key, true));
+        }
+        if inputs.is_empty() {
+            return Ok(());
+        }
+        send(&inputs)?;
+        self.held_mouse_button.store(0, Ordering::SeqCst);
+        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Ok(())
     }
 
     fn check_kill(&self) -> Result<(), BackendError> {
@@ -183,6 +242,9 @@ impl ScreenBackend for WindowsScreen {
 
     fn move_to(&self, x: i32, y: i32) -> Result<(), BackendError> {
         self.check_kill()?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         self.place(x, y)
     }
 
@@ -193,22 +255,43 @@ impl ScreenBackend for WindowsScreen {
             MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
             MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
         };
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         self.place(x, y)?;
         for n in 0..count.clamp(1, 3) {
             if n > 0 {
                 std::thread::sleep(Duration::from_millis(50));
+                if self.user_takeover_detected(&[]) {
+                    let _ = self.release_owned_inputs();
+                    return Err(BackendError::UserTookControl);
+                }
             }
-            send(&[mouse(down)])?;
-            send(&[mouse(up)])?;
+            self.held_mouse_button.store(match button { MouseButton::Left => 1, MouseButton::Right => 2, MouseButton::Middle => 4 }, Ordering::SeqCst);
+            if let Err(error) = send(&[mouse(down)]) {
+                let _ = self.release_owned_inputs();
+                return Err(error);
+            }
+            if let Err(error) = send(&[mouse(up)]) {
+                let _ = self.release_owned_inputs();
+                return Err(error);
+            }
+            self.held_mouse_button.store(0, Ordering::SeqCst);
         }
         Ok(())
     }
 
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError> {
         self.check_kill()?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         self.place(from.0, from.1)?;
-        send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
-        self.button_down.store(true, Ordering::SeqCst);
+        self.held_mouse_button.store(1, Ordering::SeqCst);
+        if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
+            let _ = self.release_owned_inputs();
+            return Err(error);
+        }
         let steps = trajectory_steps(DEFAULT_DRAG_DURATION_MS);
         let started = Instant::now();
         let mut result = Ok(());
@@ -217,16 +300,9 @@ impl ScreenBackend for WindowsScreen {
                 result = Err(BackendError::Failed("interrupted".into()));
                 break;
             }
-            match self.pointer_moved_by_user() {
-                Ok(false) => {}
-                Ok(true) => {
-                    result = Err(BackendError::UserTookControl);
-                    break;
-                }
-                Err(error) => {
-                    result = Err(error);
-                    break;
-                }
+            if self.user_takeover_detected(&[]) {
+                result = Err(BackendError::UserTookControl);
+                break;
             }
             let (x, y) = trajectory_point(from, to, step, steps);
             if let Err(error) = self.place(x, y) {
@@ -238,10 +314,8 @@ impl ScreenBackend for WindowsScreen {
                 std::thread::sleep(remaining);
             }
         }
-        // The button is released on every path, including failure and kill.
-        let released = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
-        self.button_down.store(false, Ordering::SeqCst);
-        result.and(released)
+        // Release only the button Kira acquired; never synthesize an up for a user-held button.
+        result.and(self.release_owned_inputs())
     }
 
     fn chord(&self, keys: &[String]) -> Result<(), BackendError> {
@@ -253,48 +327,47 @@ impl ScreenBackend for WindowsScreen {
         if codes.is_empty() {
             return Err(BackendError::Failed("empty key combination".into()));
         }
-        // Every key that went down is released in reverse order, even after a failure.
+        // Own each successful key-down and check for foreign keys between chord components.
         let mut pressed: Vec<u16> = Vec::new();
         let mut result = Ok(());
         for code in &codes {
-            if let Err(e) = send(&[vkey(*code, false)]) {
-                result = Err(e);
+            if self.user_takeover_detected(&pressed) {
+                result = Err(BackendError::UserTookControl);
+                break;
+            }
+            if let Err(error) = send(&[vkey(*code, false)]) {
+                result = Err(error);
                 break;
             }
             pressed.push(*code);
+            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
         }
-        for code in pressed.iter().rev() {
-            let released = send(&[vkey(*code, true)]);
-            if result.is_ok() {
-                result = released;
-            }
-        }
-        result
+        result.and(self.release_owned_inputs())
     }
 
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
         for u in text.encode_utf16() {
-            self.check_kill()?;
-            if self.pointer_moved_by_user()? {
-                let _ = self.release_all();
+            if let Err(error) = self.check_kill() {
+                let _ = self.release_owned_inputs();
+                return Err(error);
+            }
+            if self.user_takeover_detected(&[]) {
+                let _ = self.release_owned_inputs();
                 return Err(BackendError::UserTookControl);
             }
-            send(&[unit(u, false), unit(u, true)])?;
+            if let Err(error) = send(&[unit(u, false), unit(u, true)]) {
+                let _ = self.release_owned_inputs();
+                return Err(error);
+            }
         }
         Ok(())
     }
 
     fn user_took_control(&self) -> Result<bool, BackendError> {
-        if self.pointer_moved_by_user()? {
-            return Ok(true);
-        }
-        // A left button that is down while Kira is not holding it belongs to the user.
-        // SAFETY: `GetAsyncKeyState` takes a plain virtual-key code and returns a value.
-        let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
-        Ok(down && !self.button_down.load(Ordering::SeqCst))
+        Ok(self.user_takeover_detected(&[]))
     }
 
     fn release_all(&self) -> Result<(), BackendError> {
-        send(&[mouse(MOUSEEVENTF_LEFTUP), mouse(MOUSEEVENTF_RIGHTUP), mouse(MOUSEEVENTF_MIDDLEUP)])
+        self.release_owned_inputs()
     }
 }
