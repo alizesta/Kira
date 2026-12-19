@@ -1951,3 +1951,32 @@ A button/checkbox that exposes Invoke/Toggle is clicked through the pointer inst
 - Current `controller.rs` source directly calls `backend.click` in `click_target` and uses `backend.type_text` in `type_target`, while `backend.rs` defines separate `activate` and `type_text_in` hooks.
 - The failure is unrelated to OPT-072 pointer trajectory; no repair has been applied in this session.
 
+### BUG-105 — Desktop launcher does not normalize executable aliases such as `mspaint`
+**Severity: Medium | Priority: P2 | Status: CONFIRMED SOURCE-CONTRACT GAP — GPT-6, 2026-12-19 | Confidence: High (current launcher matching/fallback and Paint mapping inspected; the supplied chat shows the model giving the executable alias as its next instruction)**
+
+**Affected paths**
+- `rust/kira_desktop/src/controller.rs` — `Controller::open_app`, trusted display-name discovery and `OPEN_APPS` fallback.
+- `rust/kira_desktop/src/windows.rs` — legacy `paint` → `mspaint.exe` mapping.
+- `rust/kira_host/src/desktop.rs` — `desktop_open_app` description and Chat system guidance.
+
+**Root cause**
+- The model-facing launcher expects an installed application's ordinary display name and searches trusted discovery results using exact/substring matching against `AppLaunchTarget.display_name`.
+- The legacy fallback allowlist contains `paint`, not `mspaint`; the Windows backend maps only the internal legacy token `paint` to `mspaint.exe`.
+- Consequently, passing the executable alias `mspaint` is not normalized to the trusted display name/token `Paint`. If discovery exposes the app as `Paint` or `Microsoft Paint`, substring matching against `mspaint` does not resolve it, and the legacy fallback also rejects it.
+- In the supplied conversation, after the first `desktop_open_app("Paint")` response returned “no trusted installed application matched that name”, Kira told the owner to retry using `mspaint`, which is an internal executable name rather than the model-facing display-name contract. The transcript ends before the retry result, so no claim is made that the second invocation actually ran.
+
+**Impact**
+A common Windows app request can fail due to a naming mismatch, and the assistant can compound the failure by coaching the owner to use an alias the public tool does not accept. It must not solve this by passing executable names or model text directly to a shell.
+
+**Required repair**
+1. Normalize a small, explicit set of safe aliases (at minimum `mspaint` → Paint, `notepad.exe` → Notepad, `calc.exe` → Calculator) to ordinary display-name queries before trusted discovery; keep the alias table separate from executable launch paths.
+2. Keep the model-facing contract in ordinary app display names. Update the Host guidance so it never tells the user to retry with an internal executable name.
+3. Preserve trusted discovery, ambiguity refusal, explicit Elevated owner approval, canonical shortcut validation and post-launch process/window verification. Never execute an alias as a shell command or arbitrary path.
+4. Add deterministic tests for alias normalization, exact/partial display-name matching, ambiguity and unknown aliases; add Windows acceptance for Paint opened by both “Paint” and “mspaint”, with fresh process/window evidence after approval.
+
+**Evidence**
+- Current `new-main` `controller.rs`: `OPEN_APPS` contains `"paint"`; `open_app` uses lowercase exact/substring matching against discovered display names and falls back only when `OPEN_APPS` contains the entire requested token.
+- Current `new-main` `windows.rs`: the fixed launcher maps `"paint"` to `"mspaint.exe"`; it does not expose `"mspaint"` as a public alias.
+- Owner-provided conversation dated 2026-12-19: Kira reported no trusted installed application match for Paint, then advised retrying with `mspaint`. The final retry outcome was not included.
+- **UNVERIFIED:** no Windows runtime reproduction or automated tests for the alias gap were run in this session.
+
