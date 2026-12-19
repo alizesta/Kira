@@ -82,6 +82,7 @@ impl ModelProvider for OllamaProvider {
             q.timeout,
             true,
             false,
+            cancel,
         )?;
         let resp = agent
             .post(&endpoint)
