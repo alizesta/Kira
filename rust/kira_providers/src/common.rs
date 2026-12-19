@@ -98,9 +98,16 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
                     continue;
                 };
                 let lower = field.to_ascii_lowercase();
+                let known_request_field = [
+                    "tools[",
+                    "contents[",
+                    "systemInstruction.",
+                    "generationConfig.",
+                    "safetySettings[",
+                    "cachedContent",
+                ].iter().any(|prefix| field.starts_with(prefix));
                 let safe = field.len() <= 160
-                    && field.starts_with("tools[")
-                    && field.contains(".functionDeclarations[")
+                    && known_request_field
                     && field.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'[' | b']')
                     })
@@ -604,6 +611,51 @@ pub fn for_each_line(
         if f(&line)? {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod google_error_path_tests {
+    use super::map_status_with_detail;
+
+    #[test]
+    fn exposes_safe_paths_across_gemini_request_sections() {
+        let body = br#"{
+            "error": {
+                "status": "INVALID_ARGUMENT",
+                "details": [{
+                    "fieldViolations": [
+                        {"field": "generationConfig.thinkingConfig.thinkingLevel"},
+                        {"field": "contents[0].parts[0].text"},
+                        {"field": "tools[0].functionDeclarations[2].parameters.properties.task"},
+                        {"field": "credentials.api_key"}
+                    ]
+                }]
+            }
+        }"#;
+        let error = map_status_with_detail(400, body);
+        assert_eq!(error.kind, "bad_request");
+        assert!(error.message.contains("HTTP 400"));
+        assert!(error.message.contains("INVALID_ARGUMENT"));
+        assert!(error.message.contains("field=generationConfig.thinkingConfig.thinkingLevel"));
+        assert!(error.message.contains("field=contents[0].parts[0].text"));
+        assert!(error.message.contains("field=tools[0].functionDeclarations[2].parameters.properties.task"));
+        assert!(!error.message.contains("credentials"));
+    }
+
+    #[test]
+    fn rejects_unrecognized_or_secret_bearing_field_paths() {
+        let body = br#"{
+            "error": {"details": [{"fieldViolations": [
+                {"field": "unknown.internal.value"},
+                {"field": "generationConfig.api_key"},
+                {"field": "contents[0].parts[0].secret"}
+            ]}]}
+        }"#;
+        let error = map_status_with_detail(400, body);
+        assert!(!error.message.contains("field="));
+        assert!(!error.message.contains("api_key"));
+        assert!(!error.message.contains("secret"));
     }
 }
 

@@ -432,6 +432,36 @@ fn validate_finish_reason(reason: Option<&str>) -> Result<(), ProviderError> {
     }
 }
 
+/// Parse a Gemini functionCall part strictly before handing it to the tool runtime.
+fn parse_function_call_part(part: &Value) -> Result<Option<ToolCall>, ProviderError> {
+    let Some(function_call) = part.get("functionCall") else {
+        return Ok(None);
+    };
+    let name = function_call.get("name").and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty() && name.len() <= 128)
+        .ok_or_else(|| ProviderError::new(
+            "bad_response",
+            "Gemini returned a malformed function call",
+            false,
+        ))?;
+    let arguments = match function_call.get("args") {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::Object(_)) => function_call["args"].clone(),
+        Some(_) => return Err(ProviderError::new(
+            "bad_response",
+            "Gemini returned malformed function arguments",
+            false,
+        )),
+    };
+    let signature = part.get("thoughtSignature").and_then(Value::as_str)
+        .filter(|signature| !signature.is_empty());
+    Ok(Some(ToolCall {
+        id: encode_call_id(&crate::common::synthetic_call_id(), signature),
+        name: name.to_owned(),
+        arguments,
+    }))
+}
+
 /// Reads one successful streaming response into text and tool calls.
 fn read_stream(
     resp: ureq::Response,
@@ -472,18 +502,8 @@ fn read_stream(
                 full.push_str(t);
                 emit(t);
             }
-            if let Some(name) = part["functionCall"]["name"].as_str() {
-                let args = &part["functionCall"]["args"];
-                let signature = part["thoughtSignature"].as_str().filter(|s| !s.is_empty());
-                calls.push(ToolCall {
-                    id: encode_call_id(&crate::common::synthetic_call_id(), signature),
-                    name: name.to_string(),
-                    arguments: if args.is_null() {
-                        json!({})
-                    } else {
-                        args.clone()
-                    },
-                });
+            if let Some(call) = parse_function_call_part(part)? {
+                calls.push(call);
             }
         }
         Ok(false)
@@ -943,5 +963,49 @@ mod finish_reason_tests {
         let unknown = validate_finish_reason(Some("UNRECOGNIZED_REASON"))
             .expect_err("unknown terminal reasons must not be accepted");
         assert_eq!(unknown.kind, "bad_response");
+    }
+}
+
+#[cfg(test)]
+mod function_call_payload_tests {
+    use super::parse_function_call_part;
+    use serde_json::json;
+
+    #[test]
+    fn accepts_object_arguments_and_defaults_missing_arguments() {
+        let call = parse_function_call_part(&json!({
+            "functionCall": {"name": "desktop_open_app", "args": {"app": "Steam"}}
+        })).unwrap().unwrap();
+        assert_eq!(call.name, "desktop_open_app");
+        assert_eq!(call.arguments, json!({"app": "Steam"}));
+
+        let empty = parse_function_call_part(&json!({
+            "functionCall": {"name": "health_check"}
+        })).unwrap().unwrap();
+        assert_eq!(empty.arguments, json!({}));
+    }
+
+    #[test]
+    fn rejects_missing_or_invalid_function_names() {
+        for payload in [
+            json!({"functionCall": {"args": {}}}),
+            json!({"functionCall": {"name": "", "args": {}}}),
+            json!({"functionCall": {"name": 42, "args": {}}}),
+        ] {
+            assert_eq!(parse_function_call_part(&payload).unwrap_err().kind, "bad_response");
+        }
+    }
+
+    #[test]
+    fn rejects_non_object_function_arguments() {
+        for args in [json!("not-an-object"), json!([1, 2]), json!(true)] {
+            let payload = json!({"functionCall": {"name": "open_app", "args": args}});
+            assert_eq!(parse_function_call_part(&payload).unwrap_err().kind, "bad_response");
+        }
+    }
+
+    #[test]
+    fn ignores_parts_without_function_calls() {
+        assert!(parse_function_call_part(&json!({"text": "hello"})).unwrap().is_none());
     }
 }
