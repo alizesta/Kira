@@ -47,7 +47,8 @@ fn toggle_pattern_is_used_for_toggles() {
 fn a_control_without_a_pattern_is_pressed_with_the_pointer_as_before() {
     let (fb, c) = setup(vec![el("a", "button", "OK")]);
     c.snapshot().unwrap();
-    assert_eq!(c.click("OK", None, &nc()).unwrap(), "clicked button");
+    let out = c.click("OK", None, &nc()).unwrap();
+    assert!(out.contains("SendInput pointer fallback") && out.contains("pointer moved"), "{out}");
     let s = fb.state();
     assert_eq!(s.clicks, vec![(20, 15)]);
     assert!(s.activations.is_empty());
