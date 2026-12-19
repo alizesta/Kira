@@ -282,7 +282,6 @@ impl ToolFactory for WorkspaceTools {
             approve,
             specs,
             names,
-            observation_cache: Arc::clone(&ctx.observation_cache),
         }))
     }
 }
@@ -1238,7 +1237,6 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             approve,
             specs,
             names,
-            observation_cache: Arc::clone(&observation_cache),
         };
         Some(Box::new(RuntimeDiagnosticsToolPort {
             inner,
