@@ -338,7 +338,6 @@ impl Controller {
         if point.is_some_and(|(x, y)| !near(&fresh.rect, x, y)) {
             return Err(DesktopError::RawCoordinates);
         }
-        let (x, y) = fresh.rect.center();
         match self.guarded(cancel, || self.backend.activate(&window, &fresh))? {
             Activation::Invoked => return Ok(format!("clicked {} via UIA Invoke (pointer not moved)", target.role)),
             Activation::Toggled => return Ok(format!("clicked {} via UIA Toggle (pointer not moved)", target.role)),
