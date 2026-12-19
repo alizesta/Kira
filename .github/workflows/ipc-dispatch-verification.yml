@@ -47,6 +47,11 @@ jobs:
       - name: Run focused dispatch metadata regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
+      - name: Install ALSA build dependency for Host integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev
+
       - name: Verify manual compaction events and durable checkpoint
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
 
