@@ -23,6 +23,7 @@ use kira_emotional_engine::{
     legacy_import, persistence as emotion_legacy_store, CharacterProfile, EmotionalEngine,
     EmotionalMemory, EmotionCheckpointStore, EmotionEvent, EmotionEventPayload, EventProvenance,
     FeedbackCategory, SelfAwarenessRuntime, SelfAwarenessView, UserSignal, UserTurn,
+    restore_stored_envelope,
 };
 use kira_memory_engine::{
     ingest::{self, ModelIngestReport, ModelSource, ObservationFlags, ObservationReport},
