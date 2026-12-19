@@ -343,7 +343,6 @@ fn stderr_loop(stderr: impl Read, tail: &Mutex<Vec<u8>>) {
     }
 }
 
-
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
@@ -401,12 +400,19 @@ mod windows_tests {
             "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 300 127.0.0.1 >NUL\r\n",
         )
         .expect("write child fixture");
-        let args = ["/D".to_owned(), "/C".to_owned(), script.to_string_lossy().into_owned()];
-        let mut client = StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None)
-            .expect("start cmd parent");
+        let args = [
+            "/D".to_owned(),
+            "/C".to_owned(),
+            script.to_string_lossy().into_owned(),
+        ];
+        let mut client =
+            StdioClient::start("cmd.exe", &args, &BTreeMap::new(), None).expect("start cmd parent");
         let parent_pid = client.child.id();
         let grandchild_pid = wait_for_ping_pid(&mut client);
-        assert!(process_exists(parent_pid), "parent must be alive before close");
+        assert!(
+            process_exists(parent_pid),
+            "parent must be alive before close"
+        );
         assert!(
             process_exists(grandchild_pid),
             "grandchild must be alive before close"
@@ -426,7 +432,13 @@ mod windows_tests {
             !process_exists(grandchild_pid),
             "taskkill /T must terminate the descendant, not only the direct child"
         );
-        assert!(client.child.try_wait().expect("query parent exit").is_some());
+        assert!(
+            client
+                .child
+                .try_wait()
+                .expect("query parent exit")
+                .is_some()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -575,7 +587,10 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[]}}}}'
         let pid: i32 = pid.trim().parse().expect("grandchild pid");
         let started = Instant::now();
         client.close();
-        assert!(started.elapsed() < Duration::from_millis(1500), "close must not wait for the grace");
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "close must not wait for the grace"
+        );
         assert!(client.threads.is_empty());
         let mut gone = false;
         for _ in 0..100 {
