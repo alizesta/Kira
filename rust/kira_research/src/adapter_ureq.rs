@@ -22,9 +22,6 @@ use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-use std::sync::Mutex;
-
 struct PinnedResolver(IpAddr);
 
 impl ureq::Resolver for PinnedResolver {
@@ -402,6 +399,42 @@ mod tests {
         port
     }
 
+    fn slow_drip_server(requests: usize) -> (u16, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut socket, _)) = listener.accept() else { return; };
+                let mut request = [0u8; 4096];
+                let _ = socket.read(&mut request);
+                let _ = socket.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 104857600\r\nConnection: keep-alive\r\n\r\n",
+                );
+                let Ok(observer) = socket.try_clone() else { return; };
+                let _ = observer.set_read_timeout(Some(Duration::from_millis(50)));
+                let observer = thread::spawn(move || {
+                    let mut byte = [0u8; 1];
+                    loop {
+                        match observer.read(&mut byte) {
+                            Ok(0) => break,
+                            Ok(_) => {},
+                            Err(error) if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {},
+                            Err(_) => break,
+                        }
+                    }
+                });
+                for _ in 0..300 {
+                    if observer.is_finished() { break; }
+                    thread::sleep(Duration::from_millis(10));
+                    if socket.write_all(&[b'x'; 4096]).is_err() { break; }
+                }
+                drop(socket);
+                let _ = observer.join();
+            }
+        });
+        (port, server)
+    }
+
     fn request(port: u16, pinned: Vec<IpAddr>) -> HopRequest {
         HopRequest {
             url: Url::parse(&format!("http://pinned.invalid:{port}/x")).expect("url"),
@@ -409,6 +442,7 @@ mod tests {
             pinned,
             connect_timeout: Duration::from_secs(2),
             read_timeout: Duration::from_secs(2),
+            total_timeout: Duration::from_secs(3),
         }
     }
 
@@ -643,6 +677,54 @@ ener.local_addr().expect("addr").port();
             Some(TransportError::Connect)
         );
     }
+
+    #[test]
+    fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
+        let (port, server) = slow_drip_server(1);
+        let baseline = BODY_WORKERS.active();
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        let mut req = request(port, vec![lo]);
+        req.total_timeout = Duration::from_millis(300);
+        let started = Instant::now();
+        let response = UreqTransport.get(&req).expect("response headers");
+        let mut body = response.body;
+        let mut received = false;
+        let mut timed_out = false;
+        loop {
+            match body.next_chunk(Duration::from_millis(50)) {
+                Ok(ChunkEvent::Data(_)) => received = true,
+                Ok(ChunkEvent::Timeout) => {},
+                Ok(ChunkEvent::End) => break,
+                Err(TransportError::Timeout) => { timed_out = true; break; },
+                Err(error) => panic!("unexpected body error: {error:?}"),
+            }
+        }
+        assert!(received, "server should have delivered slow-drip chunks");
+        assert!(timed_out, "absolute deadline must terminate the reader");
+        body.close();
+        assert!(started.elapsed() < Duration::from_millis(1200), "reader exceeded bounded cleanup: {:?}", started.elapsed());
+        assert_eq!(BODY_WORKERS.active(), baseline, "reader worker must be joined");
+        server.join().expect("slow-drip server");
+    }
+
+    #[test]
+    fn repeated_cancellation_reaps_slow_drip_reader_workers() {
+        const REQUESTS: usize = 6;
+        let (port, server) = slow_drip_server(REQUESTS);
+        let baseline = BODY_WORKERS.active();
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        for _ in 0..REQUESTS {
+            let response = UreqTransport.get(&request(port, vec![lo])).expect("response headers");
+            let mut body = response.body;
+            assert!(matches!(body.next_chunk(Duration::from_secs(1)), Ok(ChunkEvent::Data(_))));
+            let closed_at = Instant::now();
+            body.close();
+            assert!(closed_at.elapsed() <= BODY_CLOSE_GRACE + Duration::from_millis(100));
+            assert_eq!(BODY_WORKERS.active(), baseline, "cancelled worker did not exit");
+        }
+        server.join().expect("slow-drip server");
+    }
+
 }
 
 #[cfg(test)]
