@@ -452,7 +452,7 @@ mod tests {
                     let Ok(n) = socket.read(&mut chunk) else { break; };
                     if n == 0 { break; }
                     request.extend_from_slice(&chunk[..n]);
-                    let Some(header_end) = request.windows(4).position(|w| w == b"\\r\\n\\r\\n") else {
+                    let Some(header_end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
                         continue;
                     };
                     let headers = String::from_utf8_lossy(&request[..header_end]);
