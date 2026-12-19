@@ -85,8 +85,11 @@ jobs:
             "rust/kira_desktop/src/windows.rs",
             "rust/kira_desktop/src/windows_raw.rs",
             "rust/kira_desktop/src/capabilities.rs",
+            "rust/kira_desktop/tests/activate.rs",
             "rust/kira_desktop/tests/raw.rs",
-            "rust/kira_host/src/desktop.rs"
+            "rust/kira_host/src/desktop.rs",
+            "rust/kira_host/src/bootstrap.rs",
+            "rust/kira_app/src/settings.rs"
           )
           rustfmt --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting failed." }
@@ -101,13 +104,20 @@ jobs:
             "rust/kira_desktop/src/windows.rs",
             "rust/kira_desktop/src/windows_raw.rs",
             "rust/kira_desktop/src/capabilities.rs",
+            "rust/kira_desktop/tests/activate.rs",
             "rust/kira_desktop/tests/raw.rs",
-            "rust/kira_host/src/desktop.rs"
+            "rust/kira_host/src/desktop.rs",
+            "rust/kira_host/src/bootstrap.rs",
+            "rust/kira_app/src/settings.rs"
           )
           rustfmt --check --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Desktop pointer tolerance settings validation failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Desktop takeover tolerance migration regression failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop UIA activation and focus-safe typing regressions failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
