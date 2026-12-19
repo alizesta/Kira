@@ -19,6 +19,7 @@ crc32fast = "1.5.6"
 libc = "0.2"
 flate2 = "1.1.11"
 kira-emotional-engine = { path = "../emotional_engine" }
+kira-sqlite = { path = "../kira_sqlite" }
 kira-memory-engine = { path = "../memory_engine" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
