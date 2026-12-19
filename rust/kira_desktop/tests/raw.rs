@@ -17,6 +17,8 @@ struct Recorded {
     takeover_after_move: Option<usize>,
     fail_after_move: Option<usize>,
     cancel_on_move: Option<Arc<AtomicBool>>,
+    kill_after_move: Option<usize>,
+    kill_switch: Option<KillSwitch>,
     releases: usize,
 }
 
@@ -42,9 +44,13 @@ impl ScreenBackend for Screen {
             state.user_took_control = true;
         }
         let cancel = if state.moves.len() >= 2 { state.cancel_on_move.clone() } else { None };
+        let kill = if state.kill_after_move == Some(next) { state.kill_switch.clone() } else { None };
         drop(state);
         if let Some(cancel) = cancel {
             cancel.store(true, Ordering::SeqCst);
+        }
+        if let Some(kill) = kill {
+            kill.trip();
         }
         Ok(())
     }
@@ -177,8 +183,12 @@ fn pointer_motion_uses_intermediate_eased_samples_and_reaches_the_exact_target()
     let middle = rec.moves[rec.moves.len() / 2];
     let middle_delta = (middle.0 - rec.moves[rec.moves.len() / 2 - 1].0).abs()
         + (middle.1 - rec.moves[rec.moves.len() / 2 - 1].1).abs();
+    let last = rec.moves[rec.moves.len() - 1];
+    let previous = rec.moves[rec.moves.len() - 2];
+    let last_delta = (last.0 - previous.0).abs() + (last.1 - previous.1).abs();
     assert!(middle_delta > 0, "the trajectory must keep advancing");
-    assert!(first_delta < 100, "ease-in should start with a small movement");
+    assert!(first_delta < middle_delta, "ease-in should start slower than the middle");
+    assert!(last_delta < middle_delta, "ease-out should finish slower than the middle");
 }
 
 #[test]
@@ -214,5 +224,33 @@ fn cancellation_and_user_takeover_stop_a_pointer_trajectory_and_release_input() 
     );
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(rec.moves.len(), 1, "takeover must stop before another sample");
+    assert!(rec.releases > 0);
+}
+
+#[test]
+fn kill_switch_interrupts_an_active_pointer_trajectory_and_releases_input() {
+    let (input, screen, kill) = raw();
+    {
+        let mut state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.kill_after_move = Some(1);
+        state.kill_switch = Some(kill.clone());
+    }
+    assert_eq!(
+        input.move_pointer(900, 700, Some(240), &AtomicBool::new(false)),
+        Err(DesktopError::Interrupted)
+    );
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(rec.moves.len(), 1, "the kill switch must stop before the next sample");
+    assert!(rec.releases > 0);
+}
+
+#[test]
+fn backend_failure_stops_the_pointer_trajectory_and_releases_input() {
+    let (input, screen, _kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).fail_after_move = Some(2);
+    let result = input.move_pointer(900, 700, Some(240), &AtomicBool::new(false));
+    assert!(matches!(result, Err(DesktopError::Backend(_))));
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(rec.moves.len(), 1, "no further samples after a backend failure");
     assert!(rec.releases > 0);
 }
