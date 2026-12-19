@@ -148,14 +148,13 @@ mod tests {
     #[test]
     fn only_the_kira_character_gets_the_tool() {
         let f = ScreenshotTools::new(Arc::new(|| Ok((vec![1], 1, 1))));
-        let ctx = |c: &str| ToolContext {
-            character: c.into(),
-            session: "s".into(),
-            run_id: "r".into(),
-            user_text: String::new(),
-            cancel: Arc::new(AtomicBool::new(false)),
-            observation_cache: Default::default(),
-        };
+        let ctx = |c: &str| ToolContext::new(
+            c.into(),
+            "s".into(),
+            "r".into(),
+            String::new(),
+            Arc::new(AtomicBool::new(false)),
+        );
         let approve: Approver = Arc::new(|_| true);
         assert!(f.open(ctx("kira"), approve.clone()).is_some());
         assert!(f.open(ctx("ren"), approve).is_none());
