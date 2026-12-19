@@ -237,10 +237,7 @@ where
     Ok(path)
 }
 
-fn load_checkpoint(
-    directory: &Path,
-    id: &CharacterId,
-) -> Result<Option<(f64, String)>, String> {
+fn load_checkpoint(directory: &Path, id: &CharacterId) -> Result<Option<(f64, String)>, String> {
     let path = db_path(directory, id);
     if !path.exists() {
         // BUG-015: a lost primary file must not discard valid backups. Only when no backup
@@ -250,10 +247,12 @@ fn load_checkpoint(
             return Ok(None);
         }
         let prefix = backup_prefix(id);
-        kira_sqlite::restore_latest_backup(
-            directory, &path, &prefix, ".sqlite3",
-            |backup| validate(backup, id),
-        ).map_err(|error| format!("emotion database is missing; verified backup restore failed: {error}"))?;
+        kira_sqlite::restore_latest_backup(directory, &path, &prefix, ".sqlite3", |backup| {
+            validate(backup, id)
+        })
+        .map_err(|error| {
+            format!("emotion database is missing; verified backup restore failed: {error}")
+        })?;
         return load_checkpoint(directory, id);
     }
     let connection = match open_read_only(&path) {
@@ -331,10 +330,7 @@ impl EmotionCheckpointStore for EmotionSqliteCheckpointStore {
         has_database(&self.directory, character_id)
     }
 
-    fn load_checkpoint(
-        &self,
-        character_id: &CharacterId,
-    ) -> Result<Option<(f64, String)>, String> {
+    fn load_checkpoint(&self, character_id: &CharacterId) -> Result<Option<(f64, String)>, String> {
         load_checkpoint(&self.directory, character_id)
     }
 
@@ -392,10 +388,7 @@ mod tests {
         store.save_checkpoint(&kira, 42.0, &payload).unwrap();
 
         assert!(store.has_database(&kira));
-        assert_eq!(
-            store.load_checkpoint(&kira).unwrap(),
-            Some((42.0, payload))
-        );
+        assert_eq!(store.load_checkpoint(&kira).unwrap(), Some((42.0, payload)));
         assert!(!store.has_database(&character("ren")));
 
         fs::remove_dir_all(directory).unwrap();
@@ -445,19 +438,15 @@ mod tests {
         let first = aggregate(&kira, 30.0);
         let second = aggregate(&kira, 31.0);
 
-        save_checkpoint_with_backup(&directory, &kira, 30.0, &first, |_, _, _| {
-            Ok(())
-        })
-        .unwrap();
+        save_checkpoint_with_backup(&directory, &kira, 30.0, &first, |_, _, _| Ok(())).unwrap();
 
-        let result = save_checkpoint_with_backup(
-            &directory,
-            &kira,
-            31.0,
-            &second,
-            |_, _, _| Err("injected backup failure".to_owned()),
+        let result = save_checkpoint_with_backup(&directory, &kira, 31.0, &second, |_, _, _| {
+            Err("injected backup failure".to_owned())
+        });
+        assert!(
+            result.is_ok(),
+            "durable commit must remain successful: {result:?}"
         );
-        assert!(result.is_ok(), "durable commit must remain successful: {result:?}");
 
         let (captured_at, payload) = load_checkpoint(&directory, &kira)
             .unwrap()
