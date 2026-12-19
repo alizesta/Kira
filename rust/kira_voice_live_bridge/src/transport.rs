@@ -285,6 +285,12 @@ impl GeminiLiveTransport {
             })
             .map_err(|_| "Could not start Gemini Live transport worker".to_owned())?;
 
+        if startup_stop.load(Ordering::Acquire) {
+            drop(session_tx);
+            let _ = worker.join();
+            return Err("Gemini Live startup was cancelled".to_owned());
+        }
+
         // Opening the audio devices is the consent boundary: this function is reached only
         // from the user's voice start command. The network handshake above runs concurrently.
         let runtime = match LiveAudioRuntime::open(
