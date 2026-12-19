@@ -1414,7 +1414,7 @@ where
                     .map_err(|_| SettingsError::BackupInvalid)?;
                 match vault.read(&target) {
                     Ok(_lease) => changes.push((target, None)),
-                    Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                    Err(crate::credentials::CredentialVaultError::NotFound) => break,
                     Err(error) => return Err(map_credential_vault_error(error)),
                 }
             }
@@ -3357,22 +3357,115 @@ mod tests {
     }
 
     #[test]
-    fn builtin_google_secret_backup_round_trips_without_custom_provider_registration() {
-        let mut source = open_service(MemoryRepository::default(), None);
+    fn secret_backup_round_trips_google_slots_and_replaces_the_previous_keyset() {
+        let source = open_service(MemoryRepository::default(), None);
         let source_vault = MapVault::default();
-        source.set_secret_with_vault("provider_api_key", b"google-backup-canary", Some("google"), &source_vault)
-            .expect("store built-in Google credential");
+        let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+        let first = crate::credentials::CredentialTarget::google_key_slot(1).unwrap();
+        let second = crate::credentials::CredentialTarget::google_key_slot(2).unwrap();
+        source_vault.0.lock().unwrap().insert(marker.as_str().into(), b"KIRA_GOOGLE_KEYSET_V1".to_vec());
+        source_vault.0.lock().unwrap().insert(first.as_str().into(), b"google-key-one".to_vec());
+        // A leading # is the persisted disabled-key state and must survive export/import.
+        source_vault.0.lock().unwrap().insert(second.as_str().into(), b"#google-key-two".to_vec());
+
         let backup = source.export_secret_backup_with_cost(BACKUP_PASSPHRASE, &source_vault, FAST_BACKUP_COST)
-            .expect("export built-in Google credential");
+            .expect("export Google keyset");
+        let opened = crate::secret_backup::open(&backup, BACKUP_PASSPHRASE).expect("inspect encrypted entries");
+        assert_eq!(
+            opened.iter().map(|entry| entry.field.as_str()).collect::<Vec<_>>(),
+            vec!["google_api_key.slot.0001", "google_api_key.slot.0002"]
+        );
+        assert_eq!(opened[1].secret.as_slice(), b"#google-key-two");
+        let encoded = String::from_utf8(backup.clone()).unwrap();
+        assert!(!encoded.contains("google-key-one") && !encoded.contains("google-key-two"));
+        assert!(!encoded.contains("google_api_key.slot"));
 
         let mut target = open_service(MemoryRepository::default(), None);
         let target_vault = MapVault::default();
-        assert_eq!(target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &target_vault), Ok(1));
+        let old_marker = crate::credentials::CredentialTarget::google_keyset_marker();
+        let old_first = crate::credentials::CredentialTarget::google_key_slot(1).unwrap();
+        let old_second = crate::credentials::CredentialTarget::google_key_slot(2).unwrap();
+        let stale_third = crate::credentials::CredentialTarget::google_key_slot(3).unwrap();
+        let legacy = crate::credentials::CredentialTarget::builtin(crate::credentials::BuiltinCredentialKind::Google);
+        {
+            let mut values = target_vault.0.lock().unwrap();
+            values.insert(old_marker.as_str().into(), b"KIRA_GOOGLE_KEYSET_V1".to_vec());
+            values.insert(old_first.as_str().into(), b"old-first".to_vec());
+            values.insert(old_second.as_str().into(), b"old-second".to_vec());
+            values.insert(stale_third.as_str().into(), b"stale-third".to_vec());
+            values.insert(legacy.as_str().into(), b"stale-legacy".to_vec());
+        }
+        assert_eq!(target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &target_vault), Ok(2));
+        assert_eq!(vault_bytes(&target_vault, old_first.as_str()), Some(b"google-key-one".to_vec()));
+        assert_eq!(vault_bytes(&target_vault, old_second.as_str()), Some(b"#google-key-two".to_vec()));
+        assert_eq!(vault_bytes(&target_vault, stale_third.as_str()), None);
+        assert_eq!(vault_bytes(&target_vault, legacy.as_str()), None);
+        assert_eq!(vault_bytes(&target_vault, old_marker.as_str()), Some(b"KIRA_GOOGLE_KEYSET_V1".to_vec()));
+        assert_eq!(
+            crate::secret_migration::credential_entry_state(&target.settings, "google_api_key").unwrap(),
+            Some(crate::secret_migration::EntryState::Migrated)
+        );
+        assert!(!target.settings.to_string().contains("google-key-one"));
+        assert!(!target.settings.to_string().contains("google-key-two"));
+    }
+
+    #[test]
+    fn secret_backup_imports_legacy_google_field_as_a_slot_keyset() {
+        let legacy = crate::secret_backup::BackupEntry {
+            field: "providers.google.api_key".into(),
+            secret: zeroize::Zeroizing::new(b"legacy-google-one\n#legacy-google-two".to_vec()),
+        };
+        let backup = crate::secret_backup::seal(&[legacy], BACKUP_PASSPHRASE, FAST_BACKUP_COST)
+            .expect("seal legacy version-1 Google entry");
+        let mut target = open_service(MemoryRepository::default(), None);
+        let vault = MapVault::default();
+
+        assert_eq!(target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &vault), Ok(2));
+        let first = crate::credentials::CredentialTarget::google_key_slot(1).unwrap();
+        let second = crate::credentials::CredentialTarget::google_key_slot(2).unwrap();
+        let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+        assert_eq!(vault_bytes(&vault, first.as_str()), Some(b"legacy-google-one".to_vec()));
+        assert_eq!(vault_bytes(&vault, second.as_str()), Some(b"#legacy-google-two".to_vec()));
+        assert_eq!(vault_bytes(&vault, marker.as_str()), Some(b"KIRA_GOOGLE_KEYSET_V1".to_vec()));
         assert!(read_path(&target.settings, "providers.google").is_none());
-        let google_target = crate::credentials::CredentialTarget::for_settings_field("google_api_key")
-            .expect("Google vault target");
-        assert_eq!(target_vault.read(&google_target).expect("restored Google key").as_bytes(), b"google-backup-canary");
-        assert!(!target.settings.to_string().contains("google-backup-canary"));
+    }
+
+    #[test]
+    fn secret_backup_google_slot_failure_rolls_back_the_entire_keyset() {
+        let source = open_service(MemoryRepository::default(), None);
+        let source_vault = MapVault::default();
+        let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+        let first = crate::credentials::CredentialTarget::google_key_slot(1).unwrap();
+        let second = crate::credentials::CredentialTarget::google_key_slot(2).unwrap();
+        {
+            let mut values = source_vault.0.lock().unwrap();
+            values.insert(marker.as_str().into(), b"KIRA_GOOGLE_KEYSET_V1".to_vec());
+            values.insert(first.as_str().into(), b"replacement-one".to_vec());
+            values.insert(second.as_str().into(), b"replacement-two".to_vec());
+        }
+        let backup = source.export_secret_backup_with_cost(BACKUP_PASSPHRASE, &source_vault, FAST_BACKUP_COST)
+            .expect("export replacement Google keys");
+
+        let mut target = open_service(MemoryRepository::default(), None);
+        let old_vault = MapVault::default();
+        {
+            let mut values = old_vault.0.lock().unwrap();
+            values.insert(first.as_str().into(), b"previous-one".to_vec());
+            values.insert(second.as_str().into(), b"previous-two".to_vec());
+        }
+        let failing = FailingStoreVault {
+            inner: old_vault,
+            failing_target: "kira:provider:google:keyset:v1",
+        };
+        let revision = target.revision();
+        assert_eq!(
+            target.import_secret_backup(&backup, BACKUP_PASSPHRASE, &failing),
+            Err(SettingsError::SecretVaultUnavailable)
+        );
+        assert_eq!(vault_bytes(&failing.inner, first.as_str()), Some(b"previous-one".to_vec()));
+        assert_eq!(vault_bytes(&failing.inner, second.as_str()), Some(b"previous-two".to_vec()));
+        assert_eq!(vault_bytes(&failing.inner, marker.as_str()), None);
+        assert_eq!(target.revision(), revision);
     }
 
     #[test]
