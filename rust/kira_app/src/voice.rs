@@ -522,6 +522,7 @@ impl VoiceHandle {
                 let mut state = poisoned.into_inner();
                 state.opening = false;
                 state.phase = VoicePhase::Stopped;
+                state.open_cancel = None;
                 state.session.take();
                 self.shared.changed.notify_all();
                 return Err(VoiceError::LockPoisoned);
@@ -1488,12 +1489,10 @@ mod tests {
         crate::Service::recover(&mut service).unwrap();
         crate::Service::start(&mut service).unwrap();
         let handle = service.handle();
-        {
-            let mut state = handle.lock().unwrap();
-            state.opening = true;
-        }
+        let cancel = handle.begin_open().unwrap();
 
         assert_eq!(handle.close_active(), Ok(()));
+        assert!(cancel.load(Ordering::Acquire));
         let stopping = handle.status().unwrap();
         assert_eq!(stopping.phase, VoicePhase::Stopping);
         assert!(stopping.opening);
