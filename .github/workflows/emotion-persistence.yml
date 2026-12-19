@@ -51,6 +51,7 @@ jobs:
         run: rustfmt --check --edition 2021 rust/emotional_engine/src/checkpoint.rs rust/kira_host/src/emotion_sqlite_store.rs
 
       - name: Verify Tauri lockfile remains reproducible
+        shell: bash
         run: cargo metadata --manifest-path ui/src-tauri/Cargo.toml --locked --format-version 1 > /dev/null
 
       - name: Reject domain-to-SQLite dependency regressions
