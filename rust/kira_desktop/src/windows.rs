@@ -142,7 +142,6 @@ const UIA_EDIT_CONTROL_TYPE: i32 = 50004;
 
 /// How far (px) the pointer may differ from where Kira last put it before it counts as the user
 /// moving it. Absorbs rounding from DPI scaling; a safe default, not yet a setting.
-const TAKEOVER_TOLERANCE_PX: i32 = 8;
 /// A baseline older than this is ignored: between separate commands the user may legitimately
 /// use the mouse, so only movement inside one action sequence counts as a takeover.
 const BASELINE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
@@ -163,6 +162,7 @@ struct SnapshotCache {
 
 pub struct WindowsBackend {
     kill: KillSwitch,
+    pointer_tolerance: PointerToleranceProvider,
     /// Where Kira last placed the pointer; `None` until Kira has moved it (OPT-056).
     expected: Mutex<Option<((i32, i32), std::time::Instant)>>,
     /// True only while Kira itself holds the left button (inside `drag`).
@@ -174,8 +174,19 @@ pub struct WindowsBackend {
 
 impl WindowsBackend {
     pub fn new(kill: KillSwitch) -> Self {
+        Self::with_tolerance_provider(
+            kill,
+            Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
+        )
+    }
+
+    pub fn with_tolerance_provider(
+        kill: KillSwitch,
+        pointer_tolerance: PointerToleranceProvider,
+    ) -> Self {
         Self {
             kill,
+            pointer_tolerance,
             expected: Mutex::new(None),
             kira_button_down: AtomicBool::new(false),
             snapshot_cache: Mutex::new(SnapshotCache::default()),
@@ -237,16 +248,9 @@ impl WindowsBackend {
                     return Err(error);
                 }
             }
-            match self.pointer_moved_by_user() {
-                Ok(false) => {}
-                Ok(true) => {
-                    let _ = self.release_all();
-                    return Err(BackendError::UserTookControl);
-                }
-                Err(error) => {
-                    let _ = self.release_all();
-                    return Err(error);
-                }
+            if self.user_takeover_detected(&[]) {
+                let _ = self.release_all();
+                return Err(BackendError::UserTookControl);
             }
             if let Err(error) = send(&[unit(unit_value, false), unit(unit_value, true)]) {
                 let _ = self.release_all();
@@ -283,7 +287,8 @@ impl WindowsBackend {
             if self.kill.tripped() {
                 return Err(BackendError::Failed("interrupted".into()));
             }
-            if self.pointer_moved_by_user()? {
+            if self.user_takeover_detected(&[]) {
+                let _ = self.release_all();
                 return Err(BackendError::UserTookControl);
             }
             let (next_x, next_y) = trajectory_point(from, to, step, steps);
@@ -308,7 +313,27 @@ impl WindowsBackend {
         let mut p = POINT::default();
         // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
         unsafe { GetCursorPos(&mut p).map_err(fail)? };
-        Ok((p.x - ex).abs() > TAKEOVER_TOLERANCE_PX || (p.y - ey).abs() > TAKEOVER_TOLERANCE_PX)
+        let tolerance = clamp_pointer_tolerance_px(i64::from((self.pointer_tolerance)()));
+        Ok(p.x.abs_diff(ex) > tolerance as u32 || p.y.abs_diff(ey) > tolerance as u32)
+    }
+
+    /// Fail closed if the cursor probe fails; ignore only buttons/keys Kira currently owns.
+    fn user_takeover_detected(&self, kira_pressed_keys: &[u16]) -> bool {
+        if self.pointer_moved_by_user().unwrap_or(true) {
+            return true;
+        }
+        for key in [0x01_i32, 0x02, 0x04, 0x05, 0x06] {
+            if unsafe { GetAsyncKeyState(key) } < 0 {
+                if key == 0x01 && self.kira_button_down.load(Ordering::SeqCst) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        let pressed: Vec<u16> = (0x08_u16..=0xFE)
+            .filter(|key| unsafe { GetAsyncKeyState(i32::from(*key)) } < 0)
+            .collect();
+        has_unowned_pressed_key(&pressed, kira_pressed_keys)
     }
 }
 
@@ -999,6 +1024,9 @@ impl DesktopBackend for WindowsBackend {
                 if self.kill.tripped() {
                     return Err(BackendError::Failed("interrupted".into()));
                 }
+                if self.user_takeover_detected(&[]) {
+                    return Err(BackendError::UserTookControl);
+                }
                 unsafe { pattern.Toggle().map_err(fail)?; }
                 Ok(Activation::Toggled)
             }
@@ -1010,6 +1038,9 @@ impl DesktopBackend for WindowsBackend {
                         self.ensure_foreground(window)?;
                         if self.kill.tripped() {
                             return Err(BackendError::Failed("interrupted".into()));
+                        }
+                        if self.user_takeover_detected(&[]) {
+                            return Err(BackendError::UserTookControl);
                         }
                         unsafe { pattern.Invoke().map_err(fail)?; }
                         Ok(Activation::Invoked)
@@ -1027,8 +1058,24 @@ impl DesktopBackend for WindowsBackend {
             return Err(BackendError::Failed("interrupted".into()));
         }
         self.move_smooth_to(x, y, DEFAULT_MOVE_DURATION_MS as u64)?;
-        send(&[mouse(MOUSEEVENTF_LEFTDOWN)])?;
-        send(&[mouse(MOUSEEVENTF_LEFTUP)])
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
+        self.kira_button_down.store(true, Ordering::SeqCst);
+        if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
+            let _ = self.release_all();
+            return Err(error);
+        }
+        match send(&[mouse(MOUSEEVENTF_LEFTUP)]) {
+            Ok(()) => {
+                self.kira_button_down.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.release_all();
+                Err(error)
+            }
+        }
     }
 
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
@@ -1044,6 +1091,9 @@ impl DesktopBackend for WindowsBackend {
             return Err(BackendError::Failed("interrupted".into()));
         }
         let vk = vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         send(&[vkey(vk, false), vkey(vk, true)])
     }
 
@@ -1065,16 +1115,9 @@ impl DesktopBackend for WindowsBackend {
                 break;
             }
             // OPT-056: manual pointer movement during a drag ends the action and releases the button.
-            match self.pointer_moved_by_user() {
-                Ok(false) => {}
-                Ok(true) => {
-                    result = Err(BackendError::UserTookControl);
-                    break;
-                }
-                Err(error) => {
-                    result = Err(error);
-                    break;
-                }
+            if self.user_takeover_detected(&[]) {
+                result = Err(BackendError::UserTookControl);
+                break;
             }
             let (x, y) = trajectory_point(from, to, step, steps);
             // SAFETY: SetCursorPos accepts plain virtual-screen pixel coordinates.
@@ -1089,9 +1132,7 @@ impl DesktopBackend for WindowsBackend {
             }
         }
         // The button is released on every path, including failure and kill.
-        let up = send(&[mouse(MOUSEEVENTF_LEFTUP)]);
-        self.kira_button_down.store(false, Ordering::SeqCst);
-        result.and(up)
+        result.and(self.release_all())
     }
 
     fn scroll(&self, notches: i32) -> Result<(), BackendError> {
@@ -1106,6 +1147,9 @@ impl DesktopBackend for WindowsBackend {
                 mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
             },
         };
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
         send(&[input])
     }
 
@@ -1270,17 +1314,15 @@ impl DesktopBackend for WindowsBackend {
     }
 
     fn user_took_control(&self) -> Result<bool, BackendError> {
-        if self.pointer_moved_by_user()? {
-            return Ok(true);
-        }
-        // A left button that is down while Kira is not holding it belongs to the user.
-        // SAFETY: `GetAsyncKeyState` takes a plain virtual-key code and returns a value.
-        let down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
-        Ok(down && !self.kira_button_down.load(Ordering::SeqCst))
+        Ok(self.user_takeover_detected(&[]))
     }
 
     fn release_all(&self) -> Result<(), BackendError> {
-        // Keys are always sent as down+up pairs; releasing the left button covers a half-done click.
-        send(&[mouse(MOUSEEVENTF_LEFTUP)])
+        if !self.kira_button_down.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        send(&[mouse(MOUSEEVENTF_LEFTUP)])?;
+        self.kira_button_down.store(false, Ordering::SeqCst);
+        Ok(())
     }
 }
