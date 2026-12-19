@@ -37,6 +37,9 @@ jobs:
         with:
           workspaces: rust -> rust/target
 
+      - name: Check MCP lifecycle Rust formatting
+        run: rustfmt --check --edition 2021 rust/kira_research/src/mcp/stdio.rs
+
       - name: Verify MCP process-tree shutdown
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-research --lib close_kills_a_grandchild -- --test-threads=1 --nocapture
 
