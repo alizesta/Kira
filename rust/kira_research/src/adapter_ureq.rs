@@ -17,9 +17,13 @@ use crate::resolver::{check_destination, HostResolver, PeerEvidence};
 use crate::url_policy::clean_url;
 use std::io::{self, Read};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+use std::sync::Mutex;
 
 struct PinnedResolver(IpAddr);
 
@@ -61,94 +65,143 @@ fn map_error(error: &ureq::Error) -> TransportError {
     }
 }
 
-/// Reads on a worker thread so `next_chunk(wait)` honors its own deadline whatever the socket does.
-struct ChannelBody {
-    rx: mpsc::Receiver<Result<Vec<u8>, io::ErrorKind>>,
-    done: bool,
-    /// Set by `close`; the worker checks it after every read and drops the connection.
-    closed: Arc<AtomicBool>,
+const BODY_READ_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const BODY_CLOSE_GRACE: Duration = Duration::from_millis(750);
+const MAX_BODY_WORKERS: usize = 8;
+
+/// A hard process-wide bound. A permit belongs to the actual reader thread and is released
+/// only when that thread exits, never when its caller stops waiting.
+struct BodyWorkerSlots {
+    active: AtomicUsize,
+    maximum: usize,
 }
 
-/// Worker loop: stops (and so drops the connection) when the body is closed, the absolute
-/// deadline passes, the receiver is gone, or the stream ends. A blocked read can only end
-/// by data/timeout, but the next return always terminates the worker.
+impl BodyWorkerSlots {
+    const fn new(maximum: usize) -> Self {
+        Self { active: AtomicUsize::new(0), maximum }
+    }
+
+    fn try_acquire(&self) -> Option<BodyWorkerPermit<'_>> {
+        let mut active = self.active.load(Ordering::Acquire);
+        loop {
+            if active >= self.maximum { return None; }
+            match self.active.compare_exchange_weak(
+                active, active + 1, Ordering::AcqRel, Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(BodyWorkerPermit(self)),
+                Err(actual) => active = actual,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn active(&self) -> usize { self.active.load(Ordering::Acquire) }
+}
+
+struct BodyWorkerPermit<'a>(&'a BodyWorkerSlots);
+
+impl Drop for BodyWorkerPermit<'_> {
+    fn drop(&mut self) { self.0.active.fetch_sub(1, Ordering::Release); }
+}
+
+static BODY_WORKERS: BodyWorkerSlots = BodyWorkerSlots::new(MAX_BODY_WORKERS);
+
+/// Reads in short socket-timeout intervals so cancellation and the absolute hop deadline are
+/// observed even when a peer keeps a read alive with occasional bytes.
 fn pump(
     mut reader: impl Read,
     tx: mpsc::SyncSender<Result<Vec<u8>, io::ErrorKind>>,
     closed: &AtomicBool,
-    deadline: std::time::Instant,
+    total_deadline: Instant,
+    idle_timeout: Duration,
 ) {
+    let mut idle_deadline = Instant::now() + idle_timeout;
     let mut buf = [0u8; 16 * 1024];
     loop {
-        if closed.load(Ordering::SeqCst) || std::time::Instant::now() >= deadline {
+        if closed.load(Ordering::SeqCst) { break; }
+        let now = Instant::now();
+        if now >= total_deadline || now >= idle_deadline {
+            let _ = tx.send(Err(io::ErrorKind::TimedOut));
             break;
         }
         match reader.read(&mut buf) {
-            Ok(0) => {
-                let _ = tx.send(Ok(Vec::new()));
-                break;
-            }
+            Ok(0) => { let _ = tx.send(Ok(Vec::new())); break; }
             Ok(n) => {
-                if closed.load(Ordering::SeqCst) || tx.send(Ok(buf[..n].to_vec())).is_err() {
-                    break;
-                }
+                idle_deadline = Instant::now() + idle_timeout;
+                if closed.load(Ordering::SeqCst) || tx.send(Ok(buf[..n].to_vec())).is_err() { break; }
             }
-            Err(e) => {
-                let _ = tx.send(Err(e.kind()));
-                break;
+            Err(error) if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                // This is the short polling timeout, not the fetch timeout. Re-check deadlines and close.
+                continue;
             }
+            Err(error) => { let _ = tx.send(Err(error.kind())); break; }
         }
     }
 }
 
+struct ChannelBody {
+    rx: Option<mpsc::Receiver<Result<Vec<u8>, io::ErrorKind>>>,
+    worker_done: Option<mpsc::Receiver<()>>,
+    worker: Option<JoinHandle<()>>,
+    done: bool,
+    closed: Arc<AtomicBool>,
+}
+
 impl BodyStream for ChannelBody {
     fn next_chunk(&mut self, wait: Duration) -> Result<ChunkEvent, TransportError> {
-        if self.done {
-            return Ok(ChunkEvent::End);
-        }
-        match self.rx.recv_timeout(wait) {
-            Ok(Ok(chunk)) if chunk.is_empty() => {
-                self.done = true;
-                Ok(ChunkEvent::End)
-            }
+        if self.done { return Ok(ChunkEvent::End); }
+        let event = match self.rx.as_ref() {
+            Some(rx) => rx.recv_timeout(wait),
+            None => return Ok(ChunkEvent::End),
+        };
+        match event {
+            Ok(Ok(chunk)) if chunk.is_empty() => { self.done = true; Ok(ChunkEvent::End) }
             Ok(Ok(chunk)) => Ok(ChunkEvent::Data(chunk)),
             Ok(Err(kind)) => {
                 self.done = true;
-                Err(
-                    if matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
-                        TransportError::Timeout
-                    } else {
-                        TransportError::Interrupted
-                    },
-                )
+                Err(if matches!(kind, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                    TransportError::Timeout
+                } else { TransportError::Interrupted })
             }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(ChunkEvent::Timeout),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                self.done = true;
-                Ok(ChunkEvent::End)
-            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => { self.done = true; Ok(ChunkEvent::End) }
         }
     }
 
     fn close(&mut self) {
         self.done = true;
         self.closed.store(true, Ordering::SeqCst);
-        // Dropping the receiver makes the worker's next send fail; it then drops the connection.
-        let (_, dead) = mpsc::channel();
-        self.rx = dead;
+        // Drop the receiver first: a worker blocked on a bounded send is released immediately.
+        self.rx.take();
+        let worker_finished = match self.worker_done.take() {
+            Some(done) => !matches!(done.recv_timeout(BODY_CLOSE_GRACE), Err(mpsc::RecvTimeoutError::Timeout)),
+            None => self.worker.as_ref().map(JoinHandle::is_finished).unwrap_or(true),
+        };
+        if worker_finished {
+            if let Some(worker) = self.worker.take() { let _ = worker.join(); }
+        } else {
+            // The permit stays with a detached worker until it really exits; the global cap
+            // prevents repeated cancellation from creating an unbounded number of reader threads.
+            self.worker.take();
+        }
     }
 }
-
 impl HttpTransport for UreqTransport {
     fn get(&self, request: &HopRequest) -> Result<HopResponse, TransportError> {
         let Some(ip) = request.pinned.first().copied() else {
             return Err(TransportError::Connect);
         };
+        if request.read_timeout.is_zero() || request.total_timeout.is_zero() {
+            return Err(TransportError::Timeout);
+        }
+        // One absolute budget is created before the HTTP exchange and is never restarted for the body worker.
+        let total_deadline = Instant::now() + request.total_timeout;
         let agent = ureq::AgentBuilder::new()
             .redirects(0)
             .resolver(PinnedResolver(ip))
             .timeout_connect(request.connect_timeout)
-            .timeout_read(request.read_timeout)
+            // Individual socket reads are bounded so close/deadline checks cannot wait 15 seconds.
+            .timeout_read(BODY_READ_POLL_INTERVAL)
             .build();
         let mut call = agent.get(request.url.as_str());
         for (name, value) in &request.headers {
@@ -167,11 +220,23 @@ impl HttpTransport for UreqTransport {
             header("content-encoding"),
         );
         let content_length = header("content-length").and_then(|v| v.trim().parse().ok());
+        if total_deadline <= Instant::now() {
+            return Err(TransportError::Timeout);
+        }
+        let permit = BODY_WORKERS.try_acquire().ok_or(TransportError::WorkerLimit)?;
         let (tx, rx) = mpsc::sync_channel::<Result<Vec<u8>, io::ErrorKind>>(2);
+        let (done_tx, done_rx) = mpsc::sync_channel(1);
         let closed = Arc::new(AtomicBool::new(false));
         let worker_closed = closed.clone();
-        let deadline = std::time::Instant::now() + request.read_timeout;
-        std::thread::spawn(move || pump(response.into_reader(), tx, &worker_closed, deadline));
+        let idle_timeout = request.read_timeout;
+        let worker = thread::Builder::new()
+            .name("kira-web-fetch-reader".into())
+            .spawn(move || {
+                let _permit = permit;
+                pump(response.into_reader(), tx, &worker_closed, total_deadline, idle_timeout);
+                let _ = done_tx.send(());
+            })
+            .map_err(|_| TransportError::Connect)?;
         Ok(HopResponse {
             status,
             location,
@@ -179,7 +244,13 @@ impl HttpTransport for UreqTransport {
             content_length,
             encoding,
             peer: PeerEvidence::Direct(ip),
-            body: Box::new(ChannelBody { rx, done: false, closed }),
+            body: Box::new(ChannelBody {
+                rx: Some(rx),
+                worker_done: Some(done_rx),
+                worker: Some(worker),
+                done: false,
+                closed,
+            }),
         })
     }
 }
@@ -474,6 +545,104 @@ mod tests {
             Some(TransportError::Connect)
         );
     }
+    #[test]
+    fn slow_drip_worker_stops_at_the_absolute_total_deadline() {
+        let (port, server) = slow_drip_server(1);
+        let baseline = BODY_WORKERS.active();
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        let mut req = request(port, vec![lo]);
+        req.total_timeout = Duration::from_millis(300);
+        let started = Instant::now();
+        let response = UreqTransport.get(&req).expect("response headers");
+        let mut body = response.body;
+        let mut received = false;
+        let mut timed_out = false;
+        loop {
+            match body.next_chunk(Duration::from_millis(50)) {
+                Ok(ChunkEvent::Data(_)) => received = true,
+                Ok(ChunkEvent::Timeout) => {},
+                Ok(ChunkEvent::End) => break,
+                Err(TransportError::Timeout) => { timed_out = true; break; },
+                Err(error) => panic!("unexpected body error: {error:?}"),
+            }
+        }
+        assert!(received, "server should have delivered slow-drip chunks");
+        assert!(timed_out, "absolute deadline must terminate the reader");
+        body.close();
+        assert!(started.elapsed() < Duration::from_millis(1200), "reader exceeded bounded cleanup: {:?}", started.elapsed());
+        assert_eq!(BODY_WORKERS.active(), baseline, "reader worker must be joined");
+        server.join().expect("slow-drip server");
+    }
+
+    #[test]
+    fn repeated_cancellation_reaps_slow_drip_reader_workers() {
+        const REQUESTS: usize = 6;
+        let (port, server) = slow_drip_server(REQUESTS);
+        let baseline = BODY_WORKERS.active();
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        for _ in 0..REQUESTS {
+            let response = UreqTransport.get(&request(port, vec![lo])).expect("response headers");
+            let mut body = response.body;
+            assert!(matches!(body.next_chunk(Duration::from_secs(1)), Ok(ChunkEvent::Data(_))));
+            let closed_at = Instant::now();
+            body.close();
+            assert!(closed_at.elapsed() <= BODY_CLOSE_GRACE + Duration::from_millis(100));
+            assert_eq!(BODY_WORKERS.active(), baseline, "cancelled worker did not exit");
+        }
+        server.join().expect("slow-drip server");
+    }
+
+
+}
+ener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut buffer = [0u8; 2048];
+                let _ = socket.read(&mut buffer);
+                std::thread::sleep(Duration::from_millis(350));
+            }
+        });
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        let url = format!("http://pinned.invalid:{port}/mcp");
+        let h = vec![("Content-Type".to_owned(), "application/json".to_owned())];
+        let cancel = Arc::new(AtomicBool::new(false));
+        let toggler = cancel.clone();
+        let trigger = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            toggler.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let error = post_pinned(
+            &url,
+            lo,
+            &h,
+            b"{}",
+            Duration::from_secs(5),
+            &cancel,
+        )
+        .err()
+        .expect("cancelled request must fail");
+        trigger.join().unwrap();
+        assert_eq!(error.0, "cancelled");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "cancel should not wait for the stalled server"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn proxy_mode_and_refused_connections_fail_closed() {
+        assert_eq!(
+            UreqTransport.get(&request(80, vec![])).err(),
+            Some(TransportError::Connect)
+        );
+        let lo: IpAddr = "127.0.0.1".parse().expect("ip");
+        assert_eq!(
+            UreqTransport.get(&request(1, vec![lo])).err(),
+            Some(TransportError::Connect)
+        );
+    }
 }
 
 #[cfg(test)]
@@ -484,7 +653,7 @@ mod pump_tests {
     struct Drip(Arc<AtomicUsize>);
     impl Read for Drip {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            std::thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
             self.0.fetch_add(1, Ordering::SeqCst);
             buf[0] = 1;
             Ok(1)
@@ -492,31 +661,27 @@ mod pump_tests {
     }
 
     #[test]
-    fn close_stops_the_worker_at_its_next_read() {
-        let reads = Arc::new(AtomicUsize::new(0));
-        let (tx, rx) = mpsc::sync_channel(2);
-        let closed = Arc::new(AtomicBool::new(false));
-        let mut body = ChannelBody { rx, done: false, closed: closed.clone() };
-        let (r, c) = (reads.clone(), closed.clone());
-        let worker = std::thread::spawn(move || {
-            pump(Drip(r), tx, &c, std::time::Instant::now() + Duration::from_secs(60))
-        });
-        assert!(matches!(body.next_chunk(Duration::from_secs(1)), Ok(ChunkEvent::Data(_))));
-        body.close();
-        worker.join().unwrap();
-        assert!(reads.load(Ordering::SeqCst) <= 4);
+    fn worker_enforces_the_absolute_deadline_even_when_reads_keep_succeeding() {
+        let (tx, rx) = mpsc::sync_channel(16);
+        let started = Instant::now();
+        pump(Drip(Arc::new(AtomicUsize::new(0))), tx, &AtomicBool::new(false), started + Duration::from_millis(100), Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_millis(400));
+        assert!(rx.try_iter().any(|e| matches!(e, Err(io::ErrorKind::TimedOut))));
     }
 
     #[test]
-    fn worker_stops_at_the_absolute_deadline() {
-        let (tx, _rx) = mpsc::sync_channel(1000);
-        let started = std::time::Instant::now();
-        pump(
-            Drip(Arc::new(AtomicUsize::new(0))),
-            tx,
-            &AtomicBool::new(false),
-            std::time::Instant::now() + Duration::from_millis(100),
-        );
-        assert!(started.elapsed() < Duration::from_secs(1));
+    fn worker_slots_are_a_hard_limit_and_release_only_when_worker_drops_lease() {
+        let slots = BodyWorkerSlots::new(2);
+        let first = slots.try_acquire().expect("first slot");
+        let second = slots.try_acquire().expect("second slot");
+        assert_eq!(slots.active(), 2);
+        assert!(slots.try_acquire().is_none());
+        drop(first);
+        assert_eq!(slots.active(), 1);
+        let third = slots.try_acquire().expect("released slot");
+        drop(second);
+        assert_eq!(slots.active(), 1);
+        drop(third);
+        assert_eq!(slots.active(), 0);
     }
 }
