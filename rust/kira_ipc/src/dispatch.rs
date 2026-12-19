@@ -178,12 +178,12 @@ mod tests {
             .register_mut(
                 "providers.add_google_keys",
                 Box::new(|request| {
-                    let value = request
+                    let original = request
                         .payload
-                        .get_mut("value")
+                        .get("value")
                         .and_then(Value::as_str)
-                        .expect("validated key field");
-                    let original = value.as_ptr();
+                        .expect("validated key field")
+                        .as_ptr();
                     let Value::String(value) = request.payload.get_mut("value").unwrap() else {
                         unreachable!("schema validated a string");
                     };
