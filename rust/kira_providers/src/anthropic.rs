@@ -119,6 +119,7 @@ impl ModelProvider for AnthropicProvider {
             q.timeout,
             true,
             true,
+            cancel,
         )?;
         let resp = agent
             .post(&endpoint)
