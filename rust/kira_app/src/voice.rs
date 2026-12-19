@@ -610,7 +610,7 @@ impl VoiceHandle {
     }
 
     pub fn open_local(&self, config: LocalVoiceConfig) -> Result<(), VoiceError> {
-        self.begin_open()?;
+        let _cancel = self.begin_open()?;
         let factory = self.tts_engine_factory.as_ref().map(Arc::clone);
         let observer_factory = self
             .tts_engine_factory_with_exit_observer
@@ -656,8 +656,8 @@ impl VoiceHandle {
             self.record_error(&error);
             return Err(error);
         };
-        self.begin_open()?;
-        let opened = catch_unwind(AssertUnwindSafe(|| factory.start(config)));
+        let cancel = self.begin_open()?;
+        let opened = catch_unwind(AssertUnwindSafe(|| factory.start(config, cancel)));
         let opened = match opened {
             Ok(Ok(runtime)) => Ok(ActiveVoiceSession::GeminiLive(runtime)),
             Ok(Err(error)) => Err(error),
@@ -724,6 +724,9 @@ impl VoiceHandle {
             if state.opening {
                 state.phase = VoicePhase::Stopping;
                 state.cancel_requested = true;
+                if let Some(cancel) = state.open_cancel.as_ref() {
+                    cancel.store(true, Ordering::Release);
+                }
                 self.shared.changed.notify_all();
                 return Ok(());
             }
@@ -984,6 +987,7 @@ impl VoiceRuntimeService {
                     phase: VoicePhase::Built,
                     opening: false,
                     cancel_requested: false,
+                    open_cancel: None,
                     last_error_code: None,
                     last_error_message: None,
                     session: None,
@@ -1279,6 +1283,9 @@ impl crate::Service for VoiceRuntimeService {
         };
         state.phase = VoicePhase::Stopping;
         state.cancel_requested = false;
+        if let Some(cancel) = state.open_cancel.as_ref() {
+            cancel.store(true, Ordering::Release);
+        }
 
         let (next, _) = match self.shared.changed.wait_timeout_while(
             state,
@@ -1294,6 +1301,7 @@ impl crate::Service for VoiceRuntimeService {
             // finish_open will discard any late session rather than publishing it.
             state.phase = VoicePhase::Stopped;
             state.cancel_requested = false;
+            state.open_cancel = None;
             self.shared.changed.notify_all();
             return;
         }
@@ -1301,6 +1309,7 @@ impl crate::Service for VoiceRuntimeService {
         let session = state.session.take();
         state.phase = VoicePhase::Stopped;
         state.cancel_requested = false;
+        state.open_cancel = None;
         self.shared.changed.notify_all();
         drop(state);
         drop(session);
@@ -1370,7 +1379,7 @@ mod tests {
     }
 
     impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
-        fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        fn start(&self, config: GeminiLiveConfig, _cancel: Arc<AtomicBool>) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
             assert_eq!(config.api_key.as_str(), Ok("test-key"));
             self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Box::new(FakeLiveTransport {
