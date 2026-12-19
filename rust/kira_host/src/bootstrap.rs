@@ -603,6 +603,34 @@ impl Host {
             diagnostics.clone(),
             diagnostics_files.clone(),
         ).with_emotion(emotion.clone())));
+        {
+            let shot_settings = settings_handle.clone();
+            let shot_capture = capture.clone();
+            tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move || {
+                let get = |key: &str| {
+                    shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
+                };
+                if get("desktop_vision_enabled")?.as_bool() != Some(true) {
+                    return Err("Eye mode is turned off in settings.".to_owned());
+                }
+                let allowlist = crate::device::parse_vision_rules(get("desktop_vision_allowlist")?);
+                let blocklist = crate::device::parse_vision_rules(get("desktop_vision_blocklist")?);
+                let profile = get("eye_mode_profile")
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "economic".to_owned());
+                let monitor_id = get("desktop_vision_monitor_id")?
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                shot_capture
+                    .capture("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
+                    .map(|c| (c.image, c.width, c.height))
+                    .map_err(|e| e.safe_message().to_owned())
+            }))));
+        }
         let desktop_kill = kira_desktop::controller::KillSwitch::default();
         let desktop_settings = settings_handle.clone();
         let desktop_pointer_tolerance: kira_desktop::backend::PointerToleranceProvider =
