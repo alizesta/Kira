@@ -418,6 +418,7 @@ where
                         "rpd": m.rpd,
                         "monthly_cap": m.monthly_cap,
                         "avg_is_estimate": m.avg_is_estimate,
+                        "last_error": m.last_error.as_ref().map(|error| error.to_json()),
                     })
                 })
                 .collect();
@@ -427,6 +428,7 @@ where
                 "by_key": s.by_key,
                 "monthly_cap": s.monthly_cap,
                 "models": models,
+                "catalog": kira_providers::usage::catalog_json(),
             }))
         }),
     )?;
