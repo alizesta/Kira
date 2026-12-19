@@ -1,0 +1,80 @@
+name: IPC Dispatch Verification
+
+on:
+  push:
+    branches:
+      - new-main
+    paths:
+      - "rust/kira_ipc/**"
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/dispatch_watch.rs"
+      - "ui/src-tauri/**"
+      - ".github/workflows/ipc-dispatch-verification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipc-dispatch-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ipc-contract:
+    name: Cross-platform IPC dispatcher regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> rust/target
+
+      - name: Check IPC dispatcher formatting
+        run: rustfmt --check --edition 2021 rust/kira_ipc/src/dispatch.rs rust/kira_ipc/tests/ipc.rs
+
+      - name: Run IPC dispatcher tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
+
+  tauri-host-dispatch:
+    name: Windows Tauri Host dispatch metadata regressions
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+            ui/src-tauri -> ui/src-tauri/target
+
+      - name: Check IPC and Host source formatting
+        shell: pwsh
+        run: |
+          $files = @(
+            "rust/kira_ipc/src/dispatch.rs",
+            "rust/kira_ipc/tests/ipc.rs",
+            "rust/kira_host/src/bootstrap.rs",
+            "rust/kira_host/src/dispatch_watch.rs",
+            "ui/src-tauri/src/main.rs"
+          )
+          rustfmt --check --edition 2021 $files
+          if ($LASTEXITCODE -ne 0) { throw "IPC/Host Rust formatting check failed." }
+
+      - name: Run IPC dispatcher tests on Windows
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc -- --test-threads=1 --nocapture
+
+      - name: Run Tauri Host dispatch pool tests
+        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
