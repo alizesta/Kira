@@ -17,6 +17,35 @@ pub struct ToolResult {
     pub is_error: bool,
 }
 
+/// A tool may attach one screenshot to its result. The image rides at the end of the result text
+/// after this marker (`\u{1}` never appears in normal text) as `image/<kind>;<base64>`; it is
+/// never clipped, never shown to observers, and only the Google provider turns it into pixels.
+pub const IMAGE_MARKER: &str = "\u{1}kira-image:";
+/// Largest attached image (base64 characters) the loop will carry.
+pub const MAX_IMAGE_B64_CHARS: usize = 8 * 1024 * 1024;
+
+pub fn with_image(text: &str, mime: &str, b64: &str) -> String {
+    format!("{text}{IMAGE_MARKER}{mime};{b64}")
+}
+
+/// Split a result into its text and optional `(mime, base64)` image. Malformed or oversized
+/// attachments are dropped from the image half and never reach the model as text.
+pub fn split_image(result: &str) -> (&str, Option<(&str, &str)>) {
+    let Some(at) = result.find(IMAGE_MARKER) else {
+        return (result, None);
+    };
+    let text = &result[..at];
+    let tail = &result[at + IMAGE_MARKER.len()..];
+    let image = tail.split_once(';').filter(|(mime, data)| {
+        mime.starts_with("image/")
+            && mime.len() <= 32
+            && !data.is_empty()
+            && data.len() <= MAX_IMAGE_B64_CHARS
+            && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    });
+    (text, image)
+}
+
 pub trait ToolPort {
     /// Tools the model may call this turn (may be empty).
     fn specs(&self) -> Vec<ToolSpec>;
@@ -128,6 +157,7 @@ pub fn run_tool_loop(
                     if cancel.load(Ordering::SeqCst) {
                         return (Outcome::Cancelled { partial: streamed }, exchanges);
                     }
+                    let mut attached: Option<String> = None;
                     let result = if call.id.trim().is_empty() || call.id.chars().count() > 256 {
                         ToolResult {
                             text: "rejected: invalid tool call id".into(),
@@ -146,13 +176,21 @@ pub fn run_tool_loop(
                     } else {
                         observer.call_started(call);
                         let mut r = tools.execute(call, cancel);
-                        r.text = clip(&r.text, config.max_result_chars);
+                        let (body, found) = split_image(&r.text);
+                        let tail = found.map(|(mime, data)| format!("{IMAGE_MARKER}{mime};{data}"));
+                        let body = clip(body, config.max_result_chars);
+                        attached = tail;
+                        r.text = body;
                         r
                     };
                     observer.call_finished(call, &result);
+                    let stored = match attached.take() {
+                        Some(tail) => format!("{}{tail}", result.text),
+                        None => result.text,
+                    };
                     exchanges.push(ToolExchange {
                         call: call.clone(),
-                        result: result.text,
+                        result: stored,
                         is_error: result.is_error,
                     });
                 }
@@ -317,5 +355,135 @@ mod tests {
         assert_eq!(exchanges.len(), 1);
         assert!(exchanges[0].is_error);
         assert!(exchanges[0].result.contains("invalid tool call id"));
+    }
+
+    #[test]
+    fn split_image_accepts_only_wellformed_image_attachments() {
+        let ok = with_image("seen", "image/png", "QUJD");
+        assert_eq!(split_image(&ok), ("seen", Some(("image/png", "QUJD"))));
+        assert_eq!(split_image("plain"), ("plain", None));
+        for bad in [
+            with_image("t", "text/html", "QUJD"),
+            with_image("t", "image/png", "not base64!"),
+            with_image("t", "image/png", ""),
+        ] {
+            assert!(split_image(&bad).1.is_none(), "{bad:?}");
+        }
+        let huge = "A".repeat(MAX_IMAGE_B64_CHARS + 1);
+        assert!(split_image(&with_image("t", "image/png", &huge)).1.is_none());
+    }
+
+    struct ShotTool;
+    impl ToolPort for ShotTool {
+        fn specs(&self) -> Vec<ToolSpec> {
+            vec![ToolSpec {
+                name: "side_effect".into(),
+                description: "shot".into(),
+                schema: json!({"type": "object"}),
+            }]
+        }
+        fn execute(&self, _call: &ToolCall, _cancel: &AtomicBool) -> ToolResult {
+            let long = "x".repeat(30_000);
+            ToolResult { text: with_image(&long, "image/png", "QUJD"), is_error: false }
+        }
+    }
+
+    struct Watcher(Vec<String>);
+    impl ToolObserver for Watcher {
+        fn call_finished(&mut self, _call: &ToolCall, result: &ToolResult) {
+            self.0.push(result.text.clone());
+        }
+    }
+
+    struct Recorder {
+        turns: Mutex<VecDeque<TurnOutput>>,
+        seen: Mutex<Vec<String>>,
+        images: Mutex<Vec<String>>,
+    }
+    impl ModelProvider for Recorder {
+        fn stream(
+            &self,
+            _r: &Route,
+            _q: &ModelRequest,
+            _c: &AtomicBool,
+            _e: &mut dyn FnMut(&str),
+        ) -> Result<String, ProviderError> {
+            Ok(String::new())
+        }
+        fn stream_turn(
+            &self,
+            _r: &Route,
+            q: &ModelRequest,
+            _t: &[ToolSpec],
+            history: &[ToolExchange],
+            _c: &AtomicBool,
+            _e: &mut dyn FnMut(&str),
+        ) -> Result<TurnOutput, ProviderError> {
+            if let Some(user) = q.messages.iter().rev().find(|m| m.role == "user") {
+                self.images.lock().unwrap().extend(user.images.clone());
+            }
+            self.seen.lock().unwrap().extend(history.iter().map(|h| h.result.clone()));
+            self.turns.lock().unwrap().pop_front().ok_or_else(|| ProviderError::new("x", "empty", false))
+        }
+    }
+
+    fn run_shot(is_google: bool) -> (Vec<ToolExchange>, Vec<String>, Vec<String>, Vec<String>) {
+        let provider = Arc::new(Recorder {
+            turns: Mutex::new(VecDeque::from([
+                TurnOutput { text: String::new(), calls: vec![call("shot-1")] },
+                TurnOutput { text: "ok".into(), calls: Vec::new() },
+            ])),
+            seen: Mutex::new(Vec::new()),
+            images: Mutex::new(Vec::new()),
+        });
+        let gateway = ModelGateway::new(
+            provider.clone(),
+            Arc::new(ProviderRuntimeState::new()),
+            Arc::new(SystemMonotonic::default()),
+            GatewayConfig::default(),
+        );
+        let request = ModelRequest {
+            minimal_thinking: false,
+            system_prompt: String::new(),
+            messages: vec![crate::context::Message::new("user", "look at my screen")],
+            replay_policy: crate::retry::ReplayPolicy::Never,
+            timeout: Duration::from_secs(10),
+        };
+        let mut plan = route();
+        plan.is_google = is_google;
+        let mut watcher = Watcher(Vec::new());
+        let mut emit = |_: &str| {};
+        let (_, exchanges) = run_tool_loop(
+            &gateway,
+            &[plan],
+            &request,
+            &ShotTool,
+            &LoopConfig::default(),
+            &AtomicBool::new(false),
+            &mut watcher,
+            &mut emit,
+        );
+        let seen = provider.seen.lock().unwrap().clone();
+        let images = provider.images.lock().unwrap().clone();
+        (exchanges, watcher.0, seen, images)
+    }
+
+    #[test]
+    fn screenshot_rides_with_the_exchange_but_never_reaches_observers_or_clipping() {
+        let (exchanges, observed, seen, images) = run_shot(true);
+        let (text, image) = split_image(&exchanges[0].result);
+        assert!(text.ends_with("[truncated]"), "text is clipped, the image is not");
+        assert_eq!(image, Some(("image/png", "QUJD")));
+        assert!(observed.iter().all(|t| !t.contains(IMAGE_MARKER)), "UI/telemetry never see pixels");
+        assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")), "pixels never travel as text");
+        assert_eq!(images, ["data:image/png;base64,QUJD"], "a Google route gets the image on the user message");
+    }
+
+    #[test]
+    fn non_google_routes_get_a_text_note_instead_of_the_image() {
+        let (_, _, seen, images) = run_shot(false);
+        assert!(!seen.is_empty() && images.is_empty());
+        assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")));
+        assert!(seen.iter().any(|r| r.contains("cannot see images")));
     }
 }

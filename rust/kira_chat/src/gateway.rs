@@ -313,8 +313,36 @@ impl ModelGateway {
                 if !shown.is_empty() {
                     routed = resume_request(&routed, shown);
                 }
+                if !history.iter().any(|h| h.result.contains(crate::tools::IMAGE_MARKER)) {
+                    return self.provider.stream_turn(route, &routed, tools, history, cancel, sink);
+                }
+                // A tool screenshot never travels as text. A Google route sees it as an image on
+                // the user message that started the turn; other routes get a plain note.
+                let mut pictures: Vec<String> = Vec::new();
+                let text_only: Vec<ToolExchange> = history
+                    .iter()
+                    .map(|h| {
+                        let (text, image) = crate::tools::split_image(&h.result);
+                        let mut copy = h.clone();
+                        if let Some((mime, data)) = image {
+                            if route.is_google {
+                                pictures.push(format!("data:{mime};base64,{data}"));
+                                copy.result = format!("{text}[screenshot attached to the conversation as an image]");
+                            } else {
+                                copy.result = format!("{text}[screenshot not shown: this model route cannot see images]");
+                            }
+                        }
+                        copy
+                    })
+                    .collect();
+                if !pictures.is_empty() {
+                    let keep = pictures.len().saturating_sub(2);
+                    if let Some(user) = routed.messages.iter_mut().rev().find(|m| m.role == "user") {
+                        user.images.extend(pictures.drain(keep..));
+                    }
+                }
                 self.provider
-                    .stream_turn(route, &routed, tools, history, cancel, sink)
+                    .stream_turn(route, &routed, tools, &text_only, cancel, sink)
             },
         )
     }
