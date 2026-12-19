@@ -11,7 +11,7 @@ use kira_chat::tools::ToolPort;
 use kira_capability::authorize::{AuthContext, Authorizer};
 use kira_capability::broker::ExecutionBroker;
 use kira_capability::catalogue::Catalogue;
-use kira_desktop::backend::DesktopBackend;
+use kira_desktop::backend::{DesktopBackend, PointerToleranceProvider, DEFAULT_POINTER_TOLERANCE_PX};
 use kira_desktop::capabilities::{register, DesktopAdapter, BACKEND};
 use kira_desktop::controller::{Controller, KillSwitch};
 use kira_desktop::raw::{RawInput, ScreenBackend};
@@ -43,10 +43,22 @@ pub struct DesktopTools {
 
 impl DesktopTools {
     pub fn new(backend: Option<Arc<dyn DesktopBackend>>, kill: KillSwitch) -> Self {
+        Self::new_with_tolerance_provider(
+            backend,
+            kill,
+            Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
+        )
+    }
+
+    pub fn new_with_tolerance_provider(
+        backend: Option<Arc<dyn DesktopBackend>>,
+        kill: KillSwitch,
+        pointer_tolerance: PointerToleranceProvider,
+    ) -> Self {
         let tripwire = kill.clone();
         let raw = backend
             .as_ref()
-            .and_then(|_| screen_backend(&kill))
+            .and_then(|_| screen_backend_with_tolerance_provider(&kill, Arc::clone(&pointer_tolerance)))
             .map(|screen| Arc::new(RawInput::new(screen, kill.clone())));
         Self {
             controller: backend.map(|b| Arc::new(Controller::new(b, kill))),
@@ -93,28 +105,54 @@ fn with_standing_access(
 
 /// The OS backend for this platform; `None` where desktop control does not exist.
 pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
+    platform_backend_with_tolerance_provider(
+        kill,
+        Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
+    )
+}
+
+pub fn platform_backend_with_tolerance_provider(
+    kill: &KillSwitch,
+    pointer_tolerance: PointerToleranceProvider,
+) -> Option<Arc<dyn DesktopBackend>> {
     #[cfg(windows)]
     {
         // Ctrl+Alt+Pause toggles the kill switch; if the hotkey is taken the UI button still works.
         let _ = kira_desktop::windows::spawn_kill_hotkey(kill.clone());
-        Some(Arc::new(kira_desktop::windows::WindowsBackend::new(kill.clone())))
+        Some(Arc::new(kira_desktop::windows::WindowsBackend::with_tolerance_provider(
+            kill.clone(),
+            pointer_tolerance,
+        )))
     }
     #[cfg(not(windows))]
     {
-        let _ = kill;
+        let _ = (kill, pointer_tolerance);
         None
     }
 }
 
 /// Absolute-coordinate input for this platform; `None` where desktop control does not exist.
 pub fn screen_backend(kill: &KillSwitch) -> Option<Arc<dyn ScreenBackend>> {
+    screen_backend_with_tolerance_provider(
+        kill,
+        Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
+    )
+}
+
+pub fn screen_backend_with_tolerance_provider(
+    kill: &KillSwitch,
+    pointer_tolerance: PointerToleranceProvider,
+) -> Option<Arc<dyn ScreenBackend>> {
     #[cfg(windows)]
     {
-        Some(Arc::new(kira_desktop::windows_raw::WindowsScreen::new(kill.clone())))
+        Some(Arc::new(kira_desktop::windows_raw::WindowsScreen::with_tolerance_provider(
+            kill.clone(),
+            pointer_tolerance,
+        )))
     }
     #[cfg(not(windows))]
     {
-        let _ = kill;
+        let _ = (kill, pointer_tolerance);
         None
     }
 }
