@@ -955,6 +955,9 @@ impl Host {
         self.dispatcher.close();
         // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
         self.chat.shutdown_reflection();
+        // Chat workers own Arc<ChatService> and may still touch Runtime-owned handles after
+        // publishing a terminal event. Cancel and join them before the caller shuts Runtime down.
+        self.chat.shutdown_workers();
         // Stop consented screen sharing before Voice runtime teardown.
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
