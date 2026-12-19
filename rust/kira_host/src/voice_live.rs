@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
         let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
-            api_key: kira_app::credentials::SecretLease::new(Vec::new()).unwrap(),
+            api_key: kira_app::credentials::SecretLease::new(b\"test-key\".to_vec()).unwrap(),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: String::new(),
             output_device: String::new(),
