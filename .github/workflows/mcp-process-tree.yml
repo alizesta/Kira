@@ -41,8 +41,8 @@ jobs:
         run: rustfmt --check --edition 2021 rust/kira_research/src/mcp/stdio.rs
 
       - name: Verify MCP process-tree shutdown
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-research --lib close_kills_a_grandchild -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --offline -p kira-research --lib close_kills_a_grandchild -- --test-threads=1 --nocapture
 
       - name: Verify bounded abnormal-child shutdown on Windows
         if: runner.os == 'Windows'
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-research --lib close_is_bounded_and_idempotent_after_abnormal_child_exit -- --exact --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --offline -p kira-research --lib close_is_bounded_and_idempotent_after_abnormal_child_exit -- --exact --test-threads=1 --nocapture
