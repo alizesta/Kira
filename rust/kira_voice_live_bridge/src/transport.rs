@@ -83,7 +83,7 @@ struct VideoFrame {
 }
 
 struct TransportControl {
-    stopped: AtomicBool,
+    stopped: Arc<AtomicBool>,
     video: Mutex<Option<VideoFrame>>,
     tool_responses: Mutex<VecDeque<Value>>,
     events: Mutex<VecDeque<String>>,
@@ -93,9 +93,9 @@ struct TransportControl {
 }
 
 impl TransportControl {
-    fn new(audio_shared: Arc<super::Shared>) -> Self {
+    fn new(audio_shared: Arc<super::Shared>, stopped: Arc<AtomicBool>) -> Self {
         Self {
-            stopped: AtomicBool::new(false),
+            stopped,
             video: Mutex::new(None),
             tool_responses: Mutex::new(VecDeque::new()),
             events: Mutex::new(VecDeque::with_capacity(EVENT_CAPACITY)),
@@ -277,7 +277,9 @@ impl GeminiLiveTransport {
                 return Err(error.to_string());
             }
         };
-        let control = Arc::new(TransportControl::new(Arc::clone(&runtime.shared)));
+        let control = Arc::new(TransportControl::new(
+            Arc::clone(&runtime.shared), Arc::clone(&startup_stop),
+        ));
         if let Err(error) = session_tx.send((runtime, Arc::clone(&control))) {
             startup_stop.store(true, Ordering::Release);
             drop(error);
@@ -1180,7 +1182,9 @@ mod backlog_guard_tests {
     #[test]
     fn video_backlog_keeps_only_the_latest_frame() {
         let audio = super::super::Shared::new(Arc::new(AtomicU64::new(0)));
-        let control = TransportControl::new(Arc::new(audio));
+        let control = TransportControl::new(
+            Arc::new(audio), Arc::new(AtomicBool::new(false)),
+        );
         assert!(control.queue_video(&[0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]));
         assert!(control.queue_video(&[0xff, 0xd8, 9, 2, 3, 4, 0xff, 0xd9]));
         assert_eq!(control.take_video().map(|f| f.bytes[2]), Some(9));
@@ -1195,7 +1199,10 @@ mod backlog_guard_tests {
 
     #[test]
     fn tool_responses_are_validated_bounded_and_wrapped_for_the_live_protocol() {
-        let control = TransportControl::new(Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0)))));
+        let control = TransportControl::new(
+            Arc::new(super::super::Shared::new(Arc::new(AtomicU64::new(0)))),
+            Arc::new(AtomicBool::new(false)),
+        );
         assert!(!control.queue_tool_response("not json"));
         assert!(!control.queue_tool_response("[]"));
         assert!(!control.queue_tool_response(r#"[{"id":"","name":"a","response":{}}]"#));
