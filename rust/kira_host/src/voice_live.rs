@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
         let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
-            api_key: String::new(),
+            api_key: zeroize::Zeroizing::new(String::new()),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: String::new(),
             output_device: String::new(),
