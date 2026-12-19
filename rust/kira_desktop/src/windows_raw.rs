@@ -56,17 +56,34 @@ impl WindowsScreen {
     }
 
     fn pointer_moved_by_user(&self) -> Result<bool, BackendError> {
-        let Some(((ex, ey), at)) = *self.expected.lock().unwrap_or_else(|e| e.into_inner()) else {
+        let baseline = *self.expected.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(((ex, ey), at)) = baseline else {
+            let mut point = POINT::default();
+            // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
+            unsafe { GetCursorPos(&mut point).map_err(fail)? };
+            self.set_expected(point.x, point.y);
             return Ok(false);
         };
+        let mut point = POINT::default();
+        // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
+        unsafe { GetCursorPos(&mut point).map_err(fail)? };
         if at.elapsed() > BASELINE_WINDOW {
+            // Expire idle baselines rather than attributing old pointer movement to a new action.
+            self.set_expected(point.x, point.y);
             return Ok(false);
         }
-        let mut p = POINT::default();
-        // SAFETY: `GetCursorPos` writes one POINT through a valid pointer to a local we own.
-        unsafe { GetCursorPos(&mut p).map_err(fail)? };
         let tolerance = clamp_pointer_tolerance_px(i64::from((self.pointer_tolerance)()));
-        Ok(p.x.abs_diff(ex) > tolerance as u32 || p.y.abs_diff(ey) > tolerance as u32)
+        let moved = point.x.abs_diff(ex) > tolerance as u32 || point.y.abs_diff(ey) > tolerance as u32;
+        if !moved {
+            // Keep the same coordinates, but extend the observation window while an action polls.
+            let mut expected = self.expected.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(((current_x, current_y), _)) = *expected {
+                if current_x == ex && current_y == ey {
+                    *expected = Some(((ex, ey), Instant::now()));
+                }
+            }
+        }
+        Ok(moved)
     }
 
     /// Keyboard and mouse probes fail closed. Only inputs in the Kira-owned sets are ignored.
