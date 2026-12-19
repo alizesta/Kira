@@ -17,6 +17,7 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -299,7 +300,11 @@ pub trait LiveVoiceTransport: Send {
 
 /// Host-owned factory for the live transport implementation.
 pub trait LiveVoiceTransportFactory: Send + Sync {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError>;
+    fn start(
+        &self,
+        config: GeminiLiveConfig,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -400,6 +405,7 @@ struct VoiceState {
     phase: VoicePhase,
     opening: bool,
     cancel_requested: bool,
+    open_cancel: Option<Arc<AtomicBool>>,
     last_error_code: Option<&'static str>,
     last_error_message: Option<&'static str>,
     session: Option<ActiveVoiceSession>,
@@ -476,7 +482,7 @@ impl VoiceHandle {
         self.shared.state.lock().map_err(|_| VoiceError::LockPoisoned)
     }
 
-    fn begin_open(&self) -> Result<(), VoiceError> {
+    fn begin_open(&self) -> Result<Arc<AtomicBool>, VoiceError> {
         let mut state = self.lock()?;
         if state.phase != VoicePhase::Ready {
             return Err(VoiceError::NotReady);
@@ -489,9 +495,11 @@ impl VoiceHandle {
         }
         state.opening = true;
         state.cancel_requested = false;
+        let cancel = Arc::new(AtomicBool::new(false));
+        state.open_cancel = Some(Arc::clone(&cancel));
         state.last_error_code = None;
         state.last_error_message = None;
-        Ok(())
+        Ok(cancel)
     }
 
     fn record_error(&self, error: &VoiceError) {
@@ -520,6 +528,7 @@ impl VoiceHandle {
             }
         };
         state.opening = false;
+        state.open_cancel = None;
         let result = match opened {
             Ok(session) if state.phase == VoicePhase::Ready => {
                 enqueue_voice_event(&self.events, json!({
