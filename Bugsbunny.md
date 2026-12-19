@@ -5,10 +5,10 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: `2a6f8d21771f696ede2e74479d9ab8b1e52924a9`
-- تاریخ مبنا: 2026-12-14
+- Commit مبنا: `619fd668b4e769a7c8dbbe176ed73ad3068e1840`
+- تاریخ مبنا: 2026-12-19
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Memory، IPC و UI
-- روش: بررسی ایستای سورس و مسیرهای فراخوانی در GitHub؛ هیچ فایلی از کد محصول تغییر نکرده و تست یا Build اجرایی انجام نشده است.
+- روش: تطبیق سورس فعلی `new-main`، مسیرهای فراخوانی، تست‌های موجود و لاگ CI ویندوز/لینوکس؛ در این ممیزی فایل Product تغییر نکرد و Build/Test محلی اجرا نشد. شواهد CI با شناسهٔ Run درج شده‌اند.
 - درجه‌بندی: **Major** یعنی احتمال خرابی رفتار یا نقض جدی قرارداد/حریم خصوصی؛ **Moderate** یعنی خطای قابل‌توجه یا ریسک عملیاتی؛ **Minor** یعنی اشکال محدود یا بدهی فنی.
 
 > این سند گزارش ممیزی است، نه اعلام رفع باگ. مواردی که در ممیزی قبلی مطرح شده و مالک پروژه اعلام کرده اصلاح شده‌اند، بدون شواهد تازه تکرار نشده‌اند.
@@ -17,580 +17,45 @@
 
 ## خلاصه مدیریتی
 
-در این دور 13 مورد ثبت شد: 3 مورد Major، 6 مورد Moderate، 3 مورد Minor و 1 مورد Informational. مهم‌ترین مواردی که باید زودتر بررسی و اصلاح شوند:
+پس از تطبیق 74 یافتهٔ ثبت‌شده با سورس فعلی و شواهد تست، **43 مورد بسته/منسوخ و از این فهرست حذف شدند؛ 31 مورد باز، ناقص یا نیازمند تأیید باقی ماندند.** توزیع شدت موارد باقی‌مانده: 1 Critical، 9 Major، 17 Moderate، 1 Minor و 3 مورد Informational/بدون درجه‌بندی قابل‌اتکا.
 
-1. مسیرهای واقعی ساخت و حذف Character، SessionManager را همگام نمی‌کنند.
-2. عملیات Forget All از نظر تراکنش دیتابیس و حذف Backupها اتمیک نیست.
-3. مقدارهای ServerConfig.env می‌توانند Secret خام را در فایل MCP نگه دارند؛ برخلاف توضیح مستندات.
-4. ذخیره تنظیمات Provider و API Key یک عملیات اتمیک نیست و می‌تواند نیمه‌کاره بماند.
+تمرکز موارد باقی‌مانده:
+1. Secret lifecycle و کپی String در مسیر Gemini Live (BUG-006).
+2. معماری و جداسازی مسئولیت‌ها در Shared Kernel/Telemetry و Host (BUG-026، BUG-029، BUG-031 تا BUG-044).
+3. Shutdown Process Tree و DNS deadline/concurrency در MCP و Providerها (BUG-085 تا BUG-087).
+4. اصلاحات Windows/Desktop/Voice/Provider که هنوز بخشی از پذیرش واقعی یا CI کامل را ندارند (BUG-094 تا BUG-105).
+
+**مانع CI فعلی:** Windows run `50526230638` در تست `app_domain_parity` به‌علت استفادهٔ fixture از schema v12 درحالی‌که محصول v13 است شکست خورد؛ BUG-103 جزو موارد باز است.
+
 
 ---
 
-## یافته‌های تأییدشده
+## موارد باز، ناقص یا نیازمند تأیید
 
 > فقط یافته‌های فعال، ناقص یا نیازمند تأیید در این سند نگهداری می‌شوند؛ برای موارد بسته‌شده فایل جداگانه نسازید.
 
-### BUG-001 — مسیر CRUD کاراکترها SessionManager را به‌روزرسانی نمی‌کند
-**شدت: Major | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/identity.rs:222-255`
-- `rust/kira_host/src/identity.rs:302-310`
-- `rust/kira_app/src/session.rs:85-95`
-- `rust/kira_app/src/session.rs:330-368`
-
-**شواهد**
-- Handler مربوط به `character.create` فقط Repository پروفایل را تغییر می‌دهد؛ SessionHandle را صدا نمی‌زند و Character جدید را در SessionManager ثبت نمی‌کند.
-- Handler مربوط به `character.delete` فقط `profiles.delete` را اجرا می‌کند؛ Session را نمی‌بندد، درخواست‌های آن را لغو نمی‌کند و Character را از SessionManager خارج نمی‌کند.
-- در لایه App، کلاس CharacterSessionCoordinator دقیقاً برای هماهنگی این دو مالک وجود دارد و متدهای create_profile/delete_profile را پیاده‌سازی کرده است؛ اما Handlerهای Production در identity.rs مستقیماً Repository را فراخوانی می‌کنند.
-
-**اثر قابل انتظار**
-- کاراکتری که پس از Startup ساخته می‌شود ممکن است در فهرست پروفایل‌ها باشد، ولی `session.create` برای آن با UnknownCharacter شکست بخورد تا Runtime دوباره راه‌اندازی شود.
-- حذف Character فعال می‌تواند پروفایل را از دیسک حذف کند، در حالی که Session و درخواست‌های زنده‌اش همچنان در حافظه باقی‌اند. این وضعیت می‌تواند Prompt خالی، داده یتیم یا رفتار ناسازگار در ادامه همان نشست ایجاد کند.
-- تست‌های Coordinator به‌تنهایی این مسیر واقعی IPC را پوشش نمی‌دهند.
-
-**اصلاح پیشنهادی**
-Handlerهای Production باید از CharacterSessionCoordinator استفاده کنند؛ عملیات حذف باید در صورت وجود Session فعال fail-closed شود یا ابتدا با سیاست مشخص Session و درخواست‌های همان Character را ببندد. برای create نیز ثبت پروفایل و ثبت Session باید با جبران خطا انجام شود. تست Integration باید از Dispatcher واقعی، هر دو مسیر create/delete را پس از Startup بررسی کند.
-
-
-### BUG-002 — Forget All پس از Commit دیتابیس هنوز ممکن است Backup قدیمی را باقی بگذارد
-**شدت: Major | اطمینان: بالا**
-
-**مکان**
-- `rust/memory_engine/src/store/lifecycle.rs:236-318`
-
-**شواهد**
-- حذف Factها، Summaryها، Voice Sampleها، Habitها و سایر داده‌ها در Transaction انجام و در خط 293 Commit می‌شود.
-- پس از Commit، پاک‌سازی Vector Index، اجرای Checkpoint، اجرای VACUUM و حذف Backupها انجام می‌شود.
-- هر خطا در Checkpoint/VACUUM یا حذف فایل‌ها باعث برگشت Err می‌شود، اما Transaction قبلاً Commit شده و قابل Rollback نیست.
-- Backupها فقط در انتهای این زنجیره حذف می‌شوند.
-
-**اثر قابل انتظار**
-اگر یکی از مراحل بعد از Commit شکست بخورد، عملیات از دید UI ناموفق گزارش می‌شود، اما دیتابیس اصلی قبلاً پاک شده است و ممکن است فایل Backup قدیمی همچنان حاوی حافظه حذف‌شده باشد. اگر مسیر Restore از آن Backup استفاده کند، داده‌ای که کاربر درخواست حذف کامل آن را داده دوباره قابل‌بازیابی می‌شود.
-
-**اصلاح پیشنهادی**
-Forget All باید یک Workflow قابل‌بازیابی و دارای وضعیت پایدار باشد: درخواست حذف ثبت شود، تمام Snapshotهای بازیابی قدیمی پیش از اعلام موفقیت حذف/بی‌اعتبار شوند، عملیات فایل و دیتابیس با مراحل قابل Retry اجرا شود و اگر پاک‌سازی Backup شکست خورد، سیستم اجازه Restore از Snapshot قدیمی را ندهد. تست Fault Injection برای شکست در Checkpoint، VACUUM و remove_file لازم است.
-
-
-### BUG-003 — مقادیر env در MCP می‌توانند Secret خام را در فایل پیکربندی ذخیره کنند
-**شدت: Major | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_app/src/mcp_config.rs:149-195`
-- `rust/kira_host/src/mcp_stdio.rs:29-38`
-- `rust/kira_host/src/mcp_stdio.rs:148-153`
-- `rust/kira_host/src/mcp_config_store.rs:9-30`
-
-**شواهد**
-- Parser، مقادیر Object مربوط به `env` را با string_map مستقیماً به‌صورت String نگه می‌دارد.
-- child_env همان مقدارها را بدون lookup یا رمزنگاری به Environment پردازش فرزند منتقل می‌کند.
-- فایل MCP از مسیر داده کاربر خوانده می‌شود و به‌صورت فایل عادی روی دیسک قرار دارد.
-- در مقابل، `headers_env` و `token_env` نام متغیر محیطی هستند؛ این دو رفتار با env یکسان نیستند.
-- مستندات موجود، env را هم‌معنی نام متغیرهای محیطی معرفی کرده‌اند؛ این توصیف با پیاده‌سازی فعلی تطابق ندارد.
-
-**اثر قابل انتظار**
-اگر کاربر API Key یا Password را مستقیماً در مقدار env قرار دهد، Secret در فایل MCP به‌صورت متن قابل‌خواندن ذخیره می‌شود. مخفی‌بودن مقدار در Debug output جلوی ذخیره‌سازی خام روی دیسک را نمی‌گیرد.
-
-**اصلاح پیشنهادی**
-قرارداد env را صریح کنید: یا مقدارها فقط نام متغیرهای محیطی باشند و Host آن‌ها را در زمان اجرا Resolve کند، یا ورودی Secret جداگانه با Vault/DPAPI ارائه شود. برای جلوگیری از تفسیر اشتباه، parser باید مقدار Secret خام را رد کند یا فیلدهای جداگانه و مستند داشته باشد. تست باید ثابت کند هیچ مقدار محرمانه‌ای در فایل تنظیمات، Debug و Log ظاهر نمی‌شود.
-
-
-### BUG-004 — ذخیره Provider و API Key یک عملیات اتمیک نیست
+### BUG-006 — نسخهٔ عادی String از Secret رمزگشایی‌شده باقی می‌ماند
 **شدت: Moderate | اطمینان: بالا**
 
-**مکان**
-- `ui/packages/settings/src/domain-panels.tsx:478-520`
-
-**شواهد**
-- ابتدا `providers.update_provider` اجرا و تغییرات Label/Base URL ذخیره می‌شود.
-- سپس در درخواست جداگانه `settings.set_secret` کلید API ذخیره می‌شود.
-- اگر مرحله دوم شکست بخورد، Catch فقط خطا را نمایش می‌دهد؛ تغییر مرحله اول Rollback نمی‌شود و پیام نیز وضعیت Partial Success را دقیق توضیح نمی‌دهد.
-
-**اثر قابل انتظار**
-کاربر ممکن است پیام خطا ببیند، در حالی که بخشی از Provider تغییر کرده است. وضعیت UI می‌تواند با داده ذخیره‌شده در Core متفاوت شود و کاربر نداند کدام بخش اعمال شده است.
-
-**اصلاح پیشنهادی**
-یک Command سمت Host برای ذخیره اتمیک Metadata و Credential ایجاد کنید؛ یا اگر تراکنش مشترک ممکن نیست، پاسخ Partial Success ساخت‌یافته برگردانید، UI را Reload کنید و دقیقاً مشخص کنید کدام مرحله موفق/ناموفق بوده است.
-
-
-### BUG-005 — Fallback متغیر GEMINI_API_KEY با وضعیت Credential هم‌خوان نیست
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_host/src/providers.rs:432-456`
-
-**شواهد**
-- GoogleKey.key ابتدا Secret Store را می‌خواند و در صورت شکست/خالی بودن به `GEMINI_API_KEY` محیط سیستم رجوع می‌کند.
-- GoogleKey.unavailable دوباره فقط Secret Store را بررسی می‌کند و Fallback محیطی را در وضعیت Credential لحاظ نمی‌کند.
-
-**اثر قابل انتظار**
-ممکن است Provider با کلید محیطی کار کند، اما Diagnostics/وضعیت Credential همچنان NotConfigured یا Unreadable گزارش شود. همچنین منبع واقعی Credential از Settings مرکزی خارج می‌شود و رفتار بین سیستم‌ها متفاوت خواهد بود.
-
-**اصلاح پیشنهادی**
-یک Resolver واحد با خروجی شامل مقدار، منبع و وضعیت Credential بسازید؛ key و unavailable باید از همان نتیجه استفاده کنند. اگر Fallback محیطی قرار است حذف شود، مهاجرت و پیام سازگار برای تنظیمات قدیمی تعریف شود.
-
-
-### BUG-006 — Secret رمزگشایی‌شده به Stringهای عادی کپی می‌شود
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/bootstrap.rs:372-384`
-- `rust/kira_host/src/device.rs:430-465`
-
-**شواهد**
-- در مسیر Provider، بایت‌های Secret با `b.to_vec()` کپی و به String تبدیل می‌شوند.
-- در مسیر Gemini Live نیز همین الگو برای ساخت api_key استفاده شده است.
-- SecretMaterial در مرز Settings وجود دارد، اما کپی String خارج از آن عمر و پاک‌سازی تضمین‌شده‌ای ندارد.
-
-**اثر قابل انتظار**
-پس از پایان مصرف، نسخه‌های عادی Secret ممکن است تا زمان آزادسازی حافظه یا بازنویسی در Heap باقی بمانند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Dump حافظه و Crash Dump را افزایش می‌دهد.
-
-**اصلاح پیشنهادی**
-Secret را تا حد امکان به شکل بایت و با نوع Zeroizing/Secret نگه دارید؛ از Clone و String conversion غیرضروری اجتناب کنید و مصرف Provider را داخل Closure محدودشده انجام دهید. تست‌های Log/Debug نیز باید عدم افشای Secret را تضمین کنند.
-
-
-### BUG-007 — تشخیص configured بودن DPAPI فقط ساختار رشته را بررسی می‌کند
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_app/src/settings.rs:633-643`
-- `rust/kira_app/src/settings.rs:651-660`
-
-**شواهد**
-- `is_configured` فقط وجود Prefix برابر dpapi، Base64 معتبر و Ciphertext غیرخالی را بررسی می‌کند.
-- قابلیت واقعی DPAPI برای بازکردن Ciphertext در این تابع بررسی نمی‌شود؛ Decrypt در مسیر جداگانه with_secret انجام می‌شود.
-
-**اثر قابل انتظار**
-Ciphertext خراب یا غیرقابل‌خواندن برای حساب/سیستم فعلی می‌تواند همچنان configured گزارش شود، در حالی که استفاده واقعی از آن شکست می‌خورد. این مسئله به‌خصوص در Restore تنظیمات یا انتقال فایل تنظیمات بین حساب‌های Windows مهم است.
-
-**اصلاح پیشنهادی**
-وضعیت‌ها را از هم جدا کنید: Stored، Readable و NotConfigured. برای نمایش سلامت Credential، نتیجه Decrypt واقعی یا یک Probe کنترل‌شده استفاده شود؛ بدون اینکه مقدار Secret به UI برگردد.
-
-
-### BUG-008 — Backupهای Settings سیاست Retention ندارند
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_app/src/settings.rs:420-465`
-
-**شواهد**
-- برای هر Revision قبلی یک فایل با الگوی settings.json.backup-<revision> ساخته می‌شود.
-- در این مسیر سیاست نگهداری، سقف تعداد، سقف حجم یا حذف نسل‌های قدیمی دیده نمی‌شود.
-- هر تغییر واقعی در تنظیمات می‌تواند یک Revision جدید و Backup تازه تولید کند.
-
-**اثر قابل انتظار**
-با استفاده طولانی‌مدت، فایل‌های Backup می‌توانند بدون حد مشخص رشد کنند و فضای دیسک را مصرف کنند. این Backupها ممکن است Ciphertext Credentialهای قدیمی را نیز نگه دارند.
-
-**اصلاح پیشنهادی**
-Retention بر اساس تعداد و مجموع حجم اضافه کنید؛ حذف باید فقط پس از اعتبارسنجی Backupهای جدیدتر و با حفظ آخرین نسخه سالم انجام شود. تست باید تعداد Backupها را پس از تعداد زیادی Commit محدود نگه دارد.
-
-
-### BUG-009 — قفل Settings در طول عملیات دیسک و DPAPI نگه داشته می‌شود
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_app/src/settings.rs:830-850`
-- مسیرهای فراخوانی نمونه: `settings.rs:1153-1205` و `settings.rs:430-465`
-
-**شواهد**
-- SettingsHandle::with قفل Mutex را می‌گیرد و کل Closure را تا پایان عملیات اجرا می‌کند.
-- عملیات‌هایی مانند set_secret داخل همین Closure رمزنگاری DPAPI، نوشتن و تأیید فایل و انتشار رویداد انجام می‌دهند.
-
-**اثر قابل انتظار**
-یک عملیات کند دیسک یا Vault می‌تواند تمام خواندن‌ها و نوشتن‌های دیگر Settings را پشت همان Mutex متوقف کند. این مسئله در Startup، ذخیره کلید و هم‌زمانی چند درخواست می‌تواند Latency ایجاد کند.
-
-**اصلاح پیشنهادی**
-بخش محاسبه و I/O را تا حد امکان از Critical Section خارج کنید؛ از Revision/Optimistic Commit برای جلوگیری از Lost Update استفاده کنید و فقط تغییر نهایی State را زیر قفل اعمال کنید. اگر تک‌مالک بودن عمداً انتخاب شده، آن را به صف درخواست سریال‌شده با Timeout و Metrics تبدیل کنید.
-
-
-### BUG-010 — UI وضعیت MCP را به اشتباه «پیاده‌سازی نشده» معرفی می‌کند
-**شدت: Minor | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/mcp.rs:50-70`
-- `rust/kira_host/src/mcp_runtime.rs:521-552`
-- `ui/packages/settings/src/domain-panels.tsx:1320-1340`
-
-**شواهد**
-- Host واقعاً MCP Runtime را نصب و Workerهای اتصال را اجرا می‌کند.
-- فیلد available فقط وقتی true می‌شود که دست‌کم یک Server به وضعیت ready برسد.
-- UI وقتی available=false است پیام «MCP runtime در Host پیاده‌سازی نشده» نشان می‌دهد.
-
-**اثر قابل انتظار**
-اگر سروری پیکربندی نشده باشد، هنوز Handshake نشده باشد یا همه سرورها Fail شده باشند، UI وضعیت را به‌اشتباه نقص پیاده‌سازی معرفی می‌کند؛ در نتیجه عیب‌یابی اشتباه می‌شود.
-
-**اصلاح پیشنهادی**
-به‌جای Boolean مبهم، وضعیت‌های disabled، no_servers، starting، connected، degraded و failed را از Host دریافت کنید و پیام مناسب هر وضعیت را نمایش دهید.
-
-
-### BUG-011 — Tavily API Key در مسیر Production مصرف‌کننده مشخصی ندارد
-**شدت: Minor | اطمینان: متوسط**
-
-**مکان‌ها**
-- `rust/kira_app/settings_schema_v12.json`
-- `rust/kira_app/src/settings.rs`
-- `rust/kira_research/src/lib.rs`
-- `docs/SETTINGS_SECRETS_INVENTORY_2026-12-14.md:9,39-40`
-
-**شواهد**
-در مسیرهای Research بررسی‌شده، مصرف‌کننده Production برای tavily_api_key پیدا نشد؛ خود Inventory نیز آن را بدون Consumer گزارش کرده است.
-
-**اثر قابل انتظار**
-کاربر می‌تواند کلیدی را تنظیم کند که هیچ قابلیتی از آن استفاده نمی‌کند؛ این موضوع باعث ابهام در تنظیمات و انتظار نادرست از قابلیت Search می‌شود.
-
-**اصلاح پیشنهادی**
-یا Adapter واقعی Tavily با تست و سیاست حریم خصوصی اضافه شود، یا تنظیم/فیلد Secret تا زمان پشتیبانی حذف یا به‌عنوان غیرفعال و بدون مصرف‌کننده معرفی شود.
-
-
-### BUG-012 — ورودی Secret پس از شکست ذخیره در UI باقی می‌ماند
-**شدت: Minor | اطمینان: بالا**
-
-**مکان‌ها**
-- `ui/packages/settings/src/index.tsx:391-414`
-- `ui/packages/settings/src/index.tsx:635-651`
-
-**شواهد**
-- مقدار Secret در State محلی React نگهداری می‌شود.
-- پاک‌کردن State بعد از await انجام می‌شود.
-- saveSecret در صورت خطا، خطا را دوباره Throw می‌کند؛ بنابراین خط setSecret خالی اجرا نمی‌شود و مقدار قبلی در State باقی می‌ماند.
-
-**اثر قابل انتظار**
-پس از شکست Vault یا IPC، Secret واردشده در حافظه UI باقی می‌ماند و در صورت بازماندن صفحه قابل ارسال مجدد است. نگه‌داشتن مقدار برای Retry ممکن است عمدی باشد، پس این مورد یک ایراد قطعی در عملکرد نیست؛ یک ملاحظه امنیتی/UX است.
-
-**اصلاح پیشنهادی**
-رفتار Retry را آگاهانه طراحی کنید: گزینه پاک‌کردن ورودی، پاک‌سازی هنگام ترک صفحه/بستن پنل و عدم ثبت مقدار در Log/Telemetry لازم است. اگر حفظ ورودی برای Retry انتخاب شده، این رفتار باید صریح باشد.
-
-
-### BUG-013 — سند Inventory امنیتی با UI فعلی همگام نیست
-**شدت: Informational | اطمینان: بالا**
-
-**مکان**
-- `docs/SETTINGS_SECRETS_INVENTORY_2026-12-14.md:20,34-44`
-- `ui/packages/settings/src/index.tsx:391-414,635-651`
-- `ui/packages/settings/src/domain-panels.tsx:478-520`
-
-**شواهد**
-- Inventory می‌گوید هیچ UI Source خارج از تست و Generated Contract به set_secret/secret_key/api_key ارجاع نمی‌دهد.
-- UI فعلی هم Editor عمومی Secret دارد و هم API Key را از کارت Provider ذخیره می‌کند.
-- Inventory همچنین env در MCP را نام متغیر محیطی معرفی می‌کند، در حالی که مقدار env در کد مستقیماً ذخیره و به Process منتقل می‌شود.
-
-**اثر قابل انتظار**
-ممیزی‌های بعدی بر اساس سند به نتیجه اشتباه می‌رسند و ممکن است قابلیت‌های واقعی یا ریسک‌های Secret را از قلم بیندازند.
-
-**اصلاح پیشنهادی**
-Inventory باید از روی سورس فعلی دوباره تولید/بازبینی شود و برای هر ادعا مسیر فایل و خط واقعی داشته باشد. بهتر است تست یا Script ساده‌ای برای کشف Drift بین Inventory و Source اضافه شود.
-
----
-
-## موارد نیازمند تست اجرایی پیش از اعلام باگ قطعی
-
-این موارد در بررسی ایستا نشانه دارند، اما بدون اجرای Windows/Runtime نباید به‌عنوان نقص قطعی گزارش شوند:
-
-1. **هم‌زمانی Settings:** تست فشار هم‌زمان Read/Write/DPAPI لازم است تا میزان Block شدن درخواست‌ها و احتمال Timeout مشخص شود.
-2. **Forget All و بازیابی:** Fault Injection در هر مرحله بعد از Commit لازم است؛ به‌خصوص Checkpoint، VACUUM و حذف Backup.
-3. **چرخه عمر Character:** تست واقعی IPC باید Character را بعد از Startup بسازد، فوراً Session باز کند، سپس Character دارای Session را حذف کند و وضعیت Session/درخواست‌ها را بررسی کند.
-4. **MCP Secret:** یک فایل آزمایشی با Secret ساختگی در env بسازید و محتوای فایل، Debug و محیط فرزند را بررسی کنید؛ از Secret واقعی استفاده نشود.
-5. **Credential status:** Ciphertext خراب و Ciphertext متعلق به حساب Windows دیگر را تست کنید و خروجی configured را با نتیجه واقعی Decrypt مقایسه کنید.
-6. **Provider partial save:** ذخیره Metadata را موفق و ذخیره Secret را عمداً Fail کنید؛ سپس وضعیت Core و UI را مقایسه کنید.
-
----
-
-## ترتیب پیشنهادی رفع
-
-1. BUG-001 — هماهنگ‌کردن Character CRUD با SessionManager.
-2. BUG-002 — تضمین عدم Restore داده پس از Forget All.
-3. BUG-003 — حذف امکان ذخیره Secret خام در MCP env.
-4. BUG-004 — اتمیک‌کردن یا شفاف‌سازی ذخیره Provider و Credential.
-5. BUG-007 — تفکیک وضعیت Stored از Readable برای DPAPI.
-6. BUG-008 و BUG-009 — محدودیت Backup و کاهش زمان نگهداری Lock.
-7. BUG-005 و BUG-006 — یکسان‌سازی Credential Resolver و کاهش کپی Secret.
-8. BUG-010 تا BUG-013 — اصلاح وضعیت UI، تنظیم Tavily و همگام‌سازی مستندات.
-
-## محدودیت این ممیزی
-
-این گزارش بر اساس سورس شاخه new-main در Commit مشخص‌شده تهیه شده است. تست‌های Rust، تست‌های UI، Build ویندوز، اجرای واقعی MCP و آزمون DPAPI در این محیط اجرا نشده‌اند. بنابراین هیچ‌یک از موارد به‌عنوان «رفع‌شده» یا «تأییدشده با تست Runtime» علامت نخورده است.
-
-
----
-
-# تکمیل ممیزی — دور دوم (یافته‌های جدید)
-
-این بخش فقط مواردی را ثبت می‌کند که در فهرست اولیهٔ BUG-001 تا BUG-013 وجود نداشتند. مبنای بررسی همان شاخه `new-main` است. شدت و اطمینان هر مورد جداگانه ذکر شده‌اند.
-
-## یافته‌های جدید
-
-
-### BUG-014 — مخفی‌بودن `.git` در List/Snapshot با مسدودبودن دسترسی مستقیم اشتباه گرفته شده است
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_kode/src/workspace.rs:134-165`
-- `rust/kira_kode/src/workspace.rs:280-288, 337-340`
-- `rust/kira_harness_core/src/path_policy.rs:5-16`
-- `rust/kira_kode/src/capabilities.rs:29-50, 106-120`
-
-**شواهد**
-- `Workspace::list` و `Workspace::snapshot` دایرکتوری `.git` را از پیمایش حذف می‌کنند.
-- اما `Workspace::resolve` نام `.git` را رد نمی‌کند؛ قواعد `blocked` نیز `.git` را در فهرست دایرکتوری‌های ممنوع ندارد.
-- قابلیت‌های مستقیم `kode.read`، `kode.write` و `kode.replace` همگی از `resolve` استفاده می‌کنند.
-
-**اثر قابل انتظار**
-مدل می‌تواند مسیر صریحی مثل `.git/config` یا فایل‌های داخلی مخزن را مستقیماً بخواند یا تغییر دهد، در حالی که این فایل‌ها در فهرست و Fingerprint نمایش داده نمی‌شوند. فایل پیکربندی Git ممکن است URL دارای Credential یا تنظیمات حساس داشته باشد؛ دستکاری فایل‌های داخلی نیز می‌تواند ساختار Git را خراب کند.
-
-**اصلاح پیشنهادی**
-اگر سیاست محصول این است که `.git` از Workspace خارج باشد، آن را در خود `resolve` و تمام عملیات مسیرمحور مسدود کنید؛ مخفی‌کردن در List/Snapshot کافی نیست. تست جداگانه برای مسیر مستقیم `.git/config`، `.git/hooks/*` و نام‌های مشابه اضافه شود.
-
-
-### BUG-015 — بازیابی Emotion در صورت مفقودشدن فایل اصلی، Backupهای سالم را نادیده می‌گیرد
-**شدت: Major | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/emotional_engine/src/journaled_store.rs:187-194`
-- `rust/kira_app/src/memory_emotion.rs:737-758`
-
-**شواهد**
-- `load_checkpoint` اگر فایل اصلی دیتابیس وجود نداشته باشد، فوراً `Ok(None)` برمی‌گرداند و Backupها را بررسی نمی‌کند.
-- Restore از Backup فقط در حالتی اجرا می‌شود که فایل اصلی وجود داشته ولی بازکردن یا اعتبارسنجی آن شکست بخورد.
-- در Recovery، وقتی `has_database` مقدار false بدهد، مسیر اجرای جدید به Sidecar/Legacy یا ساخت حالت تازه می‌رود؛ وجود `<character>.emotion.backup.*.sqlite3` بررسی نمی‌شود.
-- مسیر Memory در `rust/memory_engine/src/store/connection.rs` برای فایل اصلی مفقود، Backupها را بررسی و Restore می‌کند؛ Emotion این رفتار را ندارد.
-
-**اثر قابل انتظار**
-اگر فایل اصلی Emotion حذف یا گم شود ولی Backupهای معتبر باقی باشند، Kira می‌تواند حالت عاطفی تازه بسازد و اطلاعات قبلی را بدون تلاش برای Restore کنار بگذارد. Backup سالم عملاً در این سناریو بی‌استفاده می‌ماند.
-
-**اصلاح پیشنهادی**
-در نبود فایل اصلی نیز Backup candidates را اعتبارسنجی و جدیدترین نسخه سالم را Restore کنید. فقط وقتی هیچ Backup معتبر و منبع Legacy وجود ندارد، ساخت State تازه مجاز باشد. تست حذف فایل اصلی با باقی‌ماندن Backup ضروری است.
-
-
-### BUG-016 — شکست Backup پس از Commit باعث اختلاف State حافظه و دیتابیس Emotion می‌شود
-**شدت: Major | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/emotional_engine/src/journaled_store.rs:172-184`
-- `rust/kira_app/src/memory_emotion.rs:190-215`
-- `rust/kira_app/src/memory_emotion.rs:519-524`
-
-**شواهد**
-- `save_checkpoint` ابتدا Transaction را Commit می‌کند.
-- بعد از Commit، اعتبارسنجی و در نسل اول و هر 16 نسل، ساخت Backup انجام می‌شود؛ خطای Backup به‌صورت Err برگردانده می‌شود.
-- متدهای Emotion ابتدا روی Candidate کپی‌شده کار می‌کنند، سپس `persist_emotion` را اجرا می‌کنند و فقط در صورت موفقیت، Candidate را در State زنده جایگزین می‌کنند.
-
-**اثر قابل انتظار**
-اگر Commit دیتابیس موفق شود ولی ساخت Backup شکست بخورد، API خطا برمی‌گرداند و State درون‌حافظه‌ای قدیمی باقی می‌ماند؛ درحالی‌که دیتابیس نسل جدید را ذخیره کرده است. عملیات بعدی می‌تواند بر مبنای State قدیمی اجرا شود و Checkpoint جدیدتری روی دیتابیس بنویسد؛ در نتیجه Transition قبلی از دست می‌رود یا Runtime با داده‌ای متفاوت از فایل پایدار ادامه پیدا می‌کند.
-
-**اصلاح پیشنهادی**
-نتیجهٔ Persist باید بین «Commit اصلی ناموفق» و «Commit موفق، Backup ناموفق» تمایز بگذارد. پس از Commit موفق، State زنده باید همگام شود حتی اگر Backup با خطا مواجه شده باشد؛ شکست Backup به‌صورت هشدار/وضعیت بازیابی گزارش شود و Retry مستقل داشته باشد. تست Fault Injection در نقطهٔ ساخت Backup لازم است.
-
-
-### BUG-017 — Decorator حافظه، تراکنش اتمیک Edit/Regenerate را دور می‌زند
-**شدت: Major | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/chat.rs:107-128`
-- `rust/kira_host/src/chat.rs:875-889`
-- `rust/kira_host/src/memory_observer.rs:63-88`
-- `rust/kira_host/src/sqlite_store.rs:697-760`
-
-**شواهد**
-- `SqliteChatStore` یک پیاده‌سازی اختصاصی `replace_turn` دارد که Rewind و درج پیام جایگزین را در یک SQLite Transaction انجام می‌دهد.
-- ChatService متد `replace_turn` را از طریق `self.store` فراخوانی می‌کند.
-- Store واقعی در Composition با `ObservingStore` پوشانده شده است.
-- `ObservingStore` متد `replace_turn` را Override نکرده است؛ بنابراین پیاده‌سازی پیش‌فرض Trait اجرا می‌شود که ابتدا `rewind_turn` و سپس `append_turn` را به‌صورت دو عملیات جدا انجام می‌دهد.
-
-**اثر قابل انتظار**
-در Edit/Regenerate، پیام انتخاب‌شده و تمام پیام‌های بعدی می‌توانند حذف شوند؛ اگر درج پیام جایگزین بعداً شکست بخورد، Transaction اختصاصی SQLite اصلاً استفاده نشده و تاریخچهٔ قبلی برنمی‌گردد. این نقض مستقیم تضمین اتمیک‌بودن Replace است.
-
-**اصلاح پیشنهادی**
-`ObservingStore::replace_turn` باید عملیات اتمیک را به Store زیرین Delegate کند و پس از موفقیت، پیام جایگزین را برای Memory Observe کند. تست باید از Composition واقعی Host استفاده کند و عمداً درج پیام جایگزین را Fail کند؛ تاریخچه باید عیناً به حالت قبل بماند.
-
-
-### BUG-018 — Edit/Regenerate تاریخچه را حذف می‌کند اما Memory را از پیام‌های حذف‌شده پاک نمی‌کند
-**شدت: Major | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_host/src/memory_observer.rs:63-88`
-- `rust/kira_host/src/chat.rs:96-128`
-- `rust/kira_host/src/chat.rs:875-889`
-- `rust/memory_engine/src/ingest/observation.rs:1-80`
-
-**شواهد**
-- `ObservingStore` فقط `append` و `append_turn` را به Memory منتقل می‌کند.
-- `rewind_turn` صرفاً حذف پیام‌ها را به ChatStore زیرین واگذار می‌کند و هیچ Invalidation یا حذف Memory برای Message IDهای حذف‌شده انجام نمی‌دهد.
-- در Edit/Regenerate، پیام جایگزین نیز Observe می‌شود، اما Factها، Evidenceها، Momentها و عادت‌هایی که از پیام‌های قبلی استخراج شده‌اند، به همان شکل باقی می‌مانند.
-- Memory برای هر پیام، نشانگر پردازش و Source Message ID ثبت می‌کند؛ با حذف پیام از Transcript این داده‌ها خودکار حذف نمی‌شوند.
-
-**اثر قابل انتظار**
-بعد از اصلاح یا Regenerate یک پیام، Kira ممکن است همچنان اطلاعاتی را به خاطر بیاورد که فقط در متن حذف‌شده وجود داشته‌اند؛ حتی ممکن است دو واقعیت متناقض از نسخهٔ قبلی و جدید باقی بماند. بنابراین Transcript و حافظهٔ بلندمدت از هم جدا می‌شوند.
-
-**اصلاح پیشنهادی**
-عملیات Rewind باید فهرست Message IDهای حذف‌شده را برگرداند و Memory را در همان Workflow باطل‌سازی/بازسازی کند. راه مطمئن‌تر برای Edit/Regenerate، علامت‌گذاری منشأ هر Fact و بازسازی محدودهٔ اثرپذیرفته از Transcript پایدار است. تست باید ثابت کند Factهای مختص پیام حذف‌شده دیگر در Recall ظاهر نمی‌شوند.
-
-
-### BUG-019 — مسیر Production برای History Backfill حافظه به Host و UI متصل نشده است
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/memory_observer.rs:1-38`
-- `rust/kira_app/src/memory_emotion.rs:1218-1258`
-- `rust/kira_app/src/memory_emotion.rs:1668-1728`
-- `rust/kira_host/src/memory.rs:30-100`
-- `kira/ui_bridge/ui-bridge-v1.schema.json`
-- `ui/src/pages/MemoriesPage.jsx`
-
-**شواهد**
-- وقتی Observation وارد صف Memory نشود، ObservingStore فقط Diagnostic ثبت می‌کند و به Chat اجازهٔ ادامه می‌دهد.
-- MemoryHandle APIهای `request_history_backfill` و `backfill_history_batch` دارد و برای این سناریو طراحی شده است.
-- Handlerهای Production در `rust/kira_host/src/memory.rs` فقط List/Add/Update/Delete/Forget را ثبت می‌کنند؛ فرمان Backfill وجود ندارد.
-- در IPC schema و صفحهٔ Memories نیز فرمان/کنترل Backfill پیدا نشد.
-
-**اثر قابل انتظار**
-اگر صف Memory پر شود یا Worker هنگام Observe در دسترس نباشد، پیام در Transcript باقی می‌ماند اما وارد حافظه نمی‌شود. Diagnostic ثبت می‌شود، ولی در محصول فعلی مسیر قابل‌دسترسی برای خواندن صفحه‌های تاریخچه و اجرای Backfill وجود ندارد؛ بنابراین خطا قابل مشاهده است اما بازیابی عملیاتی ندارد.
-
-**اصلاح پیشنهادی**
-یک Use Case در Host اضافه کنید که با مالکیت ChatStore، صفحه‌های Transcript را بخواند، تاریخ/ساعت محلی را بسازد و به Backfill API تحویل دهد. این عملیات باید Resume-safe، مبتنی بر Watermark و در UI قابل اجرا/مشاهده باشد.
-
-
-### BUG-020 — ساعت و تاریخ Habitها به UTC تبدیل می‌شوند، نه ساعت محلی میزبان
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/memory_engine/src/ingest.rs:13-19`
-- `rust/kira_host/src/memory_observer.rs:21-60`
-
-**شواهد**
-- قرارداد `ObservationFlags` صریحاً `local_date` و `local_hour` می‌خواهد و توضیح می‌دهد که مقدار محلی برای حفظ Timezone و DST میزبان تأمین می‌شود.
-- پیاده‌سازی Production در `memory_observer::flags`، ساعت را با تقسیم Unix timestamp بر 3600 و تاریخ را با محاسبهٔ روز UTC استخراج می‌کند.
-- همان مقادیر UTC در فیلدهایی با نام local ذخیره می‌شوند.
-
-**اثر قابل انتظار**
-محاسبهٔ ساعت‌های پرتکرار و روزهای فعالیت کاربر با ساعت UTC انجام می‌شود، نه ساعت محل کاربر. در مناطق دارای Offset یا DST، الگوی Habit چند ساعت جابه‌جا می‌شود و نزدیک نیمه‌شب حتی تاریخ روز نیز ممکن است اشتباه ثبت شود.
-
-**اصلاح پیشنهادی**
-Timezone میزبان را در مرز Host تأمین کنید و تاریخ/ساعت محلی را با قواعد DST محاسبه کنید؛ یا اگر محصول عمداً UTC می‌خواهد، نام و قرارداد فیلدها را به UTC تغییر دهید و منطق Habit را هم بر همان مبنا تعریف کنید.
-
-
-### BUG-021 — جمع‌آوری Stream Chat سقف اندازه ندارد و برای هر Chunk کل متن را دوباره می‌سازد
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_chat/src/queue.rs:131-184`
-- `rust/kira_host/src/chat.rs:1003-1015`
-
-**شواهد**
-- `ResponseTracker` همهٔ Chunkها را در `Vec<String>` نگه می‌دارد و برای هر Chunk، `l.chunks.concat()` اجرا می‌کند.
-- Host علاوه بر Chunk جدید، کل محتوای تجمعی را در هر Event با نام `content` منتشر می‌کند.
-- برای مجموع بایت‌ها/کاراکترهای یک پاسخ سقف مشخصی در ResponseTracker وجود ندارد.
-
-**اثر قابل انتظار**
-برای پاسخ بلند و تعداد زیاد Chunk، هر بار کل متن قبلی دوباره Concatenate و در Event کپی می‌شود. هزینهٔ CPU و حجم IPC می‌تواند تقریباً درجه‌دو رشد کند؛ همچنین حافظهٔ نگهداری پاسخ تا رسیدن Terminal بدون سقف بالا می‌رود.
-
-**اصلاح پیشنهادی**
-یک سقف سخت برای مجموع بایت/کاراکتر پاسخ تعیین کنید؛ در مسیر Stream فقط Chunk جدید و Offset/Sequence ارسال شود و UI خودش متن را تجمیع کند. برای نگهداری نسخهٔ نهایی نیز به‌جای Vec و Concat مکرر، یک Buffer قابل رشد با سقف مشخص استفاده شود.
-
-
-### BUG-022 — Event نهایی لغو TTS در صف پر، بی‌صدا Drop می‌شود
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_voice_runtime/src/tts.rs:312-340`
-- `rust/kira_voice_runtime/src/tts.rs:390-414`
-- `rust/kira_voice_runtime/src/tts.rs:463-468`
-
-**شواهد**
-- صف Eventهای TTS ظرفیت محدود دارد.
-- `push_terminal_event` اگر صف پر باشد، رویداد را اضافه نمی‌کند و فقط `dropped_events` را افزایش می‌دهد.
-- مسیرهای `begin_turn` و `cancel_request` برای درخواست‌های Pending، Event لغو را از همین تابع عبور می‌دهند و منتظر خالی‌شدن صف نمی‌مانند.
-- API قابل مشاهدهٔ Scheduler برای وضعیت درخواست فقط `is_idle` کلی است و وضعیت Terminal هر Request ID را برنمی‌گرداند.
-
-**اثر قابل انتظار**
-در صورت پر بودن صف، درخواست حذف‌شده ممکن است هیچ Event پایانی دریافت نکند. UI یا لایهٔ بالاتر که منتظر `SynthesisCancelled` است می‌تواند Request را در وضعیت درحال‌اجرا نگه دارد، درحالی‌که Scheduler آن را از صف حذف کرده است.
-
-**اصلاح پیشنهادی**
-Terminal Eventها را از Eventهای قابل‌Drop جدا کنید یا برای آن‌ها ظرفیت رزروشده/صف تضمین‌شده داشته باشید. همچنین وضعیت نهایی قابل Query بر اساس Request ID فراهم کنید تا از دست‌رفتن Event باعث گیرکردن State رابط کاربری نشود.
-
-
-### BUG-023 — پاک‌کردن کامل فهرست Cancellationهای ASR در آستانهٔ 64 مورد، لغوهای قبلی را از بین می‌برد
-**شدت: Moderate | اطمینان: متوسط**
-
-**مکان‌ها**
-- `rust/kira_voice_runtime/src/asr.rs:179-185`
-- `rust/kira_voice_runtime/src/asr.rs:280-290`
-- `rust/kira_voice_runtime/src/asr.rs:547-564`
-- `rust/kira_voice_runtime/src/asr.rs:615-632`
-
-**شواهد**
-- Cancellationها از Channel جداگانه وارد Worker می‌شوند و برای Epochهای غیرجاری در `pending_cancellations` نگهداری می‌شوند.
-- در هر دو نقطهٔ Drain کردن Channel، وقتی Set به 64 عضو برسد، کل Set پاک می‌شود و فقط Cancellation جدید درج می‌شود.
-- `cancel_turn` می‌تواند Epoch را به Channel بفرستد؛ Worker ممکن است هم‌زمان در حال پردازش یک Epoch دیگر باشد.
-
-**اثر قابل انتظار**
-در فشار زیاد و هنگام پردازش طولانی ASR، رسیدن Set به سقف باعث حذف Tombstoneهای Cancellation قبلی می‌شود. اگر یکی از آن Epochها هنوز در صف Jobها باشد، ممکن است پس از لغو دوباره اجرا و Transcribe شود.
-
-**اصلاح پیشنهادی**
-به‌جای پاک‌کردن کورکورانه، Cancellationها را به Jobهای واقعاً زنده محدود کنید؛ Epochهای تکمیل‌شده را با Watermark/Registry حذف کنید و وقتی سقف پر شد، به‌جای دورریختن لغوها، Backpressure یا سیاست Fail-Closed اعمال کنید. تست باید بیش از 64 Cancellation برای Epochهای صف‌شده را شبیه‌سازی کند.
-
-
-### BUG-024 — Redirectهای نسبی Feed News پشتیبانی نمی‌شوند
-**شدت: Minor | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_news/src/fetch.rs:103-115`
-- `rust/kira_news/src/fetch.rs:145-155`
-
-**شواهد**
-- `resolve_location` فقط Redirect مطلق HTTP(S) و مسیرهایی را که با `/` شروع شوند Resolve می‌کند.
-- مقدارهای رایج استاندارد مانند `next.xml`، `../feed` یا `?page=2` به رشتهٔ خالی تبدیل می‌شوند.
-- Fetcher در صورت دریافت رشتهٔ خالی، بلافاصله `bad_redirect` برمی‌گرداند.
-
-**اثر قابل انتظار**
-Feedهایی که از Redirect نسبی استفاده می‌کنند، با وجود مقصد معتبر و Public، دریافت نمی‌شوند؛ خطا فقط برای همان Source ثبت می‌شود و ممکن است پوشش خبر کاهش یابد.
-
-**اصلاح پیشنهادی**
-از `Url::join` برای Resolve استاندارد نسبت به URL فعلی استفاده کنید و بعد همان کنترل‌های Scheme، Port و Resolver ضد SSRF را روی مقصد جدید اجرا کنید.
-
-
-### BUG-025 — Export Transcript می‌تواند پاسخ IPC بسیار بزرگ و پرمصرف تولید کند
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- `rust/kira_host/src/history.rs:98-116`
-- `rust/kira_host/src/sqlite_store.rs:540-580`
-
-**شواهد**
-- `chat.export_transcript` تا 100,000 پیام را در یک فراخوانی از SQLite می‌خواند.
-- تمام پیام‌ها ابتدا به‌صورت مجموعهٔ JSON در حافظه جمع می‌شوند، سپس یک String کامل Transcript ساخته می‌شود و در نهایت دوباره در پاسخ JSON سریال‌سازی می‌شود.
-- برای حجم بایت کل خروجی سقف یا Pagination وجود ندارد؛ سقف تعداد ردیف به‌تنهایی حجم را محدود نمی‌کند.
-
-**اثر قابل انتظار**
-Conversation بسیار بزرگ یا حاوی پیام‌های طولانی می‌تواند چند نسخه از داده را هم‌زمان در حافظه بسازد و یک پاسخ IPC بسیار حجیم تولید کند؛ این امر می‌تواند UI/Host را کند یا در شرایط کمبود حافظه باعث شکست Export شود.
-
-**اصلاح پیشنهادی**
-خروجی را صفحه‌بندی یا به‌صورت Stream/فایل از سمت Host تولید کنید؛ سقف بایت کل و خطای قابل‌بازیابی تعریف شود و از نگهداری هم‌زمان Vec کامل پیام‌ها، String کامل و JSON کامل اجتناب شود.
-
----
-
-## اولویت‌های تازهٔ دور دوم
-
-1. BUG-015 و BUG-016 — جلوگیری از گم‌شدن یا ناسازگاری داده‌های Emotion هنگام Recovery/Persist.
-2. BUG-017 و BUG-018 — حفظ اتمیک‌بودن Edit/Regenerate و همگام‌سازی Chat با Memory.
-3. BUG-014 — یکسان‌کردن سیاست ممنوعیت `.git` در Resolve با List/Snapshot.
-4. BUG-022 و BUG-023 — تضمین اجرای واقعی Cancellation در TTS/ASR.
-5. BUG-019 و BUG-020 — تکمیل مسیر بازیابی Memory و ثبت زمان محلی صحیح.
-6. BUG-021 و BUG-025 — محدودکردن مصرف حافظه/IPC در پاسخ‌های بزرگ.
-7. BUG-024 — پشتیبانی از Redirectهای استاندارد Feed.
-
-## وضعیت تأیید دور دوم
-
-این 12 مورد از سورس و مسیرهای فراخوانی فعلی استخراج شده‌اند. در این دور Build، تست Rust/UI، اجرای واقعی Windows، فشار ASR/TTS یا آزمون Fault Injection انجام نشده است. موارد BUG-016، BUG-017، BUG-018، BUG-022 و BUG-023 به‌خصوص نیازمند تست اجرایی/تزریق خطا هستند تا اثر Runtime آن‌ها اندازه‌گیری شود.
-
-
----
-
-## دور سوم — ممیزی معماری، گلوگاه‌ها و تفکیک فایل‌های بزرگ
-
-**مبنای بررسی:** شاخه new-main، Commit e63f1b33609a86e4ed5277d3bef8c3fe494539dd، تاریخ 2026-12-14.  
-**روش:** تطبیق کد، Cargo manifests، مسیرهای IPC و Composition Root با معماری مصوب؛ مطالعه مستندات رسمی Tauri، Cargo و Tokio؛ مقایسه ساختار مخازن Zed و Lapce.  
-**مرز شواهد:** یافته‌های مربوط به ساختار و مسیر فراخوانی از سورس تأیید شده‌اند. اثر واقعی بر زمان پاسخ، نرخ فریم، CPU و RAM بدون پروفایل روی سیستم هدف قطعی نیست. این موارد «تسک معماری» هستند، نه ادعای وجود خرابی Runtime بازتولیدشده.
-
+**مکان‌های فعلی**
+- `rust/kira_host/src/bootstrap.rs` — ساخت تنظیمات Provider از Credential lease.
+- `rust/kira_host/src/device.rs::gemini_live_config` — ساخت پیکربندی Gemini Live.
+
+**شواهد فعلی**
+- Settings مرز `SecretLease` را فراهم می‌کند و مسیر Live آن را دریافت می‌کند.
+- در `gemini_live_config` مقدار lease از مسیر `copy_usable_secret(lease.as_bytes())` به یک `String` عادی در `GeminiLiveConfig.api_key` تبدیل می‌شود.
+- مسیرهای مصرف Provider نیز باید بررسی شوند تا کپی‌های موقت و طول عمر رشتهٔ عادی از مرز Request فراتر نروند.
+
+**اثر**
+نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
+
+**کار باقی‌مانده**
+- Secret را تا حد امکان به شکل بایت و با نوع Zeroizing نگه دارید.
+- از Clone و تبدیل به String غیرضروری اجتناب کنید؛ طول عمر Secret را به Request/Closure محدود کنید.
+- تست‌های عدم افشای Log/Debug و پاک‌سازی buffer را اضافه کنید.
+- روی Windows مصرف Gemini Live و Provider را با همان مرز Secret بررسی کنید.
+
+**وضعیت:** باز؛ بخشی از مسیر به SecretLease مهاجرت کرده، اما کپی String در مسیر Gemini Live هنوز در سورس فعلی وجود دارد.
 
 ### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
 **شدت: Moderate | اطمینان: بالا**
@@ -626,74 +91,6 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - هیچ سند تاریخی به‌اشتباه به‌عنوان وضعیت فعلی معرفی نشود.
 - تمام لینک‌های داخلی ارجاع‌شده از Index اصلی معتبر باشند.
 
-
-### BUG-027 — وابستگی KSE هنوز در Windows Host باقی مانده، برخلاف تصمیم ثبت‌شده
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- rust/kira_host/Cargo.toml بخش target.'cfg(windows)'.dependencies
-- rust/kira_host/src/lib.rs
-- rust/kira_host/src/supervisor_status.rs
-- rust/Cargo.toml
-- PROJECT_TRACKER.md بخش Triage و docs/ARCHITECTURE_DECISIONS_2026-12-14.md، ADR-005
-
-**شواهد**
-- Tracker فعلی می‌گوید KSE از Host و مسیر محصول خارج شده و فقط به‌صورت Prototype مستقل باقی مانده است.
-- با این حال kira-host هنوز در Windows به kse-supervisor وابستگی مستقیم دارد و ماژول supervisor_status را Export/ثبت می‌کند.
-- kse-supervisor از فهرست default-members حذف شده، اما این کار جلوی Build شدن یک Package را که از سوی یکی از اعضای انتخاب‌شده به‌عنوان Dependency لازم است نمی‌گیرد.
-- ADR-005 نیز برای Option A حذف supervisor.status از Host و Schema را لازم می‌داند؛ این قطع اتصال در سورس فعلی کامل نشده است.
-
-**اثر**
-- KSE از نظر واقعی و در Build ویندوز هنوز از مرز Host محصول جدا نیست.
-- تصمیم معماری، ادعای Tracker و رفتار Cargo سه وضعیت متفاوت نشان می‌دهند.
-- Build، تست و سطح نگهداری محصول همچنان ممکن است به Prototype وابسته بماند.
-
-**تسک اصلاح**
-- تصمیم Option A را با سورس تطبیق دهید: وابستگی Windows از kira-host، ماژول/status handler و Command مربوطه را از Schema، تست‌ها و قراردادهای تولیدشده خارج کنید؛ یا اگر KSE هنوز بخشی از محصول است، ADR و Tracker را با State Machine و مسیر واقعی Start/Stop اصلاح کنید.
-- فقط خارج‌کردن Package از default-members را راه‌حل کافی تلقی نکنید.
-
-**معیار پذیرش**
-- cargo tree -p kira-desktop --target x86_64-pc-windows-msvc و cargo tree -p kira-host --target x86_64-pc-windows-msvc با تصمیم نهایی سازگار باشند.
-- هیچ Command یا قرارداد متروکی باقی نماند.
-- KSE در صورت مستقل‌ماندن، مسیر Build و نصب مستقل و مستند داشته باشد.
-
-**Resolution 2026-12-15 — source audit:** KSE is no longer a Host dependency: `rust/kira_host/Cargo.toml` has no `kse-supervisor` dependency, `rust/kira_host/src/lib.rs` has no `supervisor_status` module, and the canonical IPC schema has no `supervisor.status` command. The independent `kse-supervisor` workspace member remains excluded from `default-members`. A Windows `cargo tree` assertion is being added to CI; source inspection is complete, but the platform-specific tree result is still pending.
-
-
-### BUG-028 — Crate مستقل Research در Build پیش‌فرض هست، اما به Product Dependency Graph متصل نیست
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- rust/kira_research/Cargo.toml
-- rust/kira_research/src/lib.rs
-- rust/kira_app/src/research.rs
-- rust/kira_host/src/research_store.rs
-- rust/kira_host/Cargo.toml
-- rust/kira_app/Cargo.toml
-- rust/Cargo.toml بخش default-members
-
-**شواهد**
-- منطق Session، Budget، Evidence و State مربوط به Research در kira_app::research قرار دارد و Repository آن در Host پیاده‌سازی شده است.
-- Crate مستقل kira-research شامل Safe Fetch، URL/SSRF Policy، Resolver، Provenance و MCP است؛ اما در Dependencyهای kira-app و kira-host و مسیر محصول Tauri وارد نشده است.
-- در عین حال kira-research در default-members قرار دارد؛ بنابراین بخشی از Build/Test پیش‌فرض Workspace است، بدون آن‌که مسیر اجرایی محصول از آن استفاده کند.
-
-**اثر**
-- هزینه نگهداری و Build برای کدی پرداخت می‌شود که در مسیر اصلی محصول مصرف نمی‌شود.
-- مالکیت قابلیت‌های Research و Safe Network Policy مبهم است؛ اضافه‌کردن یک مسیر HTTP جدید در Host ممکن است ناخواسته از Guardهای موجود در Crate مستقل استفاده نکند.
-- احتمال ایجاد دو API یا دو پیاده‌سازی موازی در آینده وجود دارد.
-
-**تسک اصلاح**
-1. مالکیت را روشن کنید: kira_app::research مالک State و قواعد Session باقی بماند؛ Safe Network/Fetch تنها در یک محل معتبر تعریف شود.
-2. اگر Safe Fetch در محصول مصرف می‌شود، از طریق Port/Adapter مشخص به Host متصل شود؛ هیچ Domain دیگری نباید Repository یا Session دوم بسازد.
-3. اگر فعلاً مصرف‌کننده‌ای ندارد، Crate را از default-members خارج کنید یا آن را به‌عنوان Prototype/Library مستقل با وضعیت روشن مستند کنید.
-4. ADR-005 و Execution Trace مربوط به Research را با وضعیت فعلی Repository و مسیر واقعی درخواست‌ها همگام کنید.
-
-**معیار پذیرش**
-- خروجی cargo tree نشان دهد کدام بخش‌های Research واقعاً به محصول متصل‌اند.
-- فقط یک مالک برای Session، Persistence و سیاست‌های مشترک وجود داشته باشد.
-- تست‌های SSRF/redirect/provenance روی همان مسیری اجرا شوند که Product واقعاً استفاده می‌کند.
-
-**Resolution 2026-12-15 — source/build scope:** `kira-research` has no dependency edge from `kira-host` or `kira-app`, and no production IPC command registers it. It remains in workspace `members` for explicit prototype/library checks, but was removed from `default-members` so the product's default build no longer compiles an unconsumed parallel Research implementation. A CI `cargo tree`/metadata assertion is being added; this does not claim the Research feature is product-integrated.
 
 
 ### BUG-029 — پیاده‌سازی زیرساخت در Application/Core باقی مانده و Dependency Injection ناقص است
@@ -731,38 +128,6 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پیاده‌سازی Settings/Profile با Fake Adapter تست شود.
 - هیچ Persistence یا Telemetry موازی ساخته نشود؛ همان Owner فعلی حفظ شود.
 
-
-### BUG-030 — Tauri Host Dispatch به‌صورت Synchronous روی Main Thread اجرا می‌شود
-**شدت: High | اطمینان: بالا**
-
-**مکان**
-- ui/src-tauri/src/main.rs::kira_host_dispatch
-- rust/kira_host/src/bootstrap.rs::Host::handle
-- rust/kira_ipc/src/dispatch.rs
-
-**شواهد**
-- kira_host_dispatch یک #[tauri::command] fn معمولی است، نه Async Command.
-- این فرمان مستقیماً Host::handle(&raw_json) را صدا می‌زند؛ Dispatcher سپس Handlerهای واقعی را اجرا می‌کند.
-- در Tauri v2 فرمان بدون async روی Main Thread اجرا می‌شود، مگر این‌که صریحاً رفتار Async انتخاب شده باشد.
-- Host Dispatch تنها یک اعتبارسنجی سطح ورودی نیست؛ مسیر اجرای Commandهای محصول و برخی دسترسی‌های Persistence/IO از آن عبور می‌کنند.
-
-**اثر قابل انتظار**
-- هر Handler کند یا مسدودشونده می‌تواند صف فرمان‌های UI، تعامل پنجره و پیام‌های Native را متوقف کند.
-- افزایش اندازه Request، کار سنگین Serialization/Database یا انتظار روی Lock ممکن است به Freeze قابل مشاهده تبدیل شود.
-- این گلوگاه با افزودن Async به UI یا React حل نمی‌شود؛ مرز Native Dispatch باید درست باشد.
-
-**تسک اصلاح**
-1. Host و Request را به مالکیت Thread-safe مناسب منتقل کنید و کار سنگین را از Main Thread خارج کنید.
-2. از Async Command به‌همراه Bounded Blocking Executor یا Worker Pool محدود استفاده کنید؛ صرفاً async fn کردن و اجرای مستقیم Host::handle روی Runtime Async کافی نیست.
-3. Admission Limit، Timeout، Cancellation و رفتار Queue Full را تعریف کنید؛ برای جلوگیری از ساخت نامحدود Job، ظرفیت و تعداد Worker ثابت باشد.
-4. پاسخ همچنان با Request ID اصلی Correlate شود و Companion Window همان محدودیت مجوز فعلی را حفظ کند.
-5. Commandهای واقعاً کوتاه Native را synchronous نگه دارید؛ انتقال همه چیز به Worker بدون نیاز نیز مطلوب نیست.
-
-**معیار پذیرش**
-- تست با Handler تأخیردار نشان دهد Window/Tray و Event Loop هنگام درخواست سنگین Responsive بمانند.
-- تعداد Worker و Queue محدود باشد؛ Shutdown و Cancel قابل آزمون باشند.
-- ترتیب و exactly-once بودن پاسخ هر Request حفظ شود.
-- قبل/بعد، p50/p95 زمان IPC و UI responsiveness ثبت شود.
 
 
 ### BUG-031 — Event Forwarder با Polling ثابت و Global Event، برای Stream پرتعداد مناسب نیست
@@ -805,6 +170,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 **قاعده اجرا:** تعداد خط به‌تنهایی دلیل شکستن فایل نیست. هدف، جداکردن مسئولیت‌هایی است که مرز تست/تغییر مستقل دارند. ابتدا استخراج Module داخلی در همان Crate/Package؛ Crate جدید، Runtime دوم یا Service موازی فقط با دلیل معماری و اندازه‌گیری پذیرفته است. Facade عمومی و رفتار فعلی تا پایان Migration حفظ شوند.
 
 
+
 ### BUG-032 — تفکیک Settings به Schema، Service، Migration و Adapterهای مستقل
 **شدت: Moderate | اطمینان: بالا**
 
@@ -828,6 +194,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تست Schema و Policy بدون فایل واقعی/DPAPI اجرا شود.
 - تست Repository و DPAPI در Adapter خودشان باشد.
 - Migration فایل تنظیمات، حفاظت Secret و Atomic Commit بدون تغییر رفتار باقی بمانند.
+
 
 
 ### BUG-033 — کوچک‌سازی Application Adapter مربوط به Memory/Emotion بدون ایجاد Runtime دوم
@@ -855,6 +222,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Public API فقط در صورت نیاز واقعی تغییر کند.
 
 
+
 ### BUG-034 — تفکیک Chat Workspace و Settings Domain Panels در UI
 **شدت: Moderate | اطمینان: بالا**
 
@@ -876,6 +244,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - UI Test، Typecheck و Build بدون Regression.
 - State هر Domain در یک Owner باشد و Panelها مستقیماً با Transport یا Host صحبت نکنند.
 - تعداد Re-render پیام‌های قبلی هنگام Stream با Profiler مقایسه و ثبت شود.
+
 
 
 ### BUG-035 — تفکیک Voice Application و Host Adapter از ترکیب چند قابلیت
@@ -901,6 +270,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - هر عملیات Voice از UI تا Host از Contract یکسان عبور کند.
 - Local و Live Voice همچنان یک Device Owner و یک Session Lifecycle داشته باشند.
 - تست انتخاب Device، تعویض Route، Cancel و Shutdown مستقل اجرا شوند.
+
 
 
 ### BUG-036 — تفکیک Device Runtime، VAD و DSP با حفظ Real-Time Safety
@@ -929,6 +299,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تمام عملیات سنگین بیرون Callback باقی بمانند.
 
 
+
 ### BUG-037 — تفکیک Diagnostics و Crash Evidence از Worker، Model و Persistence
 **شدت: Moderate | اطمینان: بالا**
 
@@ -945,6 +316,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Probe timeout، Worker panic، Queue Full، Shutdown و Redaction تست شوند.
 - Recordها و Eventهای حساس یا Prompt/Path/Secret افشا نکنند.
 - APIهای DiagnosticsHandle و CrashEvidenceHandle سازگار بمانند.
+
 
 
 ### BUG-038 — تفکیک Research Session Policy از مدل Evidence و Cache
@@ -972,6 +344,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Persistence و Resume برای Character/Session حفظ شوند.
 
 
+
 ### BUG-039 — تفکیک Chat Host Orchestration از Attachment، Approval و SQLite Schema
 **شدت: Moderate | اطمینان: بالا**
 
@@ -992,6 +365,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تست‌های Chat، Attachment، Approval، Cancel و Single Terminal Event.
 - Migration از Schemaهای قدیمی و تمام داده‌ها با Backup/Restore تست شوند.
 - تست Fault Injection نشان دهد Replace/Append نیمه‌کاره Transcript را خراب نمی‌کند.
+
 
 
 ### BUG-040 — تفکیک Character Profile Domain از Repository و Cleanup
@@ -1018,6 +392,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - Kira/Ren/Mika و شناسه فعال در یک مرجع معتبر باقی بمانند.
 
 
+
 ### BUG-041 — تفکیک Brain Classification، Reply Review و Reflection
 **شدت: Minor | اطمینان: بالا**
 
@@ -1038,27 +413,30 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تصمیم‌ها و Prompt/Response Contract قبلی تغییر نکند.
 
 
-### BUG-042 — انتقال Telemetry از Shared Kernel و شکستن Sink/Queue/Redaction
-**شدت: Moderate | اطمینان: بالا**
 
-**مکان و اندازه**
-- rust/kira-core/src/telemetry.rs — **1,289 خط، حدود 48.9 KB**
-- rust/kira-core/src/lib.rs
+### BUG-042 — Runtime Telemetry و Sink/Queue هنوز بخشی از Shared Kernel هستند
+**شدت: Moderate | اطمینان: بالا | وضعیت: اصلاح معماری ناقص**
 
-**شواهد**
-- این فایل علاوه بر Event Contract، Runtime Queue، Sink Installation، JSONL File Persistence، Redaction و Metrics را در یک ماژول دارد.
-- بخشی از آن جزئیات زیرساختی است و با Shared Kernel کوچک و مستقل از Infrastructure سازگار نیست.
+**مکان‌های فعلی**
+- `rust/kira-core/src/telemetry.rs`
+- `rust/kira-core/src/telemetry/redact.rs`
+- `rust/kira_host/src/telemetry_file.rs`
 
-**تسک اصلاح**
-- فقط Type/Contractهای خنثی و ضروری در Core باقی بمانند.
-- Runtime Collector، Redaction Policy و File Sink به Diagnostics/Infrastructure منتقل شوند.
-- Writer و Queue واحد باقی بمانند؛ انتقال نباید Telemetry موازی یا از دست‌رفتن Event بسازد.
+**وضعیت سورس در 2026-12-19**
+- Persistence مربوط به JSONL به `kira_host/src/telemetry_file.rs` منتقل شده است؛ این فایل Sink محدودشده با سقف 16 MiB دارد.
+- پیاده‌سازی Redaction اکنون در ماژول جداگانهٔ `kira-core/src/telemetry/redact.rs` قرار دارد.
+- با این حال `kira-core/src/telemetry.rs` هنوز `RuntimeEvent`، `QUEUE_CAPACITY`، `SENDER` سراسری، `INSTALL_LOCK`، نصب Sink با `install_sink`، صف Worker، `record`، `measure_result`، `flush` و شمارنده‌های Runtime را نگه می‌دارد.
 
-**معیار پذیرش**
-- Domain Crateها برای ثبت رخداد به File/Thread/Sink Concrete وابسته نباشند.
-- Queue Full، Sink Failure، Shutdown و Secret Redaction تست شوند.
-- API اندازه‌گیری و Correlation ID فعلی حفظ شود.
+**اثر**
+Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue lifecycle است؛ بنابراین جداسازی کامل Contract از زیرساخت و Composition/Diagnostics انجام نشده است.
 
+**کار باقی‌مانده**
+- مالکیت Contract خنثی Event را از Collector/Queue و Sink installation جدا کنید.
+- تصمیم بگیرید Queue/metrics در کدام لایهٔ application/diagnostics قرار می‌گیرند؛ Runtime یا Queue دوم موازی نسازید.
+- حفظ API فعلی، Correlation ID، Redaction، Queue Full، Sink Failure و bounded shutdown را با تست‌های رگرسیون ثابت کنید.
+- پس از انتقال، dependency rules را طوری به‌روز کنید که Domain crateها به File/Thread/Sink concrete وابسته نباشند.
+
+**وضعیت:** بخشی از انتقال انجام شده، اما Runtime Collector/Queue هنوز در Core است؛ این مورد باز می‌ماند و با BUG-029 (باقی‌ماندهٔ انتقال Telemetry) هم‌پوشانی دارد.
 
 ### BUG-043 — تفکیک Run Engine در Harness Core به اجزای داخلی با حفظ یک Run Authority
 **شدت: Moderate | اطمینان: بالا**
@@ -1134,6 +512,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 | BUG-017 | پیاده‌سازی از قبل در HEAD موجود بود؛ تست Composition باقی است | ObservingStore::replace_turn اکنون عملیات Atomic را به Store زیرین Delegate و پس از موفقیت پیام را Observe می‌کند. تست خطای Insert در Composition واقعی Host هنوز باید اجرا/تکمیل شود. |
 
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
+
 
 
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
@@ -1217,257 +596,6 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - لاگ موجود علت پاسخ‌ندادن Custom route را مشخص نمی‌کند و Access Violation پس از panic ثبت شده؛ از این شواهد نمی‌توان آن را علت اصلی مستقل یا مرتبط با Self-Observation دانست. Root-Cause قطعی هنوز **UNVERIFIED** است. این تست به تغییرات Provider/Route مربوط است و خارج از محدودهٔ اصلاح BUG-044 باقی می‌ماند.
 - طبق `AGENTS.md`، اجرای مجدد GitHub Actions تا تکمیل همهٔ Tracker tasks ممنوع است؛ در این مرحله هیچ CI یا تست تازه‌ای اجرا نشده است.
 
-### BUG-045 — Chat UI فایل و Capture را به‌دلیل شناسه‌ساز تعریف‌نشده رد می‌کند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
-
-**مکان‌ها**
-- `ui/src/chat/ChatWorkspace.jsx:1067, 1134`
-
-**شواهد**
-- `requestSequence.current++` در مسیر ساخت شناسهٔ فایل پیوست و مسیر ساخت شناسهٔ Capture استفاده شده است.
-- در کل فایل هیچ تعریف، import یا مقداردهی برای `requestSequence` وجود ندارد؛ تنها دو ارجاع همین دو محل‌اند.
-- هر دو مسیر در زمان اجرا به `ReferenceError: requestSequence is not defined` می‌رسند. خطا در catch گرفته می‌شود، بنابراین فایل اضافه نمی‌شود و کاربر فقط پیام خطا می‌بیند.
-
-**اثر**
-- افزودن فایل از انتخاب‌گر، Drag & Drop یا Paste برای هر فایل متوقف می‌شود.
-- افزودن تصویر با Eye Capture نیز در مرحلهٔ ثبت پیوست متوقف می‌شود.
-
-**اصلاح و پذیرش**
-- یک شناسه‌ساز واقعی و یکتا با مالکیت Component تعریف کنید (یا از `crypto.randomUUID()` با fallback امن استفاده کنید) و هر دو مسیر را به آن متصل کنید.
-- تست رگرسیون برای فایل متنی، تصویر، چند فایل، Capture و عدم برخورد شناسه‌ها اضافه و اجرا شود.
-
-
-### BUG-046 — تست واحد ResponseTracker مقدار ناقص Frame::Final می‌سازد
-**شدت: Moderate | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از روی سورس**
-
-**مکان**
-- `rust/kira_chat/src/queue.rs:271`
-- `rust/kira_chat/tests/chat.rs:540, 547, 554`
-
-**شواهد**
-- Variant از نوع struct یعنی `Frame::Final` سه فیلد اجباری `content`، `status` و `truncated` دارد.
-- تست `response_tracker_emits_one_terminal_and_ignores_late_chunks` در مقدار مورد انتظار فقط دو فیلد اول را مقداردهی می‌کند و `truncated` را جا انداخته است. علاوه بر آن، دو مقدار مورد انتظار `Frame::Chunk` و یک مقدار مورد انتظار `Frame::Final` در `tests/chat.rs` نیز فیلدهای جدید اجباری `truncated` را مقداردهی نمی‌کنند؛ این‌ها خطاهای کامپایل Rust در زمان ساخت test target هستند.
-- Workflow ویندوز فعلی `cargo test` را برای `kira-chat` اجرا نمی‌کند؛ وابستگی آن به‌عنوان library در تست `kira-host`، تست‌های unit خود Crate را کامپایل نمی‌کند.
-
-**اثر**
-- اجرای مستقیم `cargo test -p kira-chat` با خطای ساخت تست متوقف می‌شود و این شکست در Workflow فعلی محصول پنهان می‌ماند.
-
-**اصلاح و پذیرش**
-- فیلد `truncated: false` را به مقدار مورد انتظار اضافه کنید.
-- `cargo test --manifest-path rust/Cargo.toml -p kira-chat` را اجرا کنید و پکیج را به پوشش CI مناسب اضافه کنید.
-
-
-### BUG-048 — وضعیت UI نصب مدل Voice هنگام شروع و لغو با وضعیت واقعی همگام نیست
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
-
-**مکان‌ها**
-- `ui/src/pages/VoicePage.jsx:700-732` — `startInstall` و `cancelInstall`
-- `ui/src/pages/VoicePage.jsx:445-452` — پردازش رویدادهای نصب
-- `rust/kira_host/src/model_install.rs:201-210` — نگاشت نتیجهٔ لغو به Event
-
-**شواهد**
-- `startInstall` ابتدا `setBusy("model")` می‌کند، اما `saveMany` داخل آن `setBusy("settings")` کرده و در `finally` مقدار Busy را خالی می‌کند. پس هنگام انتظار برای `voice.install_model`، UI دیگر Busy نیست و تا رسیدن Event شروع، کنترل‌های دیگر فعال می‌شوند.
-- Host لغو موفق را با `ModelInstallFailed` و فیلد `cancelled: true` منتشر می‌کند. UI این رویداد را مانند شکست واقعی پردازش می‌کند و پیام خطا نشان می‌دهد؛ درحالی‌که لغو موفق بوده است.
-
-**اثر**
-- در فاصلهٔ ثبت درخواست نصب تا رسیدن Event، کاربر می‌تواند عملیات متداخل انجام دهد یا چند بار نصب را درخواست کند؛ Host درخواست دوم را رد می‌کند.
-- لغو موفق نصب به‌صورت خطا به کاربر نمایش داده می‌شود و وضعیت عملیات از نظر معنایی غلط است.
-
-**اصلاح و پذیرش**
-- Busy نصب را مستقل از Busy ذخیره تنظیمات نگه دارید؛ پایان `saveMany` نباید Busy عملیات والد را پاک کند.
-- نتیجهٔ لغو را با وضعیت مستقل Cancelled نمایش دهید و فقط خطای واقعی را در Error Region ثبت کنید.
-- تست UI برای شروع نصب، دوبار کلیک، عملیات هم‌زمان و لغو موفق/ناموفق اضافه شود.
-
-
-### BUG-049 — پاسخ‌های دیررس بارگذاری حافظه و صفحه‌بندی AIWU دادهٔ شخصیت قبلی را وارد نمای فعال می‌کنند
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
-
-**مکان‌ها**
-- `ui/src/pages/MemoriesPage.jsx:42-54, 56-82` — `loadItems` و بارگذاری هم‌زمان شخصیت/حافظه در Mount
-- `ui/src/pages/AIWUPage.jsx:156-170` — `loadMorePosts` بدون اعتبارسنجی Character/Offset پس از await
-
-**شواهد و سناریوها**
-- MemoriesPage هم‌زمان با دریافت Characterهای ذخیره‌شده، `loadItems` را با مقدار اولیهٔ `kira` اجرا می‌کند. اگر تنظیمات شخصیت فعال به Ren/Mika اشاره کند، درخواست دوم برای شخصیت واقعی آغاز می‌شود؛ پاسخ دیررس درخواست اولیه می‌تواند بعد از آن `setItems` کند و حافظه‌های Kira را زیر شخصیت دیگر نشان دهد.
-- در AIWU، `loadMorePosts` شناسهٔ شخصیت و Offset را قبل از await می‌خواند، اما بعد از پاسخ هیچ بررسی نمی‌کند که کاربر هنوز همان شخصیت را انتخاب کرده باشد. انتخاب شخصیت در زمان بارگذاری صفحهٔ قدیمی‌تر ممکن است و پاسخ قبلی به فید جدید append می‌شود.
-
-**اثر**
-- نمایش موقت یا پایدار دادهٔ شخصیت اشتباه؛ در Memories این موضوع می‌تواند باعث شود کاربر عملیات ویرایش/حذف را روی موردی انجام دهد که از شخصیت دیگری آمده است.
-- در AIWU خبرهای دو شخصیت ممکن است در یک فید ترکیب شوند.
-
-**اصلاح و پذیرش**
-- تمام readهای وابسته به Character باید پس از await شناسهٔ مقصد و generation را دوباره بررسی کنند.
-- در Memories، بارگذاری اولیهٔ حافظه تا تعیین Character فعال به تعویق بیفتد یا پاسخ درخواست قبلی invalidate شود.
-- تست‌های deferred-promise برای Kira→Mika در Memories و AIWU، و تعویض Character حین Load More اضافه شود؛ هیچ نتیجه‌ای از شخصیت قبلی نباید به state شخصیت جدید برسد.
-
-
-### BUG-050 — راهنمای وضعیت MCP در Settings با پیاده‌سازی فعال Host تناقض دارد
-**شدت: Minor | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی**
-
-**مکان‌ها**
-- `ui/packages/settings/src/domain-panels.tsx:1498-1604` — `McpStatusPanel`
-- `rust/kira_host/src/bootstrap.rs:581-582` — ساخت و اتصال `McpToolFactory` به Chat
-- `rust/kira_host/src/mcp_runtime.rs:698-772` — ساخت ToolPort، Authorization/Broker و اجرای ابزارهای MCP
-
-**شواهد**
-- متن ثابت UI می‌گوید: «اجرای سرورها و ابزارها هنوز در هسته فعال نیست».
-- Host در Bootstrap، `McpToolFactory::new(mcp_runtime)` را به CompositeToolFactory اضافه می‌کند و آن را به Chat متصل می‌کند.
-- `McpToolFactory::open` ابزارهای آماده و Allow-listed را به ToolPort تبدیل می‌کند و `execute` آن‌ها را از مسیر Authorizer و ExecutionBroker اجرا می‌کند.
-
-**اثر**
-- حتی وقتی MCP فعال و ابزارهای سرورها قابل استفاده‌اند، Settings به کاربر می‌گوید اجرای ابزار وجود ندارد؛ این پیام تشخیص وضعیت را مخدوش می‌کند و می‌تواند باعث شود کاربر قابلیت فعال را غیرفعال تصور کند.
-
-**اصلاح و پذیرش**
-- متن را به وضعیت واقعی مشروط کنید: runtime disabled/no_servers/starting/connected/degraded/failed؛ در حالت connected توضیح دهید ابزارهای آماده طبق allowlist و policy قابل اجرا هستند.
-- تست نمایش برای وضعیت‌های مختلف MCP اضافه شود و متن با وضعیت واقعی Host همگام بماند.
-
-
-### BUG-051 — Race در تحویل درخواست‌های صف‌شده می‌تواند نوبت چت را برای همیشه معلق کند
-**شدت: Critical | اولویت: P0 | وضعیت: TODO | اطمینان: قطعی از ترتیب قفل‌ها و کد**
-
-**مکان‌ها**
-- `rust/kira_host/src/chat.rs:773-805` — ثبت در Queue و سپس درج Job در Map
-- `rust/kira_host/src/chat.rs:822-834` — Worker پس از پایان کار، درخواست بعدی را از Queue می‌گیرد و از Map برمی‌دارد
-- `rust/kira_chat/src/queue.rs:100-109` — `finish` درخواست بعدی را فوراً به‌عنوان Active ثبت می‌کند
-
-**Root Cause**
-1. درخواست دوم در `queues.submit` به‌عنوان `Queued` ثبت می‌شود و قفل Queue آزاد می‌شود.
-2. پیش از اجرای `jobs.insert`، Worker درخواست اول ممکن است تمام شود و `queues.finish` را اجرا کند.
-3. `finish` درخواست دوم را از Pending خارج و Active می‌کند؛ سپس Worker بلافاصله `jobs.remove` را صدا می‌زند.
-4. چون Job هنوز در Map ثبت نشده، `remove` مقدار `None` می‌دهد و حلقه Worker پایان می‌یابد؛ اما Queue همچنان درخواست دوم را Active نگه می‌دارد.
-5. پس از آن `submit`، Job را در Map درج می‌کند ولی هیچ Worker دیگری برای آن وجود ندارد. درخواست و درخواست‌های بعدی همان Session می‌توانند معلق بمانند.
-
-**اثر**
-- گیرکردن تصادفی درخواست دوم یا درخواست‌های پشت‌سرهم در یک Session؛ وابسته به زمان‌بندی و سریع تمام‌شدن درخواست قبلی.
-- صف Session می‌تواند در وضعیت Active یتیم باقی بماند و درخواست‌های بعدی را نیز متوقف کند. این باگ می‌تواند به شکل پاسخ‌ندادن یا تأخیر نامنظم چت دیده شود.
-
-**اصلاح و پذیرش**
-- درج Job و ثبت Queue باید اتمیک باشد: قفل Queue را تا پایان درج Job نگه دارید و ترتیب قفل‌ها را در Submit/Worker یکسان کنید؛ یا یک طراحی single-owner برای Queue و Job Map به‌کار ببرید.
-- اگر Job بعدی در Map پیدا نشد، Queue نباید Active یتیم باقی بماند؛ مسیر بازیابی/خطایابی صریح لازم است.
-- تست هم‌زمانی قطعی با Barrier/Hook اضافه کنید که Worker اول دقیقاً بین `queues.submit` و `jobs.insert` اجرا شود؛ درخواست دوم باید حتماً اجرا و Terminal شود و درخواست سوم نیز از صف عبور کند.
-- تست Stress چند Session و یک Session با پاسخ سریع/کند اضافه شود؛ هیچ درخواست ثبت‌شده‌ای نباید بدون Worker و Terminal event باقی بماند.
-
-
-### BUG-052 — شناسهٔ مصنوعی Tool Call در Gemini/Ollama بین Roundها تکرار و ابزارهای بعدی رد می‌شوند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
-
-**مکان‌ها**
-- `rust/kira_providers/src/gemini.rs:145-151` — شناسه‌سازی `call_{calls.len()}`
-- `rust/kira_providers/src/ollama.rs:91-99` — شناسه‌سازی `call_{calls.len()}`
-- `rust/kira_providers/src/common.rs:312-330` — شناسهٔ fallback مبتنی بر index برای ToolAcc
-- `rust/kira_chat/src/tools.rs:77-80, 119-128` — نگهداری Set شناسه‌ها در کل Tool Loop و رد شناسهٔ تکراری
-
-**Root Cause**
-- هر فراخوانی `stream_turn` در Gemini و Ollama، شمارندهٔ محلی `calls.len()` را از صفر شروع می‌کند؛ بنابراین اولین ابزار هر Round شناسهٔ `call_0` می‌گیرد.
-- `run_tool_loop` مجموعهٔ `executed_call_ids` را بیرون حلقهٔ Round نگه می‌دارد. پس اگر مدل بعد از دریافت نتیجهٔ ابزار اول، در Round بعدی یک ابزار جدید بخواهد، شناسهٔ `call_0` تکراری شناخته می‌شود و اجرا نمی‌شود.
-- همین مشکل برای ToolAcc وقتی Provider ID نفرستاده و fallback index استفاده می‌شود نیز ممکن است.
-
-**اثر**
-- Tool Loop چندمرحله‌ای در Gemini و Ollama عملاً پس از نخستین ابزار با خطای duplicate متوقف می‌شود؛ زنجیره‌هایی مثل «جست‌وجو سپس خواندن نتیجه» یا «خواندن فایل سپس بررسی فایل دیگر» ناقص می‌مانند.
-- این موضوع به‌خصوص روی مسیرهای Local/Ollama باعث می‌شود ابزارهای چندمرحله‌ای Harness ناقص عمل کنند.
-
-**اصلاح و پذیرش**
-- شناسه‌های مصنوعی باید در کل نوبت یکتا باشند؛ مثلاً Round ID + Provider Index، بدون تغییر معنای IDهای واقعی Provider.
-- Deduplication باید شناسهٔ واقعی Provider را حفظ کند، ولی ID مصنوعی را با Round namespace کند.
-- تست دو یا چند Round برای Gemini، Ollama و fallback ToolAcc اضافه شود: هر Round یک ابزار جدید با index صفر بخواهد و هر دو باید دقیقاً یک‌بار اجرا شوند؛ تکرار واقعی ID در همان Round همچنان باید مسدود بماند.
-
-
-### BUG-055 — زمان پیام‌های SQLite به‌عنوان Local Time تفسیر می‌شود، درحالی‌که UTC ذخیره شده است
-**شدت: Minor | اولویت: P2 | وضعیت: TODO | اطمینان: بالا**
-
-**مکان‌ها**
-- `rust/kira_host/src/sqlite_store.rs:794-806` — ثبت `created_at` با `datetime('now')` (UTC بدون suffix منطقه زمانی)
-- `ui/src/chat/ChatWorkspace.jsx:150-158` — تبدیل مستقیم با `new Date(value)`
-
-**شواهد**
-- SQLite مقدار `datetime('now')` را به شکل `YYYY-MM-DD HH:MM:SS` و بر مبنای UTC ذخیره می‌کند، اما بدون `Z` یا offset.
-- JavaScript رشتهٔ Date-Time فاقد timezone را به‌عنوان زمان محلی تفسیر می‌کند؛ بنابراین timestampهای پیام با اختلاف منطقه زمانی دستگاه نمایش داده می‌شوند.
-
-**اثر**
-- ساعت پیام‌ها در Chat می‌تواند به‌اندازهٔ offset منطقه زمانی کاربر جلو/عقب باشد؛ اختلاف DST نیز ممکن است نمایش را تغییر دهد.
-
-**اصلاح و پذیرش**
-- خروجی IPC را به ISO-8601 صریح UTC مثل `2026-12-15T12:34:56Z` تبدیل کنید، یا parser مرکزی بسازید که قالب SQLite را صریحاً UTC بداند.
-- تست timezone با UTC، UTC+3:30 و منطقه دارای DST اضافه شود؛ یک timestamp واحد باید در هر محیط به ساعت محلی صحیح تبدیل شود.
-
-
-### BUG-056 — chat.get_messages حد بالایی برای Limit ندارد و می‌تواند SQLite را به خواندن کل Transcript وادار کند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی**
-
-**مکان‌ها**
-- `rust/kira_host/src/history.rs:119-133` — تبدیل مستقیم Limit ورودی به `usize` بدون Clamp
-- `rust/kira_host/src/sqlite_store.rs:721-741` — ارسال `limit as i64` مستقیم به SQLite بدون Clamp
-- مقایسه: `sqlite_store.rs:746-767` در `messages_before` حد ۲۰۰۰ را اعمال می‌کند، اما `messages` چنین محدودیتی ندارد.
-
-**Root Cause**
-- IPC مقدار مثبت `u64` را بدون سقف می‌پذیرد.
-- مقدارهای بسیار بزرگ هنگام تبدیل `usize -> i64` می‌توانند wrap شده و منفی شوند؛ در SQLite، `LIMIT -1` به معنی بدون محدودیت است.
-- حتی مقادیر بزرگ‌تر از حد منطقی ولی کوچک‌تر از `i64::MAX` نیز می‌توانند تعداد بسیار زیادی ردیف را یک‌جا در حافظه بارگذاری کنند.
-
-**اثر**
-- یک درخواست IPC معیوب یا دست‌کاری‌شده می‌تواند کل تاریخچهٔ یک گفتگو را یک‌جا بخواند و مصرف حافظه/زمان/IPC را به‌شدت بالا ببرد؛ برای گفتگوهای بزرگ خطر Freeze یا OOM وجود دارد.
-
-**اصلاح و پذیرش**
-- Limit را در مرز IPC و در خود Store به بازهٔ ثابت `1..=2000` Clamp کنید؛ هیچ تبدیل عددی wrapشونده‌ای نباید به SQL برسد.
-- تست برای ۰، ۱، ۲۰۰، ۲۰۰۰، `u64::MAX` و مقادیر بزرگ‌تر از `i64::MAX` اضافه شود؛ تعداد خروجی هرگز نباید از سقف عبور کند.
-
-
-### BUG-075 — Rename و Pin گفتگو در UI به‌خاطر مقایسهٔ Object پاسخ با Boolean همیشه شکست‌خورده اعلام می‌شوند
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از قرارداد IPC**
-
-**مکان‌ها**
-- `ui/src/chat/ChatWorkspace.jsx:1506-1544` — `updateConversationTitle` و `toggleConversationPin`
-- `rust/kira_host/src/history.rs:76-101` — `chat.update_conversation`
-
-**Root Cause**
-- Host پس از ذخیرهٔ موفق عنوان یا Pin، Object به شکل `{conversation_id: ...}` برمی‌گرداند.
-- هر دو Handler در UI پاسخ را با `updated !== true` مقایسه می‌کنند؛ در نتیجه پاسخ Object موفق نیز رد می‌شود.
-
-**اثر**
-- Rename و Pin در دیتابیس اعمال می‌شوند اما UI خطا نشان می‌دهد و state محلی را به‌روزرسانی نمی‌کند؛ ممکن است کاربر Retry کند و تصور کند عملیات ذخیره نشده است.
-
-**اصلاح و پذیرش**
-- UI باید قرارداد واقعی را بررسی کند: وجود `conversation_id` مطابق شناسهٔ درخواستی و در صورت نیاز فیلد موفقیت صریح.
-- تست برای Rename و Pin: پاسخ Object موفق باید بدون خطا state محلی را به‌روزرسانی کند؛ پاسخ خطا نباید state را تغییر دهد.
-
-
-### BUG-076 — کپی Transcript گفتگو در UI با قرارداد خروجی Host ناسازگار است
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از قرارداد IPC**
-
-**مکان‌ها**
-- `ui/src/chat/ChatWorkspace.jsx:1544-1573` — `shareConversation`
-- `rust/kira_host/src/history.rs:102-125` — `chat.export_transcript`
-
-**Root Cause**
-- Host خروجی را به شکل `{conversation_id, message_count, total_messages, truncated, transcript}` برمی‌گرداند؛ متن کامل/محدودشده در فیلد `transcript` است.
-- UI به‌جای مصرف `transcript`، وجود آرایهٔ `exported.messages` را الزامی می‌کند و سپس روی آن حلقه می‌زند.
-
-**اثر**
-- قابلیت «کپی متن گفتگو» همیشه خطا می‌دهد، حتی وقتی Host با موفقیت Transcript را Export کرده است.
-
-**اصلاح و پذیرش**
-- UI باید فیلد `transcript` را مستقیماً Copy کند و وضعیت `truncated` را نیز به کاربر اطلاع دهد؛ یا قرارداد IPC به‌صورت هماهنگ به آرایهٔ پیام‌ها تغییر کند.
-- تست با Transcript کامل و truncated اضافه شود.
-
-
-### BUG-082 — تست Character Theme به‌خاطر Regex بدون مرز عددی، Hue معتبر 155 را اشتباهاً رد می‌کند
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی؛ CI failure مشاهده‌شده**
-
-**مکان‌ها**
-- `ui/test/character-theme.test.js:17-27` — تست `Ren and Mika retain distinct canonical accent palettes`
-- `ui/packages/tokens/src/tokens.css` — مقدار معتبر `--kira-secondary: oklch(43% .09 155)` برای Ren
-
-**Root Cause**
-- عبارت `(?:25|55|205)` در Regex مربوط به `assert.doesNotMatch` مرز عددی ندارد؛ بنابراین مقدار Hue برابر `155` به‌خاطر زیررشتهٔ `55` Match می‌شود.
-- این تست در CI روی Commit `4f664a2b01f03a5fbc2c7cb53febf1091eab3e3c` شکست خورده است؛ ۸۶ تست دیگر همان Job موفق بوده‌اند.
-- در همان تست، Assertion مربوط به Accent Ren نیز دوبار تکرار شده است.
-
-**اثر**
-- UI checks با وجود Palette معتبر Ren شکست می‌خورد و Pipeline را قرمز می‌کند؛ این خطا False Positive تست است، نه اشکال در رنگ Runtime.
-
-**اصلاح و پذیرش**
-- Regex باید Hue را به‌صورت عدد کامل و با مرز مشخص بررسی کند یا مقدار معتبر مورد انتظار را دقیق Assert کند؛ Assertion تکراری حذف شود.
-- تست Character Theme و کل UI test suite روی HEAD جاری سبز شوند.
-
 
 ### BUG-085 — Web Fetch پس از Deadline، Reader Thread را واقعاً متوقف نمی‌کند و Slow-Drip می‌تواند Threadها را انباشته کند
 **شدت: Major | اولویت: P1 | وضعیت: IN_PROGRESS | اطمینان: بالا از مالکیت Reader و timeout semantics**
@@ -1491,95 +619,56 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - تست Integration با سرور واقعی Slow-Drip: Fetch در Total Deadline برگردد، Worker/Connection نیز در مهلت کوتاه و قطعی خاتمه یابد؛ تکرار چندباره نباید تعداد Threadهای زنده را افزایش دهد.
 
 
-### BUG-086 — بستن MCP STDIO فقط Process اصلی را Kill می‌کند؛ Descendantهای دارای Pipe موروثی زنده می‌مانند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از مسیر Shutdown**
 
-**مکان‌ها**
-- `rust/kira_research/src/mcp/stdio.rs:58-117` — Spawn Child و Reader Threadهای stdout/stderr
-- `rust/kira_research/src/mcp/stdio.rs:222-230` — `StdioClient::close`
-- `rust/kira_research/src/mcp/stdio.rs:239-286` — حلقه‌های Read تا EOF
+### BUG-086 — Shutdown درخت Process سرور MCP در Windows هنوز تأیید نشده است
+**شدت: Major | اولویت: P1 | اطمینان: بالا از سورس؛ Windows descendant acceptance باقی است**
 
-**Root Cause**
-- `close()` فقط `self.child.kill()` و `wait()` را روی Process اصلی اجرا می‌کند؛ Process Tree/Job Object برای MCP Server ساخته نشده است.
-- Reader Threadها روی stdout و stderr تا EOF می‌خوانند. خود کد نیز تصریح می‌کند که Grandchild ممکن است Pipeها را به ارث ببرد و Threadها را بلاک نگه دارد؛ در نتیجه Join انجام نمی‌شود و فقط JoinHandleها Drop می‌شوند.
-- اگر MCP Server یک Process پس‌زمینه با handleهای موروثی ایجاد کرده باشد، Kill کردن والد نه آن Process را می‌بندد و نه EOF را تضمین می‌کند.
+**مکان‌های فعلی**
+- `rust/kira_research/src/mcp/stdio.rs::StdioClient::start`
+- `rust/kira_research/src/mcp/stdio.rs::kill_tree`
+- `rust/kira_research/src/mcp/stdio.rs::StdioClient::close`
 
-**اثر**
-- Processهای فرزند MCP بعد از Disconnect/Shutdown می‌توانند باقی بمانند و Reader Threadهای detached نیز تا زمان بسته‌شدن Pipe زنده می‌مانند؛ تکرار اتصال/قطع می‌تواند منابع سیستم را انباشته کند.
+**اصلاح موجود در سورس**
+- در Unix، Child با `process_group(0)` در Process Group مستقل اجرا می‌شود و `killpg` برای کل گروه فراخوانی می‌شود.
+- در Windows، `kill_tree` از `taskkill /T /F /PID` استفاده می‌کند و سپس Child مستقیم را Kill/Wait می‌کند.
+- پس از پایان Process Tree، Reader threadها تا `READER_GRACE` منتظر می‌مانند؛ Thread باقی‌مانده جدا می‌شود تا Shutdown نامحدود نشود.
+- کامنت سورس صریحاً می‌گوید مسیر Windows در این محیط/تست فعلی اجرا نشده است.
 
-**اصلاح و پذیرش**
-- MCP child باید در Process Group/Windows Job Object با Kill-on-close اجرا شود و Shutdown تمام descendants را در Grace Deadline خاتمه دهد.
-- پس از خاتمهٔ Process Tree، Readerها باید EOF بگیرند و Join شوند؛ صرف Drop کردن JoinHandle معیار پاک‌سازی نیست.
-- تست Integration با MCP Server آزمایشی که Grandchild دارای stdout/stderr موروثی می‌سازد: پس از close هیچ descendant یا Reader Threadی باقی نماند.
+**ریسک باقی‌مانده**
+درستی مسیر Windows برای Descendantهایی که Pipeهای stdout/stderr را به ارث برده‌اند، و پایان Reader threadها، هنوز با تست واقعی Windows تأیید نشده است. وجود `taskkill /T` به‌تنهایی اثبات نمی‌کند همهٔ سناریوهای موروثی/مسدودشده پوشش داده شده‌اند.
 
+**پذیرش**
+- تست Windows با Child و Grandchild که Pipe را به ارث می‌برند؛ پس از `close()` هیچ Descendant یا Reader زنده نماند.
+- تست timeout/خروج غیرعادی Child و تضمین bounded shutdown.
+- فقط پس از تست Windows این مورد بسته شود.
 
-### BUG-087 — DNS Resolution خارج از Deadline و Cancellation در SafeFetcher اجرا می‌شود
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: قطعی از مسیر فراخوانی**
+**وضعیت:** پیاده‌سازی Process Tree در سورس وجود دارد؛ باگ از «نبودن kill tree» به «تأیید و تست Windows descendant lifecycle» محدود شده است.
 
-**مکان‌ها**
-- `rust/kira_research/src/fetch.rs:277-296` — Deadline کل Fetch پیش از Resolve ساخته می‌شود، اما بعد از Resolve بررسی می‌شود.
-- `rust/kira_research/src/resolver.rs:20-33, 54-89` — `SystemResolver::resolve` از `ToSocketAddrs` به‌صورت blocking استفاده می‌کند.
-- `rust/kira_providers/src/common.rs:115-157` — `guarded_agent` نیز در هر ساخت Agent، برای Host غیر literal از `ToSocketAddrs` استفاده می‌کند؛ این DNS lookup هم Cancel/Deadline ندارد و پیش از شروع Stream انجام می‌شود.
+### BUG-087 — DNS مربوط به Provider هنوز سقف هم‌زمانی و Cancel سراسری ندارد
+**شدت: Major | اولویت: P1 | اطمینان: بالا از مسیر فراخوانی**
 
-**Root Cause**
-- `SafeFetcher::fetch` قبل از `check_destination`، Cancel و Deadline را بررسی می‌کند؛ اما `check_destination` در همان Thread وارد `resolver.resolve` می‌شود.
-- `SystemResolver` صراحتاً blocking و non-cancellable است و `ToSocketAddrs` هیچ Deadline یا Cancel Token دریافت نمی‌کند.
-- تا پایان Resolve، Fetcher نمی‌تواند Deadline را دوباره بررسی کند؛ بنابراین Total Timeout چهل‌ثانیه‌ای و Cancel ممکن است عملاً نادیده گرفته شوند.
+**مکان‌های فعلی**
+- `rust/kira_research/src/fetch.rs::SafeFetcher::fetch`
+- `rust/kira_research/src/resolver.rs`
+- `rust/kira_providers/src/common.rs::resolve_bounded`
+- `rust/kira_providers/src/common.rs::guarded_agent`
 
-**اثر**
-- DNS کند یا معیوب می‌تواند Tool/Chat را فراتر از Deadline نگه دارد؛ Cancel کاربر نیز تا بازگشت Resolver اثر نمی‌کند.
-- در درخواست‌های هم‌زمان، Threadهای تحقیق می‌توانند به‌خاطر DNS معطل شوند و ظرفیت Workerها را مصرف کنند.
+**اصلاح موجود در SafeFetcher**
+- مسیر `SafeFetcher::fetch` اکنون قبل از هر Hop، Cancel و Deadline کلی را بررسی می‌کند.
+- `check_destination_bounded` زمان باقی‌ماندهٔ Deadline و Cancel را دریافت می‌کند؛ بنابراین یافتهٔ قدیمی دربارهٔ blocking DNS در همان Thread برای مسیر SafeFetcher دیگر توصیف دقیقی از سورس فعلی نیست.
 
-**اصلاح و پذیرش**
-- Resolve باید از طریق Resolver قابل‌قطع/Deadline-aware یا Worker Pool محدود با مالکیت و Reaping انجام شود؛ صرف Spawn کردن Thread detached کافی نیست.
-- Deadline کلی باید زمان DNS، Connect، Redirect و Body را پوشش دهد و Cancel در انتظار Resolve نیز به‌موقع به caller برگردد.
-- تست Resolver مصنوعی مسدودشونده با ManualClock/Barrier: Cancel و Deadline باید در زمان محدود پاسخ دهند و Worker/Resolve باقی‌مانده بدون رشد نامحدود منابع مدیریت شود.
+**شکاف باقی‌مانده در Provider**
+- `guarded_agent` برای Hostهای Domain از `resolve_bounded` استفاده می‌کند.
+- `resolve_bounded` برای هر Lookup یک Thread به نام `kira-provider-dns` می‌سازد و پس از `recv_timeout`، در صورت Timeout فقط از انتظار Caller خارج می‌شود.
+- هیچ سقف سراسری/Pool برای تعداد DNS Workerهای معطل وجود ندارد و Cancel Token همان Request نیز به Helper منتقل نمی‌شود.
+- در نتیجه چند Lookup کند یا گیرکرده می‌توانند Threadهای detached را انباشته کنند؛ Deadline پنج‌ثانیه‌ای جلوی انتظار Caller را می‌گیرد اما تعداد Workerهای باقی‌مانده را محدود نمی‌کند.
 
+**کار باقی‌مانده**
+- Resolve را به یک Pool/سرویس محدود با سقف In-flight و lifecycle مشخص منتقل کنید؛ Spawn detached به‌تنهایی کافی نیست.
+- Cancel و Deadline Request را تا حد ممکن به عملیات DNS متصل کنید و Workerهای دیررس را به‌شکل bounded مدیریت کنید.
+- تست چند Lookup مسدودشوندهٔ هم‌زمان، سقف تعداد Worker، Cancel، Deadline و recovery را اضافه کنید.
 
-### BUG-089 — Voice File Transcription و Model Installation به Host Lifecycle متصل نیستند و بعد از Shutdown ادامه می‌یابند
-**شدت: Major | اولویت: P1 | وضعیت: TODO | اطمینان: بالا از Wiring Handlerها**
-
-**مکان‌ها**
-- `rust/kira_host/src/device.rs:1327-1335, 1388-1422` — `InstallState` و Handlerهای نصب/لغو مدل
-- `rust/kira_host/src/device.rs:1341-1384` — Worker مستقل `voice.transcribe_file`
-- `rust/kira_host/src/model_install.rs:176-224` — Worker نصب مدل؛ JoinHandle در State نگهداری نمی‌شود.
-
-**Root Cause**
-- نصب مدل با Thread مستقل شروع می‌شود و تنها Cancel آن از طریق IPC فرمان `voice.cancel_model_install` است؛ هیچ Shutdown hook در Host/Runtime آن را Cancel نمی‌کند.
-- File Transcription نیز Thread مستقل می‌سازد، اما نه Cancel Token دارد، نه Stop command و نه JoinHandle/registry تحت مالکیت Service.
-- هر دو Worker با Cloneهای مستقل از State/Events کار می‌کنند؛ بسته‌شدن Dispatcher یا Drop شدن Host به‌تنهایی آن‌ها را متوقف نمی‌کند.
-
-**اثر**
-- بستن Kira هنگام دانلود مدل می‌تواند دانلود و نوشتن فایل‌های cache را بعد از خروج برنامه ادامه دهد.
-- Transcription می‌تواند Process میزبان ASR و Reader Thread را بعد از Shutdown زنده نگه دارد؛ در نتیجه Processهای باقی‌مانده و مصرف CPU/Disk پس از بسته‌شدن برنامه محتمل است.
-
-**اصلاح و پذیرش**
-- هر دو Worker باید تحت یک VoiceTaskService/Host-owned task registry با Cancel-all و Drain محدود قرار گیرند؛ هیچ Thread detached بدون مالکیت باقی نماند.
-- Shutdown باید پیش از بسته‌شدن Dispatcher، دانلود را Cancel کند، ASR child/process tree را خاتمه دهد و Readerها را در Grace Deadline جمع کند.
-- برای File Transcription یک Cancel IPC صریح و تست Host shutdown اضافه شود؛ پس از Shutdown هیچ فایل/مدل جدیدی نوشته نشود و هیچ Child/Worker زنده نماند.
-
-
-### BUG-093 — Settings Repository برای settings.json سقف اندازه ندارد و کل فایل را بدون Bound می‌خواند
-**شدت: Moderate | اولویت: P2 | وضعیت: TODO | اطمینان: قطعی از مسیر Read**
-
-**مکان‌ها**
-- `rust/kira_host/src/settings_runtime.rs:167-175` — `JsonFileSettingsRepository::read_bytes`
-- `rust/kira_host/src/settings_runtime.rs:369-415` — Load/Recovery مسیرهای مبتنی بر همان Read
-- `rust/kira_app/src/character_profile_bootstrap.rs:76-94, 202-210` — چند Reader مستقل دیگر برای همان `settings.json`
-
-**Root Cause**
-- Repository با `fs::read` کل فایل را در حافظه می‌خواند و قبل از تخصیص حافظه، `metadata.len()` یا سقف مشخصی را بررسی نمی‌کند.
-- مقدار `SETTINGS_BACKUP_MAX_BYTES` فقط در مسیر Backup اعمال می‌شود و محدودیتی برای فایل Live نیست.
-- Bootstrap پروفایل نیز همان فایل را جداگانه و بدون سقف می‌خواند؛ بنابراین یک فایل خراب/بسیار بزرگ می‌تواند در چند مسیر startup دوباره تخصیص داده شود.
-
-**اثر**
-- settings.json بسیار بزرگ یا خراب می‌تواند Startup را کند کند یا مصرف حافظه را به‌شدت بالا ببرد؛ چند Reader موازی/متوالی فشار اضافی ایجاد می‌کنند.
-
-**اصلاح و پذیرش**
-- یک سقف صریح و سازگار با حداکثر دادهٔ معتبر Settings تعریف شود؛ پیش از Read با metadata و حین Read با محدودیت واقعی اعمال شود.
-- تمام Readerها از یک API bounded مشترک استفاده کنند؛ فایل بزرگ باید با خطای قابل‌تشخیص fail-closed شود و هیچ Migration/Rewrite روی آن انجام نشود.
-- تست فایل بزرگ‌تر از حد: حافظهٔ نامحدود تخصیص داده نشود، فایل Live حفظ شود و Startup خطای مشخص بدهد.
-
+**وضعیت:** SafeFetcher تا حد زیادی اصلاح شده؛ مسیر Provider `guarded_agent` هنوز بدون سقف سراسری Lookup است و مورد باز می‌ماند.
 
 ### BUG-094 — کلید Google/Gemini مسیر امن و قابل‌استفاده برای ورود مجدد ندارد
 **شدت: Major | اولویت: P1 | وضعیت: IN PROGRESS | اطمینان: بالا از مسیرهای Production**
@@ -1623,6 +712,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 - پاک‌سازی صریح Google نیز به‌روزرسانی شد: اگر فقط alias قدیمی `providers.google.api_key` مقدار DPAPI داشته باشد، دکمهٔ پاک‌سازی هر دو alias و فیلد جدید را زیر یک Tombstone بازنشستگی خالی می‌کند؛ تست Rust اضافه‌شده بررسی می‌کند Migration بعدی دوباره `needs_reentry` نسازد. خواندن Vault هم پیش از marker قدیمی `needs_reentry` انجام می‌شود تا Credential نوشته‌شده پیش از crash و Commit ناقص از دسترس خارج نشود.
 - **راستی‌آزمایی اجرا نشده است:** طبق `AGENTS.md` اجرای Local Build/Test و اجرای GitHub Actions تا پایان Tracker ممنوع است. پذیرش Windows Credential Manager و تست اتصال واقعی همچنان باز است؛ BUG-094 تکمیل‌شده محسوب نمی‌شود.
 
+
 ### BUG-095 — Desktop Agent قابلیت عمومی ویندوز و نمایش Tool progress در Chat
 **شدت: Major | اولویت: P1 | وضعیت: IMPLEMENTED / UNVERIFIED | اطمینان: بالا از wiring و سورس؛ اجرای Windows تأیید نشده**
 
@@ -1660,6 +750,7 @@ Conversation بسیار بزرگ یا حاوی پیام‌های طولانی م
 4. تنها پس از این verification، وضعیت Bug به resolved و Tracker به completed تغییر کند.
 
 
+
 ### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
 **Severity: Critical | Priority: P0 | Status: FIXED IN SOURCE / UNVERIFIED | Confidence: Confirmed from production startup log and current source**
 
@@ -1692,6 +783,7 @@ Kira desktop cannot start at all. This is not a user settings corruption issue a
 **Verification:** NOT RUN. Per `AGENTS.md`, local builds/tests and GitHub Actions are prohibited until tracker completion. Windows startup and live compaction acceptance remain owner-side checks.
 
 
+
 ### BUG-097 — Runtime self-observation was still preselected by keyword matching
 **Severity: High | Priority: P1 | Status: FIXED IN SOURCE / VERIFICATION PENDING | Confidence: Confirmed from production chat path**
 
@@ -1720,6 +812,7 @@ The production Chat path appended `preflight_observation` output before calling 
 Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
 
 
+
 ### BUG-098 — Windows Event Viewer query used an unsupported wevtutil format value
 **Severity: High | Priority: P1 | Status: FIXED IN SOURCE / WINDOWS VERIFICATION PENDING | Confidence: Confirmed against Microsoft wevtutil documentation**
 
@@ -1736,6 +829,7 @@ The Event Viewer reader passed `/f:RenderedText` to `wevtutil qe`. The documente
 **Verification still required**
 - Run the Event Viewer tool on Windows and confirm both channels return structured results or explicit per-channel access failures.
 - Confirm redaction, cancellation and bounded output on the target Windows installation.
+
 
 ### BUG-099 — Desktop application launcher does not discover installed apps through its model-facing tool
 **Severity: Major | Priority: P1 | Status: UNIFIED TOOL + DETERMINISTIC CHAT DISPATCH IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed from production source and owner reproduction**
@@ -1781,8 +875,9 @@ No arbitrary shell/PowerShell/cmd execution, no model-supplied executable path o
 - The current discovery source is Start Menu `.lnk` only. Microsoft Store/UWP apps, portable executables, and registered applications without a Start Menu shortcut are not yet guaranteed to appear. Add and verify additional trusted registration sources before calling the “any installed app” acceptance complete.
 - Windows acceptance still required: discover Steam by query on the target machine; verify the owner prompt says `Steam`; deny and confirm no launch; approve and verify Steam appears in fresh process/window observations; repeat with duplicate names and stale target IDs.
 
+
 ### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
-**Severity: Medium | Priority: P2 | Status: SOURCE FIX IMPLEMENTED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: Confirmed by source inspection**
+**Severity: Medium | Priority: P2 | Status: SOURCE FIX + UI CI VERIFIED — WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-19 | Confidence: High**
 
 **Affected paths**
 - `rust/kira_providers/src/common.rs` — maps provider HTTP 400–499 responses (except separately handled auth, 404, 408/504 and 429) to `bad_request`; `map_status_with_detail` retains only HTTP status and allowlisted Google status/reason tokens.
@@ -1801,7 +896,8 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 - Added four focused UI tests covering Google-style `HTTP 400, INVALID_ARGUMENT`, known quota errors, rejection of credential-like/free-text suffixes, and omission of non-HTTP details.
 
 **Verification**
-- **UNVERIFIED:** no UI tests, typecheck or build were executed; `AGENTS.md` prohibits local execution and GitHub Actions before the tracker is finished. The next owner-side reproduction must capture the correlated `request_failed.detail` / request trace to identify the underlying provider rejection. This UI change improves diagnostics only; it does not claim to repair the provider request.
+- UI Checks run `50474370854` at `1685c940` passed contracts, TypeScript/JavaScript typecheck, all 188 UI tests and production build; this covers the safe error formatter regression tests.
+- Still needed: reproduce the owner's actual provider `bad_request` on Windows, correlate request ID and confirm only safe HTTP status/reason details appear. Diagnostic UI behavior does not itself repair provider request rejection.
 
 **Required repair and acceptance**
 1. Add a clear Persian/English explanation for `bad_request`.
@@ -1809,6 +905,7 @@ The user cannot distinguish malformed/unsupported request parameters from other 
 3. Never display raw response bodies, URLs, keys, prompts or unvalidated provider text as diagnostics.
 4. Add UI unit tests proving that `HTTP 400, INVALID_ARGUMENT` is shown for `bad_request`, non-HTTP/free-text details are not leaked, and existing known error messages remain intact.
 5. After the UI fix, capture the correlated `request_failed` payload / request trace from the user's next reproduction to diagnose the underlying provider rejection. Do not claim the provider request itself is fixed by this UI-only repair.
+
 
 
 ### BUG-101 — Gemini SSE stream can be accepted as a completed answer without a terminal finish reason
@@ -1859,6 +956,7 @@ A provider stream can end mid-sentence and still be saved and shown as a success
 - This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
 
 
+
 ### BUG-102 — Gemini rejects Kira chat turns because function schemas contain unsupported JSON Schema keywords
 **Severity: Major | Priority: P1 | Status: SCHEMA FIX EXPANDED / UNVERIFIED — GPT-6, 2026-12-18 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
 
@@ -1900,65 +998,34 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 4. Kode still rejects empty and oversized tasks at execution time.
 5. All seven Rust schema regression tests pass on the owner-side Windows build.
 
-### BUG-103 — Host test fixtures were stale after the Google multi-key migration and the production News route change
-**Severity: Medium | Priority: P1 | Status: SOURCE FIXES APPLIED — WINDOWS CI VERIFICATION PENDING — GPT-6, 2026-12-19 | Confidence: High**
+
+### BUG-103 — Host test fixtures و schema parity هنوز در Windows CI شکست دارند
+**Severity: Medium | Priority: P1 | Status: SOURCE FIXES PARTIAL — CURRENT WINDOWS CI FAILURE — GPT-6, 2026-12-19 | Confidence: Confirmed by CI log**
 
 **Affected paths**
-- `rust/kira_host/src/providers.rs` — `route_limits_tests::google_key_uses_one_lookup_and_has_no_environment_fallback`.
+- `rust/kira_host/src/providers.rs` — GoogleKeysLookup fixture.
 - `rust/kira_host/tests/news.rs` — Host News integration fixtures.
-- `rust/kira_host/src/bootstrap.rs` — production policy/provider selection contract (read-only for this repair).
-- `.github/workflows/windows-desktop.yml` — focused News and full product Rust test gates.
+- `rust/kira_host/tests/app_domain_parity.rs:578` — stale Settings schema fixture.
+- `.github/workflows/windows-desktop.yml` — Windows product Rust test gate.
 
-**Root causes**
-1. The unit test still initialized the retired `GoogleKey { secret: ... }` shape and called `lease()`, although production now stores `keys: GoogleKeysLookup` and implements `leases()`.
-2. Host News integration tests mocked Ollama at `cfg.ollama_url`, but production Host planner now allowlists Google for the surface role. The fake Ollama server was never called, so the refresh waited for the bounded polling deadline and published no post.
-3. The replacement fake Gemini fixture initially inherited `local_only`, correctly blocking its cloud route. The fixture now opts into `cloud_permitted` explicitly; production defaults and routing policy remain unchanged.
+**Completed source repairs**
+- Updated the old GoogleKey fixture to the production GoogleKeysLookup/leases() contract.
+- Replaced the obsolete Ollama News mock with a local Gemini SSE fixture, a MemoryCredentialVault test marker and explicit `cloud_permitted` test policy.
+- Focused Windows News/Host tests passed in run `50475952273`.
 
-**Source repairs — GPT-6, 2026-12-19**
-- Replaced the stale Google key unit fixture with a zero-argument `GoogleKeysLookup`, asserted `leases()` returns `NotConfigured`, and retained the exactly-once lookup assertion.
-- Replaced the Ollama mock in both Host News integration tests with a local Gemini GenerateContent SSE fixture.
-- Injected `MemoryCredentialVault` with a test-only Google keyset marker and key slot; no real credentials or external Google network access are used.
-- Set `HostConfig.network_policy = Some("cloud_permitted")` only in that test fixture. The production route selector still fails closed by default.
-- Added the missing `std::sync::Arc` import for the fixture's shared memory vault.
+**Current confirmed failure**
+- Windows Desktop Installer run `50526230638` at `c34c7e5` completed with failure.
+- The Host library test target completed with 246 passed, 0 failed and 1 ignored.
+- The subsequent `app_domain_parity` target had 6 passing tests and one failure: `settings_character_scopes_import_export_and_secret_redaction_survive_restart`.
+- Failure location: `rust/kira_host/tests/app_domain_parity.rs:578:101`. The fixture calls `SettingsSchema::from_json(include_str!("../../kira_app/settings_schema_v12.json"))`, while the current product schema version is v13; construction returns `InvalidSchema`.
+- This stale fixture is still present on audit base `619fd668b4e7`; it is a test-fixture mismatch, not evidence that production settings import/export itself failed.
+- Windows rerun `50526593292` at `e7e195b6` was still in progress at the last poll and is not counted as a pass.
 
-**Verification history**
-- Windows run `50472225409` at `3c34fd1` exposed the stale `GoogleKey.secret/lease()` compile error (E0560/E0599).
-- After the first fixture repair, Windows run `50474212439` progressed past Host test compilation but its old News fixture failed after 21.22s because no model-backed post was produced.
-- Windows run `50474685873` uses the Gemini SSE fixture but predates the explicit `cloud_permitted` test override; it is an intermediate revision and is not final acceptance.
-- Latest News fixture fix commit: `570b4079293a20a4a4ffc34af59b5d21dc3100af` (includes Arc import). Windows run `50475952273` at `10b592c` passed focused News/Host tests and the Windows Desktop step; full Rust testing then stopped on a stale generation-ID assertion in `kira_desktop/tests/desktop.rs`. That assertion was corrected in commit `e4e012d516e84269b8b63b11f499d544308d6834`; rerun `50476672090` is in progress.
-
-**Acceptance**
-1. GoogleKey test fixture now uses the production multi-key API — source change complete, CI pending.
-2. `leases()` returns `NotConfigured` and the lookup counter remains exactly one — source assertion present, CI pending.
-3. Focused News tests prove the production Google/Gemini route with no external calls — source fixture complete, CI pending.
-4. Full `cargo test -p kira-host` and the aggregate Windows product test/install workflow pass — pending.
-
-### BUG-104 — Controller bypasses UIA activation and focus-checked typing
-**Severity: High | Priority: P1 | Status: CONFIRMED BY WINDOWS CI TEST FAILURES — GPT-6, 2026-12-19 | Confidence: Confirmed by test failures and source inspection**
-
-**Affected paths**
-- `rust/kira_desktop/src/controller.rs` — `Controller::click_target` and `Controller::type_target`.
-- `rust/kira_desktop/src/backend.rs` — `DesktopBackend::activate` and `DesktopBackend::type_text_in` contracts.
-- `rust/kira_desktop/src/fake.rs` — fake implementations enforcing pattern activation and foreground-window checks.
-- `rust/kira_desktop/tests/activate.rs` — OPT-055 regression coverage.
-
-**Root cause**
-`click_target` revalidates the element but then calls `backend.click(x, y)` directly, bypassing the UIA `activate(window, expected)` operation. This skips Invoke/Toggle pattern activation and its final live-target verification. `type_target` also uses a raw `backend.click` followed by `backend.type_text(text)`, rather than the window-bound `type_text_in(window, text)` contract, so typing is not stopped by the backend when foreground focus changes.
-
-**Impact**
-A button/checkbox that exposes Invoke/Toggle is clicked through the pointer instead of the intended UIA pattern. A control that changed after the snapshot may still receive a pointer click. Typing may continue after focus leaves the intended window. This breaks the safeguards and behavior covered by OPT-055 and can direct input to the wrong UI context.
-
-**Acceptance**
-1. For a freshly revalidated target, call `activate(window, expected)` under the guarded input path. On `Invoked` or `Toggled`, return the corresponding result without moving the pointer. Only `NoPattern` may fall back to pointer click.
-2. Treat any activation error as final; never retry an uncertain activation using a pointer click.
-3. Use `type_text_in(window, text)` for window-bound typing and stop immediately when the foreground window changes. Ensure the Windows implementation enforces the same contract per character.
-4. Run `cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1`; all 8 OPT-055 regressions must pass.
-5. Run the complete `cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop` and the Windows product workflow.
-
-**Evidence**
-- Windows Actions run `50419095792`, commit `b10602b`: `cargo check -p kira-desktop -p kira-host` passed; the desktop crate test run failed in `tests/activate.rs` with 5 failures and 3 passes. Failures: pattern invoke, toggle, stale-target refusal, uncertain activation non-retry, and focus-change typing.
-- Current `controller.rs` source directly calls `backend.click` in `click_target` and uses `backend.type_text` in `type_target`, while `backend.rs` defines separate `activate` and `type_text_in` hooks.
-- The failure is unrelated to OPT-072 pointer trajectory; no repair has been applied in this session.
+**Required repair and acceptance**
+1. Update the integration fixture to load the current schema source/version (avoid hard-coding v12).
+2. Run `cargo test -p kira-host --test app_domain_parity` on Windows.
+3. Run the full Windows product Rust/security/storage/Host suite and finish the installer workflow green.
+4. Retain the GoogleKey and News fixture regressions; do not revert their source repairs.
 
 ### BUG-105 — Desktop launcher does not normalize executable aliases such as `mspaint`
 **Severity: Medium | Priority: P2 | Status: CONFIRMED SOURCE-CONTRACT GAP — GPT-6, 2026-12-19 | Confidence: High (current launcher matching/fallback and Paint mapping inspected; the supplied chat shows the model giving the executable alias as its next instruction)**
@@ -1989,28 +1056,3 @@ A common Windows app request can fail due to a naming mismatch, and the assistan
 - Owner-provided conversation dated 2026-12-19: Kira reported no trusted installed application match for Paint, then advised retrying with `mspaint`. The final retry outcome was not included.
 - **UNVERIFIED:** no Windows runtime reproduction or automated tests for the alias gap were run in this session.
 
-### BUG-106 — UI JavaScript typecheck rejected mood keyword regex patterns
-**Severity: Medium | Priority: P2 | Status: FIXED AND VERIFIED — GPT-6, 2026-12-19 | Confidence: High**
-
-**Affected paths**
-- `ui/src/chat/mood-wave.js` — `KEYWORDS` and `resolveId`.
-- `ui/src/chat/mood-wave.test.js` — English/Persian fallback regressions.
-- `ui/scripts/typecheck-js.mjs` — existing strict-new-error gate; unchanged.
-
-**Root cause**
-`KEYWORDS` was an unannotated array of nested arrays. Under `checkJs`, the destructured `pattern` inferred as `string | RegExp`, so `pattern.test(key)` failed typecheck.
-
-**Repair**
-- Added the explicit JSDoc type `ReadonlyArray<readonly [RegExp, string]>`. No typecheck gate was weakened and no file was added to `KNOWN_DEBT`.
-- Added fallback coverage for all eight English keyword families and Persian equivalents; existing mappings remain unchanged.
-
-**Verification**
-- Initial failing run: UI Checks `50473729310` at `67a1524` reproduced the exact `TS2339` error.
-- Final green run: UI Checks `50474370854` at `1685c940fcb5460b4cd48785da7de5db60736b83`.
-- Bridge contract generation check passed.
-- TypeScript and JavaScript typecheck passed.
-- UI tests: **188 passed, 0 failed**.
-- Production Vite build passed.
-- Run: https://github.com/alizesta/Kira/actions/runs/50474370854
-
-**Acceptance:** all four items met. This issue is closed.
