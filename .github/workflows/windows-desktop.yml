@@ -78,13 +78,29 @@ jobs:
       - name: Format desktop control sources
         shell: pwsh
         run: |
-          rustfmt --edition 2021 rust/kira_desktop/src/raw.rs`n          rust/kira_desktop/src/windows.rs`n          rust/kira_desktop/src/windows_raw.rs`n          rust/kira_desktop/src/capabilities.rs`n          rust/kira_desktop/tests/raw.rs`n          rust/kira_host/src/desktop.rs
+          $desktopFiles = @(
+            "rust/kira_desktop/src/raw.rs",
+            "rust/kira_desktop/src/windows.rs",
+            "rust/kira_desktop/src/windows_raw.rs",
+            "rust/kira_desktop/src/capabilities.rs",
+            "rust/kira_desktop/tests/raw.rs",
+            "rust/kira_host/src/desktop.rs"
+          )
+          rustfmt --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting failed." }
 
       - name: Verify desktop control formatting, build and tests
         shell: pwsh
         run: |
-          rustfmt --check --edition 2021 rust/kira_desktop/src/raw.rs`n          rust/kira_desktop/src/windows.rs`n          rust/kira_desktop/src/windows_raw.rs`n          rust/kira_desktop/src/capabilities.rs`n          rust/kira_desktop/tests/raw.rs`n          rust/kira_host/src/desktop.rs
+          $desktopFiles = @(
+            "rust/kira_desktop/src/raw.rs",
+            "rust/kira_desktop/src/windows.rs",
+            "rust/kira_desktop/src/windows_raw.rs",
+            "rust/kira_desktop/src/capabilities.rs",
+            "rust/kira_desktop/tests/raw.rs",
+            "rust/kira_host/src/desktop.rs"
+          )
+          rustfmt --check --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
@@ -105,7 +121,6 @@ jobs:
             rust/kira_host/src/desktop.rs
           if-no-files-found: error
           retention-days: 1
-
       - name: Run focused AIWU News and Host IPC tests
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-news -- --test-threads=1 --nocapture
