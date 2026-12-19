@@ -1200,7 +1200,10 @@ where
         vault: &dyn crate::credentials::CredentialVault,
         cost: crate::secret_backup::KdfCost,
     ) -> Result<Vec<u8>, SettingsError> {
-        let mut fields = vec!["tavily_api_key".to_owned(), "google_api_key".to_owned()];
+        // Google is exported from its authoritative slot set once the keyset marker exists.
+        // Before migration, read the legacy combined value and split it into the same versioned
+        // per-key identities so a restore always creates a complete slot set.
+        let mut fields = vec!["tavily_api_key".to_owned()];
         if let Some(providers) = read_path(&self.settings, "providers").and_then(Value::as_object) {
             fields.extend(
                 providers.keys()
@@ -1221,6 +1224,61 @@ where
                 Err(error) => return Err(map_credential_vault_error(error)),
             }
         }
+
+        let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+        let legacy_google = crate::credentials::CredentialTarget::builtin(
+            crate::credentials::BuiltinCredentialKind::Google,
+        );
+        match vault.read(&marker) {
+            Ok(lease) if lease.as_bytes() == b"KIRA_GOOGLE_KEYSET_V1" => {
+                let mut backup_index = 0usize;
+                for index in 1..=1024 {
+                    let target = crate::credentials::CredentialTarget::google_key_slot(index)
+                        .map_err(|_| SettingsError::InvalidProvider)?;
+                    match vault.read(&target) {
+                        Ok(lease) if lease.as_bytes() == b"\0KIRA_GOOGLE_SLOT_DELETED_V1" => {}
+                        Ok(lease) => {
+                            backup_index += 1;
+                            entries.push(crate::secret_backup::BackupEntry {
+                                field: format!("google_api_key.slot.{backup_index:04}"),
+                                secret: zeroize::Zeroizing::new(lease.as_bytes().to_vec()),
+                            });
+                        }
+                        Err(crate::credentials::CredentialVaultError::NotFound) => break,
+                        Err(error) => return Err(map_credential_vault_error(error)),
+                    }
+                }
+            }
+            Ok(_) => return Err(SettingsError::SecretProtection),
+            Err(crate::credentials::CredentialVaultError::NotFound) => {
+                match vault.read(&legacy_google) {
+                    Ok(lease) => {
+                        let text = std::str::from_utf8(lease.as_bytes())
+                            .map_err(|_| SettingsError::SecretUnavailable)?;
+                        let mut backup_index = 0usize;
+                        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                            let secret = normalize_secret(line.as_bytes())
+                                .map_err(|_| SettingsError::SecretUnavailable)?;
+                            if secret.is_empty() {
+                                continue;
+                            }
+                            backup_index += 1;
+                            if backup_index > 1024 {
+                                return Err(SettingsError::TooManyKeys);
+                            }
+                            entries.push(crate::secret_backup::BackupEntry {
+                                field: format!("google_api_key.slot.{backup_index:04}"),
+                                secret: zeroize::Zeroizing::new(secret.to_vec()),
+                            });
+                        }
+                    }
+                    Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                    Err(error) => return Err(map_credential_vault_error(error)),
+                }
+            }
+            Err(error) => return Err(map_credential_vault_error(error)),
+        }
+
         if entries.is_empty() {
             return Err(SettingsError::BackupNothingToExport);
         }
@@ -1238,29 +1296,86 @@ where
     ) -> Result<usize, SettingsError> {
         let entries = crate::secret_backup::open(container, passphrase).map_err(map_backup_error)?;
 
-        // Phase 1: validate everything without side effects.
+        // Phase 1: validate every identity and secret without touching the vault.
         let mut staged = Vec::with_capacity(entries.len());
+        let mut google_keys: Vec<(usize, zeroize::Zeroizing<Vec<u8>>)> = Vec::new();
+        let mut saw_legacy_google = false;
+        let mut google_apply_mode = None;
         for entry in &entries {
+            if entry.field == "google_api_key" || entry.field == "providers.google.api_key" {
+                // Version-1 backups used one field for Google. Accept either one key or the
+                // historical newline-separated representation, but always restore to slots.
+                if saw_legacy_google || !google_keys.is_empty() {
+                    return Err(SettingsError::BackupInvalid);
+                }
+                saw_legacy_google = true;
+                let (_, apply_mode) = self
+                    .resolve_secret_target("provider_api_key", Some("google"))
+                    .map_err(|_| SettingsError::BackupInvalid)?;
+                self.authorizer.authorize("google_api_key", SettingsOperation::WriteSecret)?;
+                let text = std::str::from_utf8(&entry.secret).map_err(|_| SettingsError::BackupInvalid)?;
+                for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                    let secret = normalize_secret(line.as_bytes()).map_err(|_| SettingsError::BackupInvalid)?;
+                    if secret.is_empty() || secret != line.as_bytes() {
+                        return Err(SettingsError::BackupInvalid);
+                    }
+                    if google_keys.len() >= 1024 {
+                        return Err(SettingsError::BackupInvalid);
+                    }
+                    google_keys.push((google_keys.len() + 1, zeroize::Zeroizing::new(secret.to_vec())));
+                }
+                if google_keys.is_empty() {
+                    return Err(SettingsError::BackupInvalid);
+                }
+                google_apply_mode = Some(apply_mode);
+                continue;
+            }
+
+            if let Some(suffix) = entry.field.strip_prefix("google_api_key.slot.") {
+                if saw_legacy_google
+                    || suffix.len() != 4
+                    || !suffix.bytes().all(|byte| byte.is_ascii_digit())
+                {
+                    return Err(SettingsError::BackupInvalid);
+                }
+                let index = suffix.parse::<usize>().map_err(|_| SettingsError::BackupInvalid)?;
+                if !(1..=1024).contains(&index)
+                    || entry.field != format!("google_api_key.slot.{index:04}")
+                    || google_keys.iter().any(|(existing, _)| *existing == index)
+                {
+                    return Err(SettingsError::BackupInvalid);
+                }
+                let secret = normalize_secret(&entry.secret).map_err(|_| SettingsError::BackupInvalid)?;
+                if secret.is_empty() || secret != entry.secret.as_slice() {
+                    return Err(SettingsError::BackupInvalid);
+                }
+                if google_apply_mode.is_none() {
+                    let (_, apply_mode) = self
+                        .resolve_secret_target("provider_api_key", Some("google"))
+                        .map_err(|_| SettingsError::BackupInvalid)?;
+                    self.authorizer.authorize("google_api_key", SettingsOperation::WriteSecret)?;
+                    google_apply_mode = Some(apply_mode);
+                }
+                google_keys.push((index, zeroize::Zeroizing::new(secret.to_vec())));
+                continue;
+            }
+
             let secret = normalize_secret(&entry.secret).map_err(|_| SettingsError::BackupInvalid)?;
             if secret.is_empty() || secret != entry.secret.as_slice() {
                 return Err(SettingsError::BackupInvalid);
             }
             let (field, apply_mode) = match entry.field.as_str() {
                 "tavily_api_key" => self.resolve_secret_target("tavily_api_key", None),
-                "google_api_key" | "providers.google.api_key" => {
-                    self.resolve_secret_target("provider_api_key", Some("google"))
-                }
                 other => match other
                     .strip_prefix("providers.")
                     .and_then(|rest| rest.strip_suffix(".api_key"))
                 {
-                    Some(id) => self.resolve_secret_target("provider_api_key", Some(id)),
-                    None => return Err(SettingsError::BackupInvalid),
+                    Some(id) if id != "google" => self.resolve_secret_target("provider_api_key", Some(id)),
+                    _ => return Err(SettingsError::BackupInvalid),
                 },
             }
             .map_err(|_| SettingsError::BackupInvalid)?;
-            let legacy_google_alias = entry.field == "providers.google.api_key" && field == "google_api_key";
-            if field != entry.field && !legacy_google_alias {
+            if field != entry.field {
                 return Err(SettingsError::BackupInvalid);
             }
             self.authorizer.authorize(&field, SettingsOperation::WriteSecret)?;
@@ -1269,12 +1384,55 @@ where
             if staged.iter().any(|(_, _, existing_target, _)| existing_target == &target) {
                 return Err(SettingsError::BackupInvalid);
             }
-            staged.push((field, apply_mode, target, secret));
+            staged.push((field, apply_mode, target, zeroize::Zeroizing::new(secret.to_vec())));
+        }
+        google_keys.sort_by_key(|(index, _)| *index);
+        for (position, (index, _)) in google_keys.iter().enumerate() {
+            if *index != position + 1 {
+                return Err(SettingsError::BackupInvalid);
+            }
         }
 
-        // Phase 2: capture rollback state (unreadable existing entries abort before any write).
-        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::with_capacity(staged.len());
-        for (_, _, target, _) in &staged {
+        // Build one all-or-nothing vault transaction. Google slot keys replace the prior set
+        // exactly; tombstoned/trailing slots are removed, the new marker is verified, and only
+        // then is the legacy combined target retired.
+        let mut changes: Vec<(
+            crate::credentials::CredentialTarget,
+            Option<zeroize::Zeroizing<Vec<u8>>>,
+        )> = Vec::new();
+        for (_, _, target, secret) in &staged {
+            changes.push((target.clone(), Some(zeroize::Zeroizing::new(secret.to_vec()))));
+        }
+        if !google_keys.is_empty() {
+            for (index, (_, secret)) in google_keys.iter().enumerate() {
+                let target = crate::credentials::CredentialTarget::google_key_slot(index + 1)
+                    .map_err(|_| SettingsError::BackupInvalid)?;
+                changes.push((target, Some(zeroize::Zeroizing::new(secret.to_vec()))));
+            }
+            for index in (google_keys.len() + 1)..=1024 {
+                let target = crate::credentials::CredentialTarget::google_key_slot(index)
+                    .map_err(|_| SettingsError::BackupInvalid)?;
+                match vault.read(&target) {
+                    Ok(_lease) => changes.push((target, None)),
+                    Err(crate::credentials::CredentialVaultError::NotFound) => {}
+                    Err(error) => return Err(map_credential_vault_error(error)),
+                }
+            }
+            let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+            changes.push((
+                marker,
+                Some(zeroize::Zeroizing::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())),
+            ));
+            let legacy = crate::credentials::CredentialTarget::builtin(
+                crate::credentials::BuiltinCredentialKind::Google,
+            );
+            changes.push((legacy, None));
+        }
+
+        // Snapshot all prior vault values before the first write. An unreadable entry aborts
+        // without side effects, so rollback never has to guess at a previous value.
+        let mut previous: Vec<Option<zeroize::Zeroizing<Vec<u8>>>> = Vec::with_capacity(changes.len());
+        for (target, _) in &changes {
             previous.push(match vault.read(target) {
                 Ok(lease) => Some(zeroize::Zeroizing::new(lease.as_bytes().to_vec())),
                 Err(crate::credentials::CredentialVaultError::NotFound) => None,
@@ -1282,43 +1440,66 @@ where
             });
         }
 
-        let restore = |upto: usize| {
-            for index in (0..upto).rev() {
-                let target = &staged[index].2;
-                match &previous[index] {
-                    Some(old) => {
-                        if let Ok(bytes) = crate::credentials::SecretBytes::new(old.to_vec()) {
-                            let _ = vault.store(target, bytes);
-                        }
-                    }
-                    None => {
-                        let _ = vault.remove(target);
-                    }
+        // Phase 2: apply and read-back-verify every store/delete operation.
+        for (index, (target, desired)) in changes.iter().enumerate() {
+            let outcome = match desired {
+                Some(secret) => {
+                    let bytes = crate::credentials::SecretBytes::new(secret.to_vec()).map_err(|error| match error {
+                        SecretBufferError::Empty => SettingsError::SecretProtection,
+                        SecretBufferError::TooLarge => SettingsError::SecretTooLong,
+                    });
+                    bytes.and_then(|bytes| vault.store(target, bytes).map_err(map_credential_vault_error))
+                        .and_then(|_| vault.read(target).map_err(map_credential_vault_error))
+                        .and_then(|verified| {
+                            if crate::secret_migration::constant_time_eq(verified.as_bytes(), secret) {
+                                Ok(())
+                            } else {
+                                Err(SettingsError::SecretProtection)
+                            }
+                        })
                 }
-            }
-        };
-
-        // Phase 3: write + verify read-back for every entry.
-        for (index, (_, _, target, secret)) in staged.iter().enumerate() {
-            let outcome = (|| -> Result<(), SettingsError> {
-                let bytes = crate::credentials::SecretBytes::new(secret.to_vec()).map_err(|error| match error {
-                    SecretBufferError::Empty => SettingsError::SecretProtection,
-                    SecretBufferError::TooLarge => SettingsError::SecretTooLong,
-                })?;
-                vault.store(target, bytes).map_err(map_credential_vault_error)?;
-                let verified = vault.read(target).map_err(map_credential_vault_error)?;
-                if !crate::secret_migration::constant_time_eq(verified.as_bytes(), secret) {
-                    return Err(SettingsError::SecretProtection);
-                }
-                Ok(())
-            })();
+                None => vault.remove(target).map_err(map_credential_vault_error).and_then(|_| {
+                    match vault.read(target) {
+                        Err(crate::credentials::CredentialVaultError::NotFound) => Ok(()),
+                        Ok(_) => Err(SettingsError::SecretProtection),
+                        Err(error) => Err(map_credential_vault_error(error)),
+                    }
+                }),
+            };
             if let Err(error) = outcome {
-                restore(index + 1);
-                return Err(error);
+                let mut rollback_failed = false;
+                for rollback in (0..=index).rev() {
+                    let (restore_target, _) = &changes[rollback];
+                    let restored = match &previous[rollback] {
+                        Some(old) => crate::credentials::SecretBytes::new(old.to_vec())
+                            .map_err(|_| SettingsError::SecretProtection)
+                            .and_then(|bytes| vault.store(restore_target, bytes).map_err(map_credential_vault_error))
+                            .and_then(|_| vault.read(restore_target).map_err(map_credential_vault_error))
+                            .and_then(|lease| {
+                                if crate::secret_migration::constant_time_eq(lease.as_bytes(), old) {
+                                    Ok(())
+                                } else {
+                                    Err(SettingsError::SecretProtection)
+                                }
+                            }),
+                        None => vault.remove(restore_target).map_err(map_credential_vault_error).and_then(|_| {
+                            match vault.read(restore_target) {
+                                Err(crate::credentials::CredentialVaultError::NotFound) => Ok(()),
+                                Ok(_) => Err(SettingsError::SecretProtection),
+                                Err(error) => Err(map_credential_vault_error(error)),
+                            }
+                        }),
+                    };
+                    if restored.is_err() {
+                        rollback_failed = true;
+                    }
+                }
+                return Err(if rollback_failed { SettingsError::SecretProtection } else { error });
             }
         }
 
-        // Phase 4: single Settings commit; vault is rolled back if it fails.
+        // Phase 3: commit all Settings journal changes once. A commit failure rolls back the
+        // complete Vault transaction, including Google slots, marker, and legacy target.
         let committed = (|| -> Result<(), SettingsError> {
             let mut next = self.settings.clone();
             for (field, _, target, _) in &staged {
@@ -1330,16 +1511,61 @@ where
                 ).map_err(|_| SettingsError::CorruptDocument)?;
                 write_path(&mut next, field, Value::String(String::new()))?;
             }
+            if let Some(apply_mode) = google_apply_mode {
+                let marker = crate::credentials::CredentialTarget::google_keyset_marker();
+                next = crate::secret_migration::with_credential_entry_state(
+                    &next,
+                    "google_api_key",
+                    &marker,
+                    crate::secret_migration::EntryState::Migrated,
+                ).map_err(|_| SettingsError::CorruptDocument)?;
+                if read_path(&next, "google_api_key").is_some() {
+                    write_path(&mut next, "google_api_key", Value::String(String::new()))?;
+                }
+                if read_path(&next, "providers.google.api_key").is_some() {
+                    write_path(&mut next, "providers.google.api_key", Value::String(String::new()))?;
+                }
+                let _ = apply_mode;
+            }
             self.persist(next)
         })();
         if let Err(error) = committed {
-            restore(staged.len());
-            return Err(error);
+            let mut rollback_failed = false;
+            for rollback in (0..changes.len()).rev() {
+                let (restore_target, _) = &changes[rollback];
+                let restored = match &previous[rollback] {
+                    Some(old) => crate::credentials::SecretBytes::new(old.to_vec())
+                        .map_err(|_| SettingsError::SecretProtection)
+                        .and_then(|bytes| vault.store(restore_target, bytes).map_err(map_credential_vault_error))
+                        .and_then(|_| vault.read(restore_target).map_err(map_credential_vault_error))
+                        .and_then(|lease| {
+                            if crate::secret_migration::constant_time_eq(lease.as_bytes(), old) {
+                                Ok(())
+                            } else {
+                                Err(SettingsError::SecretProtection)
+                            }
+                        }),
+                    None => vault.remove(restore_target).map_err(map_credential_vault_error).and_then(|_| {
+                        match vault.read(restore_target) {
+                            Err(crate::credentials::CredentialVaultError::NotFound) => Ok(()),
+                            Ok(_) => Err(SettingsError::SecretProtection),
+                            Err(error) => Err(map_credential_vault_error(error)),
+                        }
+                    }),
+                };
+                if restored.is_err() {
+                    rollback_failed = true;
+                }
+            }
+            return Err(if rollback_failed { SettingsError::SecretProtection } else { error });
         }
         for (field, apply_mode, _, _) in &staged {
             self.publish_change(field, None, *apply_mode);
         }
-        Ok(staged.len())
+        if let Some(apply_mode) = google_apply_mode {
+            self.publish_change("google_api_key", None, apply_mode);
+        }
+        Ok(staged.len() + google_keys.len())
     }
 
     /// SEC-004 / SEC-014: runs the legacy-credential journal through the one settings writer.
