@@ -978,12 +978,12 @@ mod route_limits_tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::clone(&calls);
         let key = GoogleKey {
-            secret: Arc::new(move |_| {
+            keys: Arc::new(move || {
                 observed.fetch_add(1, Ordering::SeqCst);
                 Err(CredentialAvailability::NotConfigured)
             }),
         };
-        assert!(matches!(key.lease(), Err(CredentialAvailability::NotConfigured)));
+        assert!(matches!(key.leases(), Err(CredentialAvailability::NotConfigured)));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
