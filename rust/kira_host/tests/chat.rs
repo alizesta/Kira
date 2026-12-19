@@ -996,8 +996,15 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
     let r = rig(4);
     let root = tempfile::tempdir().unwrap();
     let kira = kira_core::CharacterId::new("kira").unwrap();
+    let emotion_directory = root.path().join("emotion");
+    let checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
     let services = MemoryEmotionServices::new(
-        root.path().join("emotion"),
+        checkpoint_store,
+        emotion_directory,
         root.path().join("memory"),
         vec![EmotionProfile {
             id: kira.clone(),
@@ -1049,8 +1056,15 @@ fn chat_turn_records_user_and_reply_emotions_in_the_self_model() {
     let r = rig(4);
     let root = tempfile::tempdir().unwrap();
     let kira = kira_core::CharacterId::new("kira").unwrap();
+    let emotion_directory = root.path().join("emotion");
+    let checkpoint_store = Arc::new(
+        kira_host::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+            emotion_directory.clone(),
+        ),
+    );
     let services = MemoryEmotionServices::new(
-        root.path().join("emotion"),
+        checkpoint_store,
+        emotion_directory,
         root.path().join("memory"),
         vec![EmotionProfile {
             id: kira.clone(),
