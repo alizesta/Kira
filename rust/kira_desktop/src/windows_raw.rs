@@ -352,6 +352,40 @@ impl ScreenBackend for WindowsScreen {
         result.and(self.release_owned_inputs())
     }
 
+    fn path(&self, points: &[(i32, i32)]) -> Result<(), BackendError> {
+        self.check_kill()?;
+        let Some(first) = points.first() else {
+            return Err(BackendError::Failed("empty path".into()));
+        };
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
+        self.place(first.0, first.1)?;
+        self.held_mouse_button.store(1, Ordering::SeqCst);
+        if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
+            let _ = self.release_owned_inputs();
+            return Err(error);
+        }
+        let mut result = Ok(());
+        for (x, y) in &points[1..] {
+            if self.kill.tripped() {
+                result = Err(BackendError::Failed("interrupted".into()));
+                break;
+            }
+            if self.user_takeover_detected(&[]) {
+                result = Err(BackendError::UserTookControl);
+                break;
+            }
+            if let Err(error) = self.place(*x, *y) {
+                result = Err(error);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        // The button is released on every path; never an up for a user-held button.
+        result.and(self.release_owned_inputs())
+    }
+
     fn chord(&self, keys: &[String]) -> Result<(), BackendError> {
         self.check_kill()?;
         let mut codes = Vec::with_capacity(keys.len());

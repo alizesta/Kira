@@ -29,6 +29,11 @@ pub trait ScreenBackend: Send + Sync {
     fn click_at(&self, x: i32, y: i32, button: MouseButton, count: u8) -> Result<(), BackendError>;
     /// Left-button drag; the button is always released.
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
+    /// Hold the left button across an ordered pointer path (first point = press, last = release).
+    /// Implementations must release the button on every path and check kill/takeover per sample.
+    fn path(&self, _points: &[(i32, i32)]) -> Result<(), BackendError> {
+        Err(BackendError::Unavailable)
+    }
     /// Press a chord from `parse_chord` and release it in reverse order.
     fn chord(&self, keys: &[String]) -> Result<(), BackendError>;
     /// Type Unicode text into the focused window.
@@ -70,6 +75,74 @@ pub(crate) fn trajectory_point(
     let x = f64::from(from.0) + (f64::from(to.0) - f64::from(from.0)) * eased;
     let y = f64::from(from.1) + (f64::from(to.1) - f64::from(from.1)) * eased;
     (x.round() as i32, y.round() as i32)
+}
+/// Most points a model may supply for one path gesture.
+pub const MAX_PATH_POINTS: usize = 64;
+/// Longest total path length in pixels.
+pub const MAX_PATH_LENGTH_PX: f64 = 20_000.0;
+/// Most interpolated pointer samples in one gesture (about 8 ms apart on Windows).
+pub const MAX_PATH_SAMPLES: usize = 1_500;
+const PATH_STEP_PX: f64 = 10.0;
+const CIRCLE_SEGMENTS: usize = 48;
+const MAX_CIRCLE_RADIUS: i64 = 2_000;
+
+/// Parse a path spec: `circle:cx,cy,r` (closed circle) or `x,y;x,y;...` (freehand polyline).
+pub fn parse_path(spec: &str) -> Result<Vec<(i64, i64)>, DesktopError> {
+    let bad = || failure("path must be circle:cx,cy,r or 2 to 64 points like 100,100;200,150;300,100");
+    let spec = spec.trim();
+    let nums = |s: &str| -> Result<Vec<i64>, DesktopError> {
+        s.split(',').map(|n| n.trim().parse::<i64>().map_err(|_| bad())).collect()
+    };
+    if let Some(rest) = spec.strip_prefix("circle:") {
+        let v = nums(rest)?;
+        let [cx, cy, r] = v[..] else { return Err(bad()) };
+        if !(5..=MAX_CIRCLE_RADIUS).contains(&r) {
+            return Err(failure("circle radius must be 5 to 2000 pixels"));
+        }
+        let mut pts = Vec::with_capacity(CIRCLE_SEGMENTS + 1);
+        for i in 0..=CIRCLE_SEGMENTS {
+            let a = std::f64::consts::TAU * (i % CIRCLE_SEGMENTS) as f64 / CIRCLE_SEGMENTS as f64;
+            pts.push((cx + (r as f64 * a.cos()).round() as i64, cy + (r as f64 * a.sin()).round() as i64));
+        }
+        return Ok(pts);
+    }
+    let mut pts = Vec::new();
+    for part in spec.split(';') {
+        let v = nums(part)?;
+        let [x, y] = v[..] else { return Err(bad()) };
+        pts.push((x, y));
+    }
+    if pts.len() < 2 || pts.len() > MAX_PATH_POINTS {
+        return Err(bad());
+    }
+    Ok(pts)
+}
+
+/// Linear interpolation between consecutive points, at most ~10 px apart.
+fn densify(points: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, DesktopError> {
+    let mut length = 0.0;
+    for w in points.windows(2) {
+        length += f64::from(w[1].0 - w[0].0).hypot(f64::from(w[1].1 - w[0].1));
+    }
+    if length > MAX_PATH_LENGTH_PX {
+        return Err(failure("path is too long (limit 20000 pixels)"));
+    }
+    let mut out = vec![points[0]];
+    for w in points.windows(2) {
+        let d = f64::from(w[1].0 - w[0].0).hypot(f64::from(w[1].1 - w[0].1));
+        let n = ((d / PATH_STEP_PX).ceil() as usize).max(1);
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            out.push((
+                (f64::from(w[0].0) + f64::from(w[1].0 - w[0].0) * t).round() as i32,
+                (f64::from(w[0].1) + f64::from(w[1].1 - w[0].1) * t).round() as i32,
+            ));
+        }
+    }
+    if out.len() > MAX_PATH_SAMPLES {
+        return Err(failure("path needs too many samples; use fewer or shorter segments"));
+    }
+    Ok(out)
 }
 const MODIFIERS: &[&str] = &["ctrl", "shift", "alt", "win"];
 const FUNCTION_KEYS: &[&str] = &["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
@@ -272,6 +345,23 @@ impl RawInput {
         self.move_pointer(i64::from(a.0), i64::from(a.1), None, cancel)?;
         self.guarded(cancel, || self.backend.drag(a, b))?;
         Ok(format!("dragged from {},{} to {},{}", a.0, a.1, b.0, b.1))
+    }
+
+    /// Hold the left button and move along `spec` (see `parse_path`). Every point must be on screen.
+    pub fn draw_path(&self, spec: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let raw = parse_path(spec)?;
+        let mut points = Vec::with_capacity(raw.len());
+        for (x, y) in &raw {
+            points.push(self.on_screen(*x, *y)?);
+        }
+        let dense = densify(&points)?;
+        self.move_pointer(i64::from(points[0].0), i64::from(points[0].1), None, cancel)?;
+        self.guarded(cancel, || self.backend.path(&dense))?;
+        Ok(format!(
+            "drew a path of {} points ({} samples) with the left button; verify the result on screen",
+            points.len(),
+            dense.len()
+        ))
     }
 
     pub fn key_combo(&self, keys: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {

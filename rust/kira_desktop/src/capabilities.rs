@@ -102,6 +102,7 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         vec![ri("from_x"), ri("from_y"), ri("to_x"), ri("to_y")],
         &[],
     ))?;
+    cat.register(cap("desktop.mouse_path", Permission::Elevated, vec![s("path", true)], &[]))?;
     cat.register(cap("desktop.key_combo", Permission::Elevated, vec![s("keys", true)], &[]))?;
     cat.register(cap("desktop.type_text", Permission::Elevated, vec![s("text", true)], &[]))
 }
@@ -224,6 +225,7 @@ impl Adapter for DesktopAdapter {
                 (int(args, "to_x")?, int(args, "to_y")?),
                 cancel,
             ),
+            "desktop.mouse_path" => self.raw()?.draw_path(need("path")?, cancel),
             "desktop.key_combo" => self.raw()?.key_combo(need("keys")?, cancel),
             "desktop.type_text" => self.raw()?.type_text(need("text")?, cancel),
             _ => return Err(AdapterError::Unavailable),

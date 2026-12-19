@@ -22,6 +22,7 @@ struct Recorded {
     kill_after_move: Option<usize>,
     kill_switch: Option<KillSwitch>,
     releases: usize,
+    paths: Vec<Vec<(i32, i32)>>,
 }
 
 #[derive(Clone, Default)]
@@ -65,6 +66,10 @@ impl ScreenBackend for Screen {
         Ok(())
     }
     fn drag(&self, _from: (i32, i32), _to: (i32, i32)) -> Result<(), BackendError> {
+        Ok(())
+    }
+    fn path(&self, points: &[(i32, i32)]) -> Result<(), BackendError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).paths.push(points.to_vec());
         Ok(())
     }
     fn chord(&self, keys: &[String]) -> Result<(), BackendError> {
@@ -289,4 +294,55 @@ fn backend_failure_stops_the_pointer_trajectory_and_releases_input() {
     let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(rec.moves.len(), 1, "no further samples after a backend failure");
     assert!(rec.releases > 0);
+}
+
+#[test]
+fn circle_path_is_closed_ordered_and_smooth() {
+    let (input, screen, _kill) = raw();
+    let msg = input.draw_path("circle:960,540,200", &AtomicBool::new(false)).expect("circle");
+    assert!(msg.contains("verify"));
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(rec.paths.len(), 1);
+    let p = &rec.paths[0];
+    assert_eq!(p.first(), p.last(), "a circle starts and ends at the same point");
+    assert_eq!(p[0], (1160, 540));
+    for w in p.windows(2) {
+        let d = f64::from(w[1].0 - w[0].0).hypot(f64::from(w[1].1 - w[0].1));
+        assert!(d <= 10.5, "samples must stay about 10 px apart, got {d}");
+    }
+    assert!(p.iter().all(|&(x, y)| (0..1920).contains(&x) && (0..1080).contains(&y)));
+}
+
+#[test]
+fn polyline_path_keeps_exact_endpoints() {
+    let (input, screen, _kill) = raw();
+    input.draw_path("100,100;300,100;300,300", &AtomicBool::new(false)).expect("polyline");
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    let p = &rec.paths[0];
+    assert_eq!(p[0], (100, 100));
+    assert_eq!(*p.last().unwrap(), (300, 300));
+}
+
+#[test]
+fn path_rejects_off_screen_bad_and_oversized_specs_without_input() {
+    let (input, screen, _kill) = raw();
+    let cancel = AtomicBool::new(false);
+    for spec in ["circle:100,100,500", "100,100;5000,100", "circle:1,1", "100,100", "a,b;c,d", "circle:960,540,1"] {
+        assert!(input.draw_path(spec, &cancel).is_err(), "{spec}");
+    }
+    let many = (0..65).map(|i| format!("{},100", 10 + i)).collect::<Vec<_>>().join(";");
+    assert!(input.draw_path(&many, &cancel).is_err());
+    let rec = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(rec.paths.is_empty() && rec.moves.is_empty());
+}
+
+#[test]
+fn path_is_blocked_by_takeover_and_kill_switch() {
+    let (input, screen, kill) = raw();
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).user_took_control = true;
+    assert_eq!(input.draw_path("100,100;200,200", &AtomicBool::new(false)), Err(DesktopError::UserTookControl));
+    screen.0.lock().unwrap_or_else(|e| e.into_inner()).user_took_control = false;
+    kill.trip();
+    assert_eq!(input.draw_path("100,100;200,200", &AtomicBool::new(false)), Err(DesktopError::Interrupted));
+    assert!(screen.0.lock().unwrap_or_else(|e| e.into_inner()).paths.is_empty());
 }
