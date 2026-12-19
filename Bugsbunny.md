@@ -46,7 +46,9 @@
 - Settings مرز `SecretLease` را فراهم می‌کند و مسیر Live آن را دریافت می‌کند.
 - پیش از اصلاح، `gemini_live_config` مقدار lease را به `String` تبدیل می‌کرد و آن را در `GeminiLiveConfig` نگه می‌داشت.
 - اصلاح جدید، `SecretLease` اصلی را بدون Clone یا تبدیل به String از Settings به `GeminiLiveConfig`، Host adapter و Gemini Live bridge منتقل می‌کند.
-- Transport کلید را به‌صورت borrow از lease می‌خواند؛ فقط رشته‌های مشتق‌شدهٔ لازم برای URL و Redaction با `Zeroizing<String>` نگهداری می‌شوند.
+- Transport کلید را به‌صورت borrow از lease می‌خواند؛ رشته‌های مشتق‌شدهٔ URL و Redaction داخل Wrapper مبتنی بر `Zeroizing<String>` نگهداری می‌شوند و Debug آن‌ها صریحاً `[REDACTED]` است.
+- ساخت WebSocket URL دیگر یک `Url` معمولی حاوی کلید نمی‌سازد؛ مقدار percent-encoded و URL نهایی هر دو بافرهای zeroizing دارند.
+- تست‌های Regression اکنون حفظ همان allocation در `usable_secret_lease`، رد Secret خالی و UTF-8 نامعتبر، Debug redaction و encoding کلید در query را پوشش می‌دهند؛ اجرای آن‌ها هنوز منتظر CI است.
 
 **اثر**
 نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
@@ -500,7 +502,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 | BUG-003 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | env، headers_env و token_env فقط نام متغیر محیطی می‌پذیرند؛ مقدار Literal رد می‌شود؛ Host مقدار را در زمان اجرا Resolve می‌کند و در نبود متغیر مبدأ fail-closed می‌شود. مستندات EN/FA به‌روزرسانی شد. Commit تست نهایی: 35989a1 |
 | BUG-004 | کد UI اصلاح شد؛ تست UI/Typecheck باقی است | در شکست ذخیره Credential پس از ذخیره Metadata، UI وضعیت Partial Success را دقیق اعلام می‌کند، Provider را Reload می‌کند و کلید واردشده را برای Retry در فرم نگه می‌دارد. Commit: bafbae4 |
 | BUG-005 | کد و تست واحد اضافه شد؛ تست اجرا نشده | Resolver واحد Google Key هم برای دریافت Key و هم Credential State استفاده می‌شود؛ Fallback محیطی اکنون به‌درستی Configured گزارش می‌شود. Commit: 981c1d7 |
-| BUG-006 | اصلاح مسیر Gemini Live انجام شد؛ تست/CI در انتظار | `SecretLease` بدون کپی String از Settings تا Transport منتقل می‌شود؛ رشته‌های مشتق‌شدهٔ URL/Redaction با `Zeroizing<String>` محافظت می‌شوند. Commitهای تغییر: 775b6a5، c34b10e، 3c11801، 044e585، b4be832، 3a04ae6. تأیید CI و تست‌های اجرایی باقی است. |
+| BUG-006 | مسیر Gemini Live اصلاح شد؛ اجرای تست/CI در انتظار | `SecretLease` بدون Clone یا تبدیل به String از Settings تا Transport منتقل می‌شود؛ URL/Redaction با Wrapper zeroizing و Debug ماسک‌شده نگهداری می‌شوند؛ تست‌های pointer identity، UTF-8 نامعتبر، URL encoding و Debug redaction اضافه شده‌اند. Commitها: 775b6a5، c34b10e، 3c11801، 044e585، b4be832، 3a04ae6، 7b6da37، d1557e2، e65cad9. اجرای تست‌ها و Windows runtime acceptance باقی است. |
 | BUG-007 | کد و تست واحد اضافه شد؛ تست اجرا نشده | وضعیت Configured برای DPAPI اکنون با Decrypt واقعی و بررسی مقدار غیرخالی تعیین می‌شود؛ SecretMaterial بلافاصله پس از Probe پاک‌سازی می‌شود. تست fake SecretStore نیز مقدار خراب/خالی را رد می‌کند. Commit: c74e30f |
 | BUG-008 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | Backupهای settings.json پس از Commit اتمیک به حداکثر ۱۰ نسل بر اساس زمان تغییر محدود می‌شوند؛ خطای Retention باعث گزارش شکست کاذب برای Commit موفق نمی‌شود. Commit: 3e51a39 |
 | BUG-009 | باز؛ بدون تغییر کد | SettingsHandle::with هنوز عملیات Closure را زیر Mutex اجرا می‌کند. راه‌حل امن به تغییر مدل مالکیت/صف سریال‌شده و رفتار Panic/Shutdown نیاز دارد؛ تغییر سطحی انجام نشد. |
