@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent as 
 import "@fontsource-variable/geist";
 import type { SettingsDomainClient } from "./domain-client";
 import { providerValidationMessage } from "./connection-test.js";
+import { FreeModels } from "./FreeModels";
 import "./keys.css";
 
 type DialogMode = "add" | "edit";
@@ -346,6 +347,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   return <div className="kkeys" dir="ltr" lang="en">
     <div className="kk-page">
       <UsageChart usage={usage} fa={fa} />
+      <FreeModels client={client} fa={fa} />
       <RoutingStrategy client={client} fa={fa} />
       <header className="kk-head">
         <div className="kk-title">
