@@ -310,11 +310,10 @@ where
     A: SettingsAuthorizer + 'static,
 {
     let add_settings = settings.clone();
-    d.register(
+    d.register_mut(
         "providers.add_google_keys",
         Box::new(move |r| {
-            let mut payload = r.payload;
-            let incoming = take_secret_text(&mut payload)
+            let incoming = take_secret_text(&mut r.payload)
                 .filter(|value| !value.as_str().trim().is_empty())
                 .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
             let (added, total) = add_settings.update_google_key_leases(|keys| {
@@ -336,11 +335,10 @@ where
     )?;
 
     let replace_settings = settings.clone();
-    d.register(
+    d.register_mut(
         "providers.replace_google_keys",
         Box::new(move |r| {
-            let mut payload = r.payload;
-            let incoming = take_secret_text(&mut payload)
+            let incoming = take_secret_text(&mut r.payload)
                 .filter(|value| !value.as_str().trim().is_empty())
                 .ok_or_else(|| IpcError::new("invalid_payload", "value is required", false))?;
             let lines: Vec<Zeroizing<Vec<u8>>> = incoming.as_str().lines().map(str::trim)
