@@ -147,14 +147,28 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Run focused AIWU News and Host IPC tests
+        shell: pwsh
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-news -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "kira-news tests failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it -- --exact --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Stored-evidence news refresh regression failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news ipc_refresh_and_list_keep_concurrent_character_feeds_isolated -- --exact --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Concurrent character news isolation regression failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "News pagination lookahead regression failed." }
 
       - name: Run product Rust security, storage and Host tests
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+
+      - name: Build local speech recognition host
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
+          if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
+          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
+            throw "kira_voice_asr_host.exe was not produced."
+          }
 
       - name: Test Tauri desktop Host bridge and bounded dispatch pool
         run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
@@ -165,19 +179,14 @@ jobs:
 
       - name: Validate UI contracts, typecheck and test
         working-directory: ui
-        run: |
-          npm run contracts:check
-          npm run typecheck
-          npm test
-
-      - name: Build local speech recognition host
         shell: pwsh
         run: |
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
-          if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
-          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
-            throw "kira_voice_asr_host.exe was not produced."
-          }
+          npm run contracts:check
+          if ($LASTEXITCODE -ne 0) { throw "UI bridge contracts are stale or invalid." }
+          npm run typecheck
+          if ($LASTEXITCODE -ne 0) { throw "UI typecheck failed." }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "UI tests failed." }
 
       - name: Build NSIS installer
         working-directory: ui

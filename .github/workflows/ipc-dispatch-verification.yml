@@ -66,5 +66,14 @@ jobs:
       - name: Run focused dispatch metadata regressions on Windows
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
+      - name: Build local speech recognition host
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
+          if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
+          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
+            throw "kira_voice_asr_host.exe was not produced."
+          }
+
       - name: Run Tauri Host dispatch pool tests
         run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
