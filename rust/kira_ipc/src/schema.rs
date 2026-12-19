@@ -70,7 +70,7 @@ impl Registry {
         payload: &Map<String, Value>,
     ) -> Result<(), String> {
         let schema = self.responses.get(command).ok_or("unknown response contract")?;
-        validate(schema, &Value::Object(payload.clone()), "response")
+        validate_object(schema, payload, "response")
     }
 
     pub fn validate_payload(
@@ -79,8 +79,51 @@ impl Registry {
         payload: &Map<String, Value>,
     ) -> Result<(), String> {
         let schema = self.commands.get(command).ok_or("unknown command")?;
-        validate(schema, &Value::Object(payload.clone()), "payload")
+        validate_object(schema, payload, "payload")
     }
+}
+
+fn validate_object(
+    schema: &Value,
+    object: &Map<String, Value>,
+    path: &str,
+) -> Result<(), String> {
+    let Some(schema) = schema.as_object() else {
+        return Ok(());
+    };
+    if let Some(constant) = schema.get("const") {
+        if constant.as_object() != Some(object) {
+            return Err(format!("{path}: must equal constant"));
+        }
+    }
+    if let Some(ty) = schema.get("type").and_then(Value::as_str) {
+        if ty != "object" {
+            return Err(format!("{path}: expected {ty}"));
+        }
+    }
+    if let Some(values) = schema.get("enum").and_then(Value::as_array) {
+        if !values.iter().any(|value| value.as_object() == Some(object)) {
+            return Err(format!("{path}: value not allowed"));
+        }
+    }
+    if let Some(required) = schema.get("required").and_then(Value::as_array) {
+        for key in required.iter().filter_map(Value::as_str) {
+            if !object.contains_key(key) {
+                return Err(format!("{path}: missing {key}"));
+            }
+        }
+    }
+    let properties = schema.get("properties").and_then(Value::as_object);
+    for (key, value) in object {
+        match properties.and_then(|items| items.get(key)) {
+            Some(property_schema) => validate(property_schema, value, &format!("{path}.{key}"))?,
+            None if schema.get("additionalProperties") == Some(&Value::Bool(false)) => {
+                return Err(format!("{path}: unknown property {key}"));
+            }
+            None => {}
+        }
+    }
+    Ok(())
 }
 
 fn type_ok(ty: &str, v: &Value) -> bool {
@@ -97,8 +140,8 @@ fn type_ok(ty: &str, v: &Value) -> bool {
 }
 
 /// Fails closed: an unsupported keyword-type is a mismatch, never a pass.
-pub fn validate(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
-    let Some(s) = schema.as_object() else {
+pub fn validate(schema_value: &Value, v: &Value, path: &str) -> Result<(), String> {
+    let Some(s) = schema_value.as_object() else {
         return Ok(());
     };
     if let Some(c) = s.get("const") {
@@ -165,24 +208,8 @@ pub fn validate(schema: &Value, v: &Value, path: &str) -> Result<(), String> {
             }
         }
     }
-    if let Some(obj) = v.as_object() {
-        let props = s.get("properties").and_then(Value::as_object);
-        if let Some(req) = s.get("required").and_then(Value::as_array) {
-            for r in req.iter().filter_map(Value::as_str) {
-                if !obj.contains_key(r) {
-                    return Err(format!("{path}: missing {r}"));
-                }
-            }
-        }
-        for (k, val) in obj {
-            match props.and_then(|p| p.get(k)) {
-                Some(ps) => validate(ps, val, &format!("{path}.{k}"))?,
-                None if s.get("additionalProperties") == Some(&Value::Bool(false)) => {
-                    return Err(format!("{path}: unknown property {k}"));
-                }
-                None => {}
-            }
-        }
+    if let Some(object) = v.as_object() {
+        validate_object(schema_value, object, path)?;
     }
     Ok(())
 }
