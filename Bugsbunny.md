@@ -17,16 +17,29 @@
 
 ## خلاصه مدیریتی
 
-پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **18 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-097 در BUG-044 و BUG-099 و BUG-105 در BUG-095 ادغام شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
+**وضعیت مبنا:** شاخه `new-main`، HEAD فعلی `13e2234`. آخرین تغییر کد در `abc81c12` بوده و تغییرات بعدی تا HEAD فعلی فقط مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان آخرین revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند.
 
-تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
-1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Root cause was CPAL's process-global WASAPI enumerator being initialized on a short-lived DeviceInventory worker; the process-lifetime COM owner/serialized enumeration fix is `50dad24c`. Latest Windows Installer run `50646387060` on `abc81c12` completed successfully: full product Rust tests, UI checks/build, desktop formatting/build/tests, and NSIS installer all passed. Bootstrap ran **19/19** with no `0xc0000005`; Self-Observation recorded real p50/p95/p99: guidance ordinary `(9.6, 10.4, 16.7) µs`, diagnostic `(397.7, 447.7, 691.9) µs`; intent ordinary `(9.4, 11.8, 19.8) µs`, diagnostic `(398.7, 437.3, 461.1) µs`. **Still open only for owner acceptance** of real audio device/microphone behavior on the installed Windows build; this test is explicitly disabled in `LOCAL_TESTER.md` until owner reactivates it.
-2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و fixtures اصلاح شده‌اند؛ IPC روی Linux و Windows سبز است. Kode/provider-registry fixture regressions نیز در `a55e6b6` و `ce7e50b` اصلاح شده‌اند. Windows Installer `50593592989` هنوز در desktop formatting/build/tests است و latest-head Installer `50594796863` pending است.
-3. **P1 — BUG-095 Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click.
-4. **P1 — OPT-051 Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات.
-5. **P2 — Architecture:** OPT-082 پس از fixture canonical در Run `50583914833` و rerun `50584060631` روی Linux و Windows سبز شد.
-6. **P2/P3 — معماری:** Memory SQLite boundary و تفکیک Shared Kernel/Telemetry (OPT-083 در Tracker؛ BUG-026، BUG-029، BUG-031 تا BUG-043).
+**۱۸ یافتهٔ فعال/نیازمند پذیرش** در این سند باقی است؛ BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام شده‌اند. تفکیک شدت:
 
+| شدت | تعداد | شناسه‌ها |
+|---|---:|---|
+| Critical | 1 | BUG-044 |
+| High | 1 | BUG-029 |
+| Major | 2 | BUG-095، BUG-108 |
+| Moderate | 13 | BUG-026، BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
+| Minor | 1 | BUG-041 |
+| **جمع** | **18** | |
+
+**مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
+
+1. **P0 — BUG-044 Self-Observation/Bootstrap:** علت Crash مربوط به WASAPI/COM با مالکیت process-lifetime اصلاح شد. در run `50646387060`، Bootstrap **19/19** بدون `0xc0000005` گذشت و p50/p95/p99 واقعی ثبت شد: guidance عادی `(9.6, 10.4, 16.7) µs`، guidance تشخیصی `(397.7, 447.7, 691.9) µs`، intent عادی `(9.4, 11.8, 19.8) µs` و intent تشخیصی `(398.7, 437.3, 461.1) µs`. **تنها پذیرش سخت‌افزار صوتی/میکروفون روی Windows مالک باقی است** و طبق درخواست مالک در `LOCAL_TESTER.md` غیرفعال است.
+2. **P1 — BUG-095 Desktop Agent:** سورس شامل discovery محدود Start Menu، App Paths، UWP/AppX و portable executable، یادگیری Alias فقط پس از launch موفق و observation هم‌هویت، و اصلاح snapshot تازهٔ foreground برای named click است. Desktop/Host و Full Windows Installer CI سبز شده‌اند؛ **فقط پذیرش زندهٔ مالک روی Windows باقی است** و چک‌لیست آن فعلاً غیرفعال است.
+3. **P1 — BUG-108 و OPT-075:** لغو درخواست در میانهٔ اجرای `desktop_mouse_path` هنوز به Backend منتقل نمی‌شود؛ Cancellation token و دو regression برای لغو/خطای Backend لازم‌اند. تا رفع این مورد OPT-075 بسته نمی‌شود.
+4. **Vision / Desktop grounding:** اتصال Vision/Live در OPT-051 و ابزارهای Live در OPT-081 در سورس موجودند، اما کار واقعی باقی‌مانده در OPT-062، OPT-066/067/073 و OPT-084 است: کاهش/انتخاب هوشمند فریم، قرارداد مختصات DPI/چندمانیتوره، اتصال هدف به فریم/پنجرهٔ معتبر، post-condition و ارسال رویدادمحور. `FrameGate` فعلی فقط sample/signature و heartbeat دارد؛ مسیر Live با cadence ثابت و `force=true` آن را دور می‌زند. Crop ناحیهٔ تغییرکرده و تشخیص ناحیهٔ متحرک هنوز پیاده نشده‌اند.
+5. **Gemini routing / catalogue:** OPT-090 cooldown مبتنی بر `retryDelay`، `Retry-After` و reset روزانهٔ Pacific را تا حدی پیاده کرده، اما project-pool failover، زنجیرهٔ مستقل Live، capability filtering و no-replay tests بازند. OPT-091 فقط هستهٔ pure catalogue را با ۷ تست دارد؛ Host Check All، project labels، UI و اتصال planner باقی است. OPT-092 این رفتارهای key-first/model-second را یکپارچه می‌کند و هنوز باز است.
+6. **Architecture backlog:** BUG-026 و BUG-029/031 تا BUG-043 همچنان در صف‌اند. Claim فعال Claude 6 روی BUG-029، BUG-031، BUG-032..041 و BUG-043 حفظ می‌شود؛ BUG-042 با باقی‌ماندهٔ Telemetry در BUG-029 هم‌پوشانی دارد و نباید به‌عنوان دو انتقال مستقل اجرا شود.
+
+**نتیجه:** دروازهٔ سراسری Windows CI فعلاً سبز است؛ مانع اصلی دیگر Build/Installer نیست. گلوگاه‌های کدنویسی فعلی Vision grounding/frame selection، امنیت و انتخاب ابزار، Gemini model/key orchestration، cancellation مسیر Pointer و بدهی معماری‌اند. پذیرش‌های مالکانهٔ Windows جدا از صف کدنویسی نگه داشته شده‌اند.
 
 ---
 
@@ -462,6 +475,8 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
 
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
+
+**وضعیت نهایی CI — 2026-12-20 (بر این یادداشت بر تمام وضعیت‌های تاریخی pending در ادامه اولویت دارد):** Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی `abc81c12` تمام مراحل را با موفقیت گذراند؛ Bootstrap برابر 19/19 و بدون `0xc0000005` بود. اندازه‌گیری‌های p50/p95/p99 در خلاصهٔ مدیریتی ثبت شده‌اند. **کدنویسی، تست‌های قابل‌اجرا و Full Installer CI تکمیل‌اند؛ فقط تست واقعی دستگاه صوتی/میکروفون روی Windows مالک باقی است.** این پذیرش تا فعال‌سازی صریح مالک در `LOCAL_TESTER.md` متوقف است.
 - **تست مالک روی Windows: [d] غیرفعال به درخواست مالک (2026-12-20).** پس از سبزشدن Full Windows Installer CI و اعلام فعال‌سازی، فقط تست واقعی دستگاه صوتی/میکروفون و رفتار نسخهٔ نصب‌شده را اجرا کنید؛ تا آن زمان اجرا ممنوع است.
 **به‌روزرسانی Root Cause و اجرای Windows — 2026-12-20**
 - Stack Trace واقعی نشان داد `0xc0000005` از CPAL 0.16 / WASAPI می‌آید: `IMMDeviceEnumerator::GetDefaultAudioEndpoint` روی COM apartmentای فراخوانی می‌شد که با خروج Thread اولیهٔ DeviceInventory از بین رفته بود. این Crash ناشی از ترتیب Drop کردن Host/Runtime نبود؛ فرض قبلی دربارهٔ Drop نادرست بود.
@@ -470,7 +485,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - Full Windows Installer `50590417858` یک اجرای قدیمی است و دیگر معیار وضعیت جاری نیست. اجرای `50593592989` روی `1329701e7cca` هنوز در مرحلهٔ desktop formatting/build/tests است؛ اجرای latest-head `50594796863` روی `6205776d0f45` pending است. پس از سبزشدن Installer جدید، فقط پذیرش واقعی دستگاه/میکروفون روی Windows مالک باقی می‌ماند.
 - Workflow متمرکز اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` و اجرای مجزای تست attachment با ProcDump را دارد. `50593581533` هر دو را با موفقیت گذراند؛ follow-up `50594785697` نیز با موفقیت تمام شد. وضعیت سورس/Regression سبز است، اما full Installer CI و پذیرش واقعی دستگاه هنوز بازند.
 - محدودیت باقی‌مانده: GitHub Runner دستگاه صوتی واقعی کاربر را ندارد؛ تست سخت‌افزار/میکروفون و رفتار نصب‌شده باید روی Windows مالک انجام شود.
-**شدت: Critical | اولویت: P0 | وضعیت: WASAPI ROOT CAUSE FIXED / FOCUSED WINDOWS REGRESSIONS GREEN / FULL INSTALLER CI PENDING — GPT-6, 2026-12-20 | اطمینان: بالا**
+**شدت: Critical | اولویت: P0 | وضعیت: WASAPI ROOT CAUSE FIXED / FULL WINDOWS INSTALLER CI GREEN / OWNER AUDIO HARDWARE ACCEPTANCE PENDING — GPT-6, 2026-12-20 | اطمینان: بالا**
 
 **محدوده**
 - `rust/kira_host/src/chat_tools.rs` — تشخیص Intent و اجرای Preflight ابزارهای Diagnostics
@@ -638,6 +653,7 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - Latest source adds a bounded WinRT worker (`ee8a21e`) and refreshes the UIA stale-snapshot integration tests. Latest Windows Desktop Installer run `50602977902` is pending; its final Windows product-test result is not yet available.
 - **Still open:** final latest-head Windows CI, plus owner-machine verification that Store/UWP and portable apps are discovered, owner approval gates launch, and actual UIA named clicks work on a live foreground window. Keep BUG-095 active until those acceptance checks pass.
 
+**به‌روزرسانی وضعیت نهایی CI — 2026-12-20:** Windows Desktop Pointer Regression و Full Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی آخرین revision کد موفق‌اند؛ مرحلهٔ کامل Desktop/Host و تست‌های محصول نیز سبز شدند. این نتیجه، وضعیت‌های قدیمی «Installer pending» و runهای قدیمی شکست‌خورده را supersede می‌کند. Discovery مربوط به App Paths، UWP/AppX و portable، Memory alias با شرط مشاهدهٔ هم‌هویت، و اصلاح foreground snapshot برای named click در سورس موجودند. **مانع کدنویسی/CI فعلی ثبت نشده؛ فقط پذیرش زندهٔ مالک (Steam/Paint، Approval/Denial، Alias و UIA click) باقی است** و طبق درخواست مالک در `LOCAL_TESTER.md` غیرفعال است.
 ### BUG-108 — لغو نشدن ژست desktop_mouse_path در حین اجرا
 
 **شدت: Major | اولویت: P1 | وضعیت: CONFIRMED BY SOURCE AUDIT / FIX AND REGRESSION TESTS REQUIRED — GPT-6, 2026-12-20**
