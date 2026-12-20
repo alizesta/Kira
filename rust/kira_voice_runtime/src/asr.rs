@@ -668,16 +668,12 @@ fn asr_worker(
                 let serialized = match serde_json::to_string(&request) {
                     Ok(value) if value.len() <= MAX_PROTOCOL_LINE_BYTES => value,
                     Ok(_) => {
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "validation_failed".to_owned(),
-                            message: "ASR request exceeds protocol size limit".to_owned(),
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "validation_failed",
+                            "ASR request exceeds protocol size limit");
                         continue;
                     }
                     Err(error) => {
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "validation_failed".to_owned(), message: error.to_string(),
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "validation_failed", error.to_string());
                         continue;
                     }
                 };
@@ -1011,6 +1007,7 @@ mod tests {
                 job_id: 1,
                 turn_epoch: 1,
                 samples: Vec::new(),
+                draft_id: None,
             })
             .unwrap();
         commands_tx
@@ -1028,14 +1025,15 @@ mod tests {
             &events_tx,
         ));
         for epoch in 100..=164 {
-            cancellations_tx.send(epoch).unwrap();
+            cancellations_tx.send(WorkerCancellation::Turn(epoch)).unwrap();
         }
-        cancellations_tx.send(1).unwrap();
-        cancellations_tx.send(9).unwrap();
+        cancellations_tx.send(WorkerCancellation::Turn(1)).unwrap();
+        cancellations_tx.send(WorkerCancellation::Turn(9)).unwrap();
 
         assert!(apply_pending_cancellations(
             &cancellations_rx,
             9,
+            None,
             &mut pending_jobs,
             &events_tx,
         ));
@@ -1049,6 +1047,61 @@ mod tests {
             RuntimeEvent::AsrError { turn_epoch: 1, code, .. } if code == "cancelled"
         ));
         assert!(events_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn draft_cancellation_does_not_cancel_a_final_job_in_the_same_turn() {
+        let (cancellations_tx, cancellations_rx) = mpsc::sync_channel(4);
+        let (events_tx, events_rx) = mpsc::channel();
+        let mut pending_jobs = VecDeque::from([
+            WorkerCommand::Transcribe {
+                job_id: 11,
+                turn_epoch: 7,
+                samples: Vec::new(),
+                draft_id: Some(11),
+            },
+            WorkerCommand::Transcribe {
+                job_id: 12,
+                turn_epoch: 7,
+                samples: Vec::new(),
+                draft_id: None,
+            },
+        ]);
+        cancellations_tx.send(WorkerCancellation::Draft(11)).unwrap();
+
+        assert!(!apply_pending_cancellations(
+            &cancellations_rx,
+            7,
+            None,
+            &mut pending_jobs,
+            &events_tx,
+        ));
+        assert_eq!(pending_jobs.len(), 1);
+        assert!(matches!(
+            pending_jobs.front(),
+            Some(WorkerCommand::Transcribe { job_id: 12, draft_id: None, .. })
+        ));
+        assert!(matches!(
+            events_rx.try_recv().unwrap(),
+            RuntimeEvent::AsrDraftError { draft_id: 11, turn_epoch: 7, code, .. } if code == "cancelled"
+        ));
+        assert!(events_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn active_draft_cancellation_is_scoped_to_its_job_id() {
+        let (cancellations_tx, cancellations_rx) = mpsc::sync_channel(4);
+        let (events_tx, _events_rx) = mpsc::channel();
+        let mut pending_jobs = VecDeque::new();
+        cancellations_tx.send(WorkerCancellation::Draft(21)).unwrap();
+
+        assert!(apply_pending_cancellations(
+            &cancellations_rx,
+            7,
+            Some(21),
+            &mut pending_jobs,
+            &events_tx,
+        ));
     }
 
     #[test]
