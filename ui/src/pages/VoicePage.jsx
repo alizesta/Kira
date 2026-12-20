@@ -10,6 +10,7 @@ import {
   GlassProgress
 } from "@kira/glass";
 import { classifyModelInstallEvent } from "./voice-install-events.js";
+import { submitVoiceTranscriptToChat } from "./voice-chat-submit.js";
 import { ttsEngineOptions, unavailableTtsEngines } from "./voice-tts-engines.js";
 import { call as callCore } from "../bridge/call.js";
 import { useI18n } from "@kira/i18n";
@@ -113,7 +114,8 @@ const WORDS = {
   }
 };
 
-const VOICE_EVENT_POLL_INTERVAL_MS = 1500;
+const VOICE_EVENT_POLL_ACTIVE_INTERVAL_MS = 250;
+const VOICE_EVENT_POLL_IDLE_INTERVAL_MS = 1500;
 
 const GEMINI_VOICES = [
   "Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe",
@@ -271,6 +273,9 @@ export default function VoicePage() {
   const [wavConsent, setWavConsent] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
+  const [localTranscript, setLocalTranscript] = useState("");
+  const [voiceSubmissionStatus, setVoiceSubmissionStatus] = useState("");
+  const voiceSubmitQueueRef = useRef(Promise.resolve());
   const [sampleText, setSampleText] = useState(t.sampleText);
   const [lastSaved, setLastSaved] = useState("");
   const [hotplugNote, setHotplugNote] = useState("");
@@ -360,6 +365,26 @@ export default function VoicePage() {
     return api.call(command, payload);
   }, [t.unavailable]);
 
+  const sendVoiceTranscript = useCallback(async (text, characterId) => {
+    setVoiceSubmissionStatus(fa ? "در حال ارسال متن صوتی به گفتگو…" : "Sending voice transcript to chat…");
+    try {
+      await submitVoiceTranscriptToChat(call, characterId, text);
+      setVoiceSubmissionStatus(fa ? "متن صوتی به گفتگو ارسال شد." : "Voice transcript sent to chat.");
+      setError("");
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setVoiceSubmissionStatus(fa ? "ارسال متن صوتی ناموفق بود." : "Could not send voice transcript to chat.");
+      setError(message);
+    }
+  }, [call, fa]);
+
+  const enqueueVoiceTranscript = useCallback((text) => {
+    const characterId = selectedCharacterId;
+    voiceSubmitQueueRef.current = voiceSubmitQueueRef.current
+      .then(() => sendVoiceTranscript(text, characterId))
+      .catch(() => {});
+  }, [selectedCharacterId, sendVoiceTranscript]);
+
   useEffect(() => {
     if (!clientReady || !selectedCharacterId) return undefined;
     let active = true;
@@ -448,6 +473,12 @@ export default function VoicePage() {
         } else if (kind === "FileTranscriptionFailed") {
           setTranscribing(false);
           setError(String(item.message || details.message || "WAV transcription failed."));
+        } else if (kind === "transcript_final") {
+          const recognized = String(item.text || details.text || "").trim();
+          if (recognized) {
+            setLocalTranscript(recognized);
+            enqueueVoiceTranscript(recognized);
+          }
         } else if (classifyModelInstallEvent(item)) {
           const outcome = classifyModelInstallEvent(item);
           if (outcome.phase === "started") {
@@ -491,10 +522,13 @@ export default function VoicePage() {
       );
 
       try {
-        // Events are a separate one-shot stream (transcription/install/mic lifecycle),
-        // so status polling cannot replace them. Poll at a bounded 1.5s cadence instead
-        // of the old 700ms loop; the single scheduler still prevents overlapping IPC.
-        if (now - lastEventsAt >= VOICE_EVENT_POLL_INTERVAL_MS) {
+        // Events are a separate one-shot stream (transcription/install/mic lifecycle).
+        // Poll quickly while voice is active so the end-of-speech clock is claimed
+        // promptly; retain the lower idle cadence and single serialized scheduler.
+        const eventInterval = activeSession
+          ? VOICE_EVENT_POLL_ACTIVE_INTERVAL_MS
+          : VOICE_EVENT_POLL_IDLE_INTERVAL_MS;
+        if (now - lastEventsAt >= eventInterval) {
           lastEventsAt = now;
           try {
             await pollVoiceEvents();
@@ -556,7 +590,7 @@ export default function VoicePage() {
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [clientReady, call, load, refreshDevices, t.bridgeError]);
+  }, [clientReady, call, load, refreshDevices, enqueueVoiceTranscript, t.bridgeError]);
 
   const save = useCallback(async (key, value) => {
     setBusy(key);
@@ -1187,6 +1221,12 @@ export default function VoicePage() {
         {lastSaved && <p className="kira-voice-note" role="status">{t.saved}: {lastSaved}</p>}
       </GlassPanel>
     </div>
+
+    {localTranscript && <GlassPanel tier="frost" className="kira-voice-card">
+      <h2>{fa ? "متن گفتار محلی" : "Local voice transcript"}</h2>
+      <p>{localTranscript}</p>
+      {voiceSubmissionStatus && <small role="status">{voiceSubmissionStatus}</small>}
+    </GlassPanel>}
 
     <GlassPanel tier="frost" className="kira-voice-events">
       <h2>{t.events}</h2>
