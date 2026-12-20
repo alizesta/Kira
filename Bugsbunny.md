@@ -635,3 +635,34 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - Verification: Desktop Pointer Regression run `50602626427` on commit `584d38c` completed successfully, including desktop unit tests and Host guidance checks. Windows Desktop Installer run `50602537859` on commit `2189a00` passed step 11 (`cargo check -p kira-desktop -p kira-host`, Windows Desktop Agent unit tests, App Paths/portable tests and current-user PackageManager smoke test). That run's later product test step 17 failed only in two stale-snapshot expectations in `rust/kira_desktop/tests/desktop.rs` (`key_allowlist_focus_and_kill` and `drag_resolves_both_ends`); those tests were corrected in `584d38c` to refresh UIA snapshots after successful input/drag and restore the target before the kill-switch assertion.
 - Latest source adds a bounded WinRT worker (`ee8a21e`) and refreshes the UIA stale-snapshot integration tests. Latest Windows Desktop Installer run `50602977902` is pending; its final Windows product-test result is not yet available.
 - **Still open:** final latest-head Windows CI, plus owner-machine verification that Store/UWP and portable apps are discovered, owner approval gates launch, and actual UIA named clicks work on a live foreground window. Keep BUG-095 active until those acceptance checks pass.
+
+### BUG-108 — لغو نشدن ژست desktop_mouse_path در حین اجرا
+
+**شدت: Major | اولویت: P1 | وضعیت: CONFIRMED BY SOURCE AUDIT / FIX AND REGRESSION TESTS REQUIRED — GPT-6, 2026-12-20**
+
+**مسیرهای متاثر**
+- `rust/kira_desktop/src/raw.rs` — `ScreenBackend::path` و `RawInput::draw_path`.
+- `rust/kira_desktop/src/windows_raw.rs` — حلقهٔ اجرای نقاط مسیر و آزادسازی دکمهٔ متعلق به Kira.
+- `rust/kira_desktop/tests/raw.rs` — تست‌های cancellation و release مسیر.
+- `rust/kira_host/src/live_tool_port.rs` — Cancellation مربوط به Live Tool call.
+
+**Root cause**
+- امضای `ScreenBackend::path` فقط نقاط را می‌گیرد و هیچ Cancellation token دریافت نمی‌کند.
+- `RawInput::draw_path` Cancellation را پیش از ورود به `backend.path` از طریق `guarded` بررسی می‌کند؛ پس از شروع حلقهٔ backend دیگر امکان مشاهدهٔ لغو درخواست وجود ندارد.
+- Backend ویندوز در هر نمونه Kill Switch و User Takeover را بررسی می‌کند، اما Cancellation همان Turn/Live call را نمی‌بیند.
+- تست‌های فعلی دایره، polyline، ورودی نامعتبر، Kill Switch و Takeover را پوشش می‌دهند؛ تست لغو در میانهٔ Path و شکست Backend در خود Path وجود ندارد.
+
+**اثر**
+لغو Chat/Live در حین رسم، حرکت را تا پایان مسیر یا وقوع Kill Switch/Takeover ادامه می‌دهد. دکمه در پیاده‌سازی فعلی در پایان مسیر آزاد می‌شود، اما لغو درخواست به‌موقع اعمال نمی‌شود. این مورد معیار لغو OPT-075 را نقض می‌کند و بر هر مسیر Live که `desktop_mouse_path` را اجرا کند نیز اثر دارد.
+
+**اصلاح لازم**
+1. Cancellation token را تا `ScreenBackend::path` و Backend ویندوز منتقل کنید.
+2. پیش از mouse-down و پیش از هر نمونه، Cancellation را بررسی کنید.
+3. در cancellation، خطای Backend، Kill Switch و Takeover فقط ورودی متعلق به Kira را آزاد کنید؛ هیچ mouse-up برای دکمهٔ متعلق به کاربر نفرستید.
+4. Fake-backend test لغو حین Path اضافه کند و ثابت کند پس از لغو هیچ نمونهٔ دیگری ارسال نمی‌شود و دکمه آزاد است.
+5. تست مستقل خطای Backend در میانهٔ Path و آزادسازی دکمه اضافه شود.
+
+**Verification فعلی**
+- Windows Desktop Pointer Regression run `50612748919` روی revision قبلی، تست‌های Raw/Pointer را با موفقیت گذراند؛ این تست‌ها شامل cancellation در میانهٔ Path نیستند.
+- این مورد با Source audit تأیید شده؛ هنوز هیچ اصلاح یا تست جدیدی برای آن اجرا نشده است.
+- OPT-075 تا رفع این نقص و اجرای Regression جدید نباید completed شود.
