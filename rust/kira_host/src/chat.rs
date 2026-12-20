@@ -2667,6 +2667,12 @@ mod desktop_app_alias_memory_tests {
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };
+        let ren_profile = CharacterProfile {
+            id: CharacterId::new("ren").expect("Ren character id"),
+            display_name: "Ren".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
         let emotion_directory = directory.path().join("emotion");
         let checkpoint_store = Arc::new(
             crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
@@ -2677,7 +2683,7 @@ mod desktop_app_alias_memory_tests {
             checkpoint_store,
             emotion_directory,
             directory.path().join("memory"),
-            vec![profile],
+            vec![profile, ren_profile],
             Arc::new(SystemClock),
         )
         .expect("memory services");
@@ -2701,6 +2707,22 @@ mod desktop_app_alias_memory_tests {
             }),
             "the learned alias must be available to the next Fast Path turn"
         );
+
+        // The same natural-language alias may have a different meaning for another character.
+        // Retrieval must remain scoped to the active character, never leak aliases across profiles.
+        let ren = CharacterId::new("ren").expect("Ren character id");
+        let ren_note = format!("{DESKTOP_APP_ALIAS_NOTE_PREFIX}پینت => RenPaint");
+        memory.add_note(&ren, &ren_note, None).expect("persist Ren alias");
+        let kira_facts = memory.retrieve(&character, "پینت", 16).expect("Kira alias lookup");
+        let ren_facts = memory.retrieve(&ren, "پینت", 16).expect("Ren alias lookup");
+        assert!(kira_facts.iter().any(|fact| parse_desktop_app_alias_note(&fact.value)
+            .is_some_and(|(alias, app)| alias == "پینت" && app == "Paint")));
+        assert!(ren_facts.iter().any(|fact| parse_desktop_app_alias_note(&fact.value)
+            .is_some_and(|(alias, app)| alias == "پینت" && app == "RenPaint")));
+        assert!(!kira_facts.iter().any(|fact| parse_desktop_app_alias_note(&fact.value)
+            .is_some_and(|(_, app)| app == "RenPaint")));
+        assert!(!ren_facts.iter().any(|fact| parse_desktop_app_alias_note(&fact.value)
+            .is_some_and(|(_, app)| app == "Paint")));
 
         runtime.shutdown();
     }
