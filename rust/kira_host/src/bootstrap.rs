@@ -609,6 +609,16 @@ impl Host {
         )?
         .with_crash_evidence(crash_evidence.clone());
         let kode = Arc::new(kode_service);
+        {
+            // OPT-085: Gemini Live sessions get the same bounded memory block as text chat.
+            let live_memory = memory.clone();
+            crate::device::set_live_memory_provider(Arc::new(move |character: &str| {
+                kira_core::CharacterId::new(character)
+                    .ok()
+                    .and_then(|id| live_memory.build_context(&id, &[], false, None, 4_000).ok())
+                    .unwrap_or_default()
+            }));
+        }
         let projects = crate::project::ProjectStore::open(&cfg.data_dir)?;
         let chat = ChatService::new(
             sessions.clone(),

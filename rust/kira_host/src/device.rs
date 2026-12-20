@@ -519,6 +519,20 @@ fn first_enabled_google_lease(leases: Vec<SecretLease>) -> Option<SecretLease> {
     })
 }
 
+/// Long-term memory source for Gemini Live sessions (OPT-085). The Host installs it once at
+/// bootstrap; it returns a bounded memory block for a character id, or an empty string.
+pub type LiveMemoryProvider = std::sync::Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+static LIVE_MEMORY: std::sync::OnceLock<LiveMemoryProvider> = std::sync::OnceLock::new();
+
+pub fn set_live_memory_provider(provider: LiveMemoryProvider) {
+    let _ = LIVE_MEMORY.set(provider);
+}
+
+fn live_memory_block(character_id: &str) -> String {
+    LIVE_MEMORY.get().map(|provider| provider(character_id)).unwrap_or_default()
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -574,6 +588,7 @@ where
         "You are {} (character id: {}). {}\n\n{}\n\n         This is Kira's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
         profile.name, profile.id, profile.description, profile.system_prompt
     );
+    instruction = kira_chat::context::with_memory(&instruction, &live_memory_block(&profile.id));
     let setup_payload = build_gemini_live_setup_payload(&model, &voice_name, language, &mut instruction);
     let mic_gain = (setting_value(settings, "mic_gain").ok()
         .and_then(|value| value.as_f64()).unwrap_or(100.0) / 100.0).clamp(0.5, 3.0) as f32;
