@@ -18,6 +18,7 @@ use std::{
 const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
 const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_INFERENCE_TIMEOUT: Duration = Duration::from_secs(30);
+const SPECULATIVE_ASR_TIMEOUT: Duration = Duration::from_millis(900);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AsrExitKind {
@@ -119,9 +120,12 @@ impl SherpaAsrConfig {
     }
 }
 
+#[derive(Clone, Copy)]
+enum WorkerCancellation { Turn(u64), Draft(u64) }
+
 enum WorkerCommand {
     Warmup,
-    Transcribe { job_id: u64, turn_epoch: u64, samples: Vec<f32> },
+    Transcribe { job_id: u64, turn_epoch: u64, samples: Vec<f32>, draft_id: Option<u64> },
     Shutdown,
 }
 
@@ -137,7 +141,7 @@ unsafe impl<T: Send> Sync for SyncReceiver<T> {}
 
 pub struct SherpaAsrEngine {
     commands: SyncSender<WorkerCommand>,
-    cancellations: SyncSender<u64>,
+    cancellations: SyncSender<WorkerCancellation>,
     control_gate: Arc<Mutex<()>>,
     events: SyncReceiver<RuntimeEvent>,
     worker: Option<JoinHandle<()>>,
@@ -267,7 +271,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
             .ok_or(AudioError::InvalidState("ASR job identifier exhausted"))?;
         let samples = std::mem::replace(&mut self.samples, Vec::with_capacity(MAX_SAMPLE_COUNT));
         let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match self.commands.try_send(WorkerCommand::Transcribe { job_id, turn_epoch, samples }) {
+        match self.commands.try_send(WorkerCommand::Transcribe { job_id, turn_epoch, samples, draft_id: None }) {
             Ok(()) => {
                 self.active_turn = None;
                 Ok(())
@@ -287,15 +291,47 @@ impl crate::AsrEngine for SherpaAsrEngine {
         }
     }
 
+    fn submit_draft(&mut self, turn_epoch: u64, samples: &[f32]) -> AudioResult<u64> {
+        if samples.is_empty() || samples.len() > MAX_SAMPLE_COUNT {
+            return Err(AudioError::InvalidBuffer("speculative ASR snapshot is empty or exceeds the 25-second limit"));
+        }
+        if samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(AudioError::InvalidBuffer("speculative ASR snapshot contains a non-finite sample"));
+        }
+        let draft_id = self.next_job_id;
+        self.next_job_id = self.next_job_id.checked_add(1)
+            .ok_or(AudioError::InvalidState("ASR job identifier exhausted"))?;
+        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match self.commands.try_send(WorkerCommand::Transcribe {
+            job_id: draft_id,
+            turn_epoch,
+            samples: samples.to_vec(),
+            draft_id: Some(draft_id),
+        }) {
+            Ok(()) => Ok(draft_id),
+            Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
+            Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR worker has stopped".to_owned())),
+        }
+    }
+
+    fn cancel_draft(&mut self, draft_id: u64) -> AudioResult<()> {
+        let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match self.cancellations.try_send(WorkerCancellation::Draft(draft_id)) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
+            Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR cancellation channel has stopped".to_owned())),
+        }
+    }
+
     fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()> {
         if self.active_turn == Some(turn_epoch) {
-            // No Transcribe command exists yet; dropping the samples cancels this recording.
+            // No final Transcribe command exists yet; drop the recorded samples.
             self.active_turn = None;
             self.samples.clear();
-            return Ok(());
         }
+        // A speculative draft may already be executing while the final turn records.
         let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match self.cancellations.try_send(turn_epoch) {
+        match self.cancellations.try_send(WorkerCancellation::Turn(turn_epoch)) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
             Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR cancellation channel has stopped".to_owned())),
@@ -522,10 +558,26 @@ fn send_event(events: &mpsc::Sender<RuntimeEvent>, event: RuntimeEvent) {
     let _ = events.send(event);
 }
 
+fn send_job_error(
+    events: &mpsc::Sender<RuntimeEvent>,
+    turn_epoch: u64,
+    draft_id: Option<u64>,
+    code: impl Into<String>,
+    message: impl Into<String>,
+) {
+    let code = code.into();
+    let message = message.into();
+    let event = match draft_id {
+        Some(draft_id) => RuntimeEvent::AsrDraftError { draft_id, turn_epoch, code, message },
+        None => RuntimeEvent::AsrError { turn_epoch, code, message },
+    };
+    send_event(events, event);
+}
+
 fn asr_worker(
     config: SherpaAsrConfig,
     commands: Receiver<WorkerCommand>,
-    cancellations: Receiver<u64>,
+    cancellations: Receiver<WorkerCancellation>,
     control_gate: Arc<Mutex<()>>,
     events: mpsc::Sender<RuntimeEvent>,
     inference_duration_ns: Arc<DiagnosticRing>,
@@ -574,7 +626,7 @@ fn asr_worker(
                 }
                 send_event(&events, RuntimeEvent::AsrReady);
             }
-            WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
+            WorkerCommand::Transcribe { job_id, turn_epoch, samples, draft_id } => {
                 // Commands are drained before cancellations because both are sent by the same
                 // engine handle: every already-submitted job is visible before its cancel signal.
                 let (shutting_down, active_cancelled) = poll_worker_controls(
@@ -582,6 +634,7 @@ fn asr_worker(
                     &commands,
                     &cancellations,
                     turn_epoch,
+                    draft_id,
                     &mut pending_jobs,
                     &events,
                 );
@@ -590,10 +643,8 @@ fn asr_worker(
                     return;
                 }
                 if active_cancelled {
-                    send_event(&events, RuntimeEvent::AsrError {
-                        turn_epoch, code: "cancelled".to_owned(),
-                        message: "ASR inference was cancelled before it started".to_owned(),
-                    });
+                    send_job_error(&events, turn_epoch, draft_id, "cancelled",
+                        "ASR inference was cancelled before it started");
                     continue;
                 }
                 if host.is_none() {
@@ -601,7 +652,7 @@ fn asr_worker(
                         Ok(process) => host = Some(process),
                         Err(error) => {
                             let (code, message) = split_error_code(&error);
-                            send_event(&events, RuntimeEvent::AsrError { turn_epoch, code, message });
+                            send_job_error(&events, turn_epoch, draft_id, code, message);
                             continue;
                         }
                     }
@@ -635,22 +686,26 @@ fn asr_worker(
                     None => continue,
                 };
                 if let Err(error) = write_result {
-                    send_event(&events, RuntimeEvent::AsrError {
-                        turn_epoch, code: "runtime_incompatible".to_owned(),
-                        message: format!("could not send audio to Sherpa host: {error}"),
-                    });
+                    send_job_error(&events, turn_epoch, draft_id, "runtime_incompatible",
+                        format!("could not send audio to Sherpa host: {error}"));
                     terminate_host(&mut host);
                     continue;
                 }
 
                 let inference_started = Instant::now();
-                let deadline = inference_started + config.inference_timeout;
+                let inference_timeout = if draft_id.is_some() {
+                    config.inference_timeout.min(SPECULATIVE_ASR_TIMEOUT)
+                } else {
+                    config.inference_timeout
+                };
+                let deadline = inference_started + inference_timeout;
                 let response_line = loop {
                     let (shutting_down, active_cancelled) = poll_worker_controls(
                         &control_gate,
                         &commands,
                         &cancellations,
                         turn_epoch,
+                        draft_id,
                         &mut pending_jobs,
                         &events,
                     );
@@ -660,10 +715,8 @@ fn asr_worker(
                     }
                     if active_cancelled {
                         terminate_host(&mut host);
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "cancelled".to_owned(),
-                            message: "ASR inference was cancelled".to_owned(),
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "cancelled",
+                            "ASR inference was cancelled");
                         break None;
                     }
                     if host.is_none() {
@@ -687,14 +740,12 @@ fn asr_worker(
                         Ok(WorkerCommand::Warmup) => {
                             send_event(&events, RuntimeEvent::AsrReady);
                         }
-                        Ok(queued @ WorkerCommand::Transcribe { turn_epoch: queued_epoch, .. }) => {
+                        Ok(queued @ WorkerCommand::Transcribe { turn_epoch: queued_epoch, draft_id: queued_draft_id, .. }) => {
                             if pending_jobs.len() < 2 {
                                 pending_jobs.push_back(queued);
                             } else {
-                                send_event(&events, RuntimeEvent::AsrError {
-                                    turn_epoch: queued_epoch, code: "queue_full".to_owned(),
-                                    message: "native ASR pending-job capacity is full".to_owned(),
-                                });
+                                send_job_error(&events, queued_epoch, queued_draft_id, "queue_full",
+                                    "native ASR pending-job capacity is full");
                             }
                         }
                         Err(RecvTimeoutError::Disconnected) => {
@@ -705,10 +756,8 @@ fn asr_worker(
                     }
                     if Instant::now() >= deadline {
                         terminate_host(&mut host);
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "inference_timeout".to_owned(),
-                            message: format!("Shenava inference exceeded {} seconds", config.inference_timeout.as_secs()),
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "inference_timeout",
+                            format!("Shenava inference exceeded {} ms", inference_timeout.as_millis()));
                         break None;
                     }
                 };
@@ -719,9 +768,7 @@ fn asr_worker(
                 let response_line = match response_line {
                     Ok(line) => line,
                     Err(error) => {
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "runtime_incompatible".to_owned(), message: error,
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "runtime_incompatible", error);
                         terminate_host(&mut host);
                         continue;
                     }
@@ -729,10 +776,8 @@ fn asr_worker(
                 let response: Value = match serde_json::from_str(&response_line) {
                     Ok(value) => value,
                     Err(error) => {
-                        send_event(&events, RuntimeEvent::AsrError {
-                            turn_epoch, code: "protocol_error".to_owned(),
-                            message: format!("invalid Sherpa response: {error}"),
-                        });
+                        send_job_error(&events, turn_epoch, draft_id, "protocol_error",
+                            format!("invalid Sherpa response: {error}"));
                         terminate_host(&mut host);
                         continue;
                     }
@@ -742,20 +787,21 @@ fn asr_worker(
                 if response.get("kind").and_then(Value::as_str) != Some("result")
                     || response_job != Some(job_id) || response_epoch != Some(turn_epoch)
                 {
-                    send_event(&events, RuntimeEvent::AsrError {
-                        turn_epoch, code: "protocol_error".to_owned(),
-                        message: "Sherpa response job or turn identity did not match".to_owned(),
-                    });
+                    send_job_error(&events, turn_epoch, draft_id, "protocol_error",
+                        "Sherpa response job or turn identity did not match");
                     terminate_host(&mut host);
                     continue;
                 }
                 if response.get("ok").and_then(Value::as_bool) == Some(true) {
                     let text = response.get("text").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-                    send_event(&events, RuntimeEvent::TranscriptFinal { turn_epoch, text });
+                    match draft_id {
+                        Some(draft_id) => send_event(&events, RuntimeEvent::TranscriptDraft { draft_id, turn_epoch, text }),
+                        None => send_event(&events, RuntimeEvent::TranscriptFinal { turn_epoch, text }),
+                    }
                 } else {
                     let code = response.get("error_code").and_then(Value::as_str).unwrap_or("inference_failed").to_owned();
                     let message = response.get("error").and_then(Value::as_str).unwrap_or("Sherpa inference failed").to_owned();
-                    send_event(&events, RuntimeEvent::AsrError { turn_epoch, code, message });
+                    send_job_error(&events, turn_epoch, draft_id, code, message);
                 }
             }
         }
@@ -781,15 +827,12 @@ fn drain_pending_commands(
         match commands.try_recv() {
             Ok(WorkerCommand::Shutdown) => return true,
             Ok(WorkerCommand::Warmup) => send_event(events, RuntimeEvent::AsrReady),
-            Ok(queued @ WorkerCommand::Transcribe { turn_epoch, .. }) => {
+            Ok(queued @ WorkerCommand::Transcribe { turn_epoch, draft_id, .. }) => {
                 if pending_jobs.len() < 2 {
                     pending_jobs.push_back(queued);
                 } else {
-                    send_event(events, RuntimeEvent::AsrError {
-                        turn_epoch,
-                        code: "queue_full".to_owned(),
-                        message: "native ASR pending-job capacity is full".to_owned(),
-                    });
+                    send_job_error(events, turn_epoch, draft_id, "queue_full",
+                        "native ASR pending-job capacity is full");
                 }
             }
             Err(TryRecvError::Empty) => return false,
@@ -803,8 +846,9 @@ fn drain_pending_commands(
 fn poll_worker_controls(
     control_gate: &Mutex<()>,
     commands: &Receiver<WorkerCommand>,
-    cancellations: &Receiver<u64>,
+    cancellations: &Receiver<WorkerCancellation>,
     active_epoch: u64,
+    active_draft_id: Option<u64>,
     pending_jobs: &mut VecDeque<WorkerCommand>,
     events: &mpsc::Sender<RuntimeEvent>,
 ) -> (bool, bool) {
@@ -814,7 +858,7 @@ fn poll_worker_controls(
     }
     (
         false,
-        apply_pending_cancellations(cancellations, active_epoch, pending_jobs, events),
+        apply_pending_cancellations(cancellations, active_epoch, active_draft_id, pending_jobs, events),
     )
 }
 
@@ -822,28 +866,31 @@ fn poll_worker_controls(
 /// a recording that was cancelled before finish_turn; retaining tombstones for them was the
 /// reason a bounded set could evict a cancellation for a real queued job.
 fn apply_pending_cancellations(
-    cancellations: &Receiver<u64>,
+    cancellations: &Receiver<WorkerCancellation>,
     active_epoch: u64,
+    active_draft_id: Option<u64>,
     pending_jobs: &mut VecDeque<WorkerCommand>,
     events: &mpsc::Sender<RuntimeEvent>,
 ) -> bool {
     let mut active_cancelled = false;
     loop {
         match cancellations.try_recv() {
-            Ok(epoch) => {
-                if epoch == active_epoch {
+            Ok(cancellation) => {
+                let matches_job = |epoch: u64, draft_id: Option<u64>| match cancellation {
+                    WorkerCancellation::Turn(cancel_epoch) => epoch == cancel_epoch,
+                    WorkerCancellation::Draft(cancel_draft_id) => draft_id == Some(cancel_draft_id),
+                };
+                if matches_job(active_epoch, active_draft_id) {
                     active_cancelled = true;
                 }
                 let mut retained = VecDeque::with_capacity(pending_jobs.len());
                 while let Some(job) = pending_jobs.pop_front() {
                     match job {
-                        WorkerCommand::Transcribe { turn_epoch, .. } if turn_epoch == epoch => {
-                            send_event(events, RuntimeEvent::AsrError {
-                                turn_epoch,
-                                code: "cancelled".to_owned(),
-                                message: "ASR inference was cancelled before it started".to_owned(),
-                            });
-                        }
+                        WorkerCommand::Transcribe { turn_epoch, draft_id, .. }
+                            if matches_job(turn_epoch, draft_id) => {
+                                send_job_error(events, turn_epoch, draft_id, "cancelled",
+                                    "ASR inference was cancelled before it started");
+                            }
                         other => retained.push_back(other),
                     }
                 }
