@@ -80,8 +80,9 @@ jobs:
 
           $cdb = Get-Command cdb.exe -ErrorAction SilentlyContinue
           if (-not $cdb) {
+            $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
             $debuggerRoots = @(
-              (Join-Path \${env:ProgramFiles(x86)} "Windows Kits\10\Debuggers"),
+              (Join-Path $programFilesX86 "Windows Kits\10\Debuggers"),
               (Join-Path $env:ProgramFiles "Windows Kits\10\Debuggers")
             )
             $cdb = Get-ChildItem $debuggerRoots -Filter "cdb.exe" -Recurse -ErrorAction SilentlyContinue |
