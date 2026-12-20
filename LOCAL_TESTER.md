@@ -12,6 +12,27 @@
 
 ## Bugs
 
+### BUG-044 — پذیرش سخت‌افزار صوتی و رفتار نصب‌شده (غیرفعال)
+
+- **وضعیت:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
+- **پیش‌نیاز:** Full Windows Installer CI روی HEAD مربوطه باید سبز باشد.
+- روی نسخهٔ نصب‌شدهٔ Kira، شروع/توقف سرویس صوتی و restart Host را با دستگاه صوتی واقعی بررسی کنید.
+- ورودی و خروجی میکروفون واقعی را در چرخهٔ عادی اجرا و پس از restart بررسی کنید؛ نبود دستگاه/دسترسی باید خطای کنترل‌شده بدهد و Crash یا hang رخ ندهد.
+- شواهد: نسخه/commit نصب‌شده، مدل دستگاه، مراحل اجرا و لاگ مرتبط را ثبت کنید.
+- **معیار پذیرش:** بدون Access Violation یا Crash؛ سرویس پس از restart سالم بماند و مسیر صوتی واقعی کار کند.
+
+### BUG-095 — پذیرش زندهٔ Desktop Agent و ابزارهای Chat (غیرفعال)
+
+- **وضعیت:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
+- **پیش‌نیاز:** latest-head Windows CI شامل Desktop و Host tests و Installer باید سبز باشد.
+- از UI چت عادی، فهرست Process/Window را بخواهید؛ نمایش ابزار، انتظار Approval، نتیجه و خطا را بررسی کنید.
+- برای یک برنامهٔ عادی، Approval را رد کنید و مطمئن شوید برنامه اجرا/بسته نمی‌شود؛ سپس با تأیید، launch/activate را انجام دهید و نتیجه را از مشاهدهٔ تازهٔ Process/Window تأیید کنید.
+- بستن Window و Process را جداگانه آزمایش کنید؛ برنامهٔ بدون Window، tray-only، Save prompt و timeout باید بدون force-kill رفتار fail-closed داشته باشند.
+- Steam را با نام طبیعی جست‌وجو/باز کنید؛ prompt باید نام Steam را نشان دهد. Deny نباید launch کند؛ Approve باید در مشاهدهٔ تازهٔ Process/Window دیده شود. Duplicate name و stale target باید رد شوند.
+- درخواست محاوره‌ای فارسی برای Paint را یک‌بار اجرا کنید؛ Gemini باید نام برنامه را تشخیص دهد، Approval نمایش داده شود و Paint باز شود. Alias و عبارت طبیعی در Memory ذخیره شوند؛ تکرار همان درخواست باید بدون دور Gemini از Fast Path استفاده کند. Denial/ambiguity/failure نباید چیزی یاد بگیرد.
+- UIA named click را پس از scan روی foreground window زنده آزمایش کنید؛ هدف stale/hidden/sensitive نباید کلیک شود.
+- **معیار پذیرش:** تمام سناریوها با نتیجهٔ واقعی، بدون اعلام موفقیت بر اساس صرفاً ارسال input، تأیید شوند.
+
 ### BUG-006 — SecretLease / Gemini Live lifecycle
 **وضعیت رسمی:** [a] — CI سبز؛ پذیرش نصب‌شدهٔ Windows باقی است.  
 **CI:** [Secret Lifecycle 50583141207](https://github.com/alizesta/Kira/actions/runs/50583141207) — ۱۴ بررسی امنیتی/چرخه‌عمر روی Windows سبز؛ [Voice Live Transport 50583141217](https://github.com/alizesta/Kira/actions/runs/50583141217) نیز هر چهار مرحله consent/Host/Bridge را گذراند.
