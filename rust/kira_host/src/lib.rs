@@ -38,6 +38,7 @@ pub mod mic_test;
 pub mod model_install;
 pub mod news;
 pub mod project;
+pub mod presence;
 pub mod research_store;
 pub mod provider_test;
 pub mod providers;
