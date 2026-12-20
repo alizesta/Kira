@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "task": "OPT-009",
+  "cargo": {
+    "layers": {
+      "kernel": [
+        "kira-core",
+        "kira-harness-core",
+        "kira-ipc",
+        "kira-voice-asr-protocol",
+        "kira-voice-text"
+      ],
+      "domain": [
+        "kira-chat",
+        "kira-emotional-engine",
+        "kira-memory-engine",
+        "kira-capability",
+        "kira-vision"
+      ],
+      "application": [
+        "kira-app"
+      ],
+      "adapter": [
+        "kira-providers",
+        "kira-news",
+        "kira-research",
+        "kira-sqlite",
+        "kira-kode",
+        "kira-voice-runtime",
+        "kira-voice-live-bridge",
+        "kira-voice-asr-host",
+        "kira-voice-ezafe-host",
+        "kse-supervisor",
+        "kira-dev-checks",
+        "kira-desktop"
+      ],
+      "composition": [
+        "kira-host"
+      ]
+    },
+    "allowed_dependency_layers": {
+      "kernel": [
+        "kernel"
+      ],
+      "domain": [
+        "kernel",
+        "domain"
+      ],
+      "application": [
+        "kernel",
+        "domain",
+        "application"
+      ],
+      "adapter": [
+        "kernel",
+        "domain",
+        "adapter"
+      ],
+      "composition": [
+        "kernel",
+        "domain",
+        "application",
+        "adapter",
+        "composition"
+      ]
+    },
+    "forbidden_external_by_layer": {
+      "kernel": [
+        "tauri",
+        "windows",
+        "windows-sys",
+        "rusqlite",
+        "ureq",
+        "reqwest",
+        "cpal",
+        "pyo3",
+        "sherpa-onnx",
+        "ort",
+        "tokio"
+      ],
+      "domain": [
+        "tauri",
+        "windows",
+        "windows-sys",
+        "rusqlite",
+        "ureq",
+        "reqwest",
+        "cpal",
+        "pyo3",
+        "sherpa-onnx",
+        "ort",
+        "tokio"
+      ],
+      "application": [
+        "tauri",
+        "windows",
+        "windows-sys",
+        "rusqlite",
+        "ureq",
+        "reqwest",
+        "cpal",
+        "pyo3",
+        "sherpa-onnx",
+        "ort",
+        "tokio"
+      ]
+    },
+    "edge_exceptions": [
+      {
+        "from": "kira-memory-engine",
+        "to": "kira-sqlite",
+        "reason": "Memory persistence uses the shared SQLite primitives, now an infrastructure crate outside the kernel (BUG-029); to move behind a persistence port.",
+        "task": "OPT-022"
+      },
+      {
+        "from": "kira-app",
+        "to": "kira-voice-runtime",
+        "reason": "Application voice service still links the concrete audio runtime; to be inverted behind a port.",
+        "task": "OPT-023"
+      }
+    ],
+    "external_exceptions": [
+      {
+        "crate": "kira-harness-core",
+        "dependency": "rusqlite",
+        "reason": "Harness store uses SQLite directly; to move behind a persistence port.",
+        "task": "OPT-007"
+      },
+      {
+        "crate": "kira-memory-engine",
+        "dependency": "rusqlite",
+        "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.",
+        "task": "OPT-022"
+      }
+    ],
+    "source_rules": {
+      "roots": ["src"],
+      "extensions": [".rs"],
+      "forbidden_by_layer": {
+        "kernel": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"],
+        "domain": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"]
+      },
+      "exceptions": [
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/emotion_library.rs",
+          "pattern": "std::fs",
+          "reason": "Legacy emotion-library sidecar reader is still owned by the emotion domain; to move behind an emotion repository port.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/legacy_import.rs",
+          "pattern": "std::fs",
+          "reason": "Legacy emotion import reads pre-cutover files; to move behind an emotion repository port.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/persistence.rs",
+          "pattern": "std::fs",
+          "reason": "Emotion recovery file store is still in the domain crate; to move to Host infrastructure.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/persistence.rs",
+          "pattern": "windows::",
+          "reason": "Atomic replace Win32 FFI is still in emotion recovery; to move to Host infrastructure.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file_prefix": "src/",
+          "pattern": "rusqlite",
+          "reason": "Memory SQLite persistence is covered by the existing OPT-022 persistence-port exception.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file": "src/index.rs",
+          "pattern": "std::fs",
+          "reason": "Test-only temporary-directory cleanup inside the memory index tests.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file": "src/ingest/tests.rs",
+          "pattern": "std::fs",
+          "reason": "Test-only temporary-directory fixtures inside memory ingest tests.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/durable.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness durable effects still use the existing OPT-007 SQLite store; to move behind a persistence port.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/engine/checkpoint.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness checkpoint test uses the existing OPT-007 SQLite store.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/store.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness run store uses the existing OPT-007 SQLite exception; to move behind a persistence port.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/store.rs",
+          "pattern": "std::fs",
+          "reason": "Harness store file setup is covered by the existing OPT-007 persistence-port exception.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-capability",
+          "file": "src/broker.rs",
+          "pattern": "std::thread",
+          "reason": "Capability broker owns a bounded worker reaper thread; keep explicit until the broker worker port is split.",
+          "task": "BUG-029"
+        }
+      ]
+    }
+  },
+  "ui": {
+    "roots": [
+      "ui/src",
+      "ui/packages",
+      "ui/catalogue/src"
+    ],
+    "ignore_dirs": [
+      "node_modules",
+      "dist",
+      "target",
+      ".git"
+    ],
+    "extensions": [
+      ".js",
+      ".jsx",
+      ".mjs",
+      ".ts",
+      ".tsx"
+    ],
+    "test_file_pattern": "\\.test\\.[cm]?[jt]sx?$",
+    "native_specifier_patterns": [
+      "^@tauri-apps/",
+      "^node:",
+      "^(fs|path|os|child_process|net|http|https|crypto)$"
+    ],
+    "native_token_patterns": [
+      "__TAURI__"
+    ],
+    "native_allowed_path_prefixes": [
+      "ui/src/platform/",
+      "ui/src/bridge/tauri-ipc.js"
+    ],
+    "path_import_rules": [
+      {
+        "name": "tauri-ipc-only-via-call",
+        "target": "ui/src/bridge/tauri-ipc.js",
+        "allowed_importers": [
+          "ui/src/bridge/call.js",
+          "ui/src/bridge/call.test.js"
+        ]
+      },
+      {
+        "name": "packages-never-import-app",
+        "importer_prefix": "ui/packages/",
+        "forbidden_target_prefix": "ui/src/"
+      }
+    ],
+    "native_exceptions": [
+      {
+        "path": "ui/src/chat/ChatWorkspace.jsx",
+        "token": "__TAURI__",
+        "reason": "Chat workspace reads the native window handle directly; to move into the platform adapter.",
+        "task": "OPT-011"
+      },
+      {
+        "path": "ui/packages/settings/src/domain-panels.tsx",
+        "token": "__TAURI__",
+        "reason": "Settings export reaches the native dialog/fs API directly; to move behind the native-settings adapter.",
+        "task": "OPT-013"
+      }
+    ],
+    "cycle_exceptions": []
+  }
+}
