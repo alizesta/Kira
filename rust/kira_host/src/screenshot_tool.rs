@@ -59,7 +59,7 @@ impl ToolFactory for ScreenshotTools {
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
         (ctx.character == "kira").then(|| {
-            "To see the screen, call desktop_screenshot: the owner approves each capture and you receive one image. Look at it before using absolute mouse coordinates, and take a new one afterwards to check that the action worked. If it is refused or fails, say so and do not describe a screen you have not seen.".to_owned()
+            "To see the screen, call desktop_screenshot: the owner approves each capture and you receive one image plus a trusted frame_id, HWND, PID, monitor and frame-to-screen transform. Before named UIA actions, call desktop_snapshot with the returned expected_hwnd and expected_pid; the Host rejects mismatches. For coordinates, use the supplied transform rather than assuming 1:1 pixels. After every mutation, obtain a fresh screenshot or UIA snapshot and compare the requested postcondition; a dispatch result alone is not proof of success. If capture is refused or fails, say so and do not describe a screen you have not seen.".to_owned()
         })
     }
 }
@@ -144,6 +144,9 @@ mod tests {
         assert_eq!(asked.load(Ordering::SeqCst), 1);
         let (text, image) = split_image(&r.text);
         assert!(text.contains("4x5"));
+        assert!(text.contains("frame_id=frame-test"));
+        assert!(text.contains("hwnd=10 pid=20"));
+        assert!(text.contains("expected_hwnd=10"));
         assert_eq!(image, Some(("image/png", "AQID")));
     }
 
