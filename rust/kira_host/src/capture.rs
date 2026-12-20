@@ -984,9 +984,12 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
-        let result = handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
+        let result = handle.capture_frame("kira", "fast", "DISPLAY-TEST", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.image, b"\x89PNG\r\n\x1a\n".to_vec());
+        assert!(!result.observation_id.is_empty(), "every capture must carry its Vision frame identity");
+        assert!(result.captured_at_ms > 0, "capture must carry a monotonic timestamp");
+        assert_eq!(result.monitor_id, "DISPLAY-TEST");
         assert_eq!(adapter.calls.load(Ordering::Relaxed), 1);
         assert!(matches!(
             handle.capture("kira", "fast", "", vec![], vec![], 10, Duration::from_secs(60)),
