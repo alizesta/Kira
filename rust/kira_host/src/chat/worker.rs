@@ -34,26 +34,27 @@ impl ChatService {
         let _ = tracker.begin(&rid, session);
         let frame = tracker.finish(&rid, session, Status::Failed, "");
         drop(tracker);
-        if let Some(Frame::Final { content, truncated, .. }) = frame {
-            // Event delivery is best-effort during panic recovery; cleanup must still run.
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                self.emit(
-                    "request_failed",
-                    job,
-                    json!({
-                        "request_id": rid,
-                        "code": "worker_panic",
-                        "message": "The request worker failed unexpectedly.",
-                        "content": content,
-                        "truncated": truncated
-                    }),
-                );
-            }));
-        }
+        let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+            Some(json!({
+                "request_id": rid,
+                "code": "worker_panic",
+                "message": "The request worker failed unexpectedly.",
+                "content": content,
+                "truncated": truncated
+            }))
+        } else {
+            None
+        };
         let _ = self.registry.begin_finalizing(&job.request_id);
         let _ = self.registry.finish(&job.request_id, Outcome::Failed);
         let _ = self.registry.reap_finished_over(1024);
         let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
+        if let Some(payload) = final_payload {
+            // Publish the terminal event only after registry/session cleanup is complete.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.emit("request_failed", job, payload);
+            }));
+        }
     }
 
     pub(super) fn run(&self, job: &Job) {
@@ -84,16 +85,23 @@ impl ChatService {
                     details,
                 });
                 let frame = lock(&self.tracker).finish(&rid, session, status, text);
-                if let Some(Frame::Final { content, truncated, .. }) = frame {
-                    let mut p = payload;
-                    p["request_id"] = json!(rid);
-                    p["content"] = json!(content);
-                    p["truncated"] = json!(truncated);
-                    self.emit(kind, job, p);
-                }
+                let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+                    let mut payload = payload;
+                    payload["request_id"] = json!(rid);
+                    payload["content"] = json!(content);
+                    payload["truncated"] = json!(truncated);
+                    Some(payload)
+                } else {
+                    None
+                };
+                // A terminal event is the public completion signal. Publish it only after the
+                // registry and session ownership have reached their terminal state.
                 let _ = self.registry.finish(&job.request_id, outcome);
                 let _ = self.registry.reap_finished_over(1024);
                 let _ = self.sessions.untrack_request(&job.scope, &job.request_id);
+                if let Some(payload) = final_payload {
+                    self.emit(kind, job, payload);
+                }
             };
         if job.token.is_cancelled() {
             return finish(
@@ -213,6 +221,7 @@ impl ChatService {
             &ContextRequest {
                 messages: history,
                 character_id: character.into(),
+                memory: self.memory_block(character, &user_text),
                 turn_extra: Some(TurnExtra {
                     text: user_text.clone(),
                     files: job.files.clone(),
@@ -407,8 +416,62 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let fast_call = kira_chat::fastpath::parse_fast_command_with_history(&user_text, &fastpath_history)
-                    .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                let recent_scroll = lock(&self.last_fast_scroll).as_ref().and_then(
+                    |(character_id, session_id, at, call)| {
+                        (job.scope.character.as_str() == character_id.as_str()
+                            && job.scope.session.as_str() == session_id.as_str()
+                            && at.elapsed() <= Duration::from_secs(15)
+                            && call.name == "desktop_scroll")
+                            .then(|| call.clone())
+                    },
+                );
+                let mut parsed_call = kira_chat::fastpath::parse_fast_command_with_history_and_scroll(
+                    &user_text,
+                    &fastpath_history,
+                    recent_scroll.as_ref(),
+                )
+                .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                let mut requested_app_alias = parsed_call
+                    .as_ref()
+                    .filter(|call| call.name == "desktop_open_app")
+                    .and_then(|call| call.arguments.get("app"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+
+                // A previously learned full natural-language request may not be parseable by the
+                // static Fast Path table. Resolve only an exact, character-scoped Memory alias.
+                if parsed_call.is_none() && valid_desktop_app_alias(&user_text) {
+                    if let Ok(Some(canonical)) =
+                        self.lookup_desktop_app_alias(&job.scope.character, &user_text)
+                    {
+                        parsed_call = Some(ToolCall {
+                            id: "memory_desktop_open_app".to_owned(),
+                            name: "desktop_open_app".to_owned(),
+                            arguments: json!({"app": canonical}),
+                        });
+                        requested_app_alias = Some(user_text.clone());
+                    }
+                }
+                let mut fast_call = parsed_call;
+                let mut alias_needs_model = false;
+                if let Some(alias) = requested_app_alias.as_deref() {
+                    match self.lookup_desktop_app_alias(&job.scope.character, alias) {
+                        Ok(Some(canonical)) => {
+                            if let Some(call) = fast_call.as_mut() {
+                                if let Some(arguments) = call.arguments.as_object_mut() {
+                                    arguments.insert("app".to_owned(), Value::String(canonical));
+                                }
+                            }
+                        }
+                        Ok(None) | Err(()) if !alias.is_ascii() => {
+                            // Do not submit an untranslated non-English label to the OS launcher.
+                            // Gemini receives the original request and performs semantic mapping.
+                            fast_call = None;
+                            alias_needs_model = true;
+                        }
+                        _ => {}
+                    }
+                }
                 if let Some(call) = fast_call {
                     clocks.borrow_mut().action_started(std::time::Instant::now());
                     self.emit(
@@ -437,27 +500,119 @@ impl ChatService {
                         kira_chat::fastpath::Dispatch::Rejected(err) => (true, err),
                     };
                     clocks.borrow_mut().action_finished(std::time::Instant::now());
-                    let kind = if is_error { "tool_error" } else { "tool_result" };
-                    self.emit(
-                        "chat.code_output",
-                        job,
-                        json!({"run_id": rid, "kind": kind, "text": call.name}),
-                    );
-                    emit_chunk(&output_text);
-                    (
-                        kira_chat::gateway::Outcome::Completed {
-                            route_id: "fastpath".to_owned(),
-                            text: output_text,
-                        },
-                        1,
-                        "fastpath".to_owned(),
-                    )
+                    if call.name == "desktop_scroll" {
+                        let mut last_scroll = lock(&self.last_fast_scroll);
+                        if is_error {
+                            *last_scroll = None;
+                        } else {
+                            *last_scroll = Some((
+                                job.scope.character.to_string(),
+                                job.scope.session.to_string(),
+                                std::time::Instant::now(),
+                                call.clone(),
+                            ));
+                        }
+                    }
+                    if call.name == "desktop_open_app"
+                        && is_error
+                        && is_desktop_app_resolution_miss(&output_text)
+                    {
+                        self.emit(
+                            "chat.code_output",
+                            job,
+                            json!({
+                                "run_id": rid,
+                                "kind": "tool_error",
+                                "text": "Local app-name lookup was unresolved; asking Gemini to interpret the original request."
+                            }),
+                        );
+                        let mut fallback_model = model.clone();
+                        fallback_model.system_prompt.push_str("\n\n");
+                        fallback_model.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                        let mut progress = Progress {
+                            svc: self,
+                            job,
+                            rid: &rid,
+                            clocks: &clocks,
+                        };
+                        let (outcome, exchanges) = run_tool_loop(
+                            &self.gateway,
+                            &plan,
+                            &fallback_model,
+                            port.as_ref(),
+                            &LoopConfig::default(),
+                            &flag,
+                            &mut progress,
+                            &mut emit_chunk,
+                        );
+                        let mut all_exchanges = Vec::with_capacity(exchanges.len() + 1);
+                        all_exchanges.push(ToolExchange {
+                            call,
+                            result: output_text,
+                            is_error: true,
+                        });
+                        all_exchanges.extend(exchanges.iter().cloned());
+                        self.record_tool_evidence(
+                            &job.scope.character,
+                            &rid,
+                            &all_exchanges,
+                        );
+                        if let Some(alias) = requested_app_alias.as_deref() {
+                            self.remember_desktop_app_alias(
+                                &job.scope.character,
+                                alias,
+                                &exchanges,
+                                &rid,
+                            );
+                        }
+                        if valid_desktop_app_alias(&user_text)
+                            && requested_app_alias.as_deref() != Some(user_text.as_str())
+                        {
+                            self.remember_desktop_app_alias(
+                                &job.scope.character,
+                                &user_text,
+                                &exchanges,
+                                &rid,
+                            );
+                        }
+                        (
+                            outcome,
+                            all_exchanges.len(),
+                            "fastpath_to_gemini".to_owned(),
+                        )
+                    } else {
+                        let kind = if is_error { "tool_error" } else { "tool_result" };
+                        self.emit(
+                            "chat.code_output",
+                            job,
+                            json!({"run_id": rid, "kind": kind, "text": call.name}),
+                        );
+                        emit_chunk(&output_text);
+                        (
+                            kira_chat::gateway::Outcome::Completed {
+                                route_id: "fastpath".to_owned(),
+                                text: output_text,
+                            },
+                            1,
+                            "fastpath".to_owned(),
+                        )
+                    }
                 } else {
-                    let mut progress = Progress { svc: self, job, rid: &rid, clocks: &clocks };
+                    let mut model_for_tools = model.clone();
+                    if alias_needs_model {
+                        model_for_tools.system_prompt.push_str("\n\n");
+                        model_for_tools.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                    }
+                    let mut progress = Progress {
+                        svc: self,
+                        job,
+                        rid: &rid,
+                        clocks: &clocks,
+                    };
                     let (outcome, exchanges) = run_tool_loop(
                         &self.gateway,
                         &plan,
-                        &model,
+                        &model_for_tools,
                         port.as_ref(),
                         &LoopConfig::default(),
                         &flag,
@@ -466,7 +621,33 @@ impl ChatService {
                     );
                     let count = exchanges.len();
                     self.record_tool_evidence(&job.scope.character, &rid, &exchanges);
-                    (outcome, count, String::new())
+                    if let Some(alias) = requested_app_alias.as_deref() {
+                        self.remember_desktop_app_alias(
+                            &job.scope.character,
+                            alias,
+                            &exchanges,
+                            &rid,
+                        );
+                    }
+                    if valid_desktop_app_alias(&user_text)
+                        && requested_app_alias.as_deref() != Some(user_text.as_str())
+                    {
+                        self.remember_desktop_app_alias(
+                            &job.scope.character,
+                            &user_text,
+                            &exchanges,
+                            &rid,
+                        );
+                    }
+                    (
+                        outcome,
+                        count,
+                        if alias_needs_model {
+                            "gemini_app_resolution".to_owned()
+                        } else {
+                            String::new()
+                        },
+                    )
                 }
             }
             None => {
