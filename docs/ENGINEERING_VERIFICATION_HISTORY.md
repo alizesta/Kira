@@ -164,3 +164,11 @@ Windows Installer run [50584779301](https://github.com/alizesta/Kira/actions/run
 Scope: this is a microbenchmark of ObservationPlan classification and RuntimeDiagnosticsTools::system_guidance, not end-to-end Chat latency. Chat calls system_guidance in the live turn path; preflight_observation remains a compatibility adapter and is not run as a separate preflight pass. Do not present these numbers as first-token latency or a complete request-time delta.
 
 The same run still reproduced 0xc0000005 in turn_attachments_survive_a_restart. The stage-instrumented test and bounded fake-Gemini socket timeouts are queued in Windows Installer run [50585417904](https://github.com/alizesta/Kira/actions/runs/50585417904); BUG-044 remains open until the crash is localized and the restart suite passes.
+
+## 15. Windows Bootstrap restart isolation (2026-12-20)
+
+Windows Desktop Installer run [50586145885](https://github.com/alizesta/Kira/actions/runs/50586145885), revision `9d7e81eb`, passed architecture dependency checks, Rust formatting, desktop-control build/tests, focused AIWU/Host IPC tests, and all four guarded Self-Observation tests. The Bootstrap isolation step then ran all 19 integration tests in separate processes: 18 passed and only `turn_attachments_survive_a_restart` failed with `0xc0000005`.
+
+The full Bootstrap test process also crashed after its first test completed successfully, before the next test body could run. The isolated restart test's stage markers show that Host1 closed, Runtime1 shut down, Host1 dropped, and Runtime1 dropped; the access violation then occurred inside the second `Host::start()` before its completion marker. Thus dropping Runtime1 before restart is necessary test hygiene but is not a sufficient fix.
+
+Focused crash artifact [17350125601](https://github.com/alizesta/Kira/actions/runs/50586145838) contains an 84 MB ProcDump and matching Bootstrap PDB. A follow-up focused workflow is configured to run CDB/WinDbg analysis with bounded installation time and upload the native dump, symbols and analysis log; run [50586953887](https://github.com/alizesta/Kira/actions/runs/50586953887) is pending/in progress. No root cause is claimed until the native stack identifies the faulting module/function.
