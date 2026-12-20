@@ -20,7 +20,6 @@ use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTIT
 use windows::ApplicationModel::Core::AppListEntry;
 use windows::Management::Deployment::PackageManager;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-use windows::core::HSTRING;
 use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -404,7 +403,7 @@ fn valid_aumid(value: &str) -> bool {
 fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
     if !ensure_winrt_mta() { return Vec::new(); }
     let Ok(manager) = PackageManager::new() else { return Vec::new(); };
-    let Ok(packages) = manager.FindPackagesByUserSecurityId(&HSTRING::new()) else { return Vec::new(); };
+    let Ok(packages) = manager.FindPackages() else { return Vec::new(); };
     let mut output = Vec::new();
     let mut visited_packages = 0usize;
     for package in packages {
@@ -442,7 +441,7 @@ fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
         return Err(BackendError::Failed("Windows Runtime initialization is unavailable".into()));
     }
     let manager = PackageManager::new().map_err(fail)?;
-    let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+    let packages = manager.FindPackages().map_err(fail)?;
     let mut visited_packages = 0usize;
     for package in packages {
         if visited_packages >= MAX_PACKAGED_APP_RECORDS { break; }
@@ -2104,7 +2103,7 @@ mod registered_app_discovery_tests {
         assert!(ensure_winrt_mta(), "WinRT MTA initialization must succeed");
         let manager = PackageManager::new().expect("PackageManager activation");
         let packages = manager
-            .FindPackagesByUserSecurityId(&HSTRING::new())
+            .FindPackages()
             .expect("current-user package catalog query");
         // Force enumeration and validate identities when the runner has installed packages.
         for package in packages {
