@@ -128,6 +128,8 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     assert!(!kira_block.contains("robotics engineer"));
     assert!(ren_block.contains("robotics engineer"));
     assert!(!ren_block.contains("Arman"));
+    // OPT-085: a query-less block (Gemini Live) still dates each fact so staleness is visible.
+    assert!(ren_block.contains("robotics engineer ["), "{ren_block}");
 
     let relevant = build_block(
         &kira_store,

@@ -77,7 +77,7 @@ pub fn build_block_hybrid(
         let mut section = heading.to_owned();
         for fact in selected_facts {
             section.push_str("\n- ");
-            section.push_str(&render_fact(character_id, &fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), query.is_some()));
+            section.push_str(&render_fact(character_id, &fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), true));
         }
         parts.push(section);
     }
