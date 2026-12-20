@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `fc8b5550b18f705163fb40abf8b83411c6fdd0ec` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
+- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `dd8a81d7d3ce350e37ae0c853e30044c70fabfbc` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -896,9 +896,9 @@ These issues were real in intermediate CI runs 50582329287, 50582253252 and 5058
 **Current CI evidence — do not overstate**
 - Voice Live Transport run 50583133346 on commit 878ce81 completed successfully, including Host transport adapter validation and cancellation forwarding.
 - Desktop Pointer Regression run 50583163055 on commit 8159352 completed successfully.
-- Windows Desktop Installer 50583162956 on 8159352 is still running at desktop formatting/build/tests; no final build result is available yet.
+- Windows Desktop Installer 50583162956 on 8159352 passed product dependency boundaries, workspace/Tauri formatting, desktop source formatting and the focused desktop-control formatting/build/tests; it is now running focused AIWU News and Host IPC tests. Full product Rust/security/storage tests, Tauri dispatch, UI build/tests and NSIS installer stages remain.
 - IPC Dispatch Verification 50583163010 on 8159352: Linux dispatcher regressions passed; Windows Tauri Host metadata/Event Viewer checks were still running at last inspection.
-- Emotion Persistence Boundary 50583163042 on 8159352: Linux prerequisites and Windows locked-dependency reproducibility checks are running; final adapter/restart-parity outcome is pending. The earlier fixture failure 50555490233 used a non-canonical trait set.
+- Emotion Persistence Boundary 50583163042 on 8159352: Windows passed the locked-dependency reproducibility stage and both OS jobs are now running Emotion domain/App consumer tests; final adapter/restart-parity outcome is pending. The earlier fixture failure 50555490233 used a non-canonical trait set.
 - Secret Lifecycle run 50583141207 completed successfully after the Host repairs; Core ownership/zeroization, cancellable Live transport, Host lease validation and slot-aware Backup/Restore checks passed. The pre-fix failure in 50582253252 is historical.
 - Therefore source-level compile defects are repaired, but the complete current-revision Host/Installer/Emotion/IPC/Secret gate is not yet green.
 
