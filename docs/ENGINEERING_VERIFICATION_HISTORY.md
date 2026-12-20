@@ -141,3 +141,11 @@ The audit ran cargo check -p kira-host --tests for the provider response change,
 - Both jobs completed successfully. The executed suite covers deterministic VAD/ASR lifecycle behavior, including speculative pause/resume cancellation and preservation of the existing endpoint contract.
 - **Verification boundary:** this CI is deterministic automated coverage, not recorded-speech acceptance. Persian/English speech on installed Windows Kira, natural pauses, steady background noise, end-of-speech latency p50/p95 and early-cutoff counts remain owner-run acceptance in `LOCAL_TESTER.md`. OPT-060 must not be marked fully complete until that evidence is recorded.
 
+## 13. Emotion persistence boundary verification (2026-12-20)
+
+The Emotion persistence port and Host adapter passed cross-platform verification after correcting the legacy sidecar parity fixture:
+
+- The kira-emotional-engine crate owns the typed EmotionCheckpointStore contract; kira-host owns EmotionSqliteCheckpointStore, SQLite schema/journal/checkpoint transactions, rotating backups and verified recovery. No SQLite dependency is reintroduced into the domain crate.
+- The legacy sidecar migration fixture now uses kira_emotional_engine::learning::DEFAULT_BASELINE, matching the canonical trait set required by the Emotion domain. This is a fixture correction; production validation remains strict.
+- GitHub Actions run [50583914833](https://github.com/alizesta/Kira/actions/runs/50583914833), source revision b92e8c8099d2, passed every step on both ubuntu-latest and windows-latest, including domain/App persistence-port consumers, Host SQLite adapter, durable recovery across Runtime restart, legacy sidecar migration/restart, and Chat Emotion persistence.
+- This closes OPT-082's cross-platform CI criteria. It does not assert installed-user Windows acceptance beyond the tests executed in that workflow.
