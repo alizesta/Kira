@@ -571,12 +571,12 @@ fn capture_approved_foreground_window(
     blocklist: &[String],
 ) -> Result<CaptureFrame, CaptureError> {
     let (window, hwnd) = foreground_window_info()?;
+    let actual_monitor = monitor_device_name(hwnd)?;
     if !monitor_id.trim().is_empty() {
-        let actual = monitor_device_name(hwnd)?;
         let normalize = |value: &str| {
             value.trim().trim_start_matches(r"\\.\").to_ascii_lowercase()
         };
-        if normalize(&actual) != normalize(monitor_id) {
+        if normalize(&actual_monitor) != normalize(monitor_id) {
             return Err(CaptureError::PrivacyDenied);
         }
     }
@@ -625,7 +625,7 @@ fn capture_approved_foreground_window(
         window: Some(window),
         observation_id: String::new(),
         captured_at_ms: 0,
-        monitor_id: monitor_id.to_owned(),
+        monitor_id: actual_monitor,
     })
 }
 
