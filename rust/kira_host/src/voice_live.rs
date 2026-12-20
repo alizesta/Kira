@@ -5,8 +5,9 @@ use kira_app::voice::{
 use kira_voice_live_bridge::GeminiLiveTransport;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 pub struct HostGeminiLiveTransportFactory;
 
@@ -187,28 +188,35 @@ struct HostGeminiLiveTransport {
 }
 
 fn start_transport(
-    mut config: GeminiLiveConfig,
+    config: GeminiLiveConfig,
+    cancel: Arc<AtomicBool>,
     executor: Option<Arc<dyn LiveToolExecutor>>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-    // Move the credential directly into the bridge's zeroizing owner. The
-    // config's Drop then clears any credential not transferred successfully.
-    let api_key = std::mem::take(&mut config.api_key);
-    let setup_payload = std::mem::take(&mut config.setup_payload);
+    // Destructure the move-only config so the SecretLease is transferred directly to
+    // the bridge's zeroizing owner; no Default placeholder or plaintext clone is needed.
+    let GeminiLiveConfig {
+        api_key,
+        setup_payload,
+        input_device,
+        output_device,
+        mic_gain,
+        output_gain,
+    } = config;
     let setup_payload = match &executor {
         Some(executor) => setup_with_tools(&setup_payload, executor.declarations(), executor.guidance())
             .map_err(|_| VoiceError::LiveInitializationFailed)?,
         None => setup_payload,
     };
-    let input_device = std::mem::take(&mut config.input_device);
-    let output_device = std::mem::take(&mut config.output_device);
     let transport = Arc::new(
         GeminiLiveTransport::start(
             api_key,
             setup_payload,
             input_device,
             output_device,
-            config.mic_gain,
-            config.output_gain,
+            mic_gain,
+            output_gain,
+            Duration::from_secs(15),
+            cancel,
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );
@@ -253,14 +261,22 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveTransportFactory {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, None)
+    fn start(
+        &self,
+        config: GeminiLiveConfig,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, cancel, None)
     }
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveToolFactory {
-    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, Some(Arc::clone(&self.executor)))
+    fn start(
+        &self,
+        config: GeminiLiveConfig,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, cancel, Some(Arc::clone(&self.executor)))
     }
 }
 
@@ -405,14 +421,18 @@ mod tests {
 
     #[test]
     fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
-        let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
-            api_key: String::new(),
-            setup_payload: r#"{"setup":{}}"#.into(),
-            input_device: String::new(),
-            output_device: String::new(),
-            mic_gain: 1.0,
-            output_gain: 1.0,
-        });
+        let result = HostGeminiLiveTransportFactory.start(
+            GeminiLiveConfig {
+                api_key: kira_app::credentials::SecretLease::new(b"test-key".to_vec())
+                    .expect("test credential lease"),
+                setup_payload: String::new(),
+                input_device: String::new(),
+                output_device: String::new(),
+                mic_gain: 1.0,
+                output_gain: 1.0,
+            },
+            Arc::new(AtomicBool::new(false)),
+        );
         assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
     }
 }
