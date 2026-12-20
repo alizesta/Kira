@@ -905,10 +905,15 @@ impl Service for EmotionService {
                     &sidecar_directories,
                     now,
                     legacy.and_then(|files| files.runtime_config_json.as_deref()),
-                )?;
+                )
+                .map_err(|error| {
+                    format!("Emotion sidecar recovery for '{}': {error}", id.as_str())
+                })?;
                 if !restored_sidecar {
                     if let Some(files) = legacy {
-                        Self::import_legacy_files(&mut candidate, profile, files, now)?;
+                        Self::import_legacy_files(&mut candidate, profile, files, now).map_err(
+                            |error| format!("Emotion legacy import for '{}': {error}", id.as_str()),
+                        )?;
                     } else {
                         candidate
                             .register(profile.clone(), now)
