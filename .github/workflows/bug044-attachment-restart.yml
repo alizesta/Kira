@@ -61,6 +61,34 @@ jobs:
           & $procdump -accepteula -e -ma -x $dumpDir $testExe.FullName "turn_attachments_survive_a_restart" "--exact" "--test-threads=1" "--nocapture"
           $testExit = $LASTEXITCODE
           if ($testExit -ne 0) { throw "BUG-044 attachment restart regression failed with exit $testExit." }
+      - name: Analyze native crash dump with WinDbg
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dumpDir = Join-Path $env:RUNNER_TEMP "bug044-attachment-dumps"
+          $dump = Get-ChildItem $dumpDir -Filter "*.dmp" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $dump) { Write-Host "No native dump to analyze."; exit 0 }
+          winget install --id Microsoft.WinDbg --silent --accept-package-agreements --accept-source-agreements
+          $windbg = Get-Command WinDbgX.exe -ErrorAction SilentlyContinue
+          if (-not $windbg) {
+            $package = Get-AppxPackage -Name Microsoft.WinDbg | Select-Object -First 1
+            if ($package) {
+              $windbg = Get-ChildItem $package.InstallLocation -Filter "WinDbgX.exe" -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            }
+          }
+          if (-not $windbg) { Write-Host "WinDbg executable not found; preserving dump and symbols."; exit 0 }
+          $testExe = Get-ChildItem "rust/target/debug" -Recurse -Filter "bootstrap-*.exe" |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          $imageDir = if ($testExe) { Split-Path $testExe.FullName } else { (Get-Location).Path }
+          $symbols = "srv*$env:RUNNER_TEMP\bug044-symbols*https://msdl.microsoft.com/download/symbols;$imageDir"
+          $analysisLog = Join-Path $dumpDir "windbg-analysis.txt"
+          & $windbg.Source -Q -v -logo $analysisLog -y $symbols -i $imageDir -z $dump.FullName -c ".reload /f; !analyze -v; .ecxr; kp; q"
+          Write-Host "WinDbg exit code: $LASTEXITCODE"
       - name: Upload native dump and matching symbols
         if: always()
         uses: actions/upload-artifact@v4
