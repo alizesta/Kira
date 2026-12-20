@@ -1,43 +1,136 @@
 use kira_host::bootstrap::{Host, HostConfig};
 use kira_host::kode::{KodeOutcome, KodeShutdownReport, KodeTask};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Fake Ollama: answers each request with the next scripted reply (NDJSON stream).
-fn scripted(replies: Vec<&'static str>) -> String {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    let q = Arc::new(Mutex::new(replies.into_iter().collect::<std::collections::VecDeque<_>>()));
-    std::thread::spawn(move || {
-        for mut c in l.incoming().flatten() {
-            c.set_read_timeout(Some(Duration::from_secs(5))).ok();
-            // Read the request headers before consuming the next scripted reply; a single
-            // short-timeout read can fire before the client has sent bytes under heavy load.
-            let mut request = Vec::new();
-            let mut buf = [0u8; 4096];
-            while !request.windows(4).any(|w| w == b"\r\n\r\n") && request.len() < 64 * 1024 {
-                match c.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => request.extend_from_slice(&buf[..n]),
-                }
-            }
-            if !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                continue;
-            }
-            let text = q.lock().unwrap().pop_front().unwrap_or("done");
-            let body = format!(
-                "{}\n",
-                serde_json::json!({"message":{"content":text},"done":true})
-            );
-            let _ = c.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes());
-        }
-    });
-    url
+struct FakeGeminiServer {
+    url: String,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
 }
 
+impl Drop for FakeGeminiServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+/// Scripted Gemini SSE server; the production Host route policy only admits Google here.
+fn scripted_gemini(
+    replies: Vec<&'static str>,
+) -> (FakeGeminiServer, kira_host::credential_vault::VaultHandle) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Gemini listener");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking fake Gemini listener");
+    let url = format!("http://{}", listener.local_addr().expect("fake Gemini address"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let replies = Arc::new(Mutex::new(replies.into_iter().collect::<std::collections::VecDeque<_>>()));
+    let worker_replies = Arc::clone(&replies);
+    let worker = std::thread::spawn(move || {
+        while !worker_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        continue;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if line == "\r\n" || line == "\n" => break,
+                            Ok(_) => {
+                                if let Some((name, value)) = line.split_once(':') {
+                                    if name.eq_ignore_ascii_case("content-length") {
+                                        content_length = value.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut request_body = vec![0u8; content_length.min(1_048_576)];
+                    if reader.read_exact(&mut request_body).is_err() {
+                        continue;
+                    }
+                    let text = worker_replies
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .pop_front()
+                        .unwrap_or("done");
+                    let encoded_text =
+                        serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned());
+                    let body = format!(
+                        "data: {{\"candidates\":[{{\"content\":{{\"parts\":[{{\"text\":{encoded_text}}}]}}}}]}}\n\n\
+                         data: {{\"candidates\":[{{\"finishReason\":\"STOP\"}}]}}\n\n"
+                    );
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = reader.get_mut().write_all(response.as_bytes());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let vault = kira_host::credential_vault::MemoryCredentialVault::new();
+    let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
+    let slot = kira_app::credentials::CredentialTarget::google_key_slot(1)
+        .expect("Google key slot");
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &marker,
+        kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())
+            .expect("keyset marker secret"),
+    )
+    .expect("store Google keyset marker");
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &slot,
+        kira_app::credentials::SecretBytes::new(b"fake-google-key".to_vec())
+            .expect("Google key secret"),
+    )
+    .expect("store Google key slot");
+
+    (
+        FakeGeminiServer {
+            url,
+            stop,
+            worker: Some(worker),
+        },
+        kira_host::credential_vault::VaultHandle(Arc::new(vault)),
+    )
+}
+
+fn host_config(
+    data_dir: std::path::PathBuf,
+    fake: &FakeGeminiServer,
+    vault: kira_host::credential_vault::VaultHandle,
+) -> HostConfig {
+    let mut config = HostConfig::new(data_dir);
+    config.device_inventory_enabled = false;
+    config.gemini_url = fake.url.clone();
+    config.credential_vault = Some(vault);
+    config.network_policy = Some("cloud_permitted".to_owned());
+    config
+}
 fn task(dir: &std::path::Path) -> KodeTask {
     KodeTask {
         run_id: "k1".into(),
@@ -65,13 +158,14 @@ fn kode_task_writes_a_file_asks_approval_for_the_check_and_completes() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
     seed_cargo_project(ws.path());
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.write","args":{"path":"hello.txt","content":"hello\n"}}</kira_tool>"#,
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "Created hello.txt and checked it.",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
+    add_project(&h, ws.path());
     let mut asked = Vec::new();
     let out = h.kode().run(&task(ws.path()), &mut |s| {
         asked.push(s.to_owned());
@@ -104,12 +198,13 @@ fn declining_the_approval_stops_the_task_without_running_anything() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
     seed_cargo_project(ws.path());
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "ok, stopping",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
+    add_project(&h, ws.path());
     let mut asked = Vec::new();
     let out = h.kode().run(&task(ws.path()), &mut |s| {
         asked.push(s.to_owned());
@@ -136,11 +231,11 @@ fn call(h: &Host, cmd: &str, payload: serde_json::Value) -> serde_json::Value {
 fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "stopped by owner",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
@@ -176,11 +271,11 @@ fn coding_approve_runs_the_elevated_command_and_streams_done() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
     seed_cargo_project(ws.path());
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "checked successfully",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
@@ -271,11 +366,11 @@ fn wait_for_approvals(h: &Host, count: usize) -> String {
 fn host_shutdown_wakes_pending_kode_approval_and_clears_registry() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "done",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
@@ -318,11 +413,11 @@ fn host_shutdown_terminates_a_long_kode_process_before_it_can_write() {
         "import time, unittest\nfrom pathlib import Path\n\nclass Slow(unittest.TestCase):\n    def test_slow(self):\n        Path('started.flag').write_text('started', encoding='utf-8')\n        time.sleep(30)\n        Path('after_shutdown.txt').write_text('late', encoding='utf-8')\n",
     )
     .unwrap();
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"python -m unittest slow_test"}}</kira_tool>"#,
         "done",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
@@ -366,11 +461,11 @@ fn host_shutdown_terminates_a_long_kode_process_before_it_can_write() {
 fn session_close_cancels_its_kode_run() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(data.path().to_path_buf());
-    cfg.ollama_url = scripted(vec![
+    let (fake, vault) = scripted_gemini(vec![
         r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
         "done",
     ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", serde_json::json!({"character_id":"kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
