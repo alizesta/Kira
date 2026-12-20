@@ -1,9 +1,142 @@
 use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+fn headless_host_config(data_dir: std::path::PathBuf) -> HostConfig {
+    let mut config = HostConfig::new(data_dir);
+    config.device_inventory_enabled = false;
+    config
+}
+
+struct FakeGeminiServer {
+    url: String,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Drop for FakeGeminiServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn fake_gemini_for_parity(
+    delay: Duration,
+    status: u16,
+    response_text: &str,
+) -> (
+    FakeGeminiServer,
+    kira_host::credential_vault::VaultHandle,
+    Arc<(Mutex<bool>, Condvar)>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Gemini listener");
+    listener.set_nonblocking(true).expect("nonblocking fake Gemini listener");
+    let url = format!("http://{}", listener.local_addr().expect("fake Gemini address"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let request_received = Arc::new((Mutex::new(false), Condvar::new()));
+    let server_received = Arc::clone(&request_received);
+    let response_text = response_text.to_owned();
+    let worker = std::thread::spawn(move || {
+        while !worker_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        continue;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if line == "\\r\\n" || line == "\\n" => break,
+                            Ok(_) => {
+                                if let Some((name, value)) = line.split_once(':') {
+                                    if name.eq_ignore_ascii_case("content-length") {
+                                        content_length = value.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut request_body = vec![0u8; content_length.min(1_048_576)];
+                    if reader.read_exact(&mut request_body).is_err() {
+                        continue;
+                    }
+                    {
+                        let (lock, ready) = &*server_received;
+                        *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+                        ready.notify_all();
+                    }
+                    if !delay.is_zero() {
+                        std::thread::sleep(delay);
+                    }
+                    let (content_type, body, reason) = if status == 200 {
+                        let encoded_text = serde_json::to_string(&response_text).unwrap_or_else(|_| "\\"\\"".to_owned());
+                        let body = format!(
+                            "data: {{\\\"candidates\\\":[{{\\\"content\\\":{{\\\"parts\\\":[{{\\\"text\\\":{encoded_text}}}]}}}}]}}\\n\\ndata: {{\\\"candidates\\\":[{{\\\"finishReason\\\":\\\"STOP\\\"}}]}}\\n\\n"
+                        );
+                        ("text/event-stream", body, "OK")
+                    } else {
+                        let message = serde_json::to_string(&response_text).unwrap_or_else(|_| "\\"provider failure\\"".to_owned());
+                        let body = format!("{{\\\"error\\\":{{\\\"code\\\":{status},\\\"message\\\":{message}}}}}");
+                        ("application/json", body, "Service Unavailable")
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\\r\\nContent-Type: {content_type}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
+                        body.len()
+                    );
+                    let _ = reader.get_mut().write_all(response.as_bytes());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let vault = kira_host::credential_vault::MemoryCredentialVault::new();
+    let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
+    let slot = kira_app::credentials::CredentialTarget::google_key_slot(1)
+        .expect("Google key slot");
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &marker,
+        kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())
+            .expect("keyset marker secret"),
+    )
+    .expect("store Google keyset marker");
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &slot,
+        kira_app::credentials::SecretBytes::new(b"fake-google-key".to_vec())
+            .expect("Google key secret"),
+    )
+    .expect("store Google key slot");
+
+    (
+        FakeGeminiServer {
+            url,
+            stop,
+            worker: Some(worker),
+        },
+        kira_host::credential_vault::VaultHandle(Arc::new(vault)),
+        request_received,
+    )
+}
 
 fn call(host: &Host, command: &str, payload: Value) -> Value {
     let request = json!({
@@ -64,80 +197,10 @@ fn wait_for_signal(signal: &(Mutex<bool>, Condvar), timeout: Duration) -> bool {
     *guard
 }
 
-fn failed_fake_ollama_for_parity() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("failed fake Ollama listener");
-    let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut connection = connection;
-            connection
-                .set_read_timeout(Some(Duration::from_millis(500)))
-                .ok();
-            let mut request = [0u8; 8192];
-            let _ = connection.read(&mut request);
-            let body = "not-json
-";
-            let _ = connection.write_all(
-                format!("HTTP/1.1 200 OK
-Connection: close
-
-{body}").as_bytes(),
-            );
-        }
-    });
-    url
-}
-
-fn delayed_fake_ollama_for_parity(delay: Duration) -> (String, Arc<(Mutex<bool>, Condvar)>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("delayed fake Ollama listener");
-    let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    let received = Arc::new((Mutex::new(false), Condvar::new()));
-    let server_received = Arc::clone(&received);
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut connection = connection;
-            connection
-                .set_read_timeout(Some(Duration::from_millis(500)))
-                .ok();
-            let mut request = [0u8; 8192];
-            let _ = connection.read(&mut request);
-            *server_received.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
-            server_received.1.notify_all();
-            // Deliberate provider delay so the test can cancel a turn while it is in flight.
-            std::thread::sleep(delay);
-            let body = "{\"message\":{\"content\":\"late reply\"},\"done\":true}\n";
-            let _ = connection.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
-        }
-    });
-    (url, received)
-}
-
-fn fake_ollama_for_parity() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
-    let url = format!("http://{}", listener.local_addr().expect("listener address"));
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut connection = connection;
-            connection
-                .set_read_timeout(Some(Duration::from_millis(500)))
-                .ok();
-            let mut request = [0u8; 8192];
-            let _ = connection.read(&mut request);
-            let body = "{\"message\":{\"content\":\"Salam\"},\"done\":true}\n";
-            let _ = connection.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
-        }
-    });
-    url
-}
-
 #[test]
 fn host_memory_isolation_holds_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
+    let mut config = headless_host_config(directory.path().to_path_buf());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -218,7 +281,7 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
     runtime.shutdown();
 
     // Durable Memory remains isolated after the Host and Runtime are recreated.
-    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
     restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
@@ -248,7 +311,7 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
 #[test]
 fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
+    let mut config = headless_host_config(directory.path().to_path_buf());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -357,7 +420,7 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
     runtime.shutdown();
 
     // Conversation ownership and private titles survive a full Host restart.
-    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
     restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
@@ -388,7 +451,7 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
 #[test]
 fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
+    let mut config = headless_host_config(directory.path().to_path_buf());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -460,7 +523,7 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     host.close();
     runtime.shutdown();
 
-    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
     restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
@@ -485,9 +548,11 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
 #[test]
 fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = failed_fake_ollama_for_parity();
-    config.network_policy = Some("local_only".into());
+    let mut config = headless_host_config(directory.path().to_path_buf());
+    let (fake, vault, _) = fake_gemini_for_parity(Duration::ZERO, 503, "provider unavailable");
+    config.gemini_url = fake.url.clone();
+    config.credential_vault = Some(vault);
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -576,10 +641,12 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
 #[test]
 fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
-    let (ollama_url, request_received) =
-        delayed_fake_ollama_for_parity(Duration::from_millis(500));
-    config.ollama_url = ollama_url;
+    let mut config = headless_host_config(directory.path().to_path_buf());
+    let (fake, vault, request_received) =
+        fake_gemini_for_parity(Duration::from_millis(500), 200, "late reply");
+    config.gemini_url = fake.url.clone();
+    config.credential_vault = Some(vault);
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -693,8 +760,11 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
 #[test]
 fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = fake_ollama_for_parity();
+    let mut config = headless_host_config(directory.path().to_path_buf());
+    let (fake, vault, _) = fake_gemini_for_parity(Duration::ZERO, 200, "Salam");
+    config.gemini_url = fake.url.clone();
+    config.credential_vault = Some(vault);
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
@@ -792,7 +862,7 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
     runtime.shutdown();
 
     // Completed turns remain durable and isolated after the entire Host is recreated.
-    let mut restarted_config = HostConfig::new(directory.path().to_path_buf());
+    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
     restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
@@ -823,7 +893,7 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
 #[test]
 fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = HostConfig::new(directory.path().to_path_buf());
+    let mut config = headless_host_config(directory.path().to_path_buf());
     config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
