@@ -317,8 +317,15 @@ impl Host {
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
         let emotion_profiles = profiles.clone();
+        let emotion_directory = cfg.data_dir.join("emotion_runtime");
+        let checkpoint_store = Arc::new(
+            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
+                emotion_directory.clone(),
+            ),
+        );
         let domain = MemoryEmotionServices::new_with_legacy_files(
-            cfg.data_dir.join("emotion_runtime"),
+            checkpoint_store,
+            emotion_directory,
             cfg.data_dir.clone(),
             supported,
             legacy_files,
@@ -590,6 +597,7 @@ impl Host {
             planner,
             cfg.max_pending,
         );
+        chat.attach_memory(memory.clone())?;
         chat.attach_crash_evidence(crash_evidence.clone());
         kode.attach_chat_approvals(chat.approvals());
         let console = Arc::new(crate::device::ConsoleLog::default());
