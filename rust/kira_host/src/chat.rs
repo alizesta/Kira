@@ -1,4 +1,4 @@
-//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
+﻿//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
 use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
@@ -192,6 +192,8 @@ pub trait ChatStore: Send + Sync {
 
 mod approval;
 mod worker;
+mod commands;
+pub use commands::register;
 mod attachments;
 pub use approval::ApprovalBoard;
 #[allow(unused_imports)]
@@ -1091,20 +1093,6 @@ impl ChatService {
     }
 }
 
-
-pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String> {
-    let s2 = Arc::clone(&svc);
-    d.register(
-        "chat.get_turn_attachments",
-        Box::new(move |r| s2.turn_attachments(r)),
-    )?;
-    let s3 = Arc::clone(&svc);
-    d.register(
-        "chat.compact_session",
-        Box::new(move |r| s3.compact_session(r)),
-    )?;
-    d.register("chat.submit_message", Box::new(move |r| svc.submit(r)))
-}
 
 
 fn estimate_text_tokens(text: &str) -> u64 {
