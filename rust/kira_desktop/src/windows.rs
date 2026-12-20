@@ -178,31 +178,42 @@ fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Optio
     (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
 }
 
-fn canonical_registered_executable(value: &str) -> Option<PathBuf> {
+fn registered_executable_candidates(value: &str) -> Vec<&str> {
     let value = value.trim();
-    let candidate = if let Some(quoted) = value.strip_prefix('"') {
-        quoted.split_once('"')?.0
-    } else {
-        // An unquoted value containing spaces may include arguments; reject rather than guess.
-        if value.chars().any(char::is_whitespace) {
-            return None;
+    if let Some(quoted) = value.strip_prefix('"') {
+        return quoted
+            .split_once('"')
+            .map(|(path, _)| vec![path])
+            .filter(|paths| !paths[0].is_empty() && !paths[0].contains('%'))
+            .unwrap_or_default();
+    }
+    if value.contains('%') {
+        return Vec::new();
+    }
+    let mut candidates = vec![value];
+    for (index, _) in value.match_indices(char::is_whitespace).rev() {
+        let candidate = value[..index].trim_end();
+        if !candidate.is_empty() && !candidates.contains(&candidate) {
+            candidates.push(candidate);
         }
-        value
-    };
-    if candidate.is_empty() || candidate.contains('%') {
-        return None;
     }
-    let path = PathBuf::from(candidate);
-    if !path.is_absolute() {
-        return None;
+    candidates
+}
+
+fn canonical_registered_executable(value: &str) -> Option<PathBuf> {
+    for candidate in registered_executable_candidates(value) {
+        let path = PathBuf::from(candidate);
+        if !path.is_absolute()
+            || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+        {
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else { continue; };
+        if canonical.is_file() {
+            return Some(canonical);
+        }
     }
-    let canonical = path.canonicalize().ok()?;
-    if !canonical.is_file()
-        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
-    {
-        return None;
-    }
-    Some(canonical)
+    None
 }
 
 fn registered_locator(
@@ -1731,9 +1742,22 @@ mod registered_app_discovery_tests {
     }
 
     #[test]
-    fn registered_executable_values_reject_arguments_and_relative_paths() {
-        assert!(canonical_registered_executable(r#""C:\Program Files\Steam\steam.exe""#).is_none());
-        assert!(canonical_registered_executable(r#"C:\Program Files\Steam\steam.exe --unsafe"#).is_none());
-        assert!(canonical_registered_executable(r#"steam.exe"#).is_none());
+    fn registered_executable_values_parse_quoted_and_unquoted_paths_without_forwarding_arguments() {
+        assert_eq!(
+            registered_executable_candidates(r#""C:\Program Files\Steam\steam.exe" --unsafe"#),
+            vec![r"C:\Program Files\Steam\steam.exe"]
+        );
+        assert_eq!(
+            registered_executable_candidates(r"C:\Program Files\Steam\steam.exe --unsafe"),
+            vec![
+                r"C:\Program Files\Steam\steam.exe --unsafe",
+                r"C:\Program Files\Steam\steam.exe",
+                r"C:\Program Files\Steam",
+                r"C:\Program Files",
+                r"C:",
+            ]
+        );
+        assert!(registered_executable_candidates(r"%LOCALAPPDATA%\Steam\steam.exe").is_empty());
+        assert_eq!(registered_executable_candidates("steam.exe"), vec!["steam.exe"]);
     }
 }
