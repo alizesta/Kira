@@ -149,3 +149,18 @@ The Emotion persistence port and Host adapter passed cross-platform verification
 - The legacy sidecar migration fixture now uses kira_emotional_engine::learning::DEFAULT_BASELINE, matching the canonical trait set required by the Emotion domain. This is a fixture correction; production validation remains strict.
 - GitHub Actions run [50583914833](https://github.com/alizesta/Kira/actions/runs/50583914833), source revision b92e8c8099d2, passed every step on both ubuntu-latest and windows-latest, including domain/App persistence-port consumers, Host SQLite adapter, durable recovery across Runtime restart, legacy sidecar migration/restart, and Chat Emotion persistence. Follow-up [50584060631](https://github.com/alizesta/Kira/actions/runs/50584060631), after the recovery-diagnostic logging change, also passed all 15 steps on both operating systems.
 - This closes OPT-082's cross-platform CI criteria. It does not assert installed-user Windows acceptance beyond the tests executed in that workflow.
+
+## 14. Self-Observation overhead benchmark (2026-12-20)
+
+Windows Installer run [50584779301](https://github.com/alizesta/Kira/actions/runs/50584779301), revision fcb43cbb, executed all four required tests exactly once (the workflow now rejects zero-test filters). The observed values are nanoseconds:
+
+| Path | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Ordinary system guidance | 7,400 | 7,400 | 8,100 |
+| Diagnostic system guidance | 318,700 | 343,800 | 376,300 |
+| Ordinary observation intent | 7,200 | 7,300 | 12,100 |
+| Diagnostic observation intent | 317,600 | 342,400 | 369,800 |
+
+Scope: this is a microbenchmark of ObservationPlan classification and RuntimeDiagnosticsTools::system_guidance, not end-to-end Chat latency. Chat calls system_guidance in the live turn path; preflight_observation remains a compatibility adapter and is not run as a separate preflight pass. Do not present these numbers as first-token latency or a complete request-time delta.
+
+The same run still reproduced 0xc0000005 in turn_attachments_survive_a_restart. The stage-instrumented test and bounded fake-Gemini socket timeouts are queued in Windows Installer run [50585417904](https://github.com/alizesta/Kira/actions/runs/50585417904); BUG-044 remains open until the crash is localized and the restart suite passes.
