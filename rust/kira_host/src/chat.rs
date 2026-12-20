@@ -2609,7 +2609,7 @@ mod desktop_app_alias_memory_tests {
                 name: "desktop_processes".to_owned(),
                 arguments: serde_json::json!({}),
             },
-            result: "processes: target_id|pid|name\\nprocess#4-1|1234|mspaint.exe".to_owned(),
+            result: "processes: target_id|pid|name\nprocess#4-1|1234|mspaint.exe".to_owned(),
             is_error: false,
         };
         assert_eq!(
@@ -2623,7 +2623,7 @@ mod desktop_app_alias_memory_tests {
                 name: "desktop_windows".to_owned(),
                 arguments: serde_json::json!({}),
             },
-            result: "windows: target_id|pid|visible|title\\nwindow#5-1|1234|true|Untitled - Paint".to_owned(),
+            result: "windows: target_id|pid|visible|title\nwindow#5-1|1234|true|Untitled - Paint".to_owned(),
             is_error: false,
         };
         assert_eq!(
@@ -2637,7 +2637,7 @@ mod desktop_app_alias_memory_tests {
                 name: "desktop_processes".to_owned(),
                 arguments: serde_json::json!({}),
             },
-            result: "processes: target_id|pid|name\\nprocess#4-1|1234|notepad.exe".to_owned(),
+            result: "processes: target_id|pid|name\nprocess#4-1|1234|notepad.exe".to_owned(),
             is_error: false,
         };
         assert_eq!(successful_desktop_app_target(&[launch.clone(), no_proof]), None);
@@ -2648,7 +2648,7 @@ mod desktop_app_alias_memory_tests {
                 name: "desktop_processes".to_owned(),
                 arguments: serde_json::json!({}),
             },
-            result: "processes: target_id|pid|name\\nprocess#3-1|1234|mspaint.exe".to_owned(),
+            result: "processes: target_id|pid|name\nprocess#3-1|1234|mspaint.exe".to_owned(),
             is_error: false,
         };
         assert_eq!(successful_desktop_app_target(&[before_launch, launch.clone()]), None);
