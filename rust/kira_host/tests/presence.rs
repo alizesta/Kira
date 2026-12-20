@@ -1,6 +1,6 @@
 use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
