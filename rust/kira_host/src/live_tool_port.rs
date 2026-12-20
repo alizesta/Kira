@@ -110,15 +110,31 @@ pub struct PortLiveExecutor {
     approve: Approver,
     active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    frames_active: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+}
+
+/// Tools that act on screen coordinates: they must not run blind.
+fn needs_frames(name: &str) -> bool {
+    matches!(
+        name,
+        "desktop_click" | "desktop_mouse_click" | "desktop_drag" | "desktop_mouse_drag"
+            | "desktop_mouse_path" | "desktop_mouse_move" | "desktop_scroll"
+    )
 }
 
 impl PortLiveExecutor {
+    /// Coordinate actions are refused while the owner-consented screen stream is off.
+    pub fn with_frames_active(mut self, active: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
+        self.frames_active = Some(active);
+        self
+    }
+
     pub fn new(
         factory: Arc<dyn ToolFactory>,
         approve: Approver,
         active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
-        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()) }
+        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None }
     }
 
     fn kira_is_active(&self) -> bool {
@@ -159,6 +175,9 @@ impl LiveToolExecutor for PortLiveExecutor {
         if !allowed(name) || !self.kira_is_active() {
             return json!({"error": "this tool is not available in live voice"});
         }
+        if needs_frames(name) && self.frames_active.as_ref().is_some_and(|active| !active()) {
+            return json!({"error": "screen sharing is off, so I cannot see the screen; ask the owner to turn on live screen sharing, then try again"});
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), Arc::clone(&cancel));
         let run_id = format!("live-call-{id}");
@@ -177,6 +196,9 @@ impl LiveToolExecutor for PortLiveExecutor {
                 let mut text = text.to_owned();
                 if image.is_some() {
                     text.push_str("\n(screenshot not attached here; use the live video to see the screen)");
+                }
+                if !result.is_error && needs_frames(name) {
+                    text.push_str("\n(check the next video frames to confirm the effect before saying it worked)");
                 }
                 if result.is_error {
                     json!({"error": text})
@@ -288,6 +310,17 @@ mod tests {
         let before = seen.lock().unwrap().len();
         assert!(exec.call("c", "kode_agent_run", &json!({}))["error"].as_str().is_some());
         assert_eq!(seen.lock().unwrap().len(), before);
+    }
+
+    #[test]
+    fn coordinate_actions_need_the_screen_stream() {
+        let (exec, seen) = executor("kira");
+        let exec = exec.with_frames_active(Arc::new(|| false));
+        let blocked = exec.call("a", "desktop_mouse_path", &json!({}));
+        assert!(blocked["error"].as_str().unwrap().contains("screen sharing"));
+        assert!(seen.lock().unwrap().is_empty());
+        // Non-coordinate tools still work without frames.
+        assert!(exec.call("b", "desktop_screen", &json!({}))["output"].is_string());
     }
 
     #[test]
