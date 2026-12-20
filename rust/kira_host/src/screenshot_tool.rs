@@ -9,11 +9,22 @@ use kira_chat::tools::{with_image, ToolPort, ToolResult};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use kira_desktop::dpi::FrameTransform;
 
 pub const SCREENSHOT_TOOL_NAME: &str = "desktop_screenshot";
 
-/// Returns PNG bytes with width and height, or a short safe reason.
-pub type ScreenshotSource = Arc<dyn Fn() -> Result<(Vec<u8>, u32, u32), String> + Send + Sync>;
+/// Trusted identity and coordinate transform for the exact captured frame.
+#[derive(Clone, Debug)]
+pub struct ScreenshotObservation {
+    pub frame_id: String,
+    pub hwnd: u64,
+    pub pid: u32,
+    pub monitor_id: String,
+    pub transform: FrameTransform,
+}
+
+/// Returns PNG bytes, dimensions and the trusted frame identity, or a short safe reason.
+pub type ScreenshotSource = Arc<dyn Fn() -> Result<(Vec<u8>, u32, u32, ScreenshotObservation), String> + Send + Sync>;
 
 pub struct ScreenshotTools {
     source: ScreenshotSource,
@@ -73,12 +84,12 @@ impl ToolPort for ScreenshotToolPort {
             return err("the owner did not approve this screenshot");
         }
         match (self.source)() {
-            Ok((png, width, height)) => {
+            Ok((png, width, height, observation)) => {
                 let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
                 ToolResult {
                     text: with_image(
                         &format!(
-                            "Screenshot attached: {width}x{height} pixels. Image pixels equal screen coordinates only for one monitor at 100% scale; confirm with desktop_screen."
+                            "Screenshot attached: {width}x{height} pixels. Trusted observation: frame_id={} hwnd={} pid={} monitor={} screen_rect={:?} frame_size={:?}. Before a named UIA action, call desktop_snapshot with expected_hwnd={} and expected_pid={}; reject the action if the identity does not match.", observation.frame_id, observation.hwnd, observation.pid, observation.monitor_id, observation.transform.screen_rect(), observation.transform.frame_size(), observation.hwnd, observation.pid
                         ),
                         "image/png",
                         &b64,
@@ -107,13 +118,27 @@ mod tests {
         (ScreenshotToolPort { source, approve, cancel: Arc::new(AtomicBool::new(false)) }, asked)
     }
 
+    fn observation() -> ScreenshotObservation {
+        use kira_desktop::dpi::{FrameTransform, ScreenRect};
+        ScreenshotObservation {
+            frame_id: "frame-test".into(),
+            hwnd: 10,
+            pid: 20,
+            monitor_id: "DISPLAY1".into(),
+            transform: FrameTransform::new(
+                ScreenRect { left: -100, top: 0, right: 100, bottom: 100 },
+                200, 100,
+            ).expect("valid transform"),
+        }
+    }
+
     fn call() -> ToolCall {
         ToolCall { id: "s1".into(), name: SCREENSHOT_TOOL_NAME.into(), arguments: json!({}) }
     }
 
     #[test]
     fn approved_capture_attaches_a_png_image() {
-        let (p, asked) = port(true, Arc::new(|| Ok((vec![1, 2, 3], 4, 5))));
+        let (p, asked) = port(true, Arc::new(|| Ok((vec![1, 2, 3], 4, 5, observation()))));
         let r = p.execute(&call(), &AtomicBool::new(false));
         assert!(!r.is_error);
         assert_eq!(asked.load(Ordering::SeqCst), 1);
@@ -128,7 +153,7 @@ mod tests {
         let flag = Arc::clone(&touched);
         let (p, _) = port(false, Arc::new(move || {
             flag.store(true, Ordering::SeqCst);
-            Ok((vec![1], 1, 1))
+            Ok((vec![1], 1, 1, observation()))
         }));
         let r = p.execute(&call(), &AtomicBool::new(false));
         assert!(r.is_error);
@@ -140,14 +165,14 @@ mod tests {
         let (p, _) = port(true, Arc::new(|| Err("blocked by privacy rules".into())));
         let r = p.execute(&call(), &AtomicBool::new(false));
         assert!(r.is_error && split_image(&r.text).1.is_none() && r.text.contains("privacy"));
-        let (p, asked) = port(true, Arc::new(|| Ok((vec![1], 1, 1))));
+        let (p, asked) = port(true, Arc::new(|| Ok((vec![1], 1, 1, observation()))));
         assert!(p.execute(&call(), &AtomicBool::new(true)).is_error);
         assert_eq!(asked.load(Ordering::SeqCst), 0, "no prompt after cancel");
     }
 
     #[test]
     fn only_the_kira_character_gets_the_tool() {
-        let f = ScreenshotTools::new(Arc::new(|| Ok((vec![1], 1, 1))));
+        let f = ScreenshotTools::new(Arc::new(|| Ok((vec![1], 1, 1, observation()))));
         let ctx = |c: &str| ToolContext::new(
             c.into(),
             "s".into(),
