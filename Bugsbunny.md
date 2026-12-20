@@ -17,26 +17,16 @@
 
 ## خلاصه مدیریتی
 
-پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
+پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **18 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-097 در BUG-044 و BUG-099 و BUG-105 در BUG-095 ادغام شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
-1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Root cause was CPAL's process-global WASAPI enumerator being initialized on a short-lived DeviceInventory worker; its COM apartment died with that thread. The process-lifetime COM owner/serialized enumeration fix is `50dad24c` (based on `bb2bb714`). Dedicated Windows run `50593581533` passed full Bootstrap **19/19**, Kode lifecycle **7/7**, and isolated ProcDump attachment restart **1/1**; diagnostic artifact `17352678658`. Follow-up `50594785697` also passed on Windows. Full Installer `50593592989` remains in progress; latest-head Installer `50594796863` is pending. Keep P0 until the current full Installer gate is green, then only real-device/microphone acceptance remains for the owner.
+1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Root cause was CPAL's process-global WASAPI enumerator being initialized on a short-lived DeviceInventory worker; its COM apartment died with that thread. The process-lifetime COM owner/serialized enumeration fix is `50dad24c` (based on `bb2bb714`). Dedicated Windows run `50593581533` passed full Bootstrap **19/19**, Kode lifecycle **7/7**, and isolated ProcDump attachment restart **1/1**; diagnostic artifact `17352678658`. Follow-up `50594785697` also passed on Windows. Full Installer `50593592989` remains in progress; latest-head Installer `50594796863` is pending. Keep P0 until the current full Installer gate is green.
 2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و fixtures اصلاح شده‌اند؛ IPC روی Linux و Windows سبز است. Kode/provider-registry fixture regressions نیز در `a55e6b6` و `ce7e50b` اصلاح شده‌اند. Windows Installer `50593592989` هنوز در desktop formatting/build/tests است و latest-head Installer `50594796863` pending است.
 3. **P1 — BUG-095 Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click.
 4. **P1 — OPT-051 Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات.
-5. **P2 — Architecture:** OPT-082 پس از fixture canonical در Run `50583914833` و rerun `50584060631` روی Linux و Windows سبز شد؛ BUG-096 نیز از نظر سورس و Linux/Windows CI بستهٔ فنی شده و فقط پذیرش UI نصب‌شده در Local Tester باقی دارد.
-6. **P2 — Credential/Provider:** پذیرش پروفایل واقعی Credential Manager و تطبیق خطای Runtime Gemini روی نصب Windows (BUG-094، BUG-100؛ پذیرش‌های Windows در Local Tester).
-7. **P2/P3 — معماری:** Memory SQLite boundary و تفکیک Shared Kernel/Telemetry (OPT-083 در Tracker؛ BUG-026، BUG-029، BUG-031 تا BUG-043).
+5. **P2 — Architecture:** OPT-082 پس از fixture canonical در Run `50583914833` و rerun `50584060631` روی Linux و Windows سبز شد.
+6. **P2/P3 — معماری:** Memory SQLite boundary و تفکیک Shared Kernel/Telemetry (OPT-083 در Tracker؛ BUG-026، BUG-029، BUG-031 تا BUG-043).
 
-**CI مربوط به BUG-085 (بسته‌شده):** Run `50540371210` روی commit `21036b5fe8e94f603978e8ba7d096d674672dea4` با نتیجهٔ نهایی `success` تمام شد. Windows: کتابخانه `122/122`، تست‌های `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. Linux: کتابخانه `130/130`، `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. تست‌های hard worker cap، absolute deadline، Slow-Drip deadline و لغو تکراری Reader در هر دو سیستم‌عامل موفق شدند. جزئیات Lifecycle و محدودیت 500 ms برای socket-read در `docs/WEB_RESEARCH.md` ثبت شده است. BUG-087 نیز پیش‌تر پس از Windows Provider verification در Run `50538916738` از فهرست فعال حذف شده است.
-
-**BUG-086 بسته شد — Windows MCP Process Tree:** Web Fetch Cancellation Run `50553882069` سبز شد. Linux: `kira-research 130/130`؛ Windows: `kira-research 124/124`. هر دو تست Windows برای پایان‌دادن Child/Grandchild، بسته‌شدن inherited pipes، join شدن Readerها، bounded shutdown و خروج غیرعادی Child موفق شدند. `safe_fetch` و `web_fetch` نیز در هر دو سیستم‌عامل سبز بودند. Dedicated MCP Process Tree Run `50554264933` نیز در Linux و Windows سبز شد؛ `rustfmt --check` و تست‌های focused، شامل abnormal-child/idempotent-close، موفق شدند. این دو اجرای مستقل، shutdown درخت فرایند و چرخهٔ عمر Readerها را پوشش می‌دهند؛ هیچ پذیرش نصب‌شدهٔ اضافه‌ای برای بستن این باگ باقی نمانده است.
-
-**BUG-098 بسته شد — Event Viewer:** IPC Dispatch Verification Run `50553397908` تست واقعی Windows `wevtutil qe` را با حداقل یک کانال قابل‌خواندن، خروجی ساختاریافته، سقف خروجی و cancellation تأیید کرد. تست Windows برای Application و System، خطای مستقل کانال غیرقابل‌خواندن، سقف حجم خروجی و cancellation سبز شد؛ تست‌های Redaction و UTF-8 bounding نیز موفق بودند. شکست نهایی همان Workflow مربوط به تست جداگانهٔ Tauri Host و `ui/src-tauri/Cargo.lock` با `--locked` بود و به تست Event Viewer مربوط نبود.
-
-**BUG-096 — Compaction (آخرین وضعیت):** Run `50553397908` تست قرارداد IPC، parity قرارداد UI و integration test فشرده‌سازی را در Linux و Windows گذراند. در Run جدید `50583163010`، job Linux dispatcher با Success تمام شد و job Windows در آخرین بررسی هنوز در `Run Tauri Host dispatch pool tests` بود. اختلاف قدیمی `ui/src-tauri/Cargo.lock` رفع شده؛ Windows در Run `50583163042` مرحلهٔ locked-dependency reproducibility را پاس کرد. پذیرش واقعی `/compact` در UI نصب‌شده فقط بعد از سبزشدن job فعلی در Local Tester می‌ماند.
-
-**وضعیت Windows/Bootstrap در BUG-044 — به‌روزرسانی با Run `50583162956`:** اجرای جدید پس از اصلاحات اخیر سورس تا Bootstrap isolation پیش رفت، اما `turn_attachments_survive_a_restart` با `0xc0000005 (STATUS_ACCESS_VIOLATION)` پردازش تست را متوقف کرد. WER dump در Artifact پیدا نشد؛ Artifact `17348258107` شامل logها و EXE/PDB متناظر است. این شاهد جدید جایگزین وضعیت قدیمی Run `50531429494` است؛ Root Cause انحصاری هنوز از Stack Trace اثبات نشده است.
 
 ---
 
@@ -48,44 +38,8 @@
 
 - **BUG-044** مالک واحد Self-Observation است و جزئیات BUG-097 را در خود دارد.
 - **BUG-095** مالک واحد Desktop Agent و کشف/اجرای برنامه است و BUG-099 و BUG-105 در آن ادغام شده‌اند.
-- **BUG-100** مالک واحد صحت درخواست و پاسخ Gemini است و BUG-101 و BUG-102 در آن ادغام شده‌اند.
 - شناسه‌های ادغام‌شده به‌عنوان تسک مستقل حذف شده‌اند؛ تاریخچه و معیارهای پذیرش آن‌ها در پروندهٔ اصلی حفظ شده است.
 - سایر باگ‌ها مستقل مانده‌اند؛ صرف شباهت موضوعی دلیل ادغام معماری یا اجرایی نیست.
-
-### BUG-006 — نسخهٔ عادی String از Secret رمزگشایی‌شده باقی می‌ماند
-**مالکیت اجرا:** [a] Owner hold، 2026-12-20 — کد و CI تأیید شده؛ پذیرش نصب‌شدهٔ Windows در انتظار مالک.
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان‌های فعلی**
-- `rust/kira_host/src/bootstrap.rs` — ساخت تنظیمات Provider از Credential lease.
-- `rust/kira_host/src/device.rs::gemini_live_config` — ساخت پیکربندی Gemini Live.
-
-**شواهد فعلی**
-- Settings مرز `SecretLease` را فراهم می‌کند و مسیر Live آن را دریافت می‌کند.
-- پیش از اصلاح، `gemini_live_config` مقدار lease را به `String` تبدیل می‌کرد و آن را در `GeminiLiveConfig` نگه می‌داشت.
-- اصلاح جدید، `SecretLease` اصلی را بدون Clone یا تبدیل به String از Settings به `GeminiLiveConfig`، Host adapter و Gemini Live bridge منتقل می‌کند.
-- Transport کلید را به‌صورت borrow از lease می‌خواند؛ رشته‌های مشتق‌شدهٔ URL و Redaction داخل Wrapper مبتنی بر `Zeroizing<String>` نگهداری می‌شوند و Debug آن‌ها صریحاً `[REDACTED]` است.
-- ساخت WebSocket URL دیگر یک `Url` معمولی حاوی کلید نمی‌سازد؛ مقدار percent-encoded و URL نهایی هر دو بافرهای zeroizing دارند.
-- مسیر ورودی Secret نیز بدون کپی غیرضروری است: `parse_request` payload را از JSON Value با move جدا می‌کند؛ IPC schema روی `Map` قرض‌گرفته‌شده validate می‌کند؛ Dispatcher برای دو فرمان مدیریت Google از `register_mut` استفاده می‌کند و مقدار را به `ProtectedKeyLine` مبتنی بر `Zeroizing<String>` منتقل می‌کند. `CommandRequest` عمداً `Clone` ندارد.
-- Windows Secret Lifecycle run `50537304872` روی commit `a41e74c7` با موفقیت کامل شد: Core Lease (۱)، Settings allocation transfer (۱)، Live session lifetime (۱)، Host lease validation (۳)، مدیریت کلیدهای Google (۱۵)، Providerها (۴۱) و Gemini Live Bridge (۱۹ تست) همگی سبز؛ مجموع ۸۱ تست متمرکز، بدون شکست.
-- Windows/Linux IPC verification run `50537522746` روی commit `a9364dc2`: تست‌های کتابخانه IPC و Dispatch metadata روی هر دو سیستم‌عامل موفق شدند؛ تست mutable-handler نیز تأیید کرد مقدار payload با همان allocation منتقل می‌شود. در ادامهٔ همان Workflow، مرحلهٔ Tauri Host dispatch pool به‌علت ناهماهنگی مستقل `ui/src-tauri/Cargo.lock` با `--locked` متوقف شد؛ این خطا از تست‌های IPC/Secret نیست.
-- اجرای ترکیبی جدیدتر `50537578227` روی commit `43aa3019`، شامل تغییرات بدون Clone در IPC، تست‌های Core، Settings، Live session و IPC را با موفقیت گذرانده و اکنون در مرحلهٔ Host است؛ نتیجهٔ نهایی این اجرا هنوز صادر نشده است.
-
-**اثر**
-نسخهٔ عادی Secret پس از مصرف می‌تواند تا زمان آزادسازی یا بازنویسی حافظه در Heap باقی بماند. این موضوع به‌تنهایی اثبات نشت نیست، اما سطح مواجهه با Crash Dump و Memory Dump را بالا می‌برد.
-
-**کار باقی‌مانده**
-- [x] انتقال move-only `SecretLease` تا مرز Gemini Live Transport بدون کپی String.
-- [x] استفاده از `Zeroizing<String>` برای رشته‌های مشتق‌شدهٔ موقت URL و Redaction.
-- [x] اجرای تست‌های متمرکز Rust مربوط به Core، App، Host، Google key management، Providerها و Gemini Live Bridge روی Windows در run `50537304872`.
-- [x] اجرای تست‌های IPC library و Dispatch metadata روی Linux و Windows در run `50537522746`؛ تغییر جدید `CommandRequest` بدون Clone و انتقال mutable payload هم پوشش داده شد.
-- [x] تست عدم افشای Secret در Debug و پیام خطای Transport، URL encoding و ردکردن کلید خالی/UTF-8 نامعتبر.
-- [x] اجرای ترکیبی جایگزین روی revision جدیدتر `c09f4d4a` در Windows Secret Lifecycle run `50550684318`؛ تمام مراحل مربوط به Secret/IPC/Host/Windows Vault/Provider/Live سبز شدند.
-- [ ] تأیید عملی روی Kira نصب‌شده در Windows: اتصال واقعی Gemini Live، توقف Session، reconnect و خروج در مسیر خطا بدون تغییر رفتار اتصال.
-
-**وضعیت:** اصلاح منبع و Windows CI تأیید شده‌اند. Secret Lifecycle run `50550684318` روی commit `c09f4d4a` بدون شکست تمام شد؛ مراحل SecretLease، Settings، Gemini Live lifecycle، IPC move، Host lease، Google key management، Windows Credential Manager، Providerها و Gemini Live bridge همگی سبز بودند. طبق دستور مالک، BUG-006 از کار اجرایی Agent خارج و به وضعیت `[a]` منتقل شد؛ فقط پذیرش عملی Gemini Live روی Kira نصب‌شدهٔ Windows باقی است. این مورد تا تست مالک Completed محسوب نمی‌شود.
-
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
 
 ### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
 **شدت: Moderate | اطمینان: بالا**
@@ -466,17 +420,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 
 ---
 
-## اولویت و ترتیب اجرای پیشنهادی
-
-1. **P0 — BUG-107:** Build و Production Composition Root فعلاً روی HEAD جاری کامپایل نمی‌شوند؛ همهٔ پذیرش‌های متکی به نسخهٔ جدید تا اصلاح این مورد متوقف‌اند.
-2. **P0/P1 — BUG-044:** چرخهٔ عمر Chat Workerها و Self-Observation؛ مالکیت قبلی حفظ شود و حذف `shutdown_workers` از Bootstrap جبران گردد.
-3. **P1 — BUG-095:** کشف/اجرای برنامه، Approval، Memory alias learning و Tool progress؛ همچنین Root Cause خطای click باید مشخص شود.
-4. **P1 — BUG-096 و BUG-094:** صحت Compaction/IPC و Credential migration/slot-aware Backup/Restore؛ BUG-094 در Local Tester فقط پس از عبور Build gate اجرا می‌شود.
-5. **P2 — BUG-100 و BUG-006:** Provider diagnostics/schema/SSE و SecretLease؛ Provider CI فعلی سبز است و پذیرش‌های نصب‌شده در Local Tester قرار دارند.
-6. **P2/P3 — BUG-026، BUG-029، BUG-031 و BUG-032 تا BUG-043:** معماری/Telemetry/Event Transport و Refactorهای مرزی؛ Claimهای عامل موازی دست‌نخورده بمانند.
-
-**محدودیت کارایی:** هیچ Polling، Buffer، Worker، Cache یا Channel صرفاً به‌دلیل حدس تغییر نکند. برای Stream/UI/Voice، ابتدا Baseline و Profiler ثبت شود و بعد از تغییر همان سناریو دوباره اجرا شود. صرفاً کم‌کردن تعداد خط، افزایش تعداد Crate یا Async کردن تابع، به‌تنهایی بهینه‌سازی محسوب نمی‌شود.
-
 ## منابع تحقیق معماری
 
 **مستندات رسمی**
@@ -504,7 +447,6 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 | BUG-003 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | env، headers_env و token_env فقط نام متغیر محیطی می‌پذیرند؛ مقدار Literal رد می‌شود؛ Host مقدار را در زمان اجرا Resolve می‌کند و در نبود متغیر مبدأ fail-closed می‌شود. مستندات EN/FA به‌روزرسانی شد. Commit تست نهایی: 35989a1 |
 | BUG-004 | کد UI اصلاح شد؛ تست UI/Typecheck باقی است | در شکست ذخیره Credential پس از ذخیره Metadata، UI وضعیت Partial Success را دقیق اعلام می‌کند، Provider را Reload می‌کند و کلید واردشده را برای Retry در فرم نگه می‌دارد. Commit: bafbae4 |
 | BUG-005 | کد و تست واحد اضافه شد؛ تست اجرا نشده | Resolver واحد Google Key هم برای دریافت Key و هم Credential State استفاده می‌شود؛ Fallback محیطی اکنون به‌درستی Configured گزارش می‌شود. Commit: 981c1d7 |
-| BUG-006 | مسیر Gemini Live اصلاح شد؛ اجرای تست/CI در انتظار | `SecretLease` بدون Clone یا تبدیل به String از Settings تا Transport منتقل می‌شود؛ URL/Redaction با Wrapper zeroizing و Debug ماسک‌شده نگهداری می‌شوند؛ تست‌های pointer identity، UTF-8 نامعتبر، URL encoding و Debug redaction اضافه شده‌اند. Commitها: 775b6a5، c34b10e، 3c11801، 044e585، b4be832، 3a04ae6، 7b6da37، d1557e2، e65cad9. اجرای تست‌ها و Windows runtime acceptance باقی است. |
 | BUG-007 | کد و تست واحد اضافه شد؛ تست اجرا نشده | وضعیت Configured برای DPAPI اکنون با Decrypt واقعی و بررسی مقدار غیرخالی تعیین می‌شود؛ SecretMaterial بلافاصله پس از Probe پاک‌سازی می‌شود. تست fake SecretStore نیز مقدار خراب/خالی را رد می‌کند. Commit: c74e30f |
 | BUG-008 | کد و تست رگرسیون اضافه شد؛ تست اجرا نشده | Backupهای settings.json پس از Commit اتمیک به حداکثر ۱۰ نسل بر اساس زمان تغییر محدود می‌شوند؛ خطای Retention باعث گزارش شکست کاذب برای Commit موفق نمی‌شود. Commit: 3e51a39 |
 | BUG-009 | باز؛ بدون تغییر کد | SettingsHandle::with هنوز عملیات Closure را زیر Mutex اجرا می‌کند. راه‌حل امن به تغییر مدل مالکیت/صف سریال‌شده و رفتار Panic/Shutdown نیاز دارد؛ تغییر سطحی انجام نشد. |
@@ -677,208 +619,6 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - Memory alias learning باید ثابت کند فقط پس از یک launch موفق و approved ذخیره می‌شود؛ Denial، ambiguity، cancel و failure نباید learn یا retry ایجاد کنند.
 - گزارش مالک درباره شکست desktop_click هنوز Root Cause ندارد؛ تا ثبت متن خطا/trace، آن را به takeover، approval یا backend خاصی نسبت ندهید.
 - process/window post-launch verification باید fresh و به همان app identity bind باشد؛ click و launch نباید صرفاً از روی ارسال input موفق اعلام شوند.
-### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
-**Severity: Major | Priority: P2 | Status: [a] OWNER HOLD — SOURCE + LINUX/WINDOWS CI VERIFIED; INSTALLED-APP ACCEPTANCE ONLY — GPT-6, 2026-12-20 | Confidence: Confirmed by source and Linux/Windows CI**
-
-**Affected paths**
-- `rust/kira_host/src/chat.rs` — `ChatService::register` registers `chat.compact_session`.
-- `ui/src/chat/ChatWorkspace.jsx` — `/compact` invokes `chat.compact_session` with `session_id`, `character_id` and `conversation_id`.
-- `rust/kira_ipc/src/dispatch.rs` — `Dispatcher::register` rejects every handler absent from the canonical registry.
-- `kira/ui_bridge/ui-bridge-v1.schema.json` — canonical command/event contract.
-- `ui/src/bridge/contracts.ts` — generated TypeScript contract.
-
-**Root cause**
-The production Host registers `chat.compact_session`, but the canonical `x-kira-commands` omitted it. `Dispatcher::register` therefore returns the exact startup error `chat.compact_session is not in the v1 contract`; bootstrap fails before the desktop host can start. The same feature publishes `session_compaction_started`, `session_compacted` and `session_compaction_failed`, which were also absent from the canonical event list.
-
-**Historical impact before repair**
-The missing command caused bootstrap to reject `chat.compact_session` before desktop startup. This source defect is fixed; no settings reset is required.
-
-**Source repair**
-- Added the bounded, closed payload contract for `chat.compact_session` with required `session_id`, `character_id` and `conversation_id`.
-- Added the three emitted compaction events to the canonical v1 event list.
-- Regenerated `ui/src/bridge/contracts.ts`.
-- Added Rust schema regression coverage for command presence, event presence, valid payload, missing required scope and rejected extra fields.
-- Added UI parity regression coverage for the command payload and event union.
-
-**Verification evidence**
-- IPC Dispatch Verification Run `50553397908`: Linux IPC/dispatch regression, manual-compaction Host integration test and generated UI `contracts:check` passed.
-- The same run's Windows steps passed IPC/dispatch regressions, real Event Viewer query and manual-compaction Host integration test. The ASR release build also passed.
-- The integration regression `manual_compaction_emits_scoped_terminal_event_and_keeps_transcript` proves that `chat.compact_session` is accepted, emits correctly scoped started + terminal events, appends a tagged checkpoint, and preserves the original transcript.
-- The workflow's later Tauri Host dispatch-pool test failed separately because `ui/src-tauri/Cargo.lock` needs an update under `--locked`; this did not fail the BUG-096 tests.
-
-**Remaining acceptance — Windows owner only**
-1. Start the Kira build produced from a fully green current Host/IPC workflow and invoke `/compact` from the UI.
-2. Confirm busy/start and terminal success/failure states are scoped to that session and the UI never remains busy.
-3. Restart Kira and confirm the tagged checkpoint persists without rewriting the original transcript.
-**CI status:** IPC Dispatch run `50583163010` passed both Linux dispatcher regressions and Windows Tauri Host dispatch-pool/Event Viewer checks. The old `--locked` manifest drift is corrected; Windows locked-dependency reproducibility passed in run `50584060631`. No active source or CI task remains for BUG-096.
-
-**وضعیت نهایی CI — 2026-12-20:**
-- `50553397908`: Linux IPC/compaction + UI contracts, Windows Event Viewer + manual compaction integration all passed.
-- `50583163010`: Linux dispatcher job and Windows Tauri Host dispatch metadata/dispatch-pool job both completed with Success.
-- `50584060631`: Windows locked-dependency reproducibility, Emotion/App persistence-port consumers, Host SQLite adapter, recovery and legacy sidecar migration/restart all passed. OPT-082 is complete.
-- تنها مورد باقی‌مانده اجرای `/compact` در UI نصب‌شده و بررسی state/checkpoint پس از Restart است؛ این پذیرش فقط در `LOCAL_TESTER.md` قرار دارد و دیگر در صف فعال `PROJECT_TRACKER.md` تکرار نمی‌شود.
-### BUG-094 — Google/Gemini Credential Vault، Migration و Backup/Restore چند Slot
-**شدت: Major | اولویت: P1 | وضعیت: [a] Owner hold — منطق Slot-aware پیاده‌سازی شده؛ پذیرش پروفایل Windows مالک باقی است.**
-
-**Affected paths**
-- Settings/Host Credential Vault و Windows Credential Manager؛ Google key slot lifecycle و migration journal.
-- Backup/Restore فیلتر Google در App؛ import سازگار با aliasهای قدیمی و keyset جدید.
-
-**وضعیت سورس و شواهد**
-- Google API keyها به Slotهای مستقل و ordered تبدیل شده‌اند؛ Slot غیرفعال حفظ می‌شود و هنگام failover از آن استفاده نمی‌شود.
-- Backup جدید keyset مرتب و وضعیت enabled/disabled را نگه می‌دارد؛ Import قالب‌های legacy `google_api_key` و `providers.google.api_key` را به keyset ارتقا می‌دهد.
-- Restore پیش از side effect شناسه‌ها را validate می‌کند، write/deleteها را read-back verify می‌کند، Slotهای کهنه و target legacy را retire می‌کند و در failure تراکنش Vault را rollback می‌کند.
-- Secret Lifecycle run `50550684318` تمام ۱۴ مرحله را روی Windows گذراند. در run `50582253252`، Core SecretLease، Settings ownership transfer، Live transport lifecycle، consent revocation و IPC move سبز شدند؛ مرحله Host آن پیش از اصلاحات `878ce81` شکست خورد و دیگر شاهد وضعیت source فعلی نیست. اجرای تازه Secret Lifecycle `50583141207` پس از اصلاحات کامل شد و Success گرفت؛ پس از اصلاحات Host/Live، تست‌های credential ownership و slot-aware Backup/Restore عبور کردند. فقط پذیرش روی پروفایل واقعی Windows مالک در Local Tester باقی است. بنابراین منطق پایین‌دستی را با وضعیت Build Host یکی نکنید.
-- این پرونده همچنین پذیرش SEC-003 (قرارداد Credential Manager، Migration و Rollback روی پروفایل مالک) را جذب می‌کند تا دو چک‌لیست تکراری نشوند.
-
-**پذیرش مالک باقی‌مانده**
-- Migration و نیاز به re-entry برای Credentialهای DPAPI غیرقابل‌خواندن.
-- افزودن/ویرایش/حذف/فعال‌سازی/غیرفعال‌سازی چند Slot و حفظ ترتیب.
-- Quota failover به Slot بعدی.
-- Backup/Restore کامل، بازگشت تراکنش و قطع/شکست Migration بدون حذف زودهنگام کلید قدیمی.
-
-**بستن:** پس از عبور Build gate یعنی BUG-107، اجرای همهٔ سناریوها روی پروفایل واقعی Windows و ثبت شواهد در LOCAL_TESTER. تا آن زمان این مورد صرفاً Owner Hold است.
-
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
-### BUG-100 — Chat UI hides safe provider diagnostics for `bad_request`
-**Severity: Medium | Priority: P2 | Status: SOURCE FIX + PROVIDER CI VERIFIED (LINUX/WINDOWS) — WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: High**
-
-**Affected paths**
-- `rust/kira_providers/src/common.rs` — maps provider HTTP 400–499 responses (except separately handled auth, 404, 408/504 and 429) to `bad_request`; `map_status_with_detail` retains only HTTP status and allowlisted Google status/reason tokens.
-- `rust/kira_host/src/chat.rs` — emits that sanitized provider message in the `request_failed.detail` field.
-- `ui/src/chat/ChatWorkspace.jsx` — only appends the HTTP diagnostic when the error code exists in the local `known` map. `bad_request` is absent, so the UI falls back to the generic “response stopped” code and drops the available diagnostic.
-
-**Root cause**
-The UI's terminal error formatter conditionally appends `event.payload.detail` only in the `known[code]` branch. For the generic `bad_request` code, that branch is false; the fallback text does not include `detail`. As a result, an HTTP 400 such as Google's `INVALID_ARGUMENT` is displayed only as `bad_request`, even though the Host received a safe status/reason token.
-
-**Impact**
-The user cannot distinguish malformed/unsupported request parameters from other provider-side 4xx refusals using the visible error. Additional Google API keys do not fix a malformed request body; this display issue also prevents the user from seeing evidence needed to identify the actual rejected parameter. This finding does not establish that every observed `bad_request` was HTTP 400; the correlated request trace is still needed for each occurrence.
-
-**Source repair — GPT-6, 2026-12-18**
-- Added `ui/src/chat/request-error.js` to render only a bounded diagnostic matching `HTTP <status>` plus up to two uppercase provider status/reason tokens. Arbitrary detail text, response bodies, URLs and credential-like values are not copied.
-- Added a bilingual `bad_request` explanation in `ChatWorkspace.jsx` and routed every terminal request error through the safe formatter, so known and unknown error codes retain eligible HTTP diagnostics.
-- Added four focused UI tests covering Google-style `HTTP 400, INVALID_ARGUMENT`, known quota errors, rejection of credential-like/free-text suffixes, and omission of non-HTTP details.
-- Extended `map_status_with_detail` to expose strictly allowlisted field paths from `contents`, `generationConfig`, `safetySettings`, `cachedContent` and `tools`, while rejecting unknown and secret-bearing paths.
-- Gemini SSE events containing a structured `error` object now use the same bounded provider-status sanitizer as HTTP failures; HTTP-200 SSE quota/server errors retain correct retryability without exposing provider free text.
-- Gemini function-call parts now require a non-empty bounded function name and object-shaped arguments; malformed provider calls fail as `bad_response` before reaching tool execution.
-- Added regression coverage for malformed function calls, structured SSE provider errors and safe request field-path extraction.
-- Extracted the SSE parser into a reader-backed function so the actual event-to-turn path can be tested without a live provider. Regression tests now cover complete STOP, EOF after partial output, MAX_TOKENS, CONTINUATION, HTTP-200 structured quota errors, malformed error events and cancellation after partial output.
-- Fixed a second quota path: HTTP-200 SSE quota events now advance to the next configured Google key only when no text has been emitted and the request has not been cancelled. Once any user-visible text exists, the adapter returns the error without replaying the turn or duplicating output/tool effects. Added explicit policy tests for all retry boundaries.
-
-**Verification**
-- UI Checks run `50474370854` at `1685c940` passed contracts, TypeScript/JavaScript typecheck, all 188 UI tests and production build; this covers the safe error formatter regression tests.
-- Gemini Provider Reliability run `50551557227` on commit `bea441917104daf149b1c28458995edd3d88fa3f`: complete `kira-providers` + `kira-chat` test command passed on both `ubuntu-latest` and `windows-latest`; this includes schema normalization, finish-reason, malformed-call, SSE error and provider diagnostic regressions.
-- Latest Gemini Provider Reliability run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) on commit `96bf455`: `cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers -p kira-chat -- --test-threads=1` passed on both `ubuntu-latest` and `windows-latest`; each platform reported 150 passed, 0 failed. This includes the new end-to-end SSE reader, cancellation, truncation, malformed-event and quota-retry-boundary tests.
-- Still needed: reproduce the owner's actual provider `bad_request` on the installed Windows app, correlate request ID and confirm only safe HTTP/SSE status, reason and field-path diagnostics appear. CI does not replace installed-app runtime correlation.
-
-**Required repair and acceptance**
-1. Add a clear Persian/English explanation for `bad_request`.
-2. Surface only a strictly allowlisted diagnostic token of the form `HTTP <status>[, <API_STATUS>][, <REASON>]` for any request error, independent of whether its code has a friendly translation.
-3. Never display raw response bodies, URLs, keys, prompts or unvalidated provider text as diagnostics.
-4. Add UI unit tests proving that `HTTP 400, INVALID_ARGUMENT` is shown for `bad_request`, non-HTTP/free-text details are not leaked, and existing known error messages remain intact.
-5. After the UI fix, capture the correlated `request_failed` payload / request trace from the user's next reproduction to diagnose the underlying provider rejection. Do not claim the provider request itself is fixed by this UI-only repair.
-
-#### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-101)
-
-**Severity: Major | Priority: P1 | Status: SOURCE + LINUX/WINDOWS PROVIDER CI VERIFIED — INSTALLED-WINDOWS RUNTIME CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: Confirmed by source path; correlation to the supplied 22:06 conversation still requires its request trace**
-
-**Affected paths**
-- `rust/kira_providers/src/gemini.rs::read_stream`
-- `rust/kira_providers/src/common.rs::for_each_line`
-- `rust/kira_chat/src/gateway.rs::Gateway::drive`
-- `rust/kira_host/src/chat.rs::ChatService::run`
-- `ui/src/chat/ChatWorkspace.jsx`
-
-**Root cause**
-- Gemini's native SSE adapter parses text and tool calls but never reads `candidates[0].finishReason`.
-- `for_each_line` returns `Ok(())` when its reader channel disconnects at EOF. A transport that ends before Gemini's final candidate event is therefore indistinguishable from a complete stream at this layer.
-- `GeminiProvider::read_stream` unconditionally returns `Ok(TurnOutput)` after that EOF.
-- `Gateway::drive` maps any provider `Ok(TurnOutput)` to `TurnOutcome::Completed`; Host consequently persists the partial text as an ordinary assistant reply and emits `request_completed`.
-
-**Impact**
-A provider stream can end mid-sentence and still be saved and shown as a successful completed answer. Multiple Google API keys do not solve this; the failure is response termination validation, not credential selection. A model's valid `STOP` may still intentionally end a semantically awkward sentence, so the request-specific trace is needed to distinguish natural model termination from transport truncation.
-
-**Source repair — GPT-6, 2026-12-18**
-- `gemini.rs::read_stream` now records the candidate `finishReason`; only `STOP` is accepted as a natural completion.
-- `MAX_TOKENS` becomes `response_truncated`; `CONTINUATION` becomes `response_incomplete` until continuation-token resume is implemented; EOF without a terminal reason becomes retryable `stream_incomplete`; safety/policy and unknown reasons are explicit non-success outcomes.
-- Cancellation is handled separately and still returns the partial turn as cancelled.
-- The gateway's existing no-replay-after-partial-output policy is unchanged.
-- `ChatWorkspace.jsx` shows explicit Persian/English messages for truncated, continuation-required and prematurely closed streams.
-- Added five focused Rust unit tests for STOP, MAX_TOKENS, CONTINUATION, missing finish reason, and safety/unknown reasons.
-
-**Verification after source repair**
-- Provider and gateway Rust tests/build passed on Linux and Windows in Gemini Provider Reliability run `50551557227` (commit `bea4419`), including the finish-reason and stream parser regressions.
-- **Still pending:** correlate the owner's 22:06 request trace and verify actual installed-Kira truncation and cancellation behavior on Windows.
-- The prior failed updater attempt means the installed `kira-desktop.exe` may still be an older revision; stop any process holding the executable before rebuilding.
-- The 22:06 transcript has no request ID, so it is not yet known whether that specific generation ended with `STOP`, `MAX_TOKENS`, or a premature EOF.
-
-**Required repair**
-1. Track the final candidate's `finishReason` from Gemini SSE events.
-2. Treat `STOP` as a natural terminal success.
-3. Treat `MAX_TOKENS` as an explicit truncated response, not a successful complete turn.
-4. Treat `CONTINUATION` as incomplete unless the adapter actually consumes and follows the returned continuation token; never silently discard it.
-5. Treat EOF without any terminal finish reason as an incomplete/broken stream. Respect cancellation separately; cancellation must not be mislabeled as a provider failure.
-6. Treat safety, recitation, malformed-call and unknown terminal reasons as explicit non-success outcomes with safe, bounded error codes.
-7. Preserve the gateway's no-replay-after-partial-output rule; do not switch keys/models after emitting text because that could duplicate output or tool effects.
-8. Add Rust tests for STOP, MAX_TOKENS, CONTINUATION, safety/unknown reasons, missing finish reason, and cancellation; add bilingual UI messages for incomplete/truncated responses.
-
-**Verification**
-- Source-path defect confirmed by inspection on `new-main`.
-- Gemini Provider Reliability run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) passed the provider and gateway suites on Windows and Linux (150 passed, 0 failed per platform). **Installed-app runtime correlation remains pending:** the supplied 22:06 transcript has no request ID, so its exact terminal reason is still unknown.
-- This is distinct from BUG-031, which concerns Tauri stream-event channel delivery/polling; do not modify the other agent's claimed BUG-031 work.
-
-#### ادغام در BUG-100: Gemini request-schema validation, SSE completion semantics and safe provider diagnostics (شناسهٔ قبلی BUG-102)
-
-**Severity: Major | Priority: P1 | Status: SCHEMA FIX + LINUX/WINDOWS PROVIDER CI VERIFIED — INSTALLED-KIRA REQUEST CORRELATION PENDING — GPT-6, 2026-12-20 | Confidence: High (production wiring and documented schema contract confirmed; exact request correlation remains pending)**
-
-**Affected paths**
-- `rust/kira_host/src/bootstrap.rs` — registers `KodeAgentTools` in the production `CompositeToolFactory` for Kira chat.
-- `rust/kira_host/src/chat_tools.rs::KodeAgentToolPort::specs` — declares the `kode_agent_run` parameter schema with `minLength`, `maxLength` and `additionalProperties`.
-- `rust/kira_providers/src/gemini.rs::GeminiProvider::stream_turn` — sends every exposed tool schema as Gemini `FunctionDeclaration.parameters`.
-- `rust/kira_providers/src/common.rs::map_status_with_detail` — retains a safe field path from Google `fieldViolations` for diagnosable HTTP 400 responses without exposing raw provider messages.
-- `rust/kira_host/src/chat.rs` / `rust/kira_chat/src/gateway.rs` — open the composite tool surface for the chat turn and forward its specifications to the provider.
-
-**Root cause**
-The production Kira tool set includes `kode_agent_run` on ordinary chat turns, not only coding requests. Its schema contains `minLength`, `maxLength` and `additionalProperties`. Google's Gemini Function Calling `parameters` schema supports a restricted OpenAPI subset; those three keywords are not supported. The Gemini adapter originally forwarded tool schemas unchanged. A single unsupported function schema could therefore cause Google to reject the entire generation request with `400 INVALID_ARGUMENT`, before considering the user's prompt or executing a tool. This explains why ordinary questions and unrelated actions can fail together, not just Steam.
-
-**Impact**
-Gemini-backed Kira turns advertising the tool set could fail at request validation. This is a provider request-contract defect, not a Steam-specific launcher failure, quota exhaustion, or a need for more API keys. The supplied error is consistent with this mismatch; the request ID/trace is still needed to correlate the exact runtime occurrence.
-
-**Source repair — GPT-6, 2026-12-18**
-- Added `gemini_function_schema` at the Gemini GenerateContent provider boundary. It recursively allows only the schema attributes documented for `FunctionDeclaration.parameters`, stripping unsupported fields (including `minLength`, `maxLength`, `additionalProperties`, `pattern`, `default`, `title`, and other unlisted keywords) from nested properties, items, union branches and definitions.
-- Normalized JSON Schema `$ref`/`$defs` and `definitions` to the GenerateContent API's `ref`/`defs` spellings and local reference paths.
-- Follow-up from the owner's repeated HTTP 400 reproduction: JSON Schema permits `type` arrays such as `["object","null"]`, but Gemini FunctionDeclaration expects one scalar schema type and its documented nullable/anyOf representation. The first sanitizer preserved the array unchanged. The normalizer now converts null unions to `nullable: true`, maps multi-type unions into supported `anyOf` branches, moves object/array/string-specific constraints into their matching branches, removes empty `required`/object-property constraints, filters required names to declared properties, and converts numeric/boolean enum values into the string values expected by FunctionDeclaration enum. Zero-argument tools omit `parameters` instead of sending an empty object schema. The declaration builder is now used for every built-in and MCP function.
-- Added four more provider regression tests for nullable object/property types, multi-type anyOf conversion, empty no-argument declarations, and enum conversion. Seven focused schema tests are now present in total.
-- Additional commits: `80cdc84`, `fde5fc1`, `12f0f0b`, `7e838d0`.
-- Follow-up diagnostics: `rust/kira_providers/src/common.rs::map_status_with_detail` now exposes up to three bounded schema field paths from Google `fieldViolations` on HTTP 400. It still drops free-text error messages/descriptions and rejects paths that look credential-related; this makes a remaining invalid field diagnosable without copying provider-supplied secret-bearing text. Added a regression for safe field-path extraction and secret-path suppression. Commits: `5b86620`, `351814f`.
-- Applied the sanitizer to every function declaration, including dynamic MCP-provided schemas; no tool is omitted to work around a bad declaration.
-- Preserved authoritative runtime validation. `KodeAgentToolPort::execute` still rejects empty tasks and tasks larger than `MAX_KODE_TASK_BYTES`; capability and MCP execution paths remain responsible for enforcing actual inputs.
-- Added three initial focused Rust unit tests for recursive removal of unsupported keywords, preservation of supported schema fields, and local reference normalization; four follow-up tests cover union and zero-argument edge cases.
-- Changed: `rust/kira_providers/src/{gemini.rs,common.rs}`.
-- Commits: `618676c`, `7d45f13`, `7158902`.
-
-**Verification**
-- Source re-read from `new-main`: every outgoing declaration is built through `gemini_function_declaration`, which invokes the recursive schema normalizer; production bootstrap still exposes Kode, Desktop, diagnostics and MCP tool factories; Kode's runtime empty/size checks remain intact.
-- Official Gemini Function Calling documentation lists the supported schema attributes and identifies `parameters` as optional for zero-argument functions.
-- Gemini Provider Reliability run `50551557227` on `bea4419` passed the full `kira-providers` and `kira-chat` test suites on Linux and Windows, including all schema-normalization regressions. The run is a real cross-platform execution, not source-only inspection.
-- Follow-up run [50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) on `96bf455` re-ran the complete provider/gateway suites after the SSE quota retry and stream-reader test additions: Windows and Linux each passed 150 tests with zero failures.
-- **Still pending:** reproduce the exact user-side HTTP 400 in installed Kira and correlate its request ID/field path. The provider tests prove the implemented contract cases, not that every possible Gemini request shape or model-specific parameter is accepted.
-
-**Acceptance**
-1. Gemini receives only supported `FunctionDeclaration.parameters` schema fields for all built-in and MCP tools.
-2. A plain-text question succeeds with the complete Kira tool surface advertised.
-3. An app-launch request reaches `desktop_open_app` and the existing owner-approval flow.
-4. Kode still rejects empty and oversized tasks at execution time.
-5. All seven Rust schema regression tests pass on the owner-side Windows build.
-
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
-
-**CI به‌روزشده — 2026-12-20:** Gemini Provider Reliability run `50581278614` روی Windows و Linux هر کدام ۱۵۰ تست را بدون شکست گذراند. بنابراین BUG-101/102 به‌عنوان کار مستقل باز نمی‌شوند؛ هر دو در همین پرونده ادغام شده‌اند. تنها تطبیق `bad_request` واقعی با Request ID روی Kira نصب‌شده در Local Tester باقی است؛ BUG-100 از صف سورسی/CI خارج و در Owner Hold می‌ماند.
-
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
-
-
-**Provider rerun — 2026-12-20:** Gemini Provider Reliability 50583034528 passed Linux and Windows provider/chat tests (150 passed on each platform) after the bounded-question/role-thinking changes. The model-selection and route regression is therefore no longer an active source/CI item. Only reproduction/correlation of the real installed-Windows bad_request with Request ID and sanitized field diagnostic remains in Local Tester.
 ### BUG-107 — Host Production Composition integration after Live tool changes
 **شدت: Major | اولویت: P1 | وضعیت: SOURCE WIRING + FOCUSED CROSS-PLATFORM CI GREEN / LATEST WINDOWS INSTALLER PENDING | اطمینان: بالا**
 
@@ -917,7 +657,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 **Remaining work / acceptance**
 1. Complete latest-head Windows Installer `50594796863` and the active attachment follow-up `50594785697`; confirm formatting, full Host tests and installer packaging remain green on the latest source.
 2. Root cause is now identified and fixed: the process-global CPAL/WASAPI COM enumerator outlived its initializing worker's apartment. Preserve the regression `cpal_wasapi_owner_survives_service_restart` and the ProcDump attachment restart test; reopen only if a current-head run reproduces the crash.
-3. No IPC/Tauri dispatch-pool CI work remains; both Linux and Windows passed in `50583914844`. Keep only installed-app `/compact` acceptance under BUG-096 in Local Tester.
+3. No IPC/Tauri dispatch-pool CI work remains; both Linux and Windows passed in `50583914844`.
 4. Preserve regression coverage for Emotion adapter, Chat Memory, Presence, Live tool approval/cancellation and move-only SecretLease zeroization.
 5. Do not duplicate BUG-044's worker shutdown implementation or BUG-095's desktop alias/click work here.
 
