@@ -66,6 +66,9 @@ jobs:
       - name: Run spoken desktop fast-path regression
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
 
+      - name: Run spoken scroll repeat and quoted typing regression
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path -- --nocapture
+
       - name: Run UIA activation and focus-safe typing regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
 
