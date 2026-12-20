@@ -963,6 +963,43 @@ mod tests {
     }
 
     #[test]
+    fn speculative_pause_and_resume_do_not_change_default_endpoint() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 {
+            vad.calibrate(&vec![0.0; 512]).expect("calibrate");
+        }
+        let tone = tone_block(0.1, 0);
+        for _ in 0..20 {
+            let _ = vad.feed(&tone, false, 0.0).expect("speech");
+        }
+        assert!(vad.is_speaking());
+        assert_eq!(vad.take_pause_transition(), None);
+
+        let silence = vec![0.0; 512];
+        for _ in 0..5 {
+            let _ = vad.feed(&silence, false, 0.0).expect("early pause");
+            assert_eq!(vad.take_pause_transition(), None);
+        }
+        let _ = vad.feed(&silence, false, 0.0).expect("pause");
+        assert_eq!(vad.take_pause_transition(), Some(true));
+        assert!(vad.is_paused());
+        let draft = vad.draft_snapshot();
+        assert_eq!(draft.len(), 20 * 512, "draft must exclude trailing quiet blocks");
+
+        let _ = vad.feed(&tone, false, 0.0).expect("resume");
+        assert_eq!(vad.take_pause_transition(), Some(false));
+        assert!(!vad.is_paused());
+
+        for _ in 0..15 {
+            let event = vad.feed(&silence, false, 0.0).expect("endpoint grace");
+            assert!(event.is_none(), "pause signal must not shorten endpointing");
+        }
+        let endpoint = vad.feed(&silence, false, 0.0).expect("default endpoint");
+        assert!(matches!(endpoint, Some(SpeechEvent::Segment { .. })));
+        assert!(!vad.is_speaking());
+    }
+
+    #[test]
     fn out_of_band_hum_and_single_click_do_not_start_speech() {
         let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
         let hum = |offset: usize| -> Vec<f32> {
