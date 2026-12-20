@@ -4,6 +4,7 @@
 use crate::backend::*;
 use crate::controller::KillSwitch;
 use crate::raw::{trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS};
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use windows::Win32::Foundation::{
     CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 use windows::ApplicationModel::Core::AppListEntry;
 use windows::Management::Deployment::PackageManager;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -52,6 +53,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WindowFromPoint, GA_ROOT, SW_SHOWNORMAL, WM_CLOSE,
 };
 
+
+struct WinRtMta;
+
+impl Drop for WinRtMta {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize(); }
+    }
+}
+
+thread_local! {
+    static WINRT_MTA: OnceCell<Option<WinRtMta>> = const { OnceCell::new() };
+}
+
+fn ensure_winrt_mta() -> bool {
+    WINRT_MTA.with(|state| {
+        state.get_or_init(|| unsafe { RoInitialize(RO_INIT_MULTITHREADED).ok().map(|_| WinRtMta) }).is_some()
+    })
+}
 
 const MAX_APP_SCAN_VISITED: usize = 4096;
 const MAX_APP_SCAN_DEPTH: usize = 6;
@@ -382,7 +401,7 @@ fn valid_aumid(value: &str) -> bool {
 }
 
 fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
-    unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
+    if !ensure_winrt_mta() { return Vec::new(); }
     let Ok(manager) = PackageManager::new() else { return Vec::new(); };
     let Ok(packages) = manager.FindPackagesByUserSecurityId(&HSTRING::new()) else { return Vec::new(); };
     let mut output = Vec::new();
@@ -418,7 +437,9 @@ fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
     if !valid_aumid(aumid) {
         return Err(BackendError::Failed("packaged application identity is invalid".into()));
     }
-    unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
+    if !ensure_winrt_mta() {
+        return Err(BackendError::Failed("Windows Runtime initialization is unavailable".into()));
+    }
     let manager = PackageManager::new().map_err(fail)?;
     let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
     let mut visited_packages = 0usize;
@@ -1556,7 +1577,11 @@ impl DesktopBackend for WindowsBackend {
             }
         }
         for target in discover_portable_apps(query) {
-            if !output.iter().any(|existing| existing.display_name.eq_ignore_ascii_case(&target.display_name)) {
+            let has_registered_name = output.iter().any(|existing| {
+                !existing.locator.starts_with("portable|")
+                    && existing.display_name.eq_ignore_ascii_case(&target.display_name)
+            });
+            if !has_registered_name {
                 output.push(target);
             }
         }
