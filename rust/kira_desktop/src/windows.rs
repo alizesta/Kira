@@ -130,7 +130,7 @@ fn open_registry_key(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<Regi
             &mut key,
         )
     };
-    (status.0 == 0).then_some(RegistryKey(key))
+    if status.0 == 0 { Some(RegistryKey(key)) } else { None }
 }
 
 fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<String> {
@@ -1675,14 +1675,14 @@ mod registered_app_discovery_tests {
     #[test]
     fn registered_app_locators_are_opaque_and_strictly_parsed() {
         assert_eq!(
-            registered_locator_parts(r"app-paths|HKLM|64|steam.exe|C:\\Program Files\\Steam\\steam.exe"),
-            Some(("HKLM", "64", "steam.exe", r"C:\\Program Files\\Steam\\steam.exe"))
+            registered_locator_parts(r"app-paths|HKLM|64|steam.exe|C:\Program Files\Steam\steam.exe"),
+            Some(("HKLM", "64", "steam.exe", r"C:\Program Files\Steam\steam.exe"))
         );
         for invalid in [
             "app-paths|HKLM|64|steam.exe",
-            "app-paths|HKCR|64|steam.exe|C:\\Steam.exe",
-            "app-paths|HKLM|other|steam.exe|C:\\Steam.exe",
-            "app-paths|HKLM|64||C:\\Steam.exe",
+            "app-paths|HKCR|64|steam.exe|C:\Steam.exe",
+            "app-paths|HKLM|other|steam.exe|C:\Steam.exe",
+            "app-paths|HKLM|64||C:\Steam.exe",
         ] {
             assert!(registered_locator_parts(invalid).is_none());
         }
@@ -1692,24 +1692,24 @@ mod registered_app_discovery_tests {
     fn duplicate_registry_views_for_the_same_executable_are_deduplicated() {
         let left = AppLaunchTarget {
             display_name: "Steam".into(),
-            locator: r"app-paths|HKLM|64|steam.exe|C:\\Steam\\steam.exe".into(),
+            locator: r"app-paths|HKLM|64|steam.exe|C:\Steam\steam.exe".into(),
         };
         let right = AppLaunchTarget {
             display_name: "steam".into(),
-            locator: r"app-paths|HKLM|32|steam.exe|c:\\steam\\steam.exe".into(),
+            locator: r"app-paths|HKLM|32|steam.exe|c:\steam\steam.exe".into(),
         };
         assert!(same_discovered_app(&left, &right));
         let other = AppLaunchTarget {
             display_name: "Steam".into(),
-            locator: r"app-paths|HKCU|64|steam.exe|C:\\Other\\steam.exe".into(),
+            locator: r"app-paths|HKCU|64|steam.exe|C:\Other\steam.exe".into(),
         };
         assert!(!same_discovered_app(&left, &other));
     }
 
     #[test]
     fn registered_executable_values_reject_arguments_and_relative_paths() {
-        assert!(canonical_registered_executable(r#""C:\\Program Files\\Steam\\steam.exe""#).is_none());
-        assert!(canonical_registered_executable(r#"C:\\Program Files\\Steam\\steam.exe --unsafe"#).is_none());
+        assert!(canonical_registered_executable(r#""C:\Program Files\Steam\steam.exe""#).is_none());
+        assert!(canonical_registered_executable(r#"C:\Program Files\Steam\steam.exe --unsafe"#).is_none());
         assert!(canonical_registered_executable(r#"steam.exe"#).is_none());
     }
 }
