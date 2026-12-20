@@ -147,8 +147,8 @@ pub fn is_bounded_question(text: &str) -> bool {
     // Keep this fast path deliberately narrow: a long/compound prompt must use the normal
     // reasoning route even if it happens to contain one of the status-question phrases.
     if text.is_empty()
-        || text.chars().count() > 160
-        || text.split_whitespace().count() > 16
+        || text.chars().count() > 120
+        || text.split_whitespace().count() > 10
     {
         return false;
     }
