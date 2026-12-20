@@ -45,10 +45,11 @@
 **بستن:** گفت‌وگوی عادی، Cancellation و رفتار stream روی build نصب‌شده موفق باشند و خطای واقعی با Request ID و جزئیات امن قابل تشخیص باشد. `CONTINUATION` در نسخه فعلی عمداً incomplete گزارش می‌شود؛ resume خودکار هنوز پیاده‌سازی نشده است.
 
 ### BUG-096 — Chat session compaction UI acceptance
-**وضعیت:** تست قرارداد/dispatch قبلی سبز بود؛ اجرای این چک‌لیست فقط پس از رفع BUG-107 و رفع lockfile drift در Tauri Host مجاز است.
-- [ ] Kira نصب‌شده را با نسخه‌ای اجرا کن که CI کامل Host/IPC/Tauri آن سبز شده باشد.
+**وضعیت رسمی:** [a] — سورس و CI قرارداد/dispatch روی Linux و Windows سبز؛ فقط پذیرش UI روی Kira نصب‌شدهٔ Windows باقی است.
+**CI:** [IPC Dispatch Verification 50583163010](https://github.com/alizesta/Kira/actions/runs/50583163010) — هر دو Job موفق؛ Windows Event Viewer، manual compaction/checkpoint، ASR host build و Tauri Host dispatch pool همگی سبز. Tauri lockfile reproducibility نیز در [Emotion Persistence 50583163042](https://github.com/alizesta/Kira/actions/runs/50583163042) روی هر دو سیستم‌عامل موفق شد.
+- [ ] پس از سبزشدن دروازهٔ سراسری BUG-107، Kira نصب‌شده را به build تأییدشده به‌روزرسانی کن و commit/version را ثبت کن.
 - [ ] در یک Session معتبر `/compact` را اجرا کن؛ وضعیت busy/start باید فقط برای همان Session نمایش داده شود.
-- [ ] پایان موفق/شکست باید state را ببندد و UI در حالت busy باقی نماند.
+- [ ] پایان موفق و شکست باید state را ببندند و UI در حالت busy باقی نماند.
 - [ ] پس از Restart، checkpoint فشرده‌شده باقی باشد و transcript اصلی ناخواسته بازنویسی نشده باشد.
 **بستن:** اجرای واقعی UI و checkpoint پایدار تأیید شود؛ صرف عبور تست قرارداد کافی نیست.
 
@@ -169,4 +170,4 @@
 ---
 
 ## خارج از این فهرست
-دروازهٔ مشترک همهٔ چک‌لیست‌های ویندوز، BUG-107 است. تا Build/Host CI سبز نشود هیچ نتیجهٔ دستی معتبر نیست. پس از رفع آن، مواردی که هنوز کار سورسی/CI مستقل دارند همچنان در PROJECT_TRACKER.md می‌مانند: BUG-044، BUG-095، OPT-051، OPT-057، BUG-096، OPT-062، OPT-066/067/073، OPT-083 و KRP-026. خطای click در BUG-095 هنوز Root Cause می‌خواهد؛ تست Paint به‌تنهایی آن را نمی‌بندد.
+دروازهٔ مشترک همهٔ چک‌لیست‌های ویندوز، BUG-107 است. تا Build/Host CI سبز نشود هیچ نتیجهٔ دستی معتبر نیست. پس از رفع آن، مواردی که هنوز کار سورسی/CI مستقل دارند همچنان در PROJECT_TRACKER.md می‌مانند: BUG-044، BUG-095، OPT-051، OPT-057، OPT-062، OPT-066/067/073، OPT-083 و KRP-026. خطای click در BUG-095 هنوز Root Cause می‌خواهد؛ تست Paint به‌تنهایی آن را نمی‌بندد.
