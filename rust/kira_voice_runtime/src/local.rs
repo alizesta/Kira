@@ -537,6 +537,14 @@ impl LocalVoiceRuntime{
                 self.cancel_asr_draft();
             }
         }
+        if self.vad.take_rejected_segment() {
+            self.cancel_asr_draft();
+            if let Some(active) = self.active_asr_epoch.take() {
+                if let Some(asr) = self.asr.as_mut() {
+                    let _ = asr.cancel_turn(active);
+                }
+            }
+        }
         match vad_result {
             VadResult::SpeechStarted { .. } => {
                 self.start_asr_turn(epoch)?;
