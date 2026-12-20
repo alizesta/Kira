@@ -36,17 +36,17 @@ fn load(dir: &Path) -> ModelCatalogFile {
 }
 
 fn save(dir: &Path, file: &ModelCatalogFile) -> Result<(), IpcError> {
-    let failed = |_| {
+    let failed = || {
         IpcError::new(
             "catalog_write_failed",
             "could not save the model catalogue",
             true,
         )
     };
-    let bytes = serde_json::to_vec_pretty(&file.to_json()).map_err(|_| failed(()))?;
+    let bytes = serde_json::to_vec_pretty(&file.to_json()).map_err(|_| failed())?;
     let tmp = dir.join(format!("{FILE_NAME}.tmp"));
-    std::fs::write(&tmp, bytes).map_err(failed)?;
-    std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(failed)
+    std::fs::write(&tmp, bytes).map_err(|_| failed())?;
+    std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(|_| failed())
 }
 
 /// A key was removed: keep project labels attached to the keys that remain. Best effort.
