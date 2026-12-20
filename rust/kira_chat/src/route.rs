@@ -6,11 +6,14 @@ pub const CLOUD_PERMITTED: &str = "cloud_permitted";
 const PROTECTED_ROLES: [&str; 4] = ["surface", "deep", "reflection", "memory"];
 const FAST_LOCAL_MODEL: &str = "qwen2.5:3b";
 const FAST_CLOUD_MODEL: &str = "gemini-flash-lite-latest";
-const HEAVY_MODELS: [&str; 2] = ["gemini-4-hydrogen", "gemini-3.8-flash"];
+// Gemini Helium replaced Gemini 4 Hydrogen on 2026-12-18: same price, over 40% fewer output tokens
+// at the default thinking level (Google-reported), multimodal input and tool calling.
+const HEAVY_MODELS: [&str; 3] = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"];
 /// Gemini models used for screen and image understanding, in priority order. Kept apart from
 /// HEAVY_MODELS so vision can change without moving chat reasoning. All are multimodal and on the
-/// Gemini API free tier (2026-12-19); a route whose model is not listed here is tried after them.
-pub const VISION_MODELS: [&str; 3] = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"];
+/// Gemini API free tier (2026-12-20); a route whose model is not listed here is tried after them.
+pub const VISION_MODELS: [&str; 4] =
+    ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
@@ -466,12 +469,33 @@ mod vision_model_tests {
             route("g36", "gemini-3.6-flash", true),
             route("g38", "gemini-3.8-flash", true),
             route("h4", "gemini-4-hydrogen", true),
+            route("he", "gemini-helium", true),
         ];
         let order: Vec<String> = prioritize_heavy_vision(&routes, "")
             .into_iter()
             .map(|r| r.id)
             .collect();
-        assert_eq!(order, ["h4", "g38", "g36", "lite", "other"]);
+        assert_eq!(order, ["he", "h4", "g38", "g36", "lite", "other"]);
+    }
+
+    #[test]
+    fn deep_chat_prefers_helium_then_hydrogen() {
+        let mut settings = PolicySettings {
+            network_policy: CLOUD_PERMITTED.into(),
+            ..PolicySettings::default()
+        };
+        settings.role_provider_allowlist.insert("deep".into(), vec!["google".into()]);
+        let routes = [
+            route("g38", "gemini-3.8-flash", true),
+            route("h4", "gemini-4-hydrogen", true),
+            route("he", "gemini-helium", true),
+        ];
+        let order: Vec<String> = select(&routes, &settings, Query { role: "deep", ..Default::default() })
+            .0
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(order, ["he", "h4", "g38"]);
     }
 
     #[test]
