@@ -5,10 +5,10 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- مبنای کد و تست: آخرین revision کدِ پوشش‌داده‌شده با CI، commit `abc81c12`. تا این به‌روزرسانی، تغییرات بعد از آن فقط مستندات/ترکر بوده‌اند؛ تغییر production code جدیدی که نتیجهٔ CI را بی‌اعتبار کند مشاهده نشده است.
+- مبنای کد: revision abc81c12؛ HEAD شاخه در شروع این ممیزی 5d871d0c بود و مقایسه نشان داد تغییرات بعد از revision کد صرفاً مستندات/ترکر بوده‌اند.
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
-- روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
+- روش: ممیزی read-only سورس و مستندات، تطبیق وضعیت تسک‌ها با کد و شواهد workflowهای موجود روی new-main؛ در این به‌روزرسانی کد production تغییر نکرده و Build/Test محلی اجرا نشده است.
 - درجه‌بندی: **Major** یعنی احتمال خرابی رفتار یا نقض جدی قرارداد/حریم خصوصی؛ **Moderate** یعنی خطای قابل‌توجه یا ریسک عملیاتی؛ **Minor** یعنی اشکال محدود یا بدهی فنی.
 
 > این سند گزارش ممیزی است، نه اعلام رفع باگ. مواردی که در ممیزی قبلی مطرح شده و مالک پروژه اعلام کرده اصلاح شده‌اند، بدون شواهد تازه تکرار نشده‌اند.
@@ -17,32 +17,33 @@
 
 ## خلاصه مدیریتی
 
-**وضعیت مبنا:** شاخه `new-main`؛ آخرین revision کدِ بررسی‌شده `abc81c12` است و تغییرات بعد از آن در این بازبینی صرفاً مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند. وضعیت نهایی Job ویندوز: `completed / success`.
-
-**۱۸ یافتهٔ فعال/نیازمند پذیرش** در این سند باقی است؛ BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام شده‌اند. تفکیک شدت:
+**۱۷ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، از فهرست فعال حذف شد. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 2 | ██ | BUG-095، BUG-108 |
-| Moderate | 13 | █████████████ | BUG-026، BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
+| Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **18** | **18** | |
+| **جمع یافته‌های فعال** | **17** | **17** | |
+
+| وضعیت واقعی | تعداد |
+|---|---:|
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 15 (۱۴ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 2 |
+| **جمع** | **17** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
-1. **P0 — BUG-044 Self-Observation/Bootstrap:** علت Crash مربوط به WASAPI/COM با مالکیت process-lifetime اصلاح شد. در run `50646387060`، Bootstrap **19/19** بدون `0xc0000005` گذشت و p50/p95/p99 واقعی ثبت شد: guidance عادی `(9.6, 10.4, 16.7) µs`، guidance تشخیصی `(397.7, 447.7, 691.9) µs`، intent عادی `(9.4, 11.8, 19.8) µs` و intent تشخیصی `(398.7, 437.3, 461.1) µs`. **تنها پذیرش سخت‌افزار صوتی/میکروفون روی Windows مالک باقی است** و طبق درخواست مالک در `LOCAL_TESTER.md` غیرفعال است.
-2. **P1 — BUG-095 Desktop Agent:** سورس شامل discovery محدود Start Menu، App Paths، UWP/AppX و portable executable، یادگیری Alias فقط پس از launch موفق و observation هم‌هویت، و اصلاح snapshot تازهٔ foreground برای named click است. Desktop/Host و Full Windows Installer CI سبز شده‌اند؛ **فقط پذیرش زندهٔ مالک روی Windows باقی است** و چک‌لیست آن فعلاً غیرفعال است.
-3. **P1 — BUG-108 و OPT-075:** لغو درخواست در میانهٔ اجرای `desktop_mouse_path` هنوز به Backend منتقل نمی‌شود؛ Cancellation token و دو regression برای لغو/خطای Backend لازم‌اند. تا رفع این مورد OPT-075 بسته نمی‌شود.
-4. **Vision / Desktop grounding:** اتصال Vision/Live در OPT-051 و ابزارهای Live در OPT-081 در سورس موجودند، اما کار واقعی باقی‌مانده در OPT-062، OPT-066/067/073 و OPT-084 است: کاهش/انتخاب هوشمند فریم، قرارداد مختصات DPI/چندمانیتوره، اتصال هدف به فریم/پنجرهٔ معتبر، post-condition و ارسال رویدادمحور. `FrameGate` فعلی فقط sample/signature و heartbeat دارد؛ مسیر Live با cadence ثابت و `force=true` آن را دور می‌زند. Crop ناحیهٔ تغییرکرده و تشخیص ناحیهٔ متحرک هنوز پیاده نشده‌اند.
-5. **Gemini routing / catalogue:** OPT-090 cooldown مبتنی بر `retryDelay`، `Retry-After` و reset روزانهٔ Pacific را تا حدی پیاده کرده، اما project-pool failover، زنجیرهٔ مستقل Live، capability filtering و no-replay tests بازند. OPT-091 فقط هستهٔ pure catalogue را با ۷ تست دارد؛ Host Check All، project labels، UI و اتصال planner باقی است. OPT-092 این رفتارهای key-first/model-second را یکپارچه می‌کند و هنوز باز است.
-6. **Architecture backlog:** BUG-026 و BUG-029/031 تا BUG-043 همچنان در صف‌اند. Claim فعال Claude 6 روی BUG-029، BUG-031، BUG-032..041 و BUG-043 حفظ می‌شود؛ BUG-042 با باقی‌ماندهٔ Telemetry در BUG-029 هم‌پوشانی دارد و نباید به‌عنوان دو انتقال مستقل اجرا شود.
+1. **BUG-044 — Self-Observation/Bootstrap:** Full Windows Installer run 50646387060 روی abc81c12 سبز است؛ Bootstrap برابر 19/19 بدون 0xc0000005 و p50/p95/p99 ثبت شده‌اند. فقط پذیرش سخت‌افزار صوتی/میکروفون مالک باقی است.
+2. **BUG-095 — Desktop Agent:** discovery برای Start Menu، App Paths، UWP/AppX و portable، Memory alias با observation هم‌هویت و foreground snapshot در سورس موجود است؛ Full Windows CI سبز است. فقط پذیرش زندهٔ مالک باقی است. OPT-071 به همین دامنه ادغام شد.
+3. **BUG-108 / OPT-075:** Cancellation درخواست هنوز به حلقهٔ desktop_mouse_path منتقل نمی‌شود؛ این یک شکاف واقعی کد است و تا افزودن token و regressionهای mid-path باز می‌ماند.
+4. **Vision / Desktop grounding:** FrameGate فقط sample/signature و heartbeat دارد و capture در cadence ثابت انجام می‌شود. نکتهٔ اصلاح‌شده: VisionService.submit، live_ready=true و cloud=true می‌گیرد و Gate را با force=false اجرا می‌کند؛ ادعای قبلیِ force=true نادرست بود. FrameTransform و metadata فریم تا حدی پیاده شده‌اند؛ diff خاکستری، crop ناحیهٔ تغییر، DPI/layer کامل، bind شدن action به frame تازه و post-condition واقعی هنوز باقی‌اند. OPT-062 و OPT-084 یک workstream هستند؛ OPT-074 زیر OPT-066/067/073 ادغام شد.
+5. **Gemini routing/catalogue:** parsing مربوط به RetryInfo.retryDelay و Retry-After، reset روزانهٔ Pacific و cooldown gateway پیاده شده‌اند. تست gateway، 429 دقیقه‌ای با wait=20s را در 21s آزاد می‌کند؛ تست روزانه فقط block ماندن پس از 20s را می‌سنجد، نه >301s. project-pool grouping، زنجیرهٔ مستقل Live، capability filtering و Host/UI integration کاتالوگ هنوز ناقص‌اند. OPT-092 هنوز اجرا نشده است.
+6. **Architecture backlog:** BUG-029/031/032..043 زیر Claim فعال Claude 6 هستند. Polling ثابت BUG-031 با Condvar جایگزین شده، اما Global Event Channel باقی است. ماژول‌های جدا برای Diagnostics، Research، Brain و Harness در سورس دیده می‌شوند؛ Settings، Memory/Emotion، Chat، Voice، Device و VAD هنوز فایل‌های بزرگ دارند. BUG-042 یک انتقال مستقل نیست و با Telemetry باقی‌ماندهٔ BUG-029 هم‌پوشانی دارد.
 
-**نتیجه:** دروازهٔ سراسری Windows CI فعلاً سبز است؛ مانع اصلی دیگر Build/Installer نیست. گلوگاه‌های کدنویسی فعلی Vision grounding/frame selection، امنیت و انتخاب ابزار، Gemini model/key orchestration، cancellation مسیر Pointer و بدهی معماری‌اند. پذیرش‌های مالکانهٔ Windows جدا از صف کدنویسی نگه داشته شده‌اند.
-
----
-
+**نتیجه:** مانع Build/Installer سراسری فعلاً وجود ندارد؛ گلوگاه واقعی کدنویسی Vision grounding/frame selection، Gemini project-aware routing/catalogue، cancellation مسیر Pointer و بدهی معماری است.
 ## موارد باز، ناقص یا نیازمند تأیید
 
 > فقط یافته‌های فعال، ناقص یا نیازمند تأیید در این سند نگهداری می‌شوند؛ برای موارد بسته‌شده فایل جداگانه نسازید.
@@ -54,47 +55,12 @@
 - شناسه‌های ادغام‌شده به‌عنوان تسک مستقل حذف شده‌اند؛ تاریخچه و معیارهای پذیرش آن‌ها در پروندهٔ اصلی حفظ شده است.
 - سایر باگ‌ها مستقل مانده‌اند؛ صرف شباهت موضوعی دلیل ادغام معماری یا اجرایی نیست.
 
-### BUG-026 — مستندات معماری با پیاده‌سازی فعلی و یکدیگر همگام نیستند
-**شدت: Moderate | اطمینان: بالا**
-
-**مکان**
-- ARCHITECTURE.md
-- docs/ARCHITECTURE_MASTER.md
-- docs/MODULE_OWNERSHIP.md
-- docs/ARCHITECTURE_ROADMAP.md
-- docs/PLATFORM_REBUILD_ARCHITECTURE.md
-- PROJECT_TRACKER.md
-
-**شواهد**
-- docs/ARCHITECTURE_MASTER.md صریحاً خودش را Snapshot تاریخی معماری Python/PySide6 معرفی می‌کند، اما ورودی معماری ریشه و برخی ارجاعات هنوز آن را مرجع وضعیت فعلی معرفی می‌کنند.
-- docs/MODULE_OWNERSHIP.md و docs/ARCHITECTURE_ROADMAP.md نیز مالکیت‌های قدیمی Python/Qt را توصیف می‌کنند، نه ساختار واقعی Rust/Tauri فعلی.
-- ARCHITECTURE.md هم‌زمان به مسیرها و Host قدیمی و جدید اشاره می‌کند؛ در حالی که Host فعلی Tauri در ui/src-tauri و Core در Workspace زیر rust/ است.
-- لینک Tracker در docs/ARCHITECTURE_MASTER.md به ../rust/PROJECT_TRACKER.md resolve نمی‌شود؛ Tracker فعال در ریشه مخزن PROJECT_TRACKER.md قرار دارد.
-- docs/ARCHITECTURE_DECISIONS_2026-12-14.md نیز بعضی وضعیت‌های قبلی Research/KSE را ثبت کرده که باید با وضعیت جدید Source و Tracker تطبیق داده شوند.
-
-**اثر**
-- عامل توسعه ممکن است فایل یا مالکیت اشتباه را مرجع بگیرد، کار مهاجرت انجام‌شده را دوباره پیاده‌سازی کند یا مرزهای منسوخ را به‌عنوان معماری زنده حفظ کند.
-- تصمیم‌گیری برای حذف یا نگهداری ماژول‌ها بر اساس نقشه نادرست انجام می‌شود.
-
-**تسک اصلاح**
-1. یک نقشه کوتاه و دقیق As-Built Architecture در ARCHITECTURE.md بسازید که فقط ساختار فعلی محصول را نشان دهد.
-2. docs/PLATFORM_REBUILD_ARCHITECTURE.md و PROJECT_TRACKER.md را به‌عنوان مراجع فعلی لینک کنید.
-3. اسناد Python/Qt را حذف نکنید؛ آن‌ها را با عنوان Historical/Archived و تاریخ Snapshot مشخص کنید.
-4. لینک‌های خراب و اشاره‌های منسوخ به ui-spike، Qt و Python را اصلاح یا به اسناد تاریخی محدود کنید.
-5. یک بررسی خودکار لینک‌های داخلی و یک چک دستی برای تاریخ/HEAD آخرین بازبینی اضافه کنید.
-
-**معیار پذیرش**
-- یک مسیر روشن برای فهم معماری فعلی وجود داشته باشد.
-- هیچ سند تاریخی به‌اشتباه به‌عنوان وضعیت فعلی معرفی نشود.
-- تمام لینک‌های داخلی ارجاع‌شده از Index اصلی معتبر باشند.
-
 ### BUG-029 — پیاده‌سازی زیرساخت در Application/Core باقی مانده و Dependency Injection ناقص است
 **شدت: High | اطمینان: بالا**
 
 **مکان**
 - rust/kira_app/src/settings.rs
 - rust/kira_app/src/character_profiles.rs
-- rust/kira-core/src/sqlite.rs
 - rust/kira-core/src/telemetry.rs
 - docs/PLATFORM_REBUILD_ARCHITECTURE.md بخش‌های Target Layers و Shared Kernel
 - PROJECT_TRACKER.md قواعد مهندسی 4 تا 7
@@ -103,9 +69,10 @@
 - kira_app::settings علاوه بر Schema، Validation و Policy، پیاده‌سازی JSON File Repository و DPAPI/Win32 FFI را هم در خود دارد.
 - SettingsRuntimeService::recover به‌صورت Concrete، JsonFileSettingsRepository و DpapiSecretStore را می‌سازد؛ در حالی که Repository و SecretStore Port تعریف شده‌اند.
 - character_profiles.rs نیز JsonFileCharacterProfileRepository و FileSystemProfileDataCleaner را کنار منطق Profile نگه می‌دارد.
-- kira-core ماژول SQLite و وابستگی اختیاری rusqlite دارد؛ telemetry.rs نیز Queue، File Sink، Redaction و Persistence را در Shared Kernel جا داده است.
+- فایل rust/kira-core/src/sqlite.rs در revision فعلی وجود ندارد؛ telemetry.rs همچنان Queue، File Sink، Redaction و Persistence را در Shared Kernel جا داده است.
 - معماری هدف، Core را برای Primitiveها و Contractهای خنثی نگه می‌دارد و File/DPAPI/SQLite/OS را Adapter زیرساختی می‌داند.
 
+**بازممیزی سورس 2026-12-20:** rust/kira-core/src/sqlite.rs در درخت فعلی وجود ندارد و دیگر نباید به‌عنوان شکاف زنده شمرده شود؛ rust/kira-core/src/telemetry.rs هنوز در Core است. kira_app/src/settings.rs اکنون 5,048 خط است و File/DPAPI concrete implementation را نگه می‌دارد؛ character_profiles.rs با وجود ماژول‌های error/normalization/runtime هنوز Repository/Cleanup را در فایل اصلی دارد. باقی‌ماندهٔ BUG-029 روی Settings/Profile adapters و Telemetry متمرکز است.
 **اثر**
 - Core به جزئیات سیستم‌عامل، فایل و دیتابیس نزدیک‌تر از حد لازم می‌شود.
 - تست Application با Fake Adapter، جایگزینی Persistence و اجرای Domainها در محیط‌های مستقل دشوارتر می‌شود.
@@ -114,7 +81,7 @@
 **تسک اصلاح**
 1. SettingsRepository، SecretStore و ProfileDataCleaner را به Portهای قابل تزریق تبدیل کنید و Concrete Adapterها را در Host/Infrastructure قرار دهید.
 2. نوع‌های Domain و Schema را در App نگه دارید؛ DPAPI و File IO را از آن خارج کنید.
-3. SQLite primitives را به لایه Persistence/Infrastructure منتقل کنید؛ اگر چند مالک واقعاً به آن نیاز دارند، فقط یک Crate زیرساختی مشترک با Dependency Direction روشن بسازید.
+3. SQLite persistence را در owner زیرساختی فعلی نگه دارید؛ primitive یا crate موازی نسازید. دامنهٔ زندهٔ این Finding، Settings/Profile adapters و Telemetry است.
 4. Telemetry Queue/File Sink را از kira-core به Diagnostics/Infrastructure منتقل کنید؛ Shared Kernel فقط Event/Clock/ID/Contractهای خنثی را نگه دارد.
 5. Dependency checker را طوری گسترش دهید که وابستگی App/Core به std::fs، Win32 FFI و Driverهای Concrete را با Allowlist محدود کنترل کند.
 
@@ -127,13 +94,13 @@
 **شدت: Moderate | اطمینان: بالا برای ساختار؛ نیازمند اندازه‌گیری برای اثر کارایی**
 
 **مکان**
-- ui/src-tauri/src/main.rs::EVENT_POLL_INTERVAL
+- ui/src-tauri/src/main.rs::start_event_forwarder
 - ui/src-tauri/src/main.rs::start_event_forwarder
 - rust/kira_host/src/bootstrap.rs محل ساخت EventHub
 - ui/src/bridge/tauri-ipc.js::subscribeEvents
 
 **شواهد**
-- Event Forwarder هر ۲۰ میلی‌ثانیه Host::drain_events را Poll می‌کند؛ در حالت بدون Event نیز حدود ۵۰ بار در ثانیه بیدار می‌شود.
+- در revision فعلی Event Forwarder با host.drain_events_wait و Condvar منتظر می‌ماند؛ polling ثابت ۲۰ms حذف شده است.
 - رویدادها با app.emit روی Global Event Channel فرستاده می‌شوند؛ در نتیجه به همه Listenerهای مربوط تحویل داده می‌شوند.
 - همین مسیر برای Eventهای سبک و همچنین Eventهای Stream/Chunk استفاده شده است.
 - مستندات Tauri Events را برای بار کم/Notification می‌داند؛ برای داده حجیم، Throughput بالا و ترتیب تضمین‌شده، Channel را توصیه می‌کند.
@@ -161,6 +128,7 @@
 ## تسک‌های تفکیک فایل‌های بزرگ
 
 **قاعده اجرا:** تعداد خط به‌تنهایی دلیل شکستن فایل نیست. هدف، جداکردن مسئولیت‌هایی است که مرز تست/تغییر مستقل دارند. ابتدا استخراج Module داخلی در همان Crate/Package؛ Crate جدید، Runtime دوم یا Service موازی فقط با دلیل معماری و اندازه‌گیری پذیرفته است. Facade عمومی و رفتار فعلی تا پایان Migration حفظ شوند.
+**بازممیزی سورس 2026-12-20:** start_event_forwarder روی host.drain_events_wait و Condvar منتظر می‌ماند و با wake_events بیدار می‌شود. بخش Polling ثابت رفع شده است. باقی‌ماندهٔ واقعی: تحویل هنوز با app.emit(EVENT_CHANNEL, envelope) روی Global Event انجام می‌شود؛ Tauri Channel اختصاصی هر Request، backpressure و resync/ordering مستقل هنوز پیاده نشده‌اند.
 
 ### BUG-032 — تفکیک Settings به Schema، Service، Migration و Adapterهای مستقل
 **شدت: Moderate | اطمینان: بالا**
