@@ -166,8 +166,12 @@ impl DesktopBackend for FakeBackend {
         self.state().opened.push(id.to_owned());
         Ok(())
     }
-    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
-        Ok(self.state().discovered_apps.iter().take(max).cloned().collect())
+    fn discover_apps(&self, max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        let state = self.state();
+        let needle = query.map(str::trim).filter(|value| !value.is_empty()).map(str::to_lowercase);
+        Ok(state.discovered_apps.iter()
+            .filter(|target| needle.as_ref().map_or(true, |value| target.display_name.to_lowercase().contains(value)))
+            .take(max).cloned().collect())
     }
     fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
         let mut state = self.state();

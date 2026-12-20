@@ -172,8 +172,8 @@ pub trait DesktopBackend: Send + Sync {
         Err(BackendError::Unavailable)
     }
     /// Discover installed applications from bounded, trusted OS registration sources.
-    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
-        let _ = max;
+    fn discover_apps(&self, max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        let _ = (max, query);
         Err(BackendError::Unavailable)
     }
     /// Launch only a target returned by the latest discovery operation. The backend revalidates it.

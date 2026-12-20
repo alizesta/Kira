@@ -239,15 +239,14 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
+        *self.last() = None;
         let windows = self.backend.windows(MAX_DESKTOP_RECORDS).map_err(be)?;
         let mut out = String::from(
             "screen scan, front window first. Lines: role|name|centre x,y|size WxH; use the centre with desktop_mouse_click\n",
         );
         let mut shown = 0;
-        for w in windows.into_iter().filter(|w| w.visible && w.handle != 0 && !w.title.trim().is_empty()) {
-            if shown >= SCAN_MAX_WINDOWS {
-                break;
-            }
+        for w in windows.iter().filter(|w| w.visible && w.handle != 0 && !w.title.trim().is_empty()) {
+            if shown >= SCAN_MAX_WINDOWS { break; }
             if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
                 return Err(DesktopError::Interrupted);
             }
@@ -258,13 +257,35 @@ impl Controller {
                 continue;
             }
             let id = WindowId { handle: w.handle, pid: w.pid, title: w.title.clone() };
-            // A window that cannot be read right now is listed by title only.
             out.push_str(&format!("window|{title}\n"));
-            let Ok(elements) = self.backend.snapshot(&id, SCAN_MAX_ELEMENTS) else {
-                continue;
-            };
+            let Ok(elements) = self.backend.snapshot(&id, SCAN_MAX_ELEMENTS) else { continue; };
             for e in elements.iter().filter(|e| !e.secure && !e.rect.is_empty()).take(SCAN_MAX_ELEMENTS) {
                 out.push_str(&format!("{}|{}|{}\n", e.role, safe_label(&e.name, 80), position(&e.rect)));
+            }
+        }
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            return Err(DesktopError::Interrupted);
+        }
+        // Whole-screen traversal leaves the backend's one-window UIA identity cache on the
+        // last enumerated HWND. Re-capture the actual foreground HWND last and publish its
+        // Controller snapshot, so a following named click cannot resolve against another window.
+        if let Ok(foreground) = self.backend.foreground() {
+            let foreground_was_scanned = windows.iter().any(|window| {
+                window.visible && window.handle == foreground.handle && window.pid == foreground.pid
+                    && !is_sensitive_title(&window.title)
+            });
+            if foreground_was_scanned {
+                if let Ok(elements) = self.backend.snapshot(&foreground, MAX_NODES) {
+                    let after = self.backend.foreground().ok();
+                    if after.as_ref().is_some_and(|window| {
+                        window.handle == foreground.handle && window.pid == foreground.pid
+                    }) && !cancel.load(Ordering::SeqCst) && !self.kill.tripped() {
+                        let elements = elements.into_iter()
+                            .filter(|element| !element.secure && !element.rect.is_empty())
+                            .take(MAX_NODES).collect();
+                        *self.last() = Some(Snap { window: foreground, elements, captured_at: Instant::now() });
+                    }
+                }
             }
         }
         Ok(out)
@@ -476,7 +497,7 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES).map_err(be)?;
+        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES, Some(&canonical)).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -523,7 +544,7 @@ impl Controller {
             let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
             *state = (generation, Vec::new());
         }
-        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES).map_err(be)?;
+        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES, query).map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -771,6 +792,25 @@ mod snapshot_freshness_tests {
         ));
     }
 
+
+    #[test]
+    fn screen_scan_primes_the_foreground_snapshot_for_named_uia_click() {
+        let backend = test_backend();
+        backend.state().elements.push(Element {
+            id: "save-1".into(), role: "button".into(), name: "Save".into(),
+            rect: Rect { left: 10, top: 10, right: 30, bottom: 30 },
+            enabled: true, secure: false,
+        });
+        backend.state().windows.push(WindowInfo {
+            handle: 10, pid: 20, started_at: 1, title: "Test".into(), visible: true,
+        });
+        let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
+        let scan = controller.scan(&AtomicBool::new(false)).expect("screen scan");
+        assert!(scan.contains("button|Save|"));
+        assert!(controller.last().is_some(), "scan must publish the foreground Controller snapshot");
+        controller.click("Save", Some("button"), &AtomicBool::new(false)).expect("named click after scan");
+        assert_eq!(backend.state().clicks, vec![(20, 20)]);
+    }
 
     #[test]
     fn successful_mutation_invalidates_the_pre_action_snapshot() {
