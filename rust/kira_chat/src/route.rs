@@ -144,6 +144,23 @@ fn set_of(list: Option<&Vec<String>>) -> HashSet<String> {
 /// Returns true for Persian/English patterns matching action-status questions.
 pub fn is_bounded_question(text: &str) -> bool {
     let text = text.trim().to_lowercase();
+    // Keep this fast path deliberately narrow: a long/compound prompt must use the normal
+    // reasoning route even if it happens to contain one of the status-question phrases.
+    if text.is_empty()
+        || text.chars().count() > 160
+        || text.split_whitespace().count() > 16
+    {
+        return false;
+    }
+    let has_question_shape = text.ends_with('?')
+        || text.ends_with('؟')
+        || text.starts_with("آیا ")
+        || text.starts_with("which ")
+        || text.starts_with("is ")
+        || text.starts_with("are ");
+    if !has_question_shape {
+        return false;
+    }
     // English bounded question patterns
     const EN_PATTERNS: &[&str] = &[
         "is the step done",
@@ -413,6 +430,8 @@ mod minimal_thinking_tests {
             ("Which numbered element is selected?", true),
             ("آیا این مرحله انجام شد؟", true),
             ("این کار خطرناک هست؟", true),
+            ("Is the step done, and if so explain every dependency and propose a new architecture?", false),
+            ("آیا این پروژه خطرناک نیست و چه تغییرات معماری باید انجام دهم؟", false),
             ("The project is unfinished.", false),
             ("امنیت اطلاعات مهم است.", false),
         ];
