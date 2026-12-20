@@ -195,16 +195,16 @@ impl Adapter for DesktopAdapter {
                 };
                 self.ctl.scroll(need("direction")?, amount, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
-            "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
-            "desktop.processes" => self.ctl.processes(cancel),
-            "desktop.windows" => self.ctl.windows(cancel),
-            "desktop.activate_window" => self.ctl.activate_window(need("target_id")?, cancel),
-            "desktop.close_window" => self.ctl.close_window(need("target_id")?, cancel),
-            "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel),
-            "desktop.key" => self.ctl.press_key(need("key")?, cancel),
-            "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel),
+            "desktop.open_app" => self.ctl.open_app(need("app")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.processes" => self.ctl.processes(cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.windows" => self.ctl.windows(cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.activate_window" => self.ctl.activate_window(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.close_window" => self.ctl.close_window(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.key" => self.ctl.press_key(need("key")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.screen" => self.raw()?.screen(),
-            "desktop.scan" => self.ctl.scan(cancel),
+            "desktop.scan" => self.ctl.scan(cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.mouse_move" => {
                 let duration_ms = args.get("duration_ms").map(|value| {
                     value.as_i64().ok_or_else(|| AdapterError::Failed(
