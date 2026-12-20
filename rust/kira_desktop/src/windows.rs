@@ -374,7 +374,7 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
             .cmp(&b.display_name.to_lowercase())
             .then_with(|| a.locator.cmp(&b.locator))
     });
-    output.dedup_by(same_discovered_app);
+    output.dedup_by(|a, b| same_discovered_app(a, b));
     output.truncate(max);
     Ok(output)
 }
