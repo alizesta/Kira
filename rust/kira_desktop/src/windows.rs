@@ -148,30 +148,32 @@ fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Optio
             Some(&mut byte_count),
         )
     };
-    if status.0 != 0 || kind != REG_SZ || byte_count < 2 || byte_count > MAX_REGISTRY_VALUE_BYTES {
+    if status.0 != 0
+        || kind != REG_SZ
+        || byte_count < 2
+        || byte_count > MAX_REGISTRY_VALUE_BYTES
+        || byte_count % 2 != 0
+    {
         return None;
     }
-    let mut bytes = vec![0u8; byte_count as usize];
+    let mut words = vec![0u16; byte_count as usize / 2];
     let mut actual = byte_count;
-    // SAFETY: bytes is writable for byte_count bytes and actual is initialized to that capacity.
+    // SAFETY: words is u16-aligned and writable for byte_count bytes.
     let status = unsafe {
         RegQueryValueExW(
             key.0,
             windows::core::PCWSTR::null(),
             None,
             Some(&mut kind),
-            Some(bytes.as_mut_ptr()),
+            Some(words.as_mut_ptr().cast::<u8>()),
             Some(&mut actual),
         )
     };
     if status.0 != 0 || actual > byte_count || actual < 2 || actual % 2 != 0 {
         return None;
     }
-    bytes.truncate(actual as usize);
-    let words = unsafe {
-        std::slice::from_raw_parts(bytes.as_ptr().cast::<u16>(), bytes.len() / 2)
-    };
-    let value = String::from_utf16_lossy(words);
+    words.truncate(actual as usize / 2);
+    let value = String::from_utf16_lossy(&words);
     let value = value.trim_end_matches('\\0').trim().to_owned();
     (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
 }
