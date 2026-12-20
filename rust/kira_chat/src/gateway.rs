@@ -200,6 +200,7 @@ pub struct ModelGateway {
     clock: Arc<dyn MonotonicClock>,
     config: GatewayConfig,
     limits: Option<RouteLimitsFn>,
+    recovery_notice: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 impl ModelGateway {
@@ -215,7 +216,15 @@ impl ModelGateway {
             clock,
             config,
             limits: None,
+            recovery_notice: None,
         }
+    }
+
+    /// Receives the one brief recovery notice per turn (OPT-092). It is a status line, never
+    /// part of the answer text, and is sent only before any answer text was shown.
+    pub fn with_recovery_notice(mut self, notice: Arc<dyn Fn(&str) + Send + Sync>) -> Self {
+        self.recovery_notice = Some(notice);
+        self
     }
 
     /// Applies per-route timeout/cooldown; routes without an override keep the defaults.
@@ -370,6 +379,7 @@ impl ModelGateway {
         let mut attempts = Vec::new();
         let mut partial = String::new();
         let mut last: Option<ProviderError> = None;
+        let mut notified = false;
         for route in plan {
             if cancel.load(Ordering::SeqCst) {
                 return (TurnOutcome::Cancelled { partial }, attempts);
@@ -471,6 +481,12 @@ impl ModelGateway {
                                 &route.id,
                                 now + self.limits_for(&route.id).cooldown.unwrap_or(self.config.cooldown),
                             );
+                        }
+                        if !notified && partial.is_empty() {
+                            if let Some(notice) = &self.recovery_notice {
+                                notified = true;
+                                notice(crate::failover::RECOVERY_NOTICE);
+                            }
                         }
                         last = Some(err);
                         break;

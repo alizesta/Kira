@@ -855,3 +855,31 @@ mod tool_loop {
         assert_eq!(out.dropped_messages, 0);
     }
 }
+
+#[test]
+fn one_recovery_notice_per_turn_and_none_when_the_first_route_works() {
+    use std::sync::Mutex;
+    let seen = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = seen.clone();
+    let notice: std::sync::Arc<dyn Fn(&str) + Send + Sync> =
+        std::sync::Arc::new(move |t: &str| sink.lock().unwrap().push(t.to_owned()));
+    let c = AtomicBool::new(false);
+    let (g, _f, _) = gw(
+        vec![
+            ("a", Err(ProviderError::new("quota", "q", true))),
+            ("b", Err(ProviderError::new("server_error", "s", true))),
+            ("a", Ok((vec![], "late".into()))),
+        ],
+        None,
+    );
+    let g = g.with_recovery_notice(notice.clone());
+    let (o, _) = g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert!(matches!(o, Outcome::Failed { .. }) || matches!(o, Outcome::Completed { .. }));
+    assert_eq!(seen.lock().unwrap().as_slice(), [kira_chat::failover::RECOVERY_NOTICE]);
+
+    seen.lock().unwrap().clear();
+    let (g, _f, _) = gw(vec![("a", Ok((vec![], "fine".into())))], None);
+    let g = g.with_recovery_notice(notice);
+    g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert!(seen.lock().unwrap().is_empty());
+}
