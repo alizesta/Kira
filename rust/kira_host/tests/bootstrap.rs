@@ -816,6 +816,9 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
 
     h.close();
     rt.shutdown();
+    // Drop Host-owned handles before the Runtime releases its service owners.
+    drop(h);
+    drop(rt);
 }
 #[test]
 fn coding_stop_is_scoped_to_a_real_session() {
