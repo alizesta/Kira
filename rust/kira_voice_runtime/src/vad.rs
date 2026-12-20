@@ -4,6 +4,10 @@
 use crate::{AudioError, AudioFrame, AudioResult, SampleFormat, VadEngine, VadResult};
 use std::f32::consts::PI;
 
+// Six 32 ms blocks expose a pause early enough to overlap ASR with the
+// existing 420/520 ms endpoint. This signal never changes endpoint policy.
+const SPECULATIVE_PAUSE_BLOCKS: usize = 6;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VadConfig {
     pub sample_rate_hz: u32,
@@ -425,6 +429,8 @@ pub struct VadSegmenter {
     playback_level: f32,
     last_segment_len: usize,
     last_segment_denoised: bool,
+    paused: bool,
+    pause_transition: Option<bool>,
     active_turn_epoch: Option<u64>,
     expected_next_sample_index: Option<u64>,
     barge_cal_count: usize,
@@ -462,6 +468,7 @@ impl VadSegmenter {
             last_voiced_blocks: 0, voiced_average: 0.0,
             playback_speaking: false, playback_level: 0.0,
             last_segment_len: 0, last_segment_denoised: false,
+            paused: false, pause_transition: None,
             active_turn_epoch: None, expected_next_sample_index: None,
             barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
             barge_mic_max: 0.0, barge_loud: 0,
@@ -474,6 +481,17 @@ impl VadSegmenter {
 
     pub fn is_calibrating(&self) -> bool { self.calibration_seen < self.config.calibration_blocks }
     pub fn is_speaking(&self) -> bool { self.speaking }
+    pub fn is_paused(&self) -> bool { self.paused }
+    /// Consume the latest pause transition: `Some(true)` means pause began,
+    /// `Some(false)` means speech resumed. It is independent of endpointing.
+    pub fn take_pause_transition(&mut self) -> Option<bool> {
+        self.pause_transition.take()
+    }
+    /// Snapshot only through the last voiced block, excluding trailing silence.
+    pub fn draft_snapshot(&self) -> Vec<f32> {
+        let end = self.last_voiced_blocks.saturating_mul(self.config.block_samples).min(self.segment.len());
+        self.segment[..end].to_vec()
+    }
     pub fn noise_floor(&self) -> f32 { self.noise }
     pub fn set_noise_reduction_enabled(&mut self, enabled: bool) { self.noise_reduction_enabled = enabled; }
 
@@ -550,6 +568,8 @@ impl VadSegmenter {
         self.last_segment_len = 0;
         self.last_segment_denoised = false;
         self.speaking = true;
+        self.paused = false;
+        self.pause_transition = None;
         self.segment.clear();
         self.segment_blocks = 0;
         let blocks = self.pre_roll_blocks;
@@ -598,6 +618,8 @@ impl VadSegmenter {
         self.last_segment_len = 0;
         self.last_segment_denoised = false;
         self.speaking = false;
+        self.paused = false;
+        self.pause_transition = None;
         self.onset = 0;
         self.silence = 0;
         self.voiced = 0;
@@ -656,12 +678,20 @@ impl VadSegmenter {
 
         self.append_segment(block)?;
         if level > self.stay_threshold() {
+            if self.paused {
+                self.paused = false;
+                self.pause_transition = Some(false);
+            }
             self.silence = 0;
             self.voiced += 1;
             self.last_voiced_blocks = self.segment_blocks;
             self.voiced_average = if self.voiced_average == 0.0 { level } else { 0.9 * self.voiced_average + 0.1 * level };
         } else {
             self.silence += 1;
+            if !self.paused && self.silence >= SPECULATIVE_PAUSE_BLOCKS {
+                self.paused = true;
+                self.pause_transition = Some(true);
+            }
         }
         let voiced_ms = self.voiced as u64 * self.config.block_samples as u64 * 1_000 / u64::from(self.config.sample_rate_hz);
         let end_ms: u64 = 420 + if voiced_ms < 1_000 { 100 } else { 0 };
@@ -678,6 +708,8 @@ impl VadSegmenter {
     /// Clear the current utterance while preserving the learned room-noise floor.
     pub fn reset(&mut self) {
         self.speaking = false;
+        self.paused = false;
+        self.pause_transition = None;
         self.segment.clear();
         self.segment_blocks = 0;
         self.pre_roll_blocks = 0;
