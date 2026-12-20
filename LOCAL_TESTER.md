@@ -51,6 +51,20 @@
 - [ ] نتیجه و اعداد خام را در مدخل OPT-059 در `PROJECT_TRACKER.md` ثبت کن.
 **بستن:** p50/p95 قبل و بعد با روش یکسان ثبت شوند، رفتار consent در نسخهٔ نصب‌شده تأیید شود و نتیجهٔ واقعی بدون ادعای بهبودِ اثبات‌نشده گزارش شود.
 
+### OPT-060 — Speculative ASR / Persian-English Windows speech acceptance
+**وضعیت رسمی:** [a] — پیاده‌سازی و CI اختصاصی Linux/Windows سبز؛ اندازه‌گیری گفتار واقعی روی Kira نصب‌شده باقی است.  
+**CI:** [Voice Runtime Speculative ASR 50581008345](https://github.com/alizesta/Kira/actions/runs/50581008345) — Linux: 83 passed؛ Windows: 82 passed.
+- [ ] از build قبل از OPT-060 و build شامل commit `ebd3fee` روی همان دستگاه Windows استفاده کن؛ میکروفون، مدل، gain، محیط و نسخهٔ ASR را ثابت نگه دار.
+- [ ] برای هر build حداقل ۳۰ utterance مستقل اجرا کن؛ فارسی و انگلیسی را متوازن کن و متن مرجع هر utterance را پیش از اجرا ثبت کن.
+- [ ] در بخشی از utteranceها مکث طبیعی ۲۵۰ تا ۳۵۰ میلی‌ثانیه‌ای وسط جمله ایجاد کن و سپس ادامه بده؛ هیچ draft نباید باعث قطع جمله شود و نتیجهٔ draft قدیمی پس از resume نباید نمایش داده شود.
+- [ ] چند utterance کوتاه و بلند، مکث انتهای جمله و گفتار با نویز ثابت پس‌زمینه را آزمایش کن؛ transcript نهایی نباید کلمات انتهایی را زودتر از موعد حذف کند.
+- [ ] با ضبط صفحه/صدا، فاصلهٔ پایان واقعی گفتار تا نمایش transcript نهایی را برای هر utterance اندازه بگیر؛ p50 و p95 را جداگانه برای baseline و build جدید محاسبه کن.
+- [ ] تعداد early-cutoffها را در هر build ثبت کن: transcriptی که واژه/بخش انتهایی متن مرجع را به علت endpoint زودهنگام از دست داده باشد.
+- [ ] هنگام مکث و resume بررسی کن draft به‌تنهایی هیچ Tool، Fast Path یا درخواست provider را فعال نمی‌کند؛ فقط transcript نهایی مجاز است.
+- [ ] چند دقیقه صدای ثابت محیط (مثل فن) بدون گفتار و سپس همراه گفتار پخش کن؛ false transcript و قطع زودهنگام را ثبت کن. فعلاً steady-noise escape جدیدی فعال نیست.
+- [ ] تعداد نمونه‌ها، شرایط ضبط، p50/p95 و early-cutoff count قبل/بعد را در مدخل OPT-060 در `PROJECT_TRACKER.md` ثبت کن.
+**بستن:** اعداد واقعی قبل/بعد و early-cutoff count ثبت شوند؛ مکث-و-resume، نویز ثابت و عدم اجرای ابزار توسط draft روی نسخهٔ نصب‌شده تأیید شوند. اگر نویز ثابت failure واقعی نشان نداد، endpoint اضافی اضافه نکن.
+
 ## Tasks / UI acceptance
 
 ### OPT-033 — Windows junction / reparse-point behavior
