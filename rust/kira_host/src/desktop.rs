@@ -161,8 +161,7 @@ fn describe(id: &str) -> String {
     let base = format!("Desktop capability {id} (read-only observations are allowed; every Windows mutation requires explicit owner approval)");
     let hint = match id {
         "desktop.click" => {
-            ". Requires a fresh desktop_snapshot; desktop_scan does not populate the UIA snapshot cache. Target an element by name, optionally role and 1-based ordinal; \
-             never click by raw coordinates (x,y are only checked against the named target). The snapshot expires after 3 seconds and is invalidated after mutation."
+            ". Requires a fresh foreground UIA snapshot. desktop_scan now primes the named-target cache for the visible, non-sensitive foreground window; call desktop_snapshot if no foreground target was cached. Target by name, optionally role and 1-based ordinal; never click raw coordinates (x,y only cross-check the named target). The snapshot expires after 3 seconds and is invalidated after mutation."
         }
         "desktop.type" => {
             ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal"
@@ -204,7 +203,7 @@ impl ToolFactory for DesktopTools {
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",
             "For explicit requests to move or click the mouse, drag, press keys or type, use desktop_mouse_move, desktop_mouse_click, ",
             "desktop_mouse_drag, desktop_mouse_path (draw a circle with path circle:cx,cy,r or lines with x,y;x,y points, never many separate move calls), desktop_key_combo and desktop_type_text with absolute screen coordinates. desktop_screen gives virtual-screen bounds and the live pointer position; ",
-            "desktop_scan maps visible window elements to screen positions. For named UIA clicks, call desktop_snapshot immediately before desktop_click; desktop_scan does not populate the desktop_click snapshot cache. After every UIA click/type/key/drag, the snapshot is invalidated: take a fresh desktop_snapshot and compare the expected postcondition before any dependent action. A tool result confirms dispatch only, not that the requested visual/application effect occurred. For coordinate clicks, use desktop_scan then desktop_mouse_click. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
+            "desktop_scan maps visible window elements to screen positions and primes a fresh named-UIA snapshot for the current foreground window when it is included and non-sensitive. Use desktop_click by name after that scan; if no foreground target was cached or the observation is stale, call desktop_snapshot. After every UIA click/type/key/drag, the snapshot is invalidated: take a fresh desktop_snapshot and compare the expected postcondition before any dependent action. A tool result confirms dispatch only, not that the requested visual/application effect occurred. For coordinate clicks, use desktop_scan then desktop_mouse_click. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
             "the native Rust backend creates the smooth, cancellable trajectory at approximately 60 Hz. Do not approximate a smooth move with repeated tool calls or intermediate coordinates. ",
             "For a relative request like moving the pointer up or down, start from the cursor=x,y value in desktop_screen and calculate the destination. Never claim you lack mouse or keyboard control."
         ).into())
@@ -499,15 +498,15 @@ mod tests {
         assert!(guidance.contains("explicit per-action owner approval"));
         assert!(guidance.contains("desktop_processes"));
         assert!(guidance.contains("desktop_windows"));
-        assert!(guidance.contains("desktop_snapshot immediately before desktop_click"));
-        assert!(guidance.contains("desktop_scan does not populate the desktop_click snapshot cache"));
+        assert!(guidance.contains("primes a fresh named-UIA snapshot"));
+        assert!(guidance.contains("if no foreground target was cached"));
         assert!(describe("desktop.open_app").contains("ordinary installed display name"));
     }
 
     #[test]
     fn click_description_forbids_raw_coordinates() {
         assert!(describe("desktop.click").contains("never click by raw coordinates"));
-        assert!(describe("desktop.click").contains("desktop_scan does not populate the UIA snapshot cache"));
+        assert!(describe("desktop.click").contains("desktop_scan now primes the named-target cache"));
         assert!(describe("desktop.type").contains("ordinal"));
     }
 }
