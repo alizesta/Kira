@@ -744,6 +744,60 @@ mod tests {
     }
 
     #[test]
+    fn quoted_text_is_the_only_direct_typing_fast_path() {
+        let english = parse_fast_command(r#"type "Hello, Kira!" "#).unwrap();
+        assert_eq!(english.name, "desktop_type_text");
+        assert_eq!(english.arguments["text"], "Hello, Kira!");
+        let persian = parse_fast_command("تایپ کن «سلام دنیا»").unwrap();
+        assert_eq!(persian.name, "desktop_type_text");
+        assert_eq!(persian.arguments["text"], "سلام دنیا");
+        assert!(parse_fast_command("type hello world").is_none());
+        assert!(parse_fast_command(r#"type "hello" and scroll down"#).is_none());
+        assert!(parse_fast_command(r#"type "" "#).is_none());
+        assert!(parse_fast_command(&format!(r#"type "{}""#, "x".repeat(2049))).is_none());
+    }
+
+    #[test]
+    fn scroll_supports_notches_pages_and_bounded_numeric_amounts() {
+        let page = parse_fast_command("page down").unwrap();
+        assert_eq!(page.name, "desktop_scroll");
+        assert_eq!(page.arguments["amount"], 10);
+        let numeric = parse_fast_command("scroll up 4").unwrap();
+        assert_eq!(numeric.arguments["direction"], "up");
+        assert_eq!(numeric.arguments["amount"], 4);
+        let persian = parse_fast_command("اسکرول پایین ۵").unwrap();
+        assert_eq!(persian.arguments["direction"], "down");
+        assert_eq!(persian.arguments["amount"], 5);
+        for invalid in ["scroll down 0", "scroll down 11", "scroll down 3 times", "page down and click"] {
+            assert!(parse_fast_command(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn scroll_repeat_requires_the_immediately_previous_scroll_and_recent_success() {
+        let scroll = parse_fast_command("اسکرول پایین").unwrap();
+        let history = vec![
+            Message::new("user", "اسکرول پایین"),
+            Message::new("assistant", "scrolled down 3"),
+            Message::new("user", "again"),
+        ];
+        let again = parse_fast_command_with_history_and_scroll("again", &history, Some(&scroll)).unwrap();
+        assert_eq!(again.name, "desktop_scroll");
+        assert_eq!(again.arguments["direction"], "down");
+        assert_eq!(again.arguments["amount"], 3);
+        let more = parse_fast_command_with_history_and_scroll("a little more", &history, Some(&scroll)).unwrap();
+        assert_eq!(more.arguments["direction"], "down");
+        assert_eq!(more.arguments["amount"], 1);
+        assert!(parse_fast_command_with_history_and_scroll("again", &history, None).is_none());
+        let interrupted = vec![
+            Message::new("user", "اسکرول پایین"),
+            Message::new("user", "open notepad"),
+            Message::new("user", "again"),
+        ];
+        assert!(parse_fast_command_with_history_and_scroll("again", &interrupted, Some(&scroll)).is_none());
+    }
+
+    #[test]
     fn recent_user_messages_keeps_only_the_two_latest_user_turns_in_order() {
         let history = vec![
             Message::new("user", "old request"),
