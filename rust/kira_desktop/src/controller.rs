@@ -196,8 +196,17 @@ impl Controller {
 
     /// Foreground window snapshot as text lines; secure controls are omitted entirely.
     pub fn snapshot(&self) -> Result<String, DesktopError> {
+        self.snapshot_expected(None)
+    }
+
+    /// Capture UIA only when it belongs to the exact window identity returned by Vision.
+    pub fn snapshot_expected(&self, expected: Option<(u64, u32)>) -> Result<String, DesktopError> {
         let captured_at = Instant::now();
         let window = self.backend.foreground().map_err(be)?;
+        if expected.is_some_and(|(hwnd, pid)| hwnd != window.handle || pid != window.pid) {
+            *self.last() = None;
+            return Err(DesktopError::Stale("foreground does not match the screenshot HWND/PID"));
+        }
         let elements: Vec<Element> = self.backend
             .snapshot(&window, MAX_NODES)
             .map_err(be)?
@@ -208,11 +217,13 @@ impl Controller {
         // UIA providers can yield while another window takes focus. Bind the tree to the
         // foreground identity both before and after traversal; otherwise publish no snapshot.
         let after = self.backend.foreground().map_err(be)?;
-        if after.handle != window.handle || after.pid != window.pid {
+        if after.handle != window.handle || after.pid != window.pid
+            || expected.is_some_and(|(hwnd, pid)| hwnd != after.handle || pid != after.pid)
+        {
             *self.last() = None;
-            return Err(DesktopError::Stale("foreground changed during UIA observation"));
+            return Err(DesktopError::Stale("foreground changed or no longer matches screenshot HWND/PID"));
         }
-        let mut out = format!("window pid={} title={}\n", window.pid, window.title);
+        let mut out = format!("window hwnd={} pid={} title={}\n", window.handle, window.pid, window.title);
         for e in &elements {
             out.push_str(&format!("{}|{}|{}|{}\n", e.id, e.role, e.name, position(&e.rect)));
         }
