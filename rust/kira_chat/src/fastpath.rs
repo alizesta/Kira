@@ -759,6 +759,10 @@ mod tests {
         let persian = parse_fast_command("تایپ کن «سلام دنیا»").unwrap();
         assert_eq!(persian.name, "desktop_type_text");
         assert_eq!(persian.arguments["text"], "سلام دنیا");
+        let polite = parse_fast_command(r#"please type "quoted text""#).unwrap();
+        assert_eq!(polite.arguments["text"], "quoted text");
+        let polite_persian = parse_fast_command("لطفا تایپ کن «متن نقل قول‌شده»").unwrap();
+        assert_eq!(polite_persian.arguments["text"], "متن نقل قول‌شده");
         assert!(parse_fast_command("type hello world").is_none());
         assert!(parse_fast_command(r#"type "hello" and scroll down"#).is_none());
         assert!(parse_fast_command(r#"type "" "#).is_none());
