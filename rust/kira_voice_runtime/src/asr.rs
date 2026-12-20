@@ -292,6 +292,9 @@ impl crate::AsrEngine for SherpaAsrEngine {
     }
 
     fn submit_draft(&mut self, turn_epoch: u64, samples: &[f32]) -> AudioResult<u64> {
+        if self.active_turn != Some(turn_epoch) {
+            return Err(AudioError::InvalidState("speculative ASR draft does not match the active turn"));
+        }
         if samples.is_empty() || samples.len() > MAX_SAMPLE_COUNT {
             return Err(AudioError::InvalidBuffer("speculative ASR snapshot is empty or exceeds the 25-second limit"));
         }
