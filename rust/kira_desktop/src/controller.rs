@@ -4,6 +4,7 @@ use crate::resolve::{self, Resolution};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Largest single scroll, in wheel notches.
 pub const MAX_SCROLL_NOTCHES: u32 = 10;
@@ -21,6 +22,8 @@ fn normalize_installed_app_alias(requested: &str) -> String {
 }
 
 pub const MAX_NODES: usize = 400;
+/// UIA observations expire quickly; model/tool latency must not turn them into stale targets.
+pub const SNAPSHOT_MAX_AGE: Duration = Duration::from_secs(3);
 /// Whole-screen scan limits: windows read per scan and elements listed per window.
 pub const SCAN_MAX_WINDOWS: usize = 6;
 pub const SCAN_MAX_ELEMENTS: usize = 60;
@@ -154,6 +157,7 @@ impl KillSwitch {
 struct Snap {
     window: WindowId,
     elements: Vec<Element>,
+    captured_at: Instant,
 }
 
 pub struct Controller {
@@ -186,21 +190,41 @@ impl Controller {
 
     /// Foreground window snapshot as text lines; secure controls are omitted entirely.
     pub fn snapshot(&self) -> Result<String, DesktopError> {
+        let captured_at = Instant::now();
         let window = self.backend.foreground().map_err(be)?;
-        let elements: Vec<Element> = self
-            .backend
+        let elements: Vec<Element> = self.backend
             .snapshot(&window, MAX_NODES)
             .map_err(be)?
             .into_iter()
             .filter(|e| !e.secure && !e.rect.is_empty())
             .take(MAX_NODES)
             .collect();
-        let mut out = format!("window pid={} title={}\n", window.pid, window.title);
-        for e in &elements {
-            out.push_str(&format!("{}|{}|{}|{}\n", e.id, e.role, e.name, position(&e.rect)));
+        // UIA providers can yield while another window takes focus. Bind the tree to the
+        // foreground identity both before and after traversal; otherwise publish no snapshot.
+        let after = self.backend.foreground().map_err(be)?;
+        if after.handle != window.handle || after.pid != window.pid {
+            *self.last() = None;
+            return Err(DesktopError::Stale("foreground changed during UIA observation"));
         }
-        *self.last() = Some(Snap { window, elements });
+        let mut out = format!("window pid={} title={}\\n", window.pid, window.title);
+        for e in &elements {
+            out.push_str(&format!("{}|{}|{}|{}\\n", e.id, e.role, e.name, position(&e.rect)));
+        }
+        *self.last() = Some(Snap { window, elements, captured_at });
         Ok(out)
+    }
+
+    fn require_fresh_snapshot(&self) -> Result<WindowId, DesktopError> {
+        let guard = self.last();
+        let snap = guard.as_ref().ok_or(DesktopError::NoSnapshot)?;
+        if snap.captured_at.elapsed() > SNAPSHOT_MAX_AGE {
+            return Err(DesktopError::Stale("UIA observation expired"));
+        }
+        let foreground = self.backend.foreground().map_err(be)?;
+        if foreground.handle != snap.window.handle || foreground.pid != snap.window.pid {
+            return Err(DesktopError::Stale("foreground or process changed after UIA observation"));
+        }
+        Ok(snap.window.clone())
     }
 
     /// Whole-screen map: visible top-level windows (front first), each with its interactive
@@ -241,6 +265,7 @@ impl Controller {
     }
 
     fn resolve(&self, name: &str, role: Option<&str>) -> Result<(WindowId, Element), DesktopError> {
+        self.require_fresh_snapshot()?;
         let guard = self.last();
         let snap = guard.as_ref().ok_or(DesktopError::NoSnapshot)?;
         let hits: Vec<&Element> = snap
@@ -272,6 +297,7 @@ impl Controller {
                 return Err(DesktopError::NotFound);
             }
         }
+        self.require_fresh_snapshot()?;
         let guard = self.last();
         let snap = guard.as_ref().ok_or(DesktopError::NoSnapshot)?;
         match resolve::resolve(&snap.elements, name, role, ordinal) {
@@ -396,7 +422,7 @@ impl Controller {
         if !ALLOWED_KEYS.contains(&key.as_str()) {
             return Err(DesktopError::BadKey);
         }
-        let window = self.last().as_ref().ok_or(DesktopError::NoSnapshot)?.window.clone();
+        let window = self.require_fresh_snapshot()?;
         if self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
