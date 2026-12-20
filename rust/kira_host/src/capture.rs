@@ -931,6 +931,10 @@ mod tests {
         fn available(&self) -> bool { true }
         fn capture(&self, profile: &str, _monitor_id: &str, _allowlist: &[String], _blocklist: &[String]) -> Result<CaptureResult, CaptureError> {
             self.calls.fetch_add(1, Ordering::Relaxed);
+            // CaptureFrame timestamps have millisecond resolution from worker startup.
+            // Give the fake adapter a realistic capture duration so the test does not
+            // depend on whether the runner schedules this call within the first millisecond.
+            std::thread::sleep(std::time::Duration::from_millis(2));
             Ok(CaptureResult {
                 image: b"\x89PNG\r\n\x1a\n".to_vec(),
                 width: if profile == "fast" { 960 } else { 768 },
