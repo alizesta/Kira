@@ -43,7 +43,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, SW_SHOWNORMAL, WM_CLOSE,
+    GetAncestor, IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow,
+    WindowFromPoint, GA_ROOT, SW_SHOWNORMAL, WM_CLOSE,
 };
 
 
@@ -503,6 +504,17 @@ impl WindowsBackend {
             .ok_or_else(|| BackendError::Failed("element is no longer actionable".into()))?;
         if &fresh != expected || !fresh.enabled || fresh.secure {
             return Err(BackendError::Failed("element changed since the snapshot".into()));
+        }
+        // A foreground application can still contain a popup owned by another top-level HWND.
+        // Refuse the action if the element centre is currently covered by a different root window.
+        let (x, y) = fresh.rect.center();
+        // SAFETY: WindowFromPoint and GetAncestor only inspect the current desktop window tree.
+        // The POINT is a plain value and the returned HWNDs are compared, never dereferenced.
+        unsafe {
+            let hit = WindowFromPoint(POINT { x, y });
+            if hit.0.is_null() || GetAncestor(hit, GA_ROOT).0 as usize != window.handle as usize {
+                return Err(BackendError::Failed("element is covered by another window".into()));
+            }
         }
         self.ensure_foreground(window)?;
         if self.kill.tripped() {
