@@ -1,6 +1,6 @@
 use kira_host::bootstrap::{Host, HostConfig};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -19,15 +19,15 @@ fn call(host: &Host, command: &str, payload: Value) -> Value {
         .expect("Host returns a JSON response")
 }
 
-struct FakeOllamaServer {
+struct FakeGeminiServer {
     url: String,
     accepted: Arc<(Mutex<bool>, Condvar)>,
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
+    credential_vault: kira_host::credential_vault::VaultHandle,
 }
 
-impl FakeOllamaServer {
-    /// Blocks on the server's condvar until its first request arrives or `timeout` elapses.
+impl FakeGeminiServer {
     fn wait_accepted(&self, timeout: Duration) -> bool {
         let (lock, ready) = &*self.accepted;
         let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -36,19 +36,14 @@ impl FakeOllamaServer {
             .unwrap_or_else(|p| p.into_inner());
         *guard
     }
-}
 
-impl FakeOllamaServer {
     fn start(responses: Vec<&'static str>, delay: Duration) -> Self {
-        assert!(!responses.is_empty(), "fake Ollama needs at least one response");
-        let listener = TcpListener::bind("127.0.0.1:0").expect("fake Ollama listener");
+        assert!(!responses.is_empty(), "fake Gemini needs at least one response");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("fake Gemini listener");
         listener
             .set_nonblocking(true)
             .expect("nonblocking fake listener");
-        let url = format!(
-            "http://{}",
-            listener.local_addr().expect("listener address")
-        );
+        let url = format!("http://{}", listener.local_addr().expect("listener address"));
         let accepted = Arc::new((Mutex::new(false), Condvar::new()));
         let server_accepted = Arc::clone(&accepted);
         let stop = Arc::new(AtomicBool::new(false));
@@ -57,42 +52,89 @@ impl FakeOllamaServer {
             let mut request_index = 0usize;
             while !server_stop.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((mut connection, _)) => {
-                        connection
-                            .set_read_timeout(Some(Duration::from_secs(2)))
-                            .ok();
-                        let mut request = [0u8; 16 * 1024];
-                        let _ = connection.read(&mut request);
+                    Ok((connection, _)) => {
+                        let _ = connection.set_read_timeout(Some(Duration::from_secs(2)));
+                        let _ = connection.set_write_timeout(Some(Duration::from_secs(2)));
+                        let mut reader = BufReader::new(connection);
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).is_err() {
+                            continue;
+                        }
+                        let mut content_length = 0usize;
+                        loop {
+                            line.clear();
+                            match reader.read_line(&mut line) {
+                                Ok(0) | Err(_) => break,
+                                Ok(_) if line == "\r\n" || line == "\n" => break,
+                                Ok(_) => {
+                                    if let Some((name, value)) = line.split_once(':') {
+                                        if name.eq_ignore_ascii_case("content-length") {
+                                            content_length = value.trim().parse().unwrap_or(0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if content_length > 1_048_576 {
+                            continue;
+                        }
+                        let mut request_body = vec![0u8; content_length];
+                        if !request_body.is_empty()
+                            && reader.read_exact(&mut request_body).is_err()
+                        {
+                            continue;
+                        }
                         *server_accepted.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
                         server_accepted.1.notify_all();
                         if !delay.is_zero() {
-                            // Deliberate provider response delay used to keep a turn in flight.
                             std::thread::sleep(delay);
                         }
                         let body = responses[request_index.min(responses.len() - 1)];
                         request_index = request_index.saturating_add(1);
-                        let response =
-                            format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}");
-                        let _ = connection.write_all(response.as_bytes());
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = reader.get_mut().write_all(response.as_bytes());
+                        let _ = reader.get_mut().flush();
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        // Bounded accept poll so Drop can stop the fake socket server.
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     Err(_) => break,
                 }
             }
         });
+        let vault = kira_host::credential_vault::MemoryCredentialVault::new();
+        let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
+        let slot = kira_app::credentials::CredentialTarget::google_key_slot(1)
+            .expect("Google key slot 1");
+        kira_app::credentials::CredentialVault::store(
+            &vault,
+            &marker,
+            kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec())
+                .expect("Google keyset marker"),
+        )
+        .expect("store Google keyset marker");
+        kira_app::credentials::CredentialVault::store(
+            &vault,
+            &slot,
+            kira_app::credentials::SecretBytes::new(b"fake-google-key".to_vec())
+                .expect("fake Google key"),
+        )
+        .expect("store fake Google key");
         Self {
             url,
             accepted,
             stop,
             worker: Some(worker),
+            credential_vault: kira_host::credential_vault::VaultHandle(Arc::new(vault)),
         }
     }
 }
 
-impl Drop for FakeOllamaServer {
+impl Drop for FakeGeminiServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
@@ -101,17 +143,16 @@ impl Drop for FakeOllamaServer {
     }
 }
 
-fn fake_ollama(body: &'static str, delay: Duration) -> FakeOllamaServer {
-    FakeOllamaServer::start(vec![body], delay)
+fn fake_gemini(body: &'static str, delay: Duration) -> FakeGeminiServer {
+    FakeGeminiServer::start(vec![body], delay)
 }
 
-fn fail_once_then_succeed_ollama() -> FakeOllamaServer {
-    FakeOllamaServer::start(
+fn fail_once_then_succeed_gemini() -> FakeGeminiServer {
+    FakeGeminiServer::start(
         vec![
-            "not-json\n",
-            // Chat inference is read-only, so the Gateway retries the same target once.
-            "not-json\n",
-            "{\"message\":{\"content\":\"recovered\"},\"done\":true}\n",
+            "data: {\"error\":{\"code\":503,\"message\":\"temporary provider failure\"}}\n\n",
+            "data: {\"error\":{\"code\":503,\"message\":\"temporary provider failure\"}}\n\n",
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"recovered\"}]},\"finishReason\":\"STOP\"}]}\n\n",
         ],
         Duration::from_millis(400),
     )
@@ -229,11 +270,15 @@ fn percentile(mut samples: Vec<Duration>, percentile: usize) -> Duration {
 fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     const TURNS: usize = 50;
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let body = "{\"message\":{\"content\":\"stream-\"},\"done\":false}\n{\"message\":{\"content\":\"ok\"},\"done\":true}\n";
-    let fake_server = fake_ollama(body, Duration::ZERO);
+    let body = concat!(
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"stream-\"}]}}]}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+    );
+    let fake_server = fake_gemini(body, Duration::ZERO);
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = fake_server.url.clone();
-    config.network_policy = Some("local_only".into());
+    config.gemini_url = fake_server.url.clone();
+    config.credential_vault = Some(fake_server.credential_vault.clone());
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     let startup_started = Instant::now();
     let (host, mut runtime) = Host::start(config).expect("Host starts");
@@ -338,10 +383,11 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
 #[test]
 fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let fake_server = fail_once_then_succeed_ollama();
+    let fake_server = fail_once_then_succeed_gemini();
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = fake_server.url.clone();
-    config.network_policy = Some("local_only".into());
+    config.gemini_url = fake_server.url.clone();
+    config.credential_vault = Some(fake_server.credential_vault.clone());
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     config.max_pending = 1;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
@@ -408,11 +454,12 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
 #[test]
 fn host_chat_queue_admission_is_bounded_per_session() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let body = "{\"message\":{\"content\":\"queued\"},\"done\":true}\n";
-    let fake_server = fake_ollama(body, Duration::from_millis(700));
+    let body = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"queued\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+    let fake_server = fake_gemini(body, Duration::from_millis(700));
     let mut config = HostConfig::new(directory.path().to_path_buf());
-    config.ollama_url = fake_server.url.clone();
-    config.network_policy = Some("local_only".into());
+    config.gemini_url = fake_server.url.clone();
+    config.credential_vault = Some(fake_server.credential_vault.clone());
+    config.network_policy = Some("cloud_permitted".into());
     config.news_offline = true;
     config.max_pending = 2;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
