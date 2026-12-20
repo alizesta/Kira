@@ -236,11 +236,12 @@ impl Host {
             cfg.data_dir.clone(),
             settings_handle.clone(),
         );
+        let live_tools = Arc::new(crate::voice_live::DeferredLiveTools::default());
         let voice_service = VoiceRuntimeService::new()
             .with_settings(settings_handle.clone())
             .with_tts_engine_factory_with_exit_observer(voice_tts_factory)
             .with_live_transport_factory(Arc::new(
-                crate::voice_live::HostGeminiLiveTransportFactory,
+                crate::voice_live::HostGeminiLiveToolFactory::new(live_tools.clone()),
             ))
             .with_crash_evidence(crash_evidence.clone());
         let voice = voice_service.handle();
@@ -316,13 +317,7 @@ impl Host {
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
         let emotion_profiles = profiles.clone();
-        let emotion_checkpoint_store = Arc::new(
-            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
-                cfg.data_dir.join("emotion_runtime"),
-            ),
-        );
         let domain = MemoryEmotionServices::new_with_legacy_files(
-            emotion_checkpoint_store,
             cfg.data_dir.join("emotion_runtime"),
             cfg.data_dir.clone(),
             supported,
@@ -545,8 +540,6 @@ impl Host {
                 kira_news::fetch::Guard::strict()
             },
         )?;
-        // Daily one-line status under each character's name, written by the character's own model.
-        let presence = crate::presence::PresenceService::open(&cfg.data_dir, gateway.clone(), planner.clone());
         // News authorship reads only the canonical profile owner. The projection is
         // character-scoped and passed as untrusted style context, never as news evidence.
         let news_profiles = profiles.clone();
@@ -699,7 +692,6 @@ impl Host {
             settings_for_character: settings_for_brain,
             memory: Arc::new(memory.clone()),
         })?;
-        chat.attach_memory(memory.clone())?;
 
         chat.attach_emotion(emotion.clone())?;
         let voice_clock = voice.clone();
@@ -711,6 +703,7 @@ impl Host {
         crate::project::register(&mut dispatcher, projects)?;
         crate::desktop::register_ipc(&mut dispatcher, desktop_kill)?;
         let kode_sessions = sessions.clone();
+        let sessions_for_live = sessions.clone();
         let kode_stop = kode.clone();
         crate::identity::register_with_stop_hook(
             &mut dispatcher,
@@ -743,7 +736,6 @@ impl Host {
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
         crate::news::register(&mut dispatcher, news)?;
-        crate::presence::register(&mut dispatcher, presence)?;
         crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
@@ -758,7 +750,35 @@ impl Host {
         crate::skills::register(&mut dispatcher, skills, cfg.data_dir.clone())?;
         let mcp_runtime = crate::mcp::register(&mut dispatcher, cfg.data_dir.clone())?;
         tool_factories.push(Arc::new(crate::mcp_runtime::McpToolFactory::new(mcp_runtime)));
-        chat.set_tools(Arc::new(crate::chat_tools::CompositeToolFactory::new(tool_factories)));
+        let composite_tools: Arc<dyn crate::chat_tools::ToolFactory> =
+            Arc::new(crate::chat_tools::CompositeToolFactory::new(tool_factories));
+        chat.set_tools(Arc::clone(&composite_tools));
+        // OPT-081: the live voice model gets the Kira desktop tools through this same factory,
+        // authorizer and owner-approval flow; it is a no-op for every other character.
+        let live_profiles = profiles.clone();
+        live_tools.install(Arc::new(crate::live_tool_port::PortLiveExecutor::new(
+            composite_tools,
+            crate::live_tool_port::live_approver(
+                hub.clone(),
+                chat.approvals(),
+                Arc::new(move || {
+                    sessions_for_live
+                        .with(|manager| {
+                            let kira: Vec<String> = manager
+                                .list()
+                                .into_iter()
+                                .filter(|ctx| ctx.character.as_str() == "kira")
+                                .map(|ctx| ctx.session.as_str().to_owned())
+                                .collect();
+                            let focused = manager.focused().map(|id| id.as_str().to_owned());
+                            Ok(focused.filter(|id| kira.contains(id)).or_else(|| kira.into_iter().next()))
+                        })
+                        .ok()
+                        .flatten()
+                }),
+            ),
+            Arc::new(move || live_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
+        )));
         let active_profiles = profiles.clone();
         crate::settings::register(
             &mut dispatcher,
@@ -961,9 +981,6 @@ impl Host {
         self.dispatcher.close();
         // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
         self.chat.shutdown_reflection();
-        // Chat workers own Arc<ChatService> and may still touch Runtime-owned handles after
-        // publishing a terminal event. Cancel and join them before the caller shuts Runtime down.
-        self.chat.shutdown_workers();
         // Stop consented screen sharing before Voice runtime teardown.
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
