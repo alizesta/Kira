@@ -96,6 +96,7 @@ jobs:
             "rust/kira_host/tests/bootstrap.rs",
             "rust/kira_host/tests/domain_parity.rs",
             "rust/kira_host/tests/kode.rs",
+            "rust/kira_host/tests/memory.rs",
             "rust/kira_app/src/device_inventory.rs",
             "rust/kira_app/src/cancel.rs",
             "rust/kira_chat/src/fastpath.rs",
@@ -124,6 +125,7 @@ jobs:
             "rust/kira_host/tests/bootstrap.rs",
             "rust/kira_host/tests/domain_parity.rs",
             "rust/kira_host/tests/kode.rs",
+            "rust/kira_host/tests/memory.rs",
             "rust/kira_app/src/device_inventory.rs",
             "rust/kira_app/src/cancel.rs",
             "rust/kira_chat/src/fastpath.rs",
@@ -162,6 +164,7 @@ jobs:
             rust/kira_host/src/chat_tools.rs
             rust/kira_host/tests/domain_parity.rs
             rust/kira_host/tests/kode.rs
+            rust/kira_host/tests/memory.rs
             rust/kira_app/src/device_inventory.rs
           if-no-files-found: error
           retention-days: 1
