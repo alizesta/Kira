@@ -21,6 +21,7 @@ pub mod dispatch_watch;
 pub mod external_diagnostics;
 pub mod diagnostics;
 pub mod emotion;
+pub mod emotion_sqlite_store;
 pub mod game_audio;
 pub mod history;
 pub mod identity;
