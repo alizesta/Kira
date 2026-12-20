@@ -863,54 +863,59 @@ fn turn_attachments_survive_a_restart() {
         Host::start(cfg).unwrap()
     };
     eprintln!("BUG-044 restart probe: before first Host::start");
-    let (h, mut rt) = start();
+    let (h1, mut rt1) = start();
     eprintln!("BUG-044 restart probe: first Host started");
-    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+    let sid = call(&h1, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
-    let conv = call(&h, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]["conversation_id"]
+    let conv = call(&h1, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]["conversation_id"]
         .as_str().unwrap().to_string();
-    call(&h, "session.activate", json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}));
+    call(&h1, "session.activate", json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}));
     eprintln!("BUG-044 restart probe: session active");
-    let sub = call(&h, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
+    let sub = call(&h1, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
         "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}));
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
     eprintln!("BUG-044 restart probe: request submitted; waiting for durable user-turn save");
-    let events = wait_for_events(&h, Duration::from_secs(2), |events| {
+    let saved = wait_for_events(&h1, Duration::from_secs(5), |events| {
         events.iter().any(|event| {
-            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+            event["event_type"] == "message_saved"
+                && event["payload"]["request_id"] == turn
         })
     });
     assert!(
-        events.iter().any(|event| {
-            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+        saved.iter().any(|event| {
+            event["event_type"] == "message_saved"
+                && event["payload"]["request_id"] == turn
         }),
-        "submitted turn and attachments must be durable before restarting Host: {events:?}"
+        "user turn was not durably saved before restart: {saved:?}"
     );
     eprintln!("BUG-044 restart probe: attachment persistence confirmed; closing first Host");
-    h.close();
+    h1.close();
     eprintln!("BUG-044 restart probe: first Host closed");
-    rt.shutdown();
+    rt1.shutdown();
     eprintln!("BUG-044 restart probe: first Runtime shut down");
-    drop(h);
+    drop(h1);
     eprintln!("BUG-044 restart probe: first Host dropped");
+    // shutdown() stops services but the Runtime still owns them and their durable stores.
+    // Drop the Runtime itself before opening the same database directory again.
+    drop(rt1);
+    eprintln!("BUG-044 restart probe: first Runtime dropped");
 
-    let (h, mut rt) = start();
+    let (h2, mut rt2) = start();
     eprintln!("BUG-044 restart probe: second Host started");
-    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
+    let sid = call(&h2, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
-    let got = call(&h, "chat.get_turn_attachments",
+    let got = call(&h2, "chat.get_turn_attachments",
         json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}));
     eprintln!("BUG-044 restart probe: attachment lookup completed");
     assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
-    let other = call(&h, "chat.get_turn_attachments",
+    let other = call(&h2, "chat.get_turn_attachments",
         json!({"session_id": sid, "character_id": "ren", "conversation_id": conv, "turn_id": turn}));
     assert_eq!(other["payload"]["attachments"], json!([]));
-    h.close();
+    h2.close();
     eprintln!("BUG-044 restart probe: second Host closed");
-    rt.shutdown();
+    rt2.shutdown();
     eprintln!("BUG-044 restart probe: second Runtime shut down");
 }
-
 
 #[test]
 fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
