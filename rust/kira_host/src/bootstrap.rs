@@ -317,8 +317,13 @@ impl Host {
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
         let emotion_profiles = profiles.clone();
+        let emotion_directory = cfg.data_dir.join("emotion_runtime");
+        let checkpoint_store = Arc::new(
+            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(emotion_directory.clone()),
+        );
         let domain = MemoryEmotionServices::new_with_legacy_files(
-            cfg.data_dir.join("emotion_runtime"),
+            checkpoint_store,
+            emotion_directory,
             cfg.data_dir.clone(),
             supported,
             legacy_files,
@@ -626,10 +631,28 @@ impl Host {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
-                shot_capture
-                    .capture("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
-                    .map(|c| (c.image, c.width, c.height))
-                    .map_err(|e| e.safe_message().to_owned())
+                let frame = shot_capture
+                    .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
+                    .map_err(|e| e.safe_message().to_owned())?;
+                // Fail closed: a frame without its coordinate transform cannot ground later actions.
+                let transform = frame
+                    .transform
+                    .clone()
+                    .ok_or_else(|| "The captured frame has no coordinate transform.".to_owned())?;
+                let (hwnd, pid) = frame.window.as_ref().map_or((0, 0), |window| (window.hwnd, window.pid));
+                Ok((
+                    frame.image,
+                    frame.width,
+                    frame.height,
+                    crate::screenshot_tool::ScreenshotObservation {
+                        frame_id: frame.observation_id,
+                        hwnd,
+                        pid,
+                        monitor_id: frame.monitor_id,
+                        captured_at_ms: frame.captured_at_ms,
+                        transform,
+                    },
+                ))
             }))));
         }
         let desktop_kill = kira_desktop::controller::KillSwitch::default();
