@@ -45,13 +45,6 @@ impl ChatService {
         }
     }
 
-    /// Wall time for Brain work in a turn: the Emotion clock when attached (SELF-09).
-    pub(super) fn turn_now(&self) -> f64 {
-        lock(&self.emotion)
-            .as_ref()
-            .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
-    }
-
     /// Bounded long-term memory block for this turn (OPT-085). Memory is best effort: any
     /// failure or missing handle yields an empty block and never fails or delays Chat.
     pub(super) fn memory_block(&self, character: &str, user_text: &str) -> String {
