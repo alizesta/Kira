@@ -57,12 +57,14 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
-    fn base_prompt(&self, request: &ContextRequest, _memory: &str, _mood: &str) -> String {
-        self.profiles
+    fn base_prompt(&self, request: &ContextRequest, memory: &str, _mood: &str) -> String {
+        let persona = self
+            .profiles
             .with(|profiles| Ok(profiles.get(&request.character_id).map(|profile| profile.system_prompt)))
             .ok()
             .flatten()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        kira_chat::context::with_memory(&persona, memory)
     }
 
     fn design_guidance(&self, _latest_user_text: &str) -> String {
@@ -220,6 +222,8 @@ impl ApprovalBoard {
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
 const AUTO_COMPACT_THRESHOLD_TOKENS: u64 = 160_000;
 const MAX_CONTEXT_TOKENS: u64 = 200_000;
+/// Character budget for the long-term memory block (the engine also caps it).
+const MEMORY_PROMPT_BUDGET: usize = 4_000;
 // Character-based fallback is intentionally conservative for mixed Persian/English text.
 // It is an estimate, not provider-reported tokenizer usage.
 const COMPACTION_HISTORY_LIMIT: usize = 100_000;
@@ -864,6 +868,20 @@ impl ChatService {
         lock(&self.emotion)
             .as_ref()
             .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
+    }
+
+    /// Bounded long-term memory block for this turn (OPT-085). Memory is best effort: any
+    /// failure or missing handle yields an empty block and never fails or delays Chat.
+    fn memory_block(&self, character: &str, user_text: &str) -> String {
+        let Some(memory) = lock(&self.memory).clone() else {
+            return String::new();
+        };
+        let Ok(cid) = CharacterId::new(character) else {
+            return String::new();
+        };
+        memory
+            .build_context(&cid, &[], false, Some(user_text), MEMORY_PROMPT_BUDGET)
+            .unwrap_or_default()
     }
 
     /// Resolve a previously learned user-language app label using this character's Memory only.
@@ -1766,6 +1784,7 @@ impl ChatService {
             &ContextRequest {
                 messages: history,
                 character_id: character.into(),
+                memory: self.memory_block(character, &user_text),
                 turn_extra: Some(TurnExtra {
                     text: user_text.clone(),
                     files: job.files.clone(),
