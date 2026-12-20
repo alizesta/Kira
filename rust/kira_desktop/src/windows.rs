@@ -539,7 +539,7 @@ fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
     // Query across local fixed volumes, not network shares or removable media. The
     // global 8,192-entry / depth-4 budget keeps arbitrary unregistered scans bounded.
     for letter in b'A'..=b'Z' {
-        let root = format!("{}:\", letter as char);
+        let root = format!("{}:\\", letter as char);
         let wide = wide_null(&root);
         if unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) } != 3 { continue; }
         push_portable_root(&mut roots, PathBuf::from(root), MAX_PORTABLE_SCAN_DEPTH);
