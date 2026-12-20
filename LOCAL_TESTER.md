@@ -12,7 +12,7 @@
 
 ### BUG-006 — SecretLease / Gemini Live lifecycle
 **وضعیت رسمی:** [a] — CI سبز؛ پذیرش نصب‌شدهٔ Windows باقی است.  
-**CI:** [Secret Lifecycle 50550684318](https://github.com/alizesta/Kira/actions/runs/50550684318) — موفق، ۱۴ مرحله سبز.
+**CI:** [Secret Lifecycle 50583141207](https://github.com/alizesta/Kira/actions/runs/50583141207) — ۱۴ بررسی امنیتی/چرخه‌عمر روی Windows سبز؛ [Voice Live Transport 50583141217](https://github.com/alizesta/Kira/actions/runs/50583141217) نیز هر چهار مرحله consent/Host/Bridge را گذراند.
 - [ ] اتصال واقعی Gemini Live در Kira نصب‌شده.
 - [ ] توقف Session و آزادسازی SecretLease.
 - [ ] reconnect و تأیید برقراری مجدد اتصال.
@@ -21,7 +21,7 @@
 
 ### BUG-094 — Google/Gemini Credential Vault و چند Slot (شامل پذیرش SEC-003)
 **وضعیت رسمی:** [a] — Windows CI سبز؛ پذیرش روی پروفایل Windows مالک باقی است.  
-**CI:** [Secret Lifecycle 50550684318](https://github.com/alizesta/Kira/actions/runs/50550684318) — موفق، ۱۴ مرحله سبز.
+**CI:** [Secret Lifecycle 50583141207](https://github.com/alizesta/Kira/actions/runs/50583141207) — همهٔ تست‌های SecretLease، Google key slots، Backup/Restore و Windows Credential Manager سبز.
 - [ ] مهاجرت Credentialهای موجود در Windows Credential Manager.
 - [ ] رفتار Credential غیرقابل‌خواندن و وضعیت needs_reentry.
 - [ ] افزودن و ویرایش چند کلید مستقل Google.
@@ -55,7 +55,7 @@
 
 ### OPT-059 — Gemini Live warm-start Windows performance acceptance
 **وضعیت رسمی:** [a] — پیاده‌سازی و تست اختصاصی Windows CI سبز؛ اندازه‌گیری نصب‌شدهٔ مالک باقی است.  
-**CI:** [Voice Live Transport 50555321913](https://github.com/alizesta/Kira/actions/runs/50555321913) — هر چهار مرحله موفق.
+**CI:** [Voice Live Transport 50583141217](https://github.com/alizesta/Kira/actions/runs/50583141217) — هر چهار مرحلهٔ no-prewarm، consent revocation، Host adapter و Bridge lifecycle موفق.
 - [ ] روی یک دستگاه Windows و یک نسخهٔ نصب‌شدهٔ Kira، baseline پیش از تغییر و build شامل OPT-059 را با provider/model، شبکه، ورودی/خروجی صوتی و شرایط یکسان اجرا کن.
 - [ ] برای هر build حداقل ۳۰ شروع مستقل Live ثبت کن؛ از زمان فرمان صریح شروع تا اولین audio واقعاً ارسال‌شده به مدل، فقط با timestamp یکنواخت/monotonic و بدون ثبت transcript، audio یا API key.
 - [ ] برای هر دو مجموعه p50 و p95 را جداگانه محاسبه و تعداد نمونه‌ها و شرایط اجرا را ثبت کن؛ خطاها، timeoutها و reconnectها را از نمونه‌های موفق پنهان یا حذف نکن و جداگانه گزارش کن.
