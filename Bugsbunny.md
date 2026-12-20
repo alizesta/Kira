@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- مبنای کد: revision abc81c12؛ HEAD شاخه در شروع این ممیزی 5d871d0c بود و مقایسه نشان داد تغییرات بعد از revision کد صرفاً مستندات/ترکر بوده‌اند.
+- مبنای ممیزی فعلی: HEAD `01de728fcd0473f6184367d559c0d8d0560821c1`؛ رفع BUG-108 به‌طور مستقل با سورس کامیت `4902e8f35ab02951c0dfcb16d8df373185582af9` و دو Workflow موفق همان کامیت تأیید شد. کامیت‌های بعدی روی HEAD فعلی در این CI اجرا نشده‌اند.
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: ممیزی read-only سورس و مستندات، تطبیق وضعیت تسک‌ها با کد و شواهد workflowهای موجود روی new-main؛ در این به‌روزرسانی کد production تغییر نکرده و Build/Test محلی اجرا نشده است.
@@ -17,20 +17,20 @@
 
 ## خلاصه مدیریتی
 
-**۱۷ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، از فهرست فعال حذف شد. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۱۶ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
-| Major | 2 | ██ | BUG-095، BUG-108 |
+| Major | 1 | █ | BUG-095 |
 | Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **17** | **17** | |
+| **جمع یافته‌های فعال** | **16** | **16** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 15 (۱۴ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 14 (۱۳ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 2 |
 | **جمع** | **17** |
 
@@ -38,7 +38,7 @@
 
 1. **BUG-044 — Self-Observation/Bootstrap:** Full Windows Installer run 50646387060 روی abc81c12 سبز است؛ Bootstrap برابر 19/19 بدون 0xc0000005 و p50/p95/p99 ثبت شده‌اند. فقط پذیرش سخت‌افزار صوتی/میکروفون مالک باقی است.
 2. **BUG-095 — Desktop Agent:** discovery برای Start Menu، App Paths، UWP/AppX و portable، Memory alias با observation هم‌هویت و foreground snapshot در سورس موجود است؛ Full Windows CI سبز است. فقط پذیرش زندهٔ مالک باقی است. OPT-071 به همین دامنه ادغام شد.
-3. **BUG-108 / OPT-075:** Cancellation درخواست هنوز به حلقهٔ desktop_mouse_path منتقل نمی‌شود؛ این یک شکاف واقعی کد است و تا افزودن token و regressionهای mid-path باز می‌ماند.
+3. **BUG-108 / OPT-075 — رفع‌شده در سورس و CI:** کامیت `4902e8f` Cancellation را تا حلقهٔ اجرای Path منتقل می‌کند و Regressionهای لغو میانهٔ مسیر و شکست Backend را اضافه می‌کند. Windows Desktop Pointer Regression `50661350535` و Windows Desktop Installer `50661350498` هر دو روی همان کامیت با نتیجهٔ success تمام شدند. BUG-108 از یافته‌های فعال حذف شد؛ پذیرش واقعی Paint/freehand برای OPT-075 همچنان مالکانه است. توجه: CI این دو Workflow روی `4902e8f` اجرا شده، نه روی HEAD بعدی `01de728f`.
 4. **Vision / Desktop grounding:** FrameGate فقط sample/signature و heartbeat دارد و capture در cadence ثابت انجام می‌شود. نکتهٔ اصلاح‌شده: VisionService.submit، live_ready=true و cloud=true می‌گیرد و Gate را با force=false اجرا می‌کند؛ ادعای قبلیِ force=true نادرست بود. FrameTransform و metadata فریم تا حدی پیاده شده‌اند؛ diff خاکستری، crop ناحیهٔ تغییر، DPI/layer کامل، bind شدن action به frame تازه و post-condition واقعی هنوز باقی‌اند. OPT-062 و OPT-084 یک workstream هستند؛ OPT-074 زیر OPT-066/067/073 ادغام شد.
 5. **Gemini routing/catalogue:** parsing مربوط به RetryInfo.retryDelay و Retry-After، reset روزانهٔ Pacific و cooldown gateway پیاده شده‌اند. تست gateway، 429 دقیقه‌ای با wait=20s را در 21s آزاد می‌کند؛ تست روزانه فقط block ماندن پس از 20s را می‌سنجد، نه >301s. project-pool grouping، زنجیرهٔ مستقل Live، capability filtering و Host/UI integration کاتالوگ هنوز ناقص‌اند. OPT-092 هنوز اجرا نشده است.
 6. **Architecture backlog:** BUG-029/031/032..043 زیر Claim فعال Claude 6 هستند. Polling ثابت BUG-031 با Condvar جایگزین شده، اما Global Event Channel باقی است. ماژول‌های جدا برای Diagnostics، Research، Brain و Harness در سورس دیده می‌شوند؛ Settings، Memory/Emotion، Chat، Voice، Device و VAD هنوز فایل‌های بزرگ دارند. BUG-042 یک انتقال مستقل نیست و با Telemetry باقی‌ماندهٔ BUG-029 هم‌پوشانی دارد.
@@ -620,33 +620,3 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - **Still open:** final latest-head Windows CI, plus owner-machine verification that Store/UWP and portable apps are discovered, owner approval gates launch, and actual UIA named clicks work on a live foreground window. Keep BUG-095 active until those acceptance checks pass.
 
 **به‌روزرسانی وضعیت نهایی CI — 2026-12-20:** Windows Desktop Pointer Regression و Full Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی آخرین revision کد موفق‌اند؛ مرحلهٔ کامل Desktop/Host و تست‌های محصول نیز سبز شدند. این نتیجه، وضعیت‌های قدیمی «Installer pending» و runهای قدیمی شکست‌خورده را supersede می‌کند. Discovery مربوط به App Paths، UWP/AppX و portable، Memory alias با شرط مشاهدهٔ هم‌هویت، و اصلاح foreground snapshot برای named click در سورس موجودند. **مانع کدنویسی/CI فعلی ثبت نشده؛ فقط پذیرش زندهٔ مالک (Steam/Paint، Approval/Denial، Alias و UIA click) باقی است** و طبق درخواست مالک در `LOCAL_TESTER.md` غیرفعال است.
-### BUG-108 — لغو نشدن ژست desktop_mouse_path در حین اجرا
-
-**شدت: Major | اولویت: P1 | وضعیت: CONFIRMED BY SOURCE AUDIT / FIX AND REGRESSION TESTS REQUIRED — GPT-6, 2026-12-20**
-
-**مسیرهای متاثر**
-- `rust/kira_desktop/src/raw.rs` — `ScreenBackend::path` و `RawInput::draw_path`.
-- `rust/kira_desktop/src/windows_raw.rs` — حلقهٔ اجرای نقاط مسیر و آزادسازی دکمهٔ متعلق به Kira.
-- `rust/kira_desktop/tests/raw.rs` — تست‌های cancellation و release مسیر.
-- `rust/kira_host/src/live_tool_port.rs` — Cancellation مربوط به Live Tool call.
-
-**Root cause**
-- امضای `ScreenBackend::path` فقط نقاط را می‌گیرد و هیچ Cancellation token دریافت نمی‌کند.
-- `RawInput::draw_path` Cancellation را پیش از ورود به `backend.path` از طریق `guarded` بررسی می‌کند؛ پس از شروع حلقهٔ backend دیگر امکان مشاهدهٔ لغو درخواست وجود ندارد.
-- Backend ویندوز در هر نمونه Kill Switch و User Takeover را بررسی می‌کند، اما Cancellation همان Turn/Live call را نمی‌بیند.
-- تست‌های فعلی دایره، polyline، ورودی نامعتبر، Kill Switch و Takeover را پوشش می‌دهند؛ تست لغو در میانهٔ Path و شکست Backend در خود Path وجود ندارد.
-
-**اثر**
-لغو Chat/Live در حین رسم، حرکت را تا پایان مسیر یا وقوع Kill Switch/Takeover ادامه می‌دهد. دکمه در پیاده‌سازی فعلی در پایان مسیر آزاد می‌شود، اما لغو درخواست به‌موقع اعمال نمی‌شود. این مورد معیار لغو OPT-075 را نقض می‌کند و بر هر مسیر Live که `desktop_mouse_path` را اجرا کند نیز اثر دارد.
-
-**اصلاح لازم**
-1. Cancellation token را تا `ScreenBackend::path` و Backend ویندوز منتقل کنید.
-2. پیش از mouse-down و پیش از هر نمونه، Cancellation را بررسی کنید.
-3. در cancellation، خطای Backend، Kill Switch و Takeover فقط ورودی متعلق به Kira را آزاد کنید؛ هیچ mouse-up برای دکمهٔ متعلق به کاربر نفرستید.
-4. Fake-backend test لغو حین Path اضافه کند و ثابت کند پس از لغو هیچ نمونهٔ دیگری ارسال نمی‌شود و دکمه آزاد است.
-5. تست مستقل خطای Backend در میانهٔ Path و آزادسازی دکمه اضافه شود.
-
-**Verification فعلی**
-- Windows Desktop Pointer Regression run `50612748919` روی revision قبلی، تست‌های Raw/Pointer را با موفقیت گذراند؛ این تست‌ها شامل cancellation در میانهٔ Path نیستند.
-- این مورد با Source audit تأیید شده؛ هنوز هیچ اصلاح یا تست جدیدی برای آن اجرا نشده است.
-- OPT-075 تا رفع این نقص و اجرای Regression جدید نباید completed شود.
