@@ -31,7 +31,11 @@ fn fake_gemini() -> (FakeGeminiServer, kira_host::credential_vault::VaultHandle)
     let worker = std::thread::spawn(move || {
         while !worker_stop.load(Ordering::Acquire) {
             match listener.accept() {
-                Ok((stream, _)) => {
+                Ok((mut stream, _)) => {
+                    // A cancelled Host may close the request before the full JSON body arrives.
+                    // Bound mock-server reads so its joined worker cannot stall the restart test.
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
                     let mut reader = BufReader::new(stream);
                     let mut line = String::new();
                     if reader.read_line(&mut line).is_err() {
