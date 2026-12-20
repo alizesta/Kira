@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-20
 
-**Source:** `new-main` HEAD `7ff4c5b`. Latest code-verification gate: Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060), green on code commit `abc81c12`; commits after that code revision are documentation/tracker-only.
+**Source:** `new-main` HEAD `c5a020f` (2026-12-20). Latest code-verification gate: Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060), completed **success** on code commit `abc81c12`. Both commits after that code revision are documentation-only: `13e2234` (Tracker snapshot) and `c5a020f` (Bugsbunny progress/Windows verification). The workflow's Windows installer job is completed/success.
 
 | وضعیت ردیف ترکر | تعداد | نمودار |
 |---|---:|---|
@@ -21,7 +21,7 @@
 
 **وضعیت صف:** 24 ردیف در صف اجرای کدنویسی‌اند (10 باز + 14 Claim فعال). 9 ردیف فقط در انتظار پذیرش/تأیید مالک‌اند و 15 ردیف غیرفعال‌اند. ردیف‌های تکمیل‌شده طبق قانون مخزن حذف می‌شوند؛ بنابراین درصد تکمیل کل پروژه از تعداد ردیف‌های فعلی قابل محاسبه نیست. بعضی ردیف‌ها چند شناسه را با هم نگه می‌دارند، پس این نمودار تعداد ردیف است، نه تعداد شناسهٔ مستقل.
 
-**تمرکز اصلی باقی‌مانده:** بهینه‌سازی فریم و ارسال رویدادمحور (OPT-062/084)، قرارداد مختصات و grounding و بررسی اثر عملیات (OPT-066/067/073)، امنیت/گروه‌بندی ابزارها (OPT-086/088)، مسیر سریع و سنجش آن (OPT-053)، مسیریابی و failover مدل‌های Gemini (OPT-090/091/092)، و لغو حین اجرای mouse path (BUG-108). جزئیات معماری باز در Bugsbunny است.
+**تمرکز صف باز `[ ]` (۱۰ ردیف):** OPT-040 (بازبینی معماری مستقل)، OPT-053 (بنچمارک Fast Path)، OPT-062 و OPT-084 (انتخاب هوشمند/ارسال رویدادمحور فریم — هر دو هنوز باز)، OPT-066/067/073 (قرارداد مختصات، بررسی اثر و grounding)، OPT-086/088 (ریسک و گروه‌بندی ابزارها) و OPT-092 (اولویت مدل/کلید و failover). **Claimهای فعال `[~]` (۱۴ ردیف)** شامل Vision/Live، Desktop Agent، Gemini routing/catalogue، credential، IPC و Kode هستند؛ وضعیت هرکدام در ردیف خودش ثبت شده است. در Bugsbunny نیز BUG-108 هنوز اصلاح سورسی و regression می‌خواهد و BUG-029/031/032..043 بدهی معماریِ دارای Claim فعال‌اند.
 
 ## Verification context
 Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass except the documented Linux-only vault case; UI, typecheck, contracts and build passed. **Windows evidence:** Full Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) on code commit `abc81c12` passed every stage: desktop formatting/build/tests, focused Host IPC, full Rust security/storage/Host tests, ASR host build, Tauri bridge tests, UI contracts/typecheck/tests/build and NSIS installer. Bootstrap passed **19/19** with no `0xc0000005`; BUG-044 latency measurements were recorded. Current `new-main` HEAD is `7ff4c5b`; all commits after `abc81c12` are documentation/tracker-only, so the Windows run covers the current code. Owner-only hardware/runtime acceptance remains separate and is not counted as coding work.
