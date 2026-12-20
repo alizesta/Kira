@@ -157,6 +157,10 @@ pub fn screen_backend_with_tolerance_provider(
     }
 }
 
+/// OPT-087: the order in which the model must reach for desktop tools, shared by ordinary chat
+/// and the Gemini Live session. Structured, verifiable control first; pixels only as a last resort.
+pub const DESKTOP_TOOL_ORDER: &str = "Choose desktop tools in this order and move down only when the step above cannot do the job: (1) deterministic tools: desktop_open_app, desktop_windows/desktop_activate_window, desktop_key_combo shortcuts, and for code or file work kode_agent_run; (2) named UI Automation targets: desktop_scan or desktop_snapshot, then desktop_click/desktop_type by element name; (3) absolute-coordinate pixel tools (desktop_mouse_move, desktop_mouse_click, desktop_mouse_drag, desktop_mouse_path) only as a last resort, for example drawing, canvases, games or elements that UI Automation does not list. If you use a pixel tool while a named or keyboard route existed, say why.";
+
 fn describe(id: &str) -> String {
     let base = format!("Desktop capability {id} (read-only observations are allowed; every Windows mutation requires explicit owner approval)");
     let hint = match id {
@@ -171,10 +175,10 @@ fn describe(id: &str) -> String {
 
         "desktop.screen" => ". Returns the virtual screen origin, size and current pointer x,y; coordinates for mouse tools must lie inside the virtual screen",
         "desktop.scan" => ". Scans the whole screen: visible windows (front first) with their buttons, fields and links, each with centre x,y and size in screen pixels, ready for desktop_mouse_click. Read-only; secure fields and password-manager or banking windows are never listed",
-        "desktop.mouse_move" => ". Moves the pointer from its live position to absolute screen x,y along a smooth ease-in/ease-out path at about 60 Hz. Optional duration_ms is 60-2000 (default 240). Requires explicit owner approval",
-        "desktop.mouse_click" => ". Clicks at absolute screen x,y. button left (default), right or middle; count 1 to 3 (2 = double click). Requires explicit owner approval",
-        "desktop.mouse_drag" => ". Drags with the left button from from_x,from_y to to_x,to_y (absolute screen coordinates). Requires explicit owner approval",
-        "desktop.mouse_path" => ". Holds the left button and moves along a smooth path, for drawing. path is either circle:cx,cy,r (closed circle, radius 5-2000) or 2-64 points like 400,300;500,350;600,300 (freehand lines). Every point must be on screen. Click or open the drawing app first; check the result afterwards, do not assume it worked. Requires explicit owner approval",
+        "desktop.mouse_move" => ". Last resort (prefer a named desktop_click or desktop_key_combo when they can do the step). Moves the pointer from its live position to absolute screen x,y along a smooth ease-in/ease-out path at about 60 Hz. Optional duration_ms is 60-2000 (default 240). Requires explicit owner approval",
+        "desktop.mouse_click" => ". Last resort (prefer a named desktop_click or desktop_key_combo when they can do the step). Clicks at absolute screen x,y. button left (default), right or middle; count 1 to 3 (2 = double click). Requires explicit owner approval",
+        "desktop.mouse_drag" => ". Last resort (prefer a named desktop_click or desktop_key_combo when they can do the step). Drags with the left button from from_x,from_y to to_x,to_y (absolute screen coordinates). Requires explicit owner approval",
+        "desktop.mouse_path" => ". Last resort (prefer a named desktop_click or desktop_key_combo when they can do the step). Holds the left button and moves along a smooth path, for drawing. path is either circle:cx,cy,r (closed circle, radius 5-2000) or 2-64 points like 400,300;500,350;600,300 (freehand lines). Every point must be on screen. Click or open the drawing app first; check the result afterwards, do not assume it worked. Requires explicit owner approval",
         "desktop.key_combo" => ". Presses a key combination in the focused window: up to four modifiers (ctrl, shift, alt, win) then one key (a letter, digit, F1-F12, enter, tab, escape, arrows...), for example ctrl+c or alt+f4. Requires explicit owner approval",
         "desktop.type_text" => ". Types text into whichever window currently has focus (no element is targeted); click the field first. Requires explicit owner approval",
         "desktop.processes" => ". Lists bounded process metadata in the current interactive Windows session; no command line or memory is exposed",
@@ -192,7 +196,7 @@ impl ToolFactory for DesktopTools {
         if ctx.character != "kira" || self.controller.is_none() {
             return None;
         }
-        Some(concat!(
+        let mut guidance = String::from(concat!(
             "For every explicit single-step request to open an installed application, invoke desktop_open_app in this turn; do not substitute a conversational answer. ",
             "For an explicit retry of the immediately preceding user app-launch request, invoke desktop_open_app again with the same app name. ",
             "Never infer current ACL or permission state from previous turns, and never claim a tool was invoked unless a result from this turn confirms it. ",
@@ -207,7 +211,10 @@ impl ToolFactory for DesktopTools {
             "desktop_scan maps visible window elements to screen positions and primes a fresh named-UIA snapshot for the current foreground window when it is included and non-sensitive. Use desktop_click by name after that scan; if no foreground target was cached or the observation is stale, call desktop_snapshot. After every UIA click/type/key/drag, the snapshot is invalidated: take a fresh desktop_snapshot and compare the expected postcondition before any dependent action. A tool result confirms dispatch only, not that the requested visual/application effect occurred. For coordinate clicks, use desktop_scan then desktop_mouse_click. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
             "the native Rust backend creates the smooth, cancellable trajectory at approximately 60 Hz. Do not approximate a smooth move with repeated tool calls or intermediate coordinates. ",
             "For a relative request like moving the pointer up or down, start from the cursor=x,y value in desktop_screen and calculate the destination. Never claim you lack mouse or keyboard control."
-        ).into())
+        ));
+        guidance.push(' ');
+        guidance.push_str(DESKTOP_TOOL_ORDER);
+        Some(guidance)
     }
 
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
@@ -502,6 +509,19 @@ mod tests {
         assert!(guidance.contains("primes a fresh named-UIA snapshot"));
         assert!(guidance.contains("if no foreground target was cached"));
         assert!(describe("desktop.open_app").contains("ordinary installed display name"));
+    }
+
+    #[test]
+    fn pixel_tools_are_described_as_last_resort_and_order_is_shared() {
+        for id in ["desktop.mouse_move", "desktop.mouse_click", "desktop.mouse_drag", "desktop.mouse_path"] {
+            assert!(describe(id).contains("Last resort"), "{id}");
+        }
+        assert!(!describe("desktop.click").contains("Last resort"));
+        let order = DESKTOP_TOOL_ORDER;
+        let deterministic = order.find("desktop_open_app").expect("deterministic tools listed");
+        let named = order.find("desktop_snapshot").expect("named UIA listed");
+        let pixel = order.find("desktop_mouse_click").expect("pixel tools listed");
+        assert!(deterministic < named && named < pixel);
     }
 
     #[test]

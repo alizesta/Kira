@@ -181,6 +181,8 @@ impl LiveToolExecutor for PortLiveExecutor {
         }
         let ctx = self.context("live-guidance", Arc::new(AtomicBool::new(false)));
         let mut text = LIVE_GUIDANCE.to_owned();
+        text.push_str("\n\n");
+        text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
         if let Some(extra) = self.factory.system_guidance(&ctx) {
             text.push_str("\n\n");
             text.extend(extra.chars().take(MAX_GUIDANCE_CHARS));
