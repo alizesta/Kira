@@ -78,18 +78,20 @@ jobs:
           $symbols = "srv*$env:RUNNER_TEMP\bug044-symbols*https://msdl.microsoft.com/download/symbols;$imageDir"
           $analysisLog = Join-Path $dumpDir "windbg-analysis.txt"
 
-          $cdb = Get-Command cdb.exe -ErrorAction SilentlyContinue
-          if (-not $cdb) {
-            $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
-            $debuggerRoots = @(
-              (Join-Path $programFilesX86 "Windows Kits\10\Debuggers"),
-              (Join-Path $env:ProgramFiles "Windows Kits\10\Debuggers")
-            )
-            $cdb = Get-ChildItem $debuggerRoots -Filter "cdb.exe" -Recurse -ErrorAction SilentlyContinue |
-              Select-Object -First 1
+          $cdbPath = $null
+          $cdbCommand = Get-Command cdb.exe -ErrorAction SilentlyContinue
+          if ($cdbCommand -and $cdbCommand.Source -notmatch "[\\/]arm64[\\/]") {
+            $cdbPath = $cdbCommand.Source
           }
-          if ($cdb) {
-            $cdbPath = if ($cdb.Source) { $cdb.Source } else { $cdb.FullName }
+          if (-not $cdbPath) {
+            $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+            $cdbCandidates = @(
+              (Join-Path $programFilesX86 "Windows Kits\10\Debuggers\x64\cdb.exe"),
+              (Join-Path $env:ProgramFiles "Windows Kits\10\Debuggers\x64\cdb.exe")
+            )
+            $cdbPath = $cdbCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if ($cdbPath) {
             & $cdbPath -z $dump.FullName -logo $analysisLog -y $symbols -i $imageDir -c ".reload /f; !analyze -v; .ecxr; kp; q"
             Write-Host "CDB exit code: $LASTEXITCODE"
             exit 0
