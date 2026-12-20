@@ -62,6 +62,15 @@ fn profile_extra_projection(
         .unwrap_or_default()
 }
 
+/// Deterministic empty inventory used by headless Host tests; never touches OS audio/COM.
+struct HeadlessDeviceEnumerator;
+
+impl kira_app::device_inventory::DeviceEnumerator for HeadlessDeviceEnumerator {
+    fn enumerate(&self) -> Result<Vec<kira_voice_runtime::DeviceDescriptor>, ()> {
+        Ok(Vec::new())
+    }
+}
+
 struct HostCrashEvidenceStderrSink;
 
 impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
@@ -93,6 +102,8 @@ pub struct HostConfig {
     pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
     /// Test/headless override for the OS credential vault; `None` uses the platform vault.
     pub credential_vault: Option<crate::credential_vault::VaultHandle>,
+    /// Disable real CPAL endpoint enumeration in deterministic headless/test hosts.
+    pub device_inventory_enabled: bool,
 }
 
 impl HostConfig {
@@ -108,6 +119,7 @@ impl HostConfig {
             news_offline: false,
             mic_test_factory: None,
             credential_vault: None,
+            device_inventory_enabled: true,
         }
     }
 }
@@ -245,8 +257,14 @@ impl Host {
             ))
             .with_crash_evidence(crash_evidence.clone());
         let voice = voice_service.handle();
-        let device_inventory_service =
-            DeviceInventoryService::new().with_crash_evidence(crash_evidence.clone());
+        let device_inventory_service = if cfg.device_inventory_enabled {
+            DeviceInventoryService::new().with_crash_evidence(crash_evidence.clone())
+        } else {
+            DeviceInventoryService::with_enumerator(
+                Arc::new(HeadlessDeviceEnumerator),
+                std::time::Duration::from_secs(30),
+            ).with_crash_evidence(crash_evidence.clone())
+        };
         let device_inventory = device_inventory_service.handle();
         let capture_service =
             CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
