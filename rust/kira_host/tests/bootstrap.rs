@@ -7,6 +7,12 @@ use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+fn headless_host_config(data_dir: std::path::PathBuf) -> HostConfig {
+    let mut config = HostConfig::new(data_dir);
+    config.device_inventory_enabled = false;
+    config
+}
+
 struct FakeGeminiServer {
     url: String,
     stop: Arc<AtomicBool>,
@@ -142,7 +148,7 @@ fn host_exposes_runtime_diagnostics_with_a_live_character_profile_probe() {
 
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let (host, mut runtime) =
-        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+        Host::start(headless_host_config(directory.path().to_path_buf())).expect("Host start");
     let diagnostics = host.diagnostics_handle();
 
     let status = diagnostics.status().expect("Diagnostics status");
@@ -202,7 +208,7 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
     .expect("write MCP config");
 
     let (host, mut runtime) =
-        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+        Host::start(headless_host_config(directory.path().to_path_buf())).expect("Host start");
     let response = call(&host, "mcp.list", json!({}));
     assert_eq!(response["ok"], true, "{response}");
     let payload = &response["payload"];
@@ -237,7 +243,7 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
 #[test]
 fn full_turn_through_the_composition_root() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    let mut cfg = headless_host_config(dir.path().to_path_buf());
     let (fake, vault) = fake_gemini();
     cfg.gemini_url = fake.url.clone();
     cfg.credential_vault = Some(vault);
@@ -302,7 +308,7 @@ fn full_turn_through_the_composition_root() {
 #[test]
 fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
     let initial = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
     assert_eq!(initial["ok"], json!(true), "{initial}");
@@ -343,7 +349,7 @@ fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
 #[test]
 fn host_exposes_only_aggregate_telemetry_counters() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
     let response = call(&host, "telemetry.status", json!({}));
     assert_eq!(response["ok"], json!(true), "{response}");
@@ -365,7 +371,7 @@ fn host_exposes_only_aggregate_telemetry_counters() {
 #[test]
 fn host_exposes_character_scoped_brain_status_and_reset() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut runtime) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
     for character in ["kira", "ren", "mika"] {
         let status = call(&host, "brain.status", json!({"character_id": character}));
@@ -415,7 +421,7 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     let legacy_brain_bytes = br#"{"turn":0,"hint":null,"sigs":[],"reflect":{"last":0,"hour":[]},"writer":{"last_run":0,"next_try":0}}"#;
     std::fs::write(&legacy_brain_path, legacy_brain_bytes).unwrap();
 
-    let mut config = HostConfig::new(dir.path().to_path_buf());
+    let mut config = headless_host_config(dir.path().to_path_buf());
     let (fake, vault) = fake_gemini();
     config.gemini_url = fake.url.clone();
     config.credential_vault = Some(vault);
@@ -489,7 +495,7 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
 #[test]
 fn cloud_route_is_not_used_under_local_only() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    let mut cfg = headless_host_config(dir.path().to_path_buf());
     cfg.network_policy = Some("local_only".into());
     cfg.ollama_url = "http://127.0.0.1:1".into();
     cfg.gemini_url = "http://127.0.0.1:1".into();
@@ -578,7 +584,7 @@ fn host_startup_health_handshake_follows_runtime_lifecycle() {
 
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let (host, mut runtime) =
-        Host::start(HostConfig::new(directory.path().to_path_buf())).expect("Host start");
+        Host::start(headless_host_config(directory.path().to_path_buf())).expect("Host start");
     let health = host.startup_health_handle();
 
     assert_eq!(
@@ -632,7 +638,7 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
             .expect("bounded JSONL sink"),
     );
     let (host, mut runtime) =
-        Host::start_with_crash_evidence_sink(HostConfig::new(directory.path().to_path_buf()), sink)
+        Host::start_with_crash_evidence_sink(headless_host_config(directory.path().to_path_buf()), sink)
             .expect("Host start with file sink");
 
     assert_eq!(
@@ -656,7 +662,7 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
 #[test]
 fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    let mut cfg = headless_host_config(dir.path().to_path_buf());
     let (fake, vault) = fake_gemini();
     cfg.gemini_url = fake.url.clone();
     cfg.credential_vault = Some(vault);
@@ -717,7 +723,7 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
 #[test]
 fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = HostConfig::new(dir.path().to_path_buf());
+    let mut cfg = headless_host_config(dir.path().to_path_buf());
     cfg.ollama_url = "http://127.0.0.1:1".into(); // built-in local route is unreachable
     cfg.network_policy = Some("local_only".into());
     cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
@@ -823,7 +829,7 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
 #[test]
 fn coding_stop_is_scoped_to_a_real_session() {
     let dir = tempfile::tempdir().unwrap();
-    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (h, mut rt) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
     let bad = call(
         &h,
         "coding.stop",
@@ -848,7 +854,7 @@ fn coding_stop_is_scoped_to_a_real_session() {
 #[test]
 fn activity_snapshot_lists_only_live_requests() {
     let dir = tempfile::tempdir().unwrap();
-    let (h, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (h, mut rt) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
     let idle = call(&h, "chat.activity_snapshot", json!({}));
     assert_eq!(idle["payload"]["active"], json!([]), "{idle}");
     h.close();
@@ -860,7 +866,7 @@ fn turn_attachments_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let (fake, vault) = fake_gemini();
     let start = || {
-        let mut cfg = HostConfig::new(dir.path().to_path_buf());
+        let mut cfg = headless_host_config(dir.path().to_path_buf());
         cfg.gemini_url = fake.url.clone();
         cfg.credential_vault = Some(vault.clone());
         Host::start(cfg).unwrap()
@@ -938,7 +944,7 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
             .expect("create exclusive diagnostics sink")
     };
     let (host, mut runtime) = Host::start_with_file_sinks(
-        HostConfig::new(directory.path().to_path_buf()),
+        headless_host_config(directory.path().to_path_buf()),
         open_sink(&crash_path),
         open_sink(&telemetry_path),
         Some(open_sink(&startup_error_path)),
@@ -998,7 +1004,7 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
 fn host_registers_every_command_in_the_canonical_ipc_schema() {
     let dir = tempfile::tempdir().expect("temporary host data directory");
     let (host, mut runtime) =
-        Host::start(HostConfig::new(dir.path().to_path_buf())).expect("Host start");
+        Host::start(headless_host_config(dir.path().to_path_buf())).expect("Host start");
 
     let missing = host.unimplemented();
     assert!(missing.is_empty(), "commands without Host handlers: {missing:?}");
@@ -1011,7 +1017,7 @@ fn host_registers_every_command_in_the_canonical_ipc_schema() {
 fn project_commands_are_scoped_to_the_kira_character() {
     let dir = tempfile::tempdir().expect("temporary host data directory");
     let (host, mut runtime) =
-        Host::start(HostConfig::new(dir.path().to_path_buf())).expect("Host start");
+        Host::start(headless_host_config(dir.path().to_path_buf())).expect("Host start");
 
     let allowed: Value = serde_json::from_str(&host.handle(
         &json!({
