@@ -15,6 +15,7 @@ use windows::Win32::Foundation::{
     CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
+use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::ApplicationModel::Core::AppListEntry;
 use windows::Management::Deployment::PackageManager;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -56,6 +57,8 @@ const MAX_APP_SCAN_VISITED: usize = 4096;
 const MAX_APP_SCAN_DEPTH: usize = 6;
 const MAX_PORTABLE_SCAN_VISITED: usize = 8_192;
 const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
+const MAX_PACKAGED_APP_RECORDS: usize = 1_024;
+const PORTABLE_SCAN_BUDGET: Duration = Duration::from_millis(650);
 const MAX_PORTABLE_APPS: usize = 512;
 const EXCLUDED_PORTABLE_DIRS: &[&str] = &[\"$recycle.bin\", \"system volume information\", \"windows\", \"windowsapps\", \"programdata\", \"users\", \"node_modules\", \".git\", \"temp\", \"cache\", \"recovery\", \"common files\", \"drivers\", \"winsxs\", \"installer\"];
 const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &[\"app\", \"launcher\", \"start\", \"setup\", \"install\", \"uninstall\", \"update\", \"unins000\", \"crashpad_handler\"];
@@ -379,11 +382,14 @@ fn valid_aumid(value: &str) -> bool {
 }
 
 fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
-    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+    unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
     let Ok(manager) = PackageManager::new() else { return Vec::new(); };
     let Ok(packages) = manager.FindPackagesByUserSecurityId(&HSTRING::new()) else { return Vec::new(); };
     let mut output = Vec::new();
+    let mut visited_packages = 0usize;
     for package in packages {
+        if visited_packages >= MAX_PACKAGED_APP_RECORDS { break; }
+        visited_packages += 1;
         if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
             continue;
         }
@@ -415,7 +421,10 @@ fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
     let manager = PackageManager::new().map_err(fail)?;
     let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+    let mut visited_packages = 0usize;
     for package in packages {
+        if visited_packages >= MAX_PACKAGED_APP_RECORDS { break; }
+        visited_packages += 1;
         if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
             continue;
         }
@@ -526,8 +535,10 @@ fn collect_portable_executables(
     seen_directories: &mut std::collections::HashSet<PathBuf>,
     output: &mut Vec<AppLaunchTarget>,
     query: Option<&str>,
+    deadline: Instant,
 ) {
-    if depth > max_depth || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { return; }
+    if Instant::now() >= deadline || depth > max_depth
+        || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { return; }
     let Ok(canonical_directory) = directory.canonicalize() else { return; };
     if !canonical_directory.starts_with(root) || !seen_directories.insert(canonical_directory.clone()) { return; }
     let Ok(entries) = std::fs::read_dir(&canonical_directory) else { return; };
@@ -540,7 +551,7 @@ fn collect_portable_executables(
         (!query_match, !preferred, name)
     });
     for entry in entries {
-        if *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
+        if Instant::now() >= deadline || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
         *visited += 1;
         let Ok(kind) = entry.file_type() else { continue; };
         if kind.is_symlink() { continue; }
@@ -548,7 +559,7 @@ fn collect_portable_executables(
         if kind.is_dir() {
             let name = entry.file_name().to_string_lossy().to_string();
             if depth < max_depth && !excluded_portable_directory(&name) {
-                collect_portable_executables(&path, root, depth + 1, max_depth, visited, seen_directories, output, query);
+                collect_portable_executables(&path, root, depth + 1, max_depth, visited, seen_directories, output, query, deadline);
             }
             continue;
         }
@@ -566,9 +577,10 @@ fn discover_portable_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
     let mut output = Vec::new();
     let mut visited = 0usize;
     let mut seen_directories = std::collections::HashSet::new();
+    let deadline = Instant::now() + PORTABLE_SCAN_BUDGET;
     for (root, depth) in portable_scan_roots() {
-        if visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
-        collect_portable_executables(&root, &root, 0, depth, &mut visited, &mut seen_directories, &mut output, query);
+        if Instant::now() >= deadline || visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
+        collect_portable_executables(&root, &root, 0, depth, &mut visited, &mut seen_directories, &mut output, query, deadline);
     }
     output
 }
@@ -578,9 +590,14 @@ fn validate_portable_locator(locator: &str) -> Result<PathBuf, BackendError> {
         .ok_or_else(|| BackendError::Failed("portable application target is invalid".into()))?;
     let canonical = PathBuf::from(raw_path).canonicalize()
         .map_err(|_| BackendError::Failed("portable application is no longer available".into()))?;
+    let inside_discovery_root = portable_scan_roots().iter().any(|(root, _)| canonical.starts_with(root));
+    let inside_windows_directory = std::env::var_os("WINDIR")
+        .and_then(|value| PathBuf::from(value).canonicalize().ok())
+        .is_some_and(|root| canonical.starts_with(root));
     if !canonical.is_file()
         || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
-        || !portable_scan_roots().iter().any(|(root, _)| canonical.starts_with(root)) {
+        || !inside_discovery_root
+        || inside_windows_directory {
         return Err(BackendError::Failed("portable application is outside supported discovery roots".into()));
     }
     if portable_file_stamp(&canonical) != Some((expected_length, expected_modified)) {
@@ -1530,8 +1547,11 @@ impl DesktopBackend for WindowsBackend {
         let limit = max.min(crate::controller::MAX_APP_DISCOVERY_CANDIDATES);
         let mut output = discover_start_menu_apps(limit, query)?;
         for target in discover_packaged_apps(query) {
-            if !has_start_menu_entry(&output, &target.display_name)
-                && !output.iter().any(|existing| existing.display_name.eq_ignore_ascii_case(&target.display_name)) {
+            let has_classic_registration = output.iter().any(|existing| {
+                existing.locator.starts_with("app-paths|")
+                    && existing.display_name.eq_ignore_ascii_case(&target.display_name)
+            });
+            if !has_start_menu_entry(&output, &target.display_name) && !has_classic_registration {
                 output.push(target);
             }
         }
