@@ -990,6 +990,9 @@ mod tests {
         assert!(Service::recover(&mut service).is_ok());
         assert!(Service::start(&mut service).is_ok());
         assert!(handle.available());
+        // The worker clock is monotonic from worker startup; let its millisecond
+        // resolution advance before asserting a non-zero timestamp on fast fakes.
+        std::thread::sleep(Duration::from_millis(2));
         let result = handle.capture_frame("kira", "fast", "DISPLAY-TEST", vec![], vec![], 10, Duration::from_secs(60)).unwrap();
         assert_eq!(result.width, 960);
         assert_eq!(result.image, b"\x89PNG\r\n\x1a\n".to_vec());
