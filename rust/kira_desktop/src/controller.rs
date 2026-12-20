@@ -194,6 +194,11 @@ impl Controller {
         *self.last() = None;
     }
 
+    /// Invalidate UIA state after mutations performed through the raw pointer/keyboard adapter.
+    pub fn invalidate_observation(&self) {
+        self.invalidate_snapshot();
+    }
+
     /// Foreground window snapshot as text lines; secure controls are omitted entirely.
     pub fn snapshot(&self) -> Result<String, DesktopError> {
         self.snapshot_expected(None)
@@ -493,7 +498,8 @@ impl Controller {
             return Err(DesktopError::BadScroll);
         }
         self.guarded(cancel, || self.backend.scroll(sign * notches as i32))?;
-        Ok(format!("scrolled {direction} {notches}"))
+        self.invalidate_snapshot();
+        Ok(format!("scrolled {direction} {notches}; observe the result before the next action"))
     }
 
     /// Unified application launcher: discover the requested installed app, reject ambiguity,
@@ -785,6 +791,18 @@ mod snapshot_freshness_tests {
             controller.require_fresh_snapshot(),
             Err(DesktopError::Stale("UIA observation expired"))
         ));
+    }
+
+    #[test]
+    fn screenshot_identity_must_match_foreground_before_and_after_uia_capture() {
+        let backend = test_backend();
+        let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
+        assert!(matches!(
+            controller.snapshot_expected(Some((99, 20))),
+            Err(DesktopError::Stale("foreground does not match the screenshot HWND/PID"))
+        ));
+        assert!(controller.last().is_none());
+        assert!(controller.snapshot_expected(Some((10, 20))).unwrap().contains("window hwnd=10 pid=20"));
     }
 
     #[test]
