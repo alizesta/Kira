@@ -193,7 +193,7 @@ impl Adapter for DesktopAdapter {
                         .and_then(|n| u32::try_from(n).ok())
                         .ok_or_else(|| AdapterError::Failed(DesktopError::BadScroll.message()))?,
                 };
-                self.ctl.scroll(need("direction")?, amount, cancel)
+                self.ctl.scroll(need("direction")?, amount, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel),
             "desktop.processes" => self.ctl.processes(cancel),
