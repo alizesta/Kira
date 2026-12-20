@@ -174,7 +174,7 @@ fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Optio
     }
     words.truncate(actual as usize / 2);
     let value = String::from_utf16_lossy(&words);
-    let value = value.trim_end_matches('\\0').trim().to_owned();
+    let value = value.trim_end_matches('\0').trim().to_owned();
     (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
 }
 
@@ -1689,9 +1689,9 @@ mod registered_app_discovery_tests {
         );
         for invalid in [
             "app-paths|HKLM|64|steam.exe",
-            "app-paths|HKCR|64|steam.exe|C:\Steam.exe",
-            "app-paths|HKLM|other|steam.exe|C:\Steam.exe",
-            "app-paths|HKLM|64||C:\Steam.exe",
+            r"app-paths|HKCR|64|steam.exe|C:\Steam.exe",
+            r"app-paths|HKLM|other|steam.exe|C:\Steam.exe",
+            r"app-paths|HKLM|64||C:\Steam.exe",
         ] {
             assert!(registered_locator_parts(invalid).is_none());
         }
