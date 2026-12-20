@@ -494,6 +494,11 @@ impl VadSegmenter {
     }
     /// Snapshot only through the last voiced block, excluding trailing silence.
     pub fn draft_snapshot(&self) -> Vec<f32> {
+        let min_voiced_samples =
+            (u64::from(self.config.sample_rate_hz) * u64::from(self.config.min_voiced_ms) / 1_000) as usize;
+        if self.voiced.saturating_mul(self.config.block_samples) < min_voiced_samples {
+            return Vec::new();
+        }
         let end = self.last_voiced_blocks.saturating_mul(self.config.block_samples).min(self.segment.len());
         self.segment[..end].to_vec()
     }
@@ -1042,8 +1047,11 @@ mod tests {
         for _ in 0..3 { let _ = vad.feed(&tone, false, 0.0).expect("onset"); }
         let silence = vec![0.0; 512];
         let mut result = None;
-        for _ in 0..30 {
+        for index in 0..30 {
             result = vad.feed(&silence, false, 0.0).expect("silence");
+            if index == 5 {
+                assert!(vad.draft_snapshot().is_empty(), "short noise must not launch speculative ASR");
+            }
             if result.is_some() { break; }
         }
         assert!(matches!(result, Some(SpeechEvent::RejectedNoise)));
