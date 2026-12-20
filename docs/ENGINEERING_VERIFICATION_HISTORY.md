@@ -131,3 +131,13 @@ The archived record reports 10 stale test functions updated to the repaired cont
 The dated audit recorded fixes for provider route response shape, keyboard shortcut input guards, attachment size parity, credential retirement on provider removal and fail-closed corrupt registry handling. It also recorded then-open mismatches in Chat edit/regenerate metadata, attachment response shape, route timeout/cooldown wiring, history-read fallback, pagination and JSX type coverage.
 
 The audit ran cargo check -p kira-host --tests for the provider response change, but its integration suite was not fully green at that historical HEAD because chat.cancel_request was registered twice. The listed gaps and failure must be rechecked against current source; do not treat them as current defects or current passes.
+
+### OPT-060 — Speculative ASR cross-platform CI (2026-12-20)
+
+- **Implementation commit:** `ebd3fee1813288e5248a0c7997d0e99c230985d5` (`test(voice): pin long-utterance endpoint latency baseline`).
+- **Workflow:** [Voice Runtime Speculative ASR #6](https://github.com/alizesta/Kira/actions/runs/50581008345), triggered by push on `new-main`; conclusion: **success**.
+- **Linux job:** `Voice runtime tests (ubuntu-latest)` — **83 passed, 0 failed**.
+- **Windows job:** `Voice runtime tests (windows-latest)` — **82 passed, 0 failed**.
+- Both jobs completed successfully. The executed suite covers deterministic VAD/ASR lifecycle behavior, including speculative pause/resume cancellation and preservation of the existing endpoint contract.
+- **Verification boundary:** this CI is deterministic automated coverage, not recorded-speech acceptance. Persian/English speech on installed Windows Kira, natural pauses, steady background noise, end-of-speech latency p50/p95 and early-cutoff counts remain owner-run acceptance in `LOCAL_TESTER.md`. OPT-060 must not be marked fully complete until that evidence is recorded.
+
