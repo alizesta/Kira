@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bug044-attachment-restart-${{ github.ref }}
+  group: bug044-attachment-restart-debug-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
