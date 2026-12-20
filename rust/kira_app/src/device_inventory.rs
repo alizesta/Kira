@@ -389,20 +389,20 @@ mod tests {
         let mut first = DeviceInventoryService::new();
         let first_handle = first.handle();
         first.start().expect("first inventory service should start");
-        assert!(
-            first_handle.wait_for_generation(0, Duration::from_secs(5)).is_some(),
-            "first CPAL enumeration should publish a snapshot or a bounded error"
-        );
+        let first_snapshot = first_handle
+            .wait_for_generation(0, Duration::from_secs(5))
+            .expect("first CPAL enumeration should publish a snapshot");
+        assert!(first_snapshot.available, "first CPAL enumeration failed: {first_snapshot:?}");
         first.stop();
         drop(first);
 
         let mut second = DeviceInventoryService::new();
         let second_handle = second.handle();
         second.start().expect("second inventory service should start");
-        assert!(
-            second_handle.wait_for_generation(0, Duration::from_secs(5)).is_some(),
-            "second CPAL enumeration should survive the first service thread exiting"
-        );
+        let second_snapshot = second_handle
+            .wait_for_generation(0, Duration::from_secs(5))
+            .expect("second CPAL enumeration should publish a snapshot");
+        assert!(second_snapshot.available, "second CPAL enumeration failed: {second_snapshot:?}");
         second.stop();
     }
 
