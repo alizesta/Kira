@@ -185,8 +185,8 @@ fn app_launch_target(phrase: &str) -> Option<ToolCall> {
 /// treated as data (not parsed as another command) and remain subject to the normal approval gate.
 fn quoted_type_call(text: &str) -> Option<ToolCall> {
     const PREFIXES: &[&str] = &[
-        "type ", "type text ", "write ", "enter text ", "enter ",
-        "تایپ کن ", "بنویس ", "متن را تایپ کن ", "متن رو تایپ کن ",
+        "type ", "type text ", "please type ", "could you type ", "can you type ", "would you type ", "write ", "enter text ", "enter ",
+        "تایپ کن ", "لطفا تایپ کن ", "لطفاً تایپ کن ", "میشه تایپ کنی ", "میتونی تایپ کنی ", "بنویس ", "لطفا بنویس ", "متن را تایپ کن ", "متن رو تایپ کن ",
         "متن را بنویس ", "متن رو بنویس ", "وارد کن ",
     ];
     let trimmed = text.trim();
