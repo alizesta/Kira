@@ -23,31 +23,33 @@ pub trait DeviceEnumerator: Send + Sync + 'static {
 struct CpalDeviceEnumerator;
 
 #[cfg(windows)]
+enum CpalEnumerationRequest {
+    Enumerate(SyncSender<Result<Vec<DeviceDescriptor>, ()>>),
+}
+
+#[cfg(windows)]
+static CPAL_ENUMERATION_REQUESTS: OnceLock<Result<SyncSender<CpalEnumerationRequest>, ()>> = OnceLock::new();
+
+#[cfg(windows)]
 fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
     // CPAL 0.16 caches its WASAPI IMMDeviceEnumerator in a process-wide OnceLock,
     // but initializes its COM apartment on the thread that first calls CPAL. If that
     // short-lived service worker exits, the cached COM interface becomes invalid and
     // a later Host restart can fault while reading its vtable. Keep the owning thread
     // alive for the process lifetime and serialize inventory enumeration through it.
-    enum Request {
-        Enumerate(SyncSender<Result<Vec<DeviceDescriptor>, ()>>),
-    }
-
-    static REQUESTS: OnceLock<Result<SyncSender<Request>, ()>> = OnceLock::new();
-    let sender = REQUESTS
+    let sender = CPAL_ENUMERATION_REQUESTS
         .get_or_init(|| {
-            let (request_tx, request_rx) = sync_channel::<Request>(1);
+            let (request_tx, request_rx) = sync_channel::<CpalEnumerationRequest>(1);
             thread::Builder::new()
                 .name("kira-wasapi-enumerator-owner".to_owned())
                 .spawn(move || {
                     while let Ok(request) = request_rx.recv() {
                         match request {
-                            Request::Enumerate(reply) => {
-                                let result = catch_unwind(AssertUnwindSafe(enumerate_devices))
-                                    .unwrap_or(Err(kira_voice_runtime::AudioError::DeviceUnavailable(
-                                        "audio device enumeration panicked".to_owned(),
-                                    )))
-                                    .map_err(|_| ());
+                            CpalEnumerationRequest::Enumerate(reply) => {
+                                let result = match catch_unwind(AssertUnwindSafe(enumerate_devices)) {
+                                    Ok(result) => result.map_err(|_| ()),
+                                    Err(_) => Err(()),
+                                };
                                 let _ = reply.send(result);
                             }
                         }
@@ -60,10 +62,9 @@ fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
         .map_err(|_| ())?;
 
     let (reply_tx, reply_rx) = sync_channel(1);
-    sender.send(Request::Enumerate(reply_tx)).map_err(|_| ())?;
+    sender.send(CpalEnumerationRequest::Enumerate(reply_tx)).map_err(|_| ())?;
     reply_rx.recv().map_err(|_| ())?
 }
-
 #[cfg(not(windows))]
 fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
     enumerate_devices().map_err(|_| ())
@@ -380,6 +381,29 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         handle.snapshot()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cpal_wasapi_owner_survives_service_restart() {
+        let mut first = DeviceInventoryService::new();
+        let first_handle = first.handle();
+        first.start().expect("first inventory service should start");
+        assert!(
+            first_handle.wait_for_generation(0, Duration::from_secs(5)).is_some(),
+            "first CPAL enumeration should publish a snapshot or a bounded error"
+        );
+        first.stop();
+        drop(first);
+
+        let mut second = DeviceInventoryService::new();
+        let second_handle = second.handle();
+        second.start().expect("second inventory service should start");
+        assert!(
+            second_handle.wait_for_generation(0, Duration::from_secs(5)).is_some(),
+            "second CPAL enumeration should survive the first service thread exiting"
+        );
+        second.stop();
     }
 
     #[test]
