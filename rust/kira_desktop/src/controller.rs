@@ -805,6 +805,11 @@ mod snapshot_freshness_tests {
             handle: 10, pid: 20, started_at: 1, title: "Test".into(), visible: true,
         });
         let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
+        assert_eq!(
+            controller.click("Save", Some("button"), &AtomicBool::new(false)),
+            Err(DesktopError::NoSnapshot),
+            "this reproduces the former scan-then-click failure before a UIA snapshot exists",
+        );
         let scan = controller.scan(&AtomicBool::new(false)).expect("screen scan");
         assert!(scan.contains("button|Save|"));
         assert!(controller.last().is_some(), "scan must publish the foreground Controller snapshot");
