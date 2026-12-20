@@ -70,11 +70,11 @@
 - SettingsRuntimeService::recover به‌صورت Concrete، JsonFileSettingsRepository و DpapiSecretStore را می‌سازد؛ در حالی که Repository و SecretStore Port تعریف شده‌اند.
 - character_profiles.rs نیز JsonFileCharacterProfileRepository و FileSystemProfileDataCleaner را کنار منطق Profile نگه می‌دارد.
 - فایل rust/kira-core/src/sqlite.rs در revision فعلی وجود ندارد؛ telemetry.rs همچنان Queue، File Sink، Redaction و Persistence را در Shared Kernel جا داده است.
-- معماری هدف، Core را برای Primitiveها و Contractهای خنثی نگه می‌دارد و File/DPAPI/SQLite/OS را Adapter زیرساختی می‌داند.
+- معماری هدف، Core را برای Primitiveها و Contractهای خنثی نگه می‌دارد و File/DPAPI/OS را Adapter زیرساختی می‌داند.
 
 **بازممیزی سورس 2026-12-20:** rust/kira-core/src/sqlite.rs در درخت فعلی وجود ندارد و دیگر نباید به‌عنوان شکاف زنده شمرده شود؛ rust/kira-core/src/telemetry.rs هنوز در Core است. kira_app/src/settings.rs اکنون 5,048 خط است و File/DPAPI concrete implementation را نگه می‌دارد؛ character_profiles.rs با وجود ماژول‌های error/normalization/runtime هنوز Repository/Cleanup را در فایل اصلی دارد. باقی‌ماندهٔ BUG-029 روی Settings/Profile adapters و Telemetry متمرکز است.
 **اثر**
-- Core به جزئیات سیستم‌عامل، فایل و دیتابیس نزدیک‌تر از حد لازم می‌شود.
+- Application/Core به جزئیات سیستم‌عامل، File/DPAPI و Telemetry نزدیک‌تر از حد لازم می‌شود.
 - تست Application با Fake Adapter، جایگزینی Persistence و اجرای Domainها در محیط‌های مستقل دشوارتر می‌شود.
 - تغییر Adapter می‌تواند سطحی بزرگ‌تر از مالک واقعی تغییر را درگیر کند.
 
@@ -90,7 +90,7 @@
 - پیاده‌سازی Settings/Profile با Fake Adapter تست شود.
 - هیچ Persistence یا Telemetry موازی ساخته نشود؛ همان Owner فعلی حفظ شود.
 
-### BUG-031 — Event Forwarder با Polling ثابت و Global Event، برای Stream پرتعداد مناسب نیست
+### BUG-031 — Global Event Channel برای Stream پرتعداد و مستقل مناسب نیست
 **شدت: Moderate | اطمینان: بالا برای ساختار؛ نیازمند اندازه‌گیری برای اثر کارایی**
 
 **مکان**
@@ -106,14 +106,13 @@
 
 **بازممیزی سورس 2026-12-20:** start_event_forwarder روی host.drain_events_wait و Condvar منتظر می‌ماند و با wake_events بیدار می‌شود. بخش Polling ثابت رفع شده است. باقی‌ماندهٔ واقعی: تحویل هنوز با app.emit(EVENT_CHANNEL, envelope) روی Global Event انجام می‌شود؛ Tauri Channel اختصاصی هر Request، backpressure و resync/ordering مستقل هنوز پیاده نشده‌اند.
 **اثر قابل انتظار**
-- Polling ثابت هزینه Wake-up و تأخیر وابسته به Interval ایجاد می‌کند.
 - ارسال Chunkهای متعدد به‌شکل Global JSON Event ممکن است Serialization و Fan-out غیرضروری ایجاد کند و تضمین ترتیب پردازش Listenerهای Async را دشوار کند.
 - سطح دریافت Event از نیاز Companion گسترده‌تر است؛ فعلاً Companion در کد UI با Polling دوره‌ای کار می‌کند و Listener Stream ندارد، بنابراین این مورد به‌خودی‌خود اثبات افشای داده نیست.
 
 **تسک اصلاح**
 1. Eventهای Notification/State کم‌حجم را از Streamهای پرتعداد جدا کنید.
 2. برای Stream هر Request از Tauri Channel اختصاصی و Ordered استفاده کنید؛ Eventهای عمومی فقط برای اعلان‌های کم‌حجم باقی بمانند.
-3. Event Forwarder را با Signal/Wakeup قابل انتظار بیدار کنید، نه Sleep ثابت؛ اگر طراحی فعلی با اندازه‌گیری بهتر بود، تغییر Polling را انجام ندهید.
+3. مسیر Condvar/Wakeup فعلی را حفظ کنید؛ هیچ fixed polling loop جدیدی اضافه نشود.
 4. Targeting پنجره و Scope مربوط به Character/Session/Request را در تحویل Event حفظ کنید.
 5. برای Queue Full، Event Lag، Reconnect و Resync سیاست صریح و متریک داشته باشید.
 
