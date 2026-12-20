@@ -431,6 +431,7 @@ pub struct VadSegmenter {
     last_segment_denoised: bool,
     paused: bool,
     pause_transition: Option<bool>,
+    rejected_segment: bool,
     active_turn_epoch: Option<u64>,
     expected_next_sample_index: Option<u64>,
     barge_cal_count: usize,
@@ -468,7 +469,7 @@ impl VadSegmenter {
             last_voiced_blocks: 0, voiced_average: 0.0,
             playback_speaking: false, playback_level: 0.0,
             last_segment_len: 0, last_segment_denoised: false,
-            paused: false, pause_transition: None,
+            paused: false, pause_transition: None, rejected_segment: false,
             active_turn_epoch: None, expected_next_sample_index: None,
             barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
             barge_mic_max: 0.0, barge_loud: 0,
@@ -486,6 +487,10 @@ impl VadSegmenter {
     /// `Some(false)` means speech resumed. It is independent of endpointing.
     pub fn take_pause_transition(&mut self) -> Option<bool> {
         self.pause_transition.take()
+    }
+    /// Consume the notification that a short/noisy utterance was rejected.
+    pub fn take_rejected_segment(&mut self) -> bool {
+        std::mem::take(&mut self.rejected_segment)
     }
     /// Snapshot only through the last voiced block, excluding trailing silence.
     pub fn draft_snapshot(&self) -> Vec<f32> {
@@ -620,6 +625,7 @@ impl VadSegmenter {
         self.speaking = false;
         self.paused = false;
         self.pause_transition = None;
+        self.rejected_segment = false;
         self.onset = 0;
         self.silence = 0;
         self.voiced = 0;
@@ -639,6 +645,7 @@ impl VadSegmenter {
                 Ok(SpeechEvent::Segment { samples: &self.segment[..end], voiced_samples, denoised: false })
             }
         } else {
+            self.rejected_segment = true;
             Ok(SpeechEvent::RejectedNoise)
         }
     }
@@ -710,6 +717,7 @@ impl VadSegmenter {
         self.speaking = false;
         self.paused = false;
         self.pause_transition = None;
+        self.rejected_segment = false;
         self.segment.clear();
         self.segment_blocks = 0;
         self.pre_roll_blocks = 0;
@@ -1039,6 +1047,7 @@ mod tests {
             if result.is_some() { break; }
         }
         assert!(matches!(result, Some(SpeechEvent::RejectedNoise)));
+        assert!(vad.take_rejected_segment());
     }
 
     #[test]
