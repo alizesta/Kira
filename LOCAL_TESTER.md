@@ -29,22 +29,6 @@
 - [ ] Backup/Restore کامل و تطبیق ترتیب و وضعیت Slotها.
 **بستن:** همهٔ سناریوها روی پروفایل واقعی Windows مالک موفق شوند؛ CI به‌تنهایی کافی نیست.
 
-### BUG-086 — خاموش‌سازی درخت Process سرور MCP
-**وضعیت رسمی:** پیاده‌سازی موجود؛ Windows descendant acceptance باقی است.
-- [ ] اجرای Child و Grandchild که Pipeهای stdout/stderr را به ارث می‌برند.
-- [ ] فراخوانی close() و تأیید پایان تمام Descendantها.
-- [ ] تأیید پایان Reader threadها و نبود Handle/Thread معلق.
-- [ ] تست timeout و خروج غیرعادی Child؛ Shutdown باید bounded بماند.
-**بستن:** هیچ Descendant یا Reader پس از close باقی نماند و Shutdown در خطاها محدود به deadline بماند.
-
-### BUG-098 — خواندن Windows Event Viewer
-**وضعیت رسمی:** اصلاح سورس انجام شده؛ Windows verification باقی است.
-- [ ] اجرای ابزار برای کانال‌های Application و System.
-- [ ] دریافت نتیجهٔ ساختاریافته یا خطای دسترسی مستقل و روشن برای هر کانال.
-- [ ] بررسی Redaction داده‌های حساس.
-- [ ] بررسی Cancellation و محدودیت حجم خروجی.
-**بستن:** رفتار هر دو کانال و Redaction، Cancellation و bounded output تأیید شوند.
-
 ### BUG-100 — Gemini Reliability
 **وضعیت رسمی:** [a] — پیاده‌سازی و CI لینوکس/ویندوز سبز؛ پذیرش Runtime و تطبیق خطای واقعی روی Kira نصب‌شده باقی است.  
 **Source commit:** `96bf455`  
