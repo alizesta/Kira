@@ -38,7 +38,9 @@ fn fake_gemini_for_parity(
     Arc<(Mutex<bool>, Condvar)>,
 ) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("fake Gemini listener");
-    listener.set_nonblocking(true).expect("nonblocking fake Gemini listener");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking fake Gemini listener");
     let url = format!("http://{}", listener.local_addr().expect("fake Gemini address"));
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = Arc::clone(&stop);
@@ -61,7 +63,7 @@ fn fake_gemini_for_parity(
                         line.clear();
                         match reader.read_line(&mut line) {
                             Ok(0) | Err(_) => break,
-                            Ok(_) if line == "\\r\\n" || line == "\\n" => break,
+                            Ok(_) if line == "\r\n" || line == "\n" => break,
                             Ok(_) => {
                                 if let Some((name, value)) = line.split_once(':') {
                                     if name.eq_ignore_ascii_case("content-length") {
@@ -84,18 +86,23 @@ fn fake_gemini_for_parity(
                         std::thread::sleep(delay);
                     }
                     let (content_type, body, reason) = if status == 200 {
-                        let encoded_text = serde_json::to_string(&response_text).unwrap_or_else(|_| "\\"\\"".to_owned());
+                        let encoded_text = serde_json::to_string(&response_text)
+                            .unwrap_or_else(|_| "\"\"".to_owned());
                         let body = format!(
-                            "data: {{\\\"candidates\\\":[{{\\\"content\\\":{{\\\"parts\\\":[{{\\\"text\\\":{encoded_text}}}]}}}}]}}\\n\\ndata: {{\\\"candidates\\\":[{{\\\"finishReason\\\":\\\"STOP\\\"}}]}}\\n\\n"
+                            "data: {{\"candidates\":[{{\"content\":{{\"parts\":[{{\"text\":{encoded_text}}}]}}}}]}}\n\n\
+                             data: {{\"candidates\":[{{\"finishReason\":\"STOP\"}}]}}\n\n"
                         );
                         ("text/event-stream", body, "OK")
                     } else {
-                        let message = serde_json::to_string(&response_text).unwrap_or_else(|_| "\\"provider failure\\"".to_owned());
-                        let body = format!("{{\\\"error\\\":{{\\\"code\\\":{status},\\\"message\\\":{message}}}}}");
+                        let message = serde_json::to_string(&response_text)
+                            .unwrap_or_else(|_| "\"provider failure\"".to_owned());
+                        let body = format!(
+                            "{{\"error\":{{\"code\":{status},\"message\":{message}}}}}"
+                        );
                         ("application/json", body, "Service Unavailable")
                     };
                     let response = format!(
-                        "HTTP/1.1 {status} {reason}\\r\\nContent-Type: {content_type}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{body}",
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = reader.get_mut().write_all(response.as_bytes());
@@ -137,7 +144,6 @@ fn fake_gemini_for_parity(
         request_received,
     )
 }
-
 fn call(host: &Host, command: &str, payload: Value) -> Value {
     let request = json!({
         "protocol_version": 1,
