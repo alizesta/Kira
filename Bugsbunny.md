@@ -541,7 +541,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - نتیجه ابزارها به‌صورت متن به Context اضافه می‌شود؛ وضعیت منبع، زمان مشاهده، محدودیت پوشش و خطا ساختاریافته و قابل‌ردیابی نیست.
 - رفتار خطای جزئی، Deadline، Cancellation، سقف خروجی و حفظ شواهد موفق هنگام شکست یک منبع باید صریح و قابل‌آزمون باشد.
 - در نسخهٔ مبنای ثبت BUG، `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation را با نام `_cancel` نادیده می‌گرفت؛ این مسیر اکنون در کد اصلاح شده و باید با تست‌های اجراشده تأیید شود.
-- شواهد Windows جدید در Run `50583162956` شامل Crash با `0xc0000005` در `turn_attachments_survive_a_restart` است؛ این تست و Run دقیق مشخص‌اند، اما WER dump/stack trace در Artifact تولید نشده و Root Cause انحصاری هنوز تأیید نشده است. تست قدیمی‌تر custom-route از تاریخچه جداگانه نگهداری می‌شود و نباید با این Crash یکی فرض شود.
+- Root Cause Crash تاریخی `0xc0000005` در `turn_attachments_survive_a_restart` با Stack Trace به CPAL 0.16/WASAPI و عمر COM apartment مربوط به Thread کوتاه‌عمر DeviceInventory رسید؛ اصلاح process-lifetime owner در `50dad24c` اعمال شد. اجرای متمرکز Windows `50593581533` تست attachment restart را با ProcDump، ۱/۱ و exit موفق گذراند. بنابراین یادداشت‌های قدیمی‌ترِ «Root Cause نامشخص» در ادامهٔ این پرونده تاریخی‌اند و وضعیت فعلی را توصیف نمی‌کنند.
 
 **تسک اصلاح**
 1. یک Intent Resolver قطعی و واحد بسازید که درخواست فارسی/انگلیسی را به Intentهای محدود و تایپ‌شده مانند ConsoleLogs، Telemetry، CrashEvidence، Health و CapabilityInventory نگاشت کند؛ واژه عمومی به‌تنهایی نباید همه منابع را فعال کند.
@@ -551,7 +551,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 5. Evidence را با مرز مشخص و قابل‌اعتماد به Chat Context متصل کنید؛ مدل باید بین «منبع بررسی شد و نتیجه خالی بود»، «منبع در دسترس نبود» و «اصلاً بررسی نشد» تفاوت بگذارد و هیچ‌گاه از شواهد ناقص نتیجه قطعی نسازد.
 6. مسیر عادی Chat بدون Intent تشخیصی باید بدون Preflight و بدون سربار اضافه باقی بماند. APIهای عمومی Diagnostics/CrashEvidence و مالکیت Runtime فعلی حفظ شوند.
 7. برای فارسی محاوره‌ای، غلط‌نویسی‌های رایج، انگلیسی، درخواست ترکیبی، False Positive، عدم دسترسی، خطای جزئی، Cancel، Timeout، خروجی بزرگ و جداسازی Character/Session تست رگرسیون اضافه کنید.
-8. CI ویندوز را اجرا و شکست Bootstrap/Access Violation موجود را مستقل Root-Cause کنید؛ Build/Installer فقط پس از عبور تست‌های مرتبط قابل تأیید است.
+8. CI ویندوز را روی HEAD فعلی اجرا کنید؛ Regressionهای WASAPI owner و attachment restart باید سبز بمانند و Full Installer نیز بدون شکست تمام شود.
 
 **معیار پذیرش**
 - Intent فقط یک‌بار در هر Turn Resolve شود و Plan ابزارها deterministic و قابل تست باشد.
@@ -597,7 +597,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - `RuntimeDiagnosticsAdapter` دیگر Cancellation را نادیده نمی‌گیرد؛ `DiagnosticsHandle::check_health_cancellable` بین Probeها و حین انتظار، لغو را می‌بیند و Worker فعال را به‌زور یا با ایجاد Worker موازی جایگزین نمی‌کند.
 - `startup-error.log` ثابت Tauri از طریق Handle محافظت‌شدهٔ `data_dir::open_diagnostics_file` به Host متصل شده؛ هیچ مسیر دلخواهی از مدل پذیرفته نمی‌شود. خواندن به ۱۶ KiB محدود و پیش از Context با Redactor مشترک Capability پاک‌سازی می‌شود.
 - تست‌های Regression برای Intent عمومی/False Positive، فارسی/انگلیسی، Envelopeهای جزئی/ناموجود/لغوشده/Timeout، Cache، Startup Log، Redaction و سقف اندازه اضافه شده‌اند.
-- **باز مانده در زمان ثبت پیشرفت اولیه:** `cargo fmt`، تست‌های کامل Rust و Integration، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. شواهد اجرای محدود Windows در بخش «شواهد اجرای Windows» ثبت شده است؛ تست کامل crate و معیارهای باقی‌مانده هنوز تأیید نشده‌اند.
+- **باز مانده در زمان ثبت پیشرفت اولیه (یادداشت تاریخی):** `cargo fmt`، تست‌های کامل Rust و Integration، اندازه‌گیری سربار Preflight، Root-Cause تست قدیمی `0xc0000005` و تست عملی روی نصب Windows. شواهد اجرای محدود Windows در بخش «شواهد اجرای Windows» ثبت شده است؛ تست کامل crate و معیارهای باقی‌مانده هنوز تأیید نشده‌اند.
 
 **ممیزی مجدد مسیر زنده و شواهد CI — 2026-12-18، HEAD `b1ba2a7c95d148956bf41ab5a830d0e136c4b113`**
 - مسیر واقعی Chat اکنون Model-directed است: `ChatService` ابزارهای `RuntimeDiagnosticsTools` را از Factory باز می‌کند، راهنمای Self-Observation را به System Prompt می‌افزاید و همان ToolPort را مستقیماً به `run_tool_loop` می‌دهد. `RuntimeDiagnosticsTools::open` ابزارهای Diagnostics را در هر Turn در دسترس مدل می‌گذارد؛ انتخاب منبع با مدل است و از Keyword Gate عبور نمی‌کند. تست منبعی `runtime_evidence_tools_are_exposed_and_executable_without_keyword_triggers` این قرارداد را پوشش می‌دهد.
