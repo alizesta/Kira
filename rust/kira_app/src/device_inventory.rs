@@ -7,6 +7,8 @@ use crate::crash_evidence::CrashEvidenceHandle;
 use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
+#[cfg(windows)]
+use std::sync::{mpsc::SyncSender, OnceLock};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -20,9 +22,56 @@ pub trait DeviceEnumerator: Send + Sync + 'static {
 
 struct CpalDeviceEnumerator;
 
+#[cfg(windows)]
+fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
+    // CPAL 0.16 caches its WASAPI IMMDeviceEnumerator in a process-wide OnceLock,
+    // but initializes its COM apartment on the thread that first calls CPAL. If that
+    // short-lived service worker exits, the cached COM interface becomes invalid and
+    // a later Host restart can fault while reading its vtable. Keep the owning thread
+    // alive for the process lifetime and serialize inventory enumeration through it.
+    enum Request {
+        Enumerate(SyncSender<Result<Vec<DeviceDescriptor>, ()>>),
+    }
+
+    static REQUESTS: OnceLock<Result<SyncSender<Request>, ()>> = OnceLock::new();
+    let sender = REQUESTS
+        .get_or_init(|| {
+            let (request_tx, request_rx) = sync_channel::<Request>(1);
+            thread::Builder::new()
+                .name("kira-wasapi-enumerator-owner".to_owned())
+                .spawn(move || {
+                    while let Ok(request) = request_rx.recv() {
+                        match request {
+                            Request::Enumerate(reply) => {
+                                let result = catch_unwind(AssertUnwindSafe(enumerate_devices))
+                                    .unwrap_or(Err(kira_voice_runtime::AudioError::DeviceUnavailable(
+                                        "audio device enumeration panicked".to_owned(),
+                                    )))
+                                    .map_err(|_| ());
+                                let _ = reply.send(result);
+                            }
+                        }
+                    }
+                })
+                .map_err(|_| ())?;
+            Ok(request_tx)
+        })
+        .as_ref()
+        .map_err(|_| ())?;
+
+    let (reply_tx, reply_rx) = sync_channel(1);
+    sender.send(Request::Enumerate(reply_tx)).map_err(|_| ())?;
+    reply_rx.recv().map_err(|_| ())?
+}
+
+#[cfg(not(windows))]
+fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
+    enumerate_devices().map_err(|_| ())
+}
+
 impl DeviceEnumerator for CpalDeviceEnumerator {
     fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
-        enumerate_devices().map_err(|_| ())
+        enumerate_cpal_devices()
     }
 }
 
