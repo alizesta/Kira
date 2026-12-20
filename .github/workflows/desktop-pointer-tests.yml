@@ -60,6 +60,9 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib alias_learning_requires_a_later_fresh_process_or_window_identity_match -- --nocapture
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib learned_app_alias_is_persisted_in_the_existing_character_memory -- --nocapture
 
+      - name: Verify Desktop Agent click guidance distinguishes UIA and coordinate targets
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib desktop_guidance_requires_discovery_approval_and_post_launch_verification -- --nocapture
+
       - name: Run spoken desktop fast-path regression
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
 
