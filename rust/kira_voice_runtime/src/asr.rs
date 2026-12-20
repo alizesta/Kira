@@ -692,11 +692,7 @@ fn asr_worker(
                 }
 
                 let inference_started = Instant::now();
-                let inference_timeout = if draft_id.is_some() {
-                    config.inference_timeout.min(SPECULATIVE_ASR_TIMEOUT)
-                } else {
-                    config.inference_timeout
-                };
+                let inference_timeout = job_timeout(config.inference_timeout, draft_id.is_some());
                 let deadline = inference_started + inference_timeout;
                 let response_line = loop {
                     let (shutting_down, active_cancelled) = poll_worker_controls(
@@ -806,6 +802,10 @@ fn asr_worker(
         }
     }
     terminate_host(&mut host);
+}
+
+fn job_timeout(configured: Duration, speculative: bool) -> Duration {
+    if speculative { configured.min(SPECULATIVE_ASR_TIMEOUT) } else { configured }
 }
 
 fn split_error_code(error: &str) -> (String, String) {
@@ -982,6 +982,13 @@ mod tests {
             records.lock().unwrap().as_slice(),
             &[(AsrExitKind::ChildProcess, "sherpa_asr_host".to_owned(), Some(23))]
         );
+    }
+
+    #[test]
+    fn speculative_inference_timeout_is_strictly_bounded() {
+        assert_eq!(job_timeout(Duration::from_secs(30), true), Duration::from_millis(900));
+        assert_eq!(job_timeout(Duration::from_millis(250), true), Duration::from_millis(250));
+        assert_eq!(job_timeout(Duration::from_secs(30), false), Duration::from_secs(30));
     }
 
     #[test]
