@@ -192,15 +192,6 @@
 - [ ] پس از Restart، Gemini/Google همچنان کار کند و هیچ Route سفارشی قدیمی دوباره ظاهر نشود.
 **بستن:** Backup قابل‌بازیابی، پاک‌سازی Credential Manager و سلامت Google روی نسخهٔ نصب‌شده تأیید شود.
 
-### OPT-075 — Paint path drawing acceptance
-**وضعیت:** `desktop_mouse_path` و `RawInput::draw_path` در سورس موجود؛ فقط Paint smoke test پس از رفع BUG-107 و تشخیص جداگانهٔ خطای click.
-- [ ] با تأیید صریح، یک دایره و یک خط آزاد در Paint رسم کن.
-- [ ] پس از هر رسم، Screenshot تازه بگیر و وجود پیکسل‌های مسیر را بررسی کن؛ ارسال ورودی به‌تنهایی موفقیت محسوب نشود.
-- [ ] وسط رسم Kill/Cancel را امتحان کن؛ دکمهٔ ماوس باید آزاد شود و مسیر ناقص به‌عنوان موفق گزارش نشود.
-- [ ] خطای گزارش‌شدهٔ `desktop_click` را جداگانه با متن خطا و انتهای `diagnostics/telemetry.jsonl` ثبت کن؛ تا قبل از Root Cause، نتیجهٔ کلی Desktop را Pass اعلام نکن.
-**بستن:** رسم، تأیید تصویری، لغو امن و Root Cause خطای click مستند شوند.
-
-
 ### OPT-081 — Gemini Live desktop control with screen vision
 **وضعیت:** سورس کامل و تست‌های Linux سبز (bridge 18، kira-host lib 19 تست `live`)؛ فقط پذیرش Windows باقی است. پس از رفع BUG-107 اجرا شود. Commitها: `c34c7e5`، `0b26b42`، `4e357c1`، `3309a70`، `e459379`.
 - [ ] Kira را با شخصیت Kira اجرا کن، Eye mode/اشتراک زندهٔ صفحه (OPT-051) را با رضایت صریح روشن کن و Gemini Live را شروع کن.
