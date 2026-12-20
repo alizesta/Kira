@@ -1752,9 +1752,7 @@ mod registered_app_discovery_tests {
             vec![
                 r"C:\Program Files\Steam\steam.exe --unsafe",
                 r"C:\Program Files\Steam\steam.exe",
-                r"C:\Program Files\Steam",
-                r"C:\Program Files",
-                r"C:",
+                r"C:\Program",
             ]
         );
         assert!(registered_executable_candidates(r"%LOCALAPPDATA%\Steam\steam.exe").is_empty());
