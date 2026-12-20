@@ -328,6 +328,17 @@ fn signature_from_call_id(id: &str) -> Option<&str> {
         .filter(|signature| !signature.is_empty())
 }
 
+/// The low-latency Gemini model used only for short, bounded action-status questions.
+const BOUNDED_QUESTION_MODEL: &str = "gemini-flash-lite-latest";
+
+fn effective_request_model(route_model: &str, is_google: bool, bounded_question: bool) -> String {
+    if is_google && bounded_question {
+        BOUNDED_QUESTION_MODEL.to_owned()
+    } else {
+        route_model.to_owned()
+    }
+}
+
 /// Choose a thinking control supported by the selected Gemini model generation.
 fn minimal_thinking_config(model: &str) -> Option<Value> {
     let model = model.trim().to_ascii_lowercase();
@@ -608,6 +619,9 @@ impl ModelProvider for GeminiProvider {
                 "Google",
             ));
         }
+        // Bounded action-status questions are served by Flash-Lite instead of the configured
+        // deep model. Role-level minimal-thinking remains a generation setting on the chosen route.
+        let model = effective_request_model(&route.model, route.is_google, q.minimal_thinking);
         let mut contents: Vec<Value> = non_empty(&q.messages)
             .filter(|m| m.role != "system")
             .map(|m| {
@@ -628,7 +642,7 @@ impl ModelProvider for GeminiProvider {
             // one is echoed when the model sent it; otherwise the first call of the turn carries
             // Google's documented validator bypass value.
             let needs_signature = {
-                let model = route.model.trim().to_ascii_lowercase();
+                let model = model.trim().to_ascii_lowercase();
                 model.starts_with("gemini-3") || model.starts_with("gemini-4")
             };
             let calls: Vec<Value> = history
@@ -662,13 +676,13 @@ impl ModelProvider for GeminiProvider {
             body["tools"] = json!([{"functionDeclarations": decls}]);
         }
         if q.minimal_thinking || route.minimal_thinking {
-            if let Some(thinking_config) = minimal_thinking_config(&route.model) {
+            if let Some(thinking_config) = minimal_thinking_config(&model) {
                 body["generationConfig"] = json!({"thinkingConfig": thinking_config});
             }
         }
         let url = format!(
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
-            self.base_url, route.model
+            self.base_url, model
         );
         // Keys are tried in stored order. Only a quota refusal moves on to the next key, and only
         // because the refusal arrived before any answer text; every other error is returned as is.
@@ -694,7 +708,7 @@ impl ModelProvider for GeminiProvider {
             match sent {
                 Ok(resp) => {
                     let mut record = |input: u64, output: u64| {
-                        self.usage.record("google", &label, &route.model, input, output);
+                        self.usage.record("google", &label, &model, input, output);
                     };
                     let mut emitted_text = false;
                     let mut attempt_emit = |chunk: &str| {
@@ -976,6 +990,22 @@ mod gemini_function_schema_tests {
 mod minimal_thinking_config_tests {
     use super::minimal_thinking_config;
     use serde_json::json;
+
+    #[test]
+    fn bounded_questions_use_flash_lite_without_changing_normal_route_models() {
+        assert_eq!(
+            super::effective_request_model("gemini-4-hydrogen", true, true),
+            "gemini-flash-lite-latest"
+        );
+        assert_eq!(
+            super::effective_request_model("gemini-4-hydrogen", true, false),
+            "gemini-4-hydrogen"
+        );
+        assert_eq!(
+            super::effective_request_model("custom-model", false, true),
+            "custom-model"
+        );
+    }
 
     #[test]
     fn uses_model_generation_specific_thinking_parameters() {
