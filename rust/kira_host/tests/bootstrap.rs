@@ -858,30 +858,41 @@ fn turn_attachments_survive_a_restart() {
         cfg.credential_vault = Some(vault.clone());
         Host::start(cfg).unwrap()
     };
+    eprintln!("BUG-044 restart probe: before first Host::start");
     let (h, mut rt) = start();
+    eprintln!("BUG-044 restart probe: first Host started");
     let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
     let conv = call(&h, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]["conversation_id"]
         .as_str().unwrap().to_string();
     call(&h, "session.activate", json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}));
+    eprintln!("BUG-044 restart probe: session active");
     let sub = call(&h, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
         "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}));
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
+    eprintln!("BUG-044 restart probe: request submitted");
     h.close();
+    eprintln!("BUG-044 restart probe: first Host closed");
     rt.shutdown();
+    eprintln!("BUG-044 restart probe: first Runtime shut down");
     drop(h);
+    eprintln!("BUG-044 restart probe: first Host dropped");
 
     let (h, mut rt) = start();
+    eprintln!("BUG-044 restart probe: second Host started");
     let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str().unwrap().to_string();
     let got = call(&h, "chat.get_turn_attachments",
         json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}));
+    eprintln!("BUG-044 restart probe: attachment lookup completed");
     assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
     let other = call(&h, "chat.get_turn_attachments",
         json!({"session_id": sid, "character_id": "ren", "conversation_id": conv, "turn_id": turn}));
     assert_eq!(other["payload"]["attachments"], json!([]));
     h.close();
+    eprintln!("BUG-044 restart probe: second Host closed");
     rt.shutdown();
+    eprintln!("BUG-044 restart probe: second Runtime shut down");
 }
 
 
