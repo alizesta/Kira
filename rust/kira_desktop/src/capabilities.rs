@@ -203,7 +203,7 @@ impl Adapter for DesktopAdapter {
             "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.key" => self.ctl.press_key(need("key")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.screen" => self.raw()?.screen(),
+            "desktop.screen" => self.raw()?.screen().map_err(|error| AdapterError::Failed(error.message())),
             "desktop.scan" => self.ctl.scan(cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.mouse_move" => {
                 let duration_ms = args.get("duration_ms").map(|value| {
