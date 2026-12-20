@@ -1,0 +1,48 @@
+name: Voice Runtime Speculative ASR
+
+on:
+  push:
+    branches: [new-main]
+    paths:
+      - "rust/kira_voice_runtime/**"
+      - "rust/kira_voice_asr_protocol/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/voice-runtime-speculative-asr.yml"
+  pull_request:
+    paths:
+      - "rust/kira_voice_runtime/**"
+      - "rust/kira_voice_asr_protocol/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/voice-runtime-speculative-asr.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  voice-runtime:
+    name: Voice runtime tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Linux audio build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libasound2-dev
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Run deterministic VAD and ASR lifecycle tests
+        working-directory: rust
+        run: cargo test --locked -p kira-voice-runtime --lib -- --test-threads=1
