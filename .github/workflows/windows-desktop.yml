@@ -135,6 +135,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
           cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Windows Desktop Agent unit tests failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop pointer tolerance settings validation failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
