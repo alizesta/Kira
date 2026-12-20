@@ -27,7 +27,12 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     };
     let i = |n: &str| ArgSpec::new(n, ArgType::Int, false);
     let ri = |n: &str| ArgSpec::new(n, ArgType::Int, true);
-    cat.register(cap("desktop.snapshot", Permission::Read, vec![], &[]))?;
+    cat.register(cap(
+        "desktop.snapshot",
+        Permission::Read,
+        vec![i("expected_hwnd"), i("expected_pid")],
+        &[],
+    ))?;
     cat.register(cap(
         "desktop.click",
         Permission::Elevated,
@@ -164,7 +169,16 @@ impl Adapter for DesktopAdapter {
     fn execute(&self, capability: &str, args: &Args, cancel: &AtomicBool) -> Result<String, AdapterError> {
         let need = |k: &str| arg(args, k).ok_or_else(|| AdapterError::Failed(format!("missing {k}")));
         let r = match capability {
-            "desktop.snapshot" => self.ctl.snapshot(),
+            "desktop.snapshot" => {
+                let hwnd = args.get("expected_hwnd").and_then(|v| v.as_u64());
+                let pid = args.get("expected_pid").and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
+                match (args.get("expected_hwnd"), args.get("expected_pid"), hwnd, pid) {
+                    (None, None, _, _) => self.ctl.snapshot(),
+                    (Some(_), Some(_), Some(hwnd), Some(pid)) if hwnd > 0 && pid > 0 =>
+                        self.ctl.snapshot_expected(Some((hwnd, pid))),
+                    _ => Err(AdapterError::Failed("expected_hwnd and expected_pid must be supplied together as positive integers".into())),
+                }
+            },
             "desktop.click" => {
                 self.ctl.click_target(need("name")?, arg(args, "role"), ordinal(args)?, point(args)?, cancel)
             }
