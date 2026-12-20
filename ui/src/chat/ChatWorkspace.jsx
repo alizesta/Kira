@@ -437,6 +437,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState("");
   const [conversationMenuTarget, setConversationMenuTarget] = useState("");
+  const [conversationMenuPos, setConversationMenuPos] = useState(null);
   const [renameTarget, setRenameTarget] = useState("");
   const [renameDraft, setRenameDraft] = useState("");
   const [deleteTarget, setDeleteTarget] = useState("");
@@ -1245,6 +1246,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const closeAttachmentSheet = useCallback(() => setAttachmentPreview(null), []);
   const closeArchiveDialog = useCallback(() => setArchiveTarget(""), []);
   const closeConversationMenu = useCallback(() => setConversationMenuTarget(""), []);
+  useEffect(() => {
+    if (!conversationMenuTarget) return undefined;
+    const close = () => setConversationMenuTarget("");
+    const onKey = event => { if (event.key === "Escape") close(); };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", onKey); window.removeEventListener("resize", close); };
+  }, [conversationMenuTarget]);
   const closeRenameDialog = useCallback(() => { setRenameTarget(""); setRenameDraft(""); }, []);
   const closeDeleteDialog = useCallback(() => setDeleteTarget(""), []);
   const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
@@ -1917,15 +1927,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
+            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); setConversationMenuPos({ top: r.top, left: r.right + 6 }); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
           </div>
-          {conversationMenuTarget === id && id && <div className="kira-conversation-accordion" role="menu" ref={node => node?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })}>
-            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setRenameDraft(String(item?.title || "")); setRenameTarget(id); closeConversationMenu(); }}><Icon name="edit" /><span>{fa ? "نام" : "Rename"}</span></button>
-            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void shareConversation(id); closeConversationMenu(); }}><Icon name="copy" /><span>{fa ? "کپی" : "Copy"}</span></button>
-            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{item?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
-            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setArchiveTarget(id); closeConversationMenu(); }}><Icon name="clip" /><span>{fa ? "بایگانی" : "Archive"}</span></button>
-            <button type="button" role="menuitem" className="is-danger" disabled={isBusy} onClick={() => { setDeleteTarget(id); closeConversationMenu(); }}><Icon name="close" /><span>{fa ? "سطل" : "Trash"}</span></button>
-          </div>}</React.Fragment>;
+          </React.Fragment>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
       </div>
@@ -1940,6 +1944,16 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         </div>
       </div>
     </aside>, sideSlot)}
+
+    {conversationMenuTarget && conversationMenuPos && (() => { const id = conversationMenuTarget; const menuItem = conversations.find(row => conversationIdOf(row) === id); return menuItem ? createPortal(
+          <div className="kira-conversation-popover" role="menu" style={{ top: Math.min(conversationMenuPos.top, window.innerHeight - 220), left: Math.min(conversationMenuPos.left, window.innerWidth - 170) }} onClick={event => event.stopPropagation()}>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setRenameDraft(String(menuItem?.title || "")); setRenameTarget(id); closeConversationMenu(); }}><Icon name="edit" /><span>{fa ? "نام" : "Rename"}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void shareConversation(id); closeConversationMenu(); }}><Icon name="copy" /><span>{fa ? "کپی" : "Copy"}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{menuItem?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
+            <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setArchiveTarget(id); closeConversationMenu(); }}><Icon name="clip" /><span>{fa ? "بایگانی" : "Archive"}</span></button>
+            <button type="button" role="menuitem" className="is-danger" disabled={isBusy} onClick={() => { setDeleteTarget(id); closeConversationMenu(); }}><Icon name="close" /><span>{fa ? "سطل" : "Trash"}</span></button>
+          </div>
+    , document.body) : null; })()}
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
