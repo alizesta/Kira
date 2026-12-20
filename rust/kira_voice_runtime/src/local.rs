@@ -559,10 +559,9 @@ impl LocalVoiceRuntime{
         if self.active_asr_epoch != Some(epoch) {
             self.start_asr_turn(epoch)?;
         }
-        if let (Some(expected_id), Some((completed_id, text))) =
-            (self.pending_draft_id.take(), self.completed_draft.take())
-        {
-            if expected_id == completed_id {
+        if let Some((completed_id, text)) = self.completed_draft.take() {
+            if self.pending_draft_id == Some(completed_id) {
+                self.pending_draft_id = None;
                 if let Some(asr) = self.asr.as_mut() {
                     let _ = asr.cancel_turn(epoch);
                 }
