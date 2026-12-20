@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `dd8a81d7d3ce350e37ae0c853e30044c70fabfbc` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
+- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `79cb40105982c20ea47b5b6d192903b89fd62458` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -896,9 +896,9 @@ These issues were real in intermediate CI runs 50582329287, 50582253252 and 5058
 **Current CI evidence — do not overstate**
 - Voice Live Transport run 50583133346 on commit 878ce81 completed successfully, including Host transport adapter validation and cancellation forwarding.
 - Desktop Pointer Regression run 50583163055 on commit 8159352 completed successfully.
-- Windows Desktop Installer 50583162956 on 8159352 passed product dependency boundaries, workspace/Tauri formatting, desktop source formatting and the focused desktop-control formatting/build/tests; it is now running focused AIWU News and Host IPC tests. Full product Rust/security/storage tests, Tauri dispatch, UI build/tests and NSIS installer stages remain.
-- IPC Dispatch Verification 50583163010 on 8159352: Linux dispatcher regressions passed; Windows Tauri Host metadata/Event Viewer checks were still running at last inspection.
-- Emotion Persistence Boundary 50583163042 on 8159352: Windows passed the locked-dependency reproducibility stage and both OS jobs are now running Emotion domain/App consumer tests; final adapter/restart-parity outcome is pending. The earlier fixture failure 50555490233 used a non-canonical trait set.
+- Windows Desktop Installer 50583162956 on 8159352 passed product dependency boundaries, workspace/Tauri formatting, desktop source formatting, focused desktop-control formatting/build/tests and focused AIWU News/Host IPC tests; it is now measuring BUG-044 Self-Observation overhead and capturing Windows Bootstrap crash evidence. Full product Rust/security/storage, Tauri dispatch, UI build/tests and NSIS installer stages remain.
+- IPC Dispatch Verification 50583163010 on 8159352: Linux dispatcher regressions passed; Windows Tauri Host metadata/Event Viewer checks are now building the local speech-recognition host before finishing the Windows dispatch verification.
+- Emotion Persistence Boundary 50583163042 on 8159352: Windows passed the locked-dependency reproducibility stage; Linux is testing the Host SQLite adapter and Windows is testing Emotion/App persistence consumers. Final adapter/restart-parity outcome is pending. The earlier fixture failure 50555490233 used a non-canonical trait set.
 - Secret Lifecycle run 50583141207 completed successfully after the Host repairs; Core ownership/zeroization, cancellable Live transport, Host lease validation and slot-aware Backup/Restore checks passed. The pre-fix failure in 50582253252 is historical.
 - Therefore source-level compile defects are repaired, but the complete current-revision Host/Installer/Emotion/IPC/Secret gate is not yet green.
 
@@ -906,7 +906,7 @@ These issues were real in intermediate CI runs 50582329287, 50582253252 and 5058
 1. Obtain green current-revision Linux + Windows Host/Installer CI; investigate any new failure only against its exact head SHA and fresh logs.
 2. Finish current-revision Emotion/App/Host adapter tests, real SQLite restart parity, legacy sidecar migration and dependency guard (canonical trait fixtures).
 3. Finish the current Secret Lifecycle run through slot-aware backup/restore and Host lease checks.
-4. Finish IPC/Tauri Host metadata verification and resolve the independent ui/src-tauri/Cargo.lock drift under --locked; BUG-096 owns that lockfile defect.
+4. Finish IPC/Tauri Host metadata verification on the current revision. The ui/src-tauri/Cargo.toml and Cargo.lock package entries are synchronized; Windows already passed the locked-dependency reproducibility step, so do not edit the lockfile unless a current workflow reproduces a mismatch. BUG-096 owns the remaining installed-UI /compact acceptance.
 5. Preserve regression coverage for Chat Memory attachment, Presence registration, Live tool approval/cancellation and SecretLease zeroization.
 6. Host Chat worker shutdown is not this bug's remaining source repair: Host::close currently lacks chat.shutdown_workers(); that regression remains exclusively under the existing BUG-044 owner claim. Do not duplicate or reassign it here.
 
