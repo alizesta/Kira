@@ -870,7 +870,19 @@ fn turn_attachments_survive_a_restart() {
     let sub = call(&h, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
         "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}));
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
-    eprintln!("BUG-044 restart probe: request submitted");
+    eprintln!("BUG-044 restart probe: request submitted; waiting for durable user-turn save");
+    let events = wait_for_events(&h, Duration::from_secs(2), |events| {
+        events.iter().any(|event| {
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+        })
+    });
+    assert!(
+        events.iter().any(|event| {
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
+        }),
+        "submitted turn and attachments must be durable before restarting Host: {events:?}"
+    );
+    eprintln!("BUG-044 restart probe: attachment persistence confirmed; closing first Host");
     h.close();
     eprintln!("BUG-044 restart probe: first Host closed");
     rt.shutdown();
