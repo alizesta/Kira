@@ -60,8 +60,8 @@ const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
 const MAX_PACKAGED_APP_RECORDS: usize = 1_024;
 const PORTABLE_SCAN_BUDGET: Duration = Duration::from_millis(650);
 const MAX_PORTABLE_APPS: usize = 512;
-const EXCLUDED_PORTABLE_DIRS: &[&str] = &[\"$recycle.bin\", \"system volume information\", \"windows\", \"windowsapps\", \"programdata\", \"users\", \"node_modules\", \".git\", \"temp\", \"cache\", \"recovery\", \"common files\", \"drivers\", \"winsxs\", \"installer\"];
-const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &[\"app\", \"launcher\", \"start\", \"setup\", \"install\", \"uninstall\", \"update\", \"unins000\", \"crashpad_handler\"];
+const EXCLUDED_PORTABLE_DIRS: &[&str] = &["$recycle.bin", "system volume information", "windows", "windowsapps", "programdata", "users", "node_modules", ".git", "temp", "cache", "recovery", "common files", "drivers", "winsxs", "installer"];
+const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &["app", "launcher", "start", "setup", "install", "uninstall", "update", "unins000", "crashpad_handler"];
 
 fn start_menu_roots() -> Vec<PathBuf> {
     ["APPDATA", "PROGRAMDATA"]
@@ -518,7 +518,7 @@ fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
     // Query across local fixed volumes, not network shares or removable media. The
     // global 8,192-entry / depth-4 budget keeps arbitrary unregistered scans bounded.
     for letter in b'A'..=b'Z' {
-        let root = format!("{}:\\", letter as char);
+        let root = format!("{}:\", letter as char);
         let wide = wide_null(&root);
         if unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) } != 3 { continue; }
         push_portable_root(&mut roots, PathBuf::from(root), MAX_PORTABLE_SCAN_DEPTH);
