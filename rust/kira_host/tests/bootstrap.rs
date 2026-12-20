@@ -3,24 +3,102 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-fn fake_ollama() -> String {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for c in l.incoming().flatten() {
-            let mut c = c;
-            c.set_read_timeout(Some(Duration::from_millis(200))).ok();
-            let mut b = [0u8; 8192];
-            let _ = c.read(&mut b);
-            let body = "{\"message\":{\"content\":\"Sa\"},\"done\":false}\n{\"message\":{\"content\":\"lam\"},\"done\":true}\n";
-            let _ = c.write_all(
-                format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}").as_bytes(),
-            );
+struct FakeGeminiServer {
+    url: String,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Drop for FakeGeminiServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn fake_gemini() -> (FakeGeminiServer, kira_host::credential_vault::VaultHandle) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let worker = std::thread::spawn(move || {
+        while !worker_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        continue;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if line == "\r\n" || line == "\n" => break,
+                            Ok(_) => {
+                                if let Some((name, value)) = line.split_once(':') {
+                                    if name.eq_ignore_ascii_case("content-length") {
+                                        content_length = value.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let mut request_body = vec![0u8; content_length.min(1_048_576)];
+                    if reader.read_exact(&mut request_body).is_err() {
+                        continue;
+                    }
+                    let body = concat!(
+                        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Salam\"}]}}]}\n\n",
+                        "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"
+                    );
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = reader.get_mut().write_all(response.as_bytes());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
         }
     });
-    url
+
+    let vault = kira_host::credential_vault::MemoryCredentialVault::new();
+    let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
+    let slot = kira_app::credentials::CredentialTarget::google_key_slot(1).unwrap();
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &marker,
+        kira_app::credentials::SecretBytes::new(b"KIRA_GOOGLE_KEYSET_V1".to_vec()).unwrap(),
+    )
+    .unwrap();
+    kira_app::credentials::CredentialVault::store(
+        &vault,
+        &slot,
+        kira_app::credentials::SecretBytes::new(b"fake-google-key".to_vec()).unwrap(),
+    )
+    .unwrap();
+
+    (
+        FakeGeminiServer {
+            url,
+            stop,
+            worker: Some(worker),
+        },
+        kira_host::credential_vault::VaultHandle(Arc::new(vault)),
+    )
 }
 
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
@@ -156,7 +234,9 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
 fn full_turn_through_the_composition_root() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    cfg.ollama_url = fake_ollama();
+    let (fake, vault) = fake_gemini();
+    cfg.gemini_url = fake.url.clone();
+    cfg.credential_vault = Some(vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str()
@@ -332,7 +412,9 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     std::fs::write(&legacy_brain_path, legacy_brain_bytes).unwrap();
 
     let mut config = HostConfig::new(dir.path().to_path_buf());
-    config.ollama_url = fake_ollama();
+    let (fake, vault) = fake_gemini();
+    config.gemini_url = fake.url.clone();
+    config.credential_vault = Some(vault);
     let (host, mut runtime) = Host::start(config).unwrap();
     let session = call(&host, "session.create", json!({"character_id":"kira"}))
         ["payload"]["session_id"]
@@ -433,12 +515,13 @@ fn cloud_route_is_not_used_under_local_only() {
     let events = wait_for_events(&h, Duration::from_secs(10), |events| {
         events.iter().any(|e| e["event_type"] == "request_failed")
     });
-    // only the local route exists, so the failure comes from ollama, never a cloud attempt
+    // The production planner offers only the Google route. local_only excludes that route,
+    // so the request fails before any provider (especially Gemini) is contacted.
     let failed = events
         .iter()
         .find(|e| e["event_type"] == "request_failed")
         .expect("failed");
-    assert_eq!(failed["payload"]["code"], json!("provider_unreachable"));
+    assert_eq!(failed["payload"]["code"], json!("no_route"));
     rt.shutdown();
 }
 
@@ -570,7 +653,9 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
 fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = HostConfig::new(dir.path().to_path_buf());
-    cfg.ollama_url = fake_ollama();
+    let (fake, vault) = fake_gemini();
+    cfg.gemini_url = fake.url.clone();
+    cfg.credential_vault = Some(vault);
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str()
@@ -766,9 +851,11 @@ fn activity_snapshot_lists_only_live_requests() {
 #[test]
 fn turn_attachments_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
+    let (fake, vault) = fake_gemini();
     let start = || {
         let mut cfg = HostConfig::new(dir.path().to_path_buf());
-        cfg.ollama_url = fake_ollama();
+        cfg.gemini_url = fake.url.clone();
+        cfg.credential_vault = Some(vault.clone());
         Host::start(cfg).unwrap()
     };
     let (h, mut rt) = start();
