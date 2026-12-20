@@ -1,0 +1,41 @@
+name: BUG-044 Windows Attachment Restart Regression
+
+on:
+  push:
+    branches: [new-main]
+    paths:
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/chat.rs"
+      - "rust/kira_host/tests/bootstrap.rs"
+      - ".github/workflows/bug044-attachment-restart.yml"
+  pull_request:
+    paths:
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/chat.rs"
+      - "rust/kira_host/tests/bootstrap.rs"
+      - ".github/workflows/bug044-attachment-restart.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bug044-attachment-restart-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attachment-restart:
+    name: Windows Host attachment persistence across restart
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Run isolated attachment restart regression
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap turn_attachments_survive_a_restart -- --exact --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 attachment restart regression failed." }
