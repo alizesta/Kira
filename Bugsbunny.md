@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `00ec233be928` (Host lifecycle/Bootstrap/Emotion fixture fixes)؛ آخرین HEAD بررسی‌شده `54e0e59a9af481182c28f43b1278d6dada0df5ec` (docs/status only).
+- Commit مبنا: آخرین سورس/تست‌های مرتبط تا `ce7e50badec9` (WASAPI COM owner، Host/Kode/provider-registry regressions)؛ آخرین HEAD بررسی‌شده `90bbc23bcd9c417582241725bd7985495ef45b51` (docs/status only).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -20,8 +20,8 @@
 پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
-1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Source fixes and focused Windows regressions are complete. Root cause was CPAL's process-global WASAPI enumerator being initialized on a short-lived DeviceInventory worker; its COM apartment died with that thread. Windows enumeration is now serialized through a process-lifetime owner (`50dad24c`). Windows run `50590429840` passed the full Bootstrap suite (19/19), WASAPI owner restart (1/1), and ProcDump attachment restart (1/1, exit `0x00000000`). Full Windows Installer validation runs in `50590417858`; after it passes, only installed real-device owner acceptance remains.
-2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و test fixtures اصلاح شده‌اند؛ IPC روی Linux و Windows سبز است. Windows Installer `50584779301` در حال اجرا و run تشخیصی Bootstrap با stage marker (`50585050230`) pending است.
+1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Root cause was CPAL's process-global WASAPI enumerator being initialized on a short-lived DeviceInventory worker; its COM apartment died with that thread. The process-lifetime COM owner/serialized enumeration fix is `50dad24c` (based on `bb2bb714`). Dedicated Windows run `50593581533` passed full Bootstrap **19/19**, Kode lifecycle **7/7**, and isolated ProcDump attachment restart **1/1**; diagnostic artifact `17352678658`. Follow-up `50594785697` is running. Full Installer `50593592989` remains in progress; latest-head Installer `50594796863` is pending. Keep P0 until the current full Installer gate is green, then only real-device/microphone acceptance remains for the owner.
+2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و fixtures اصلاح شده‌اند؛ IPC روی Linux و Windows سبز است. Kode/provider-registry fixture regressions نیز در `a55e6b6` و `ce7e50b` اصلاح شده‌اند. Windows Installer `50593592989` هنوز در desktop formatting/build/tests است و latest-head Installer `50594796863` pending است.
 3. **P1 — BUG-095 Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click.
 4. **P1 — OPT-051 Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات.
 5. **P2 — Architecture:** OPT-082 پس از fixture canonical در Run `50583914833` و rerun `50584060631` روی Linux و Windows سبز شد؛ BUG-096 نیز از نظر سورس و Linux/Windows CI بستهٔ فنی شده و فقط پذیرش UI نصب‌شده در Local Tester باقی دارد.
@@ -523,11 +523,11 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 **به‌روزرسانی Root Cause و اجرای Windows — 2026-12-20**
 - Stack Trace واقعی نشان داد `0xc0000005` از CPAL 0.16 / WASAPI می‌آید: `IMMDeviceEnumerator::GetDefaultAudioEndpoint` روی COM apartmentای فراخوانی می‌شد که با خروج Thread اولیهٔ DeviceInventory از بین رفته بود. این Crash ناشی از ترتیب Drop کردن Host/Runtime نبود؛ فرض قبلی دربارهٔ Drop نادرست بود.
 - Commit `50dad24c` (بر پایهٔ `bb2bb714`) یک مالک CPAL/WASAPI با عمر فرایند ایجاد می‌کند و Enumeration ویندوز را از طریق کانال محدود و همان Thread انجام می‌دهد؛ Host restart دیگر مالک COM را از بین نمی‌برد. تست `cpal_wasapi_owner_survives_service_restart` نیز پس از توقف سرویس اول، سرویس دوم را اجرا و موجودبودن Snapshot را الزام می‌کند.
-- Windows run `50590429840` روی commit `7a162204` کامل و سبز شد: Build باینری Bootstrap، تست WASAPI owner restart (۱/۱)، کل Bootstrap suite (۱۹/۱۹)، و تست Attachment restart با ProcDump (۱/۱، خروجی فرایند `0x00000000`). Artifact تشخیصی نیز آپلود شد.
-- Workflow کامل Windows Installer با شناسهٔ `50590417858` هنوز در حال اجراست و شامل dependency boundary، formatting، Self-Observation benchmark، Host tests و ساخت Installer است. پس از سبز شدن آن، فقط پذیرش واقعی دستگاه/میکروفون روی Windows مالک باقی می‌ماند؛ تا آن زمان باگ را closed اعلام نکن.
-- Workflow متمرکز اکنون اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` را هم دارد. اجرای `50590429840` روی commit `7a162204` در حال انجام است؛ بنابراین BUG-044 تا سبز شدن این suite و پذیرش نصب واقعی Windows بسته نمی‌شود.
+- Windows run `50590429840` روی commit `7a162204` کامل و سبز شد: Build باینری Bootstrap، تست WASAPI owner restart (۱/۱)، کل Bootstrap suite (۱۹/۱۹)، و تست Attachment restart با ProcDump (۱/۱، خروجی فرایند `0x00000000`). این نتیجه با run جدیدتر `50593581533` تقویت شد: Bootstrap **19/19**، Kode lifecycle **7/7** و ProcDump attachment restart **1/1** موفق؛ Artifact `17352678658`.
+- Full Windows Installer `50590417858` یک اجرای قدیمی است و دیگر معیار وضعیت جاری نیست. اجرای `50593592989` روی `1329701e7cca` هنوز در مرحلهٔ desktop formatting/build/tests است؛ اجرای latest-head `50594796863` روی `6205776d0f45` pending است. پس از سبزشدن Installer جدید، فقط پذیرش واقعی دستگاه/میکروفون روی Windows مالک باقی می‌ماند.
+- Workflow متمرکز اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` و اجرای مجزای تست attachment با ProcDump را دارد. `50593581533` هر دو را با موفقیت گذراند؛ follow-up `50594785697` در حال اجراست. وضعیت سورس/Regression سبز است، اما full Installer CI و پذیرش واقعی دستگاه هنوز بازند.
 - محدودیت باقی‌مانده: GitHub Runner دستگاه صوتی واقعی کاربر را ندارد؛ تست سخت‌افزار/میکروفون و رفتار نصب‌شده باید روی Windows مالک انجام شود.
-**شدت: Critical | اولویت: P0 | وضعیت: SOURCE LIFECYCLE FIX COMMITTED / WINDOWS BOOTSTRAP CRASH STILL REPRODUCED — GPT-6, 2026-12-20 | اطمینان: بالا برای نقص قبلی؛ علت AV فعلی هنوز نامشخص**
+**شدت: Critical | اولویت: P0 | وضعیت: WASAPI ROOT CAUSE FIXED / FOCUSED WINDOWS REGRESSIONS GREEN / FULL INSTALLER CI PENDING — GPT-6, 2026-12-20 | اطمینان: بالا**
 
 **محدوده**
 - `rust/kira_host/src/chat_tools.rs` — تشخیص Intent و اجرای Preflight ابزارهای Diagnostics
@@ -880,7 +880,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 
 **Provider rerun — 2026-12-20:** Gemini Provider Reliability 50583034528 passed Linux and Windows provider/chat tests (150 passed on each platform) after the bounded-question/role-thinking changes. The model-selection and route regression is therefore no longer an active source/CI item. Only reproduction/correlation of the real installed-Windows bad_request with Request ID and sanitized field diagnostic remains in Local Tester.
 ### BUG-107 — Host Production Composition integration after Live tool changes
-**شدت: Major | اولویت: P1 | وضعیت: SOURCE REPAIRS COMMITTED / CURRENT-REVISION WINDOWS INTEGRATION CI PENDING | اطمینان: بالا**
+**شدت: Major | اولویت: P1 | وضعیت: SOURCE WIRING + FOCUSED CROSS-PLATFORM CI GREEN / LATEST WINDOWS INSTALLER PENDING | اطمینان: بالا**
 
 **Affected paths**
 - `rust/kira_host/src/bootstrap.rs` — Emotion SQLite adapter, Chat Memory, Presence, Live tool factory and Host shutdown.
@@ -911,12 +911,12 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Emotion Persistence `50583914833`: Success on Linux and Windows after canonical fixture repair. Follow-up rerun `50584060631` also completed successfully on both OS; OPT-082 is complete and no longer active.
 - IPC Dispatch `50583163010` and post-lifecycle rerun `50583914844`: Linux + Windows Success, including Tauri Host dispatch-pool/Event Viewer and compaction integration.
 - Windows Installer `50583793504` on `d162a45`: post-lifecycle Bootstrap integration still crashed in `turn_attachments_survive_a_restart`; it also predates the fake-Gemini test rewrite. The Self-Observation step was false-green because all four filters ran zero tests.
-- Windows Installer `50584371917` on `d9c1b41`: completed with failure only in `turn_attachments_survive_a_restart` (`0xc0000005`); the three earlier Chat/route assertion failures now passed after `e6a0460`. This run predates the Self-Observation filter correction.
+- Windows Installer `50584371917` on `d9c1b41`: historical failure only in `turn_attachments_survive_a_restart` (`0xc0000005`); later stack analysis isolated the CPAL/WASAPI COM lifetime issue and `50dad24c` fixed it. Dedicated follow-up `50593581533` now passes attachment restart under ProcDump.
 - Workflow filter fix `a690c50` and fail-if-zero guard `f502ade` are committed. Replacement Installer `50584779301` on `fcb43cbb` is in progress at desktop-control formatting/build/tests; no measurement output yet. Stage-marker revision `7e548e3f` has Installer `50585050230` pending, with no Job started. The corrected Self-Observation measurements and stage-isolated Bootstrap result remain unverified.
 
 **Remaining work / acceptance**
-1. Complete Windows Installer `50584779301` and stage-marker Installer `50585050230`; verify four Self-Observation commands each execute exactly one test and record non-empty p50/p95/p99 output.
-2. Use the new stage markers in `7e548e3f` to isolate whether `turn_attachments_survive_a_restart` fails during Host close, Runtime shutdown, Host drop or second startup. If it still exits `0xc0000005`, inspect isolated-test logs/EXE/PDB and add crash-dump evidence; do not assume the previous worker race was the only cause.
+1. Complete latest-head Windows Installer `50594796863` and the active attachment follow-up `50594785697`; confirm formatting, full Host tests and installer packaging remain green on the latest source.
+2. Root cause is now identified and fixed: the process-global CPAL/WASAPI COM enumerator outlived its initializing worker's apartment. Preserve the regression `cpal_wasapi_owner_survives_service_restart` and the ProcDump attachment restart test; reopen only if a current-head run reproduces the crash.
 3. No IPC/Tauri dispatch-pool CI work remains; both Linux and Windows passed in `50583914844`. Keep only installed-app `/compact` acceptance under BUG-096 in Local Tester.
 4. Preserve regression coverage for Emotion adapter, Chat Memory, Presence, Live tool approval/cancellation and move-only SecretLease zeroization.
 5. Do not duplicate BUG-044's worker shutdown implementation or BUG-095's desktop alias/click work here.
