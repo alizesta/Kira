@@ -440,6 +440,8 @@ pub struct ChatService {
     deadline_sweeper: Mutex<Option<std::thread::JoinHandle<()>>>,
     tools: Mutex<Option<Arc<dyn ToolFactory>>>,
     approvals: Arc<ApprovalBoard>,
+    /// Last successful spoken scroll, scoped to the originating character/session and 15-second repeat window.
+    last_fast_scroll: Mutex<Option<(String, String, std::time::Instant, ToolCall)>>,
 }
 
 const DESKTOP_APP_ALIAS_NOTE_PREFIX: &str = "desktop-app-alias:v1:";
@@ -747,6 +749,7 @@ impl ChatService {
             deadline_sweeper: Mutex::new(None),
             tools: Mutex::new(None),
             approvals: Arc::new(ApprovalBoard::default()),
+            last_fast_scroll: Mutex::new(None),
         });
         let monotonic: Arc<dyn MonotonicClock> = Arc::new(clock);
         match spawn_deadline_sweeper(
@@ -1979,9 +1982,19 @@ impl ChatService {
         let model_started = std::time::Instant::now();
         let (outcome, tool_exchanges, route_attempts) = match &tool_port {
             Some(port) => {
-                let mut parsed_call = kira_chat::fastpath::parse_fast_command_with_history(
+                let recent_scroll = lock(&self.last_fast_scroll).as_ref().and_then(
+                    |(character_id, session_id, at, call)| {
+                        (character_id == &job.scope.character
+                            && session_id == &job.scope.session
+                            && at.elapsed() <= Duration::from_secs(15)
+                            && call.name == "desktop_scroll")
+                            .then(|| call.clone())
+                    },
+                );
+                let mut parsed_call = kira_chat::fastpath::parse_fast_command_with_history_and_scroll(
                     &user_text,
                     &fastpath_history,
+                    recent_scroll.as_ref(),
                 )
                 .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
                 let mut requested_app_alias = parsed_call
@@ -2053,6 +2066,19 @@ impl ChatService {
                         kira_chat::fastpath::Dispatch::Rejected(err) => (true, err),
                     };
                     clocks.borrow_mut().action_finished(std::time::Instant::now());
+                    if call.name == "desktop_scroll" {
+                        let mut last_scroll = lock(&self.last_fast_scroll);
+                        if is_error {
+                            *last_scroll = None;
+                        } else {
+                            *last_scroll = Some((
+                                job.scope.character.clone(),
+                                job.scope.session.clone(),
+                                std::time::Instant::now(),
+                                call.clone(),
+                            ));
+                        }
+                    }
                     if call.name == "desktop_open_app"
                         && is_error
                         && is_desktop_app_resolution_miss(&output_text)
