@@ -301,8 +301,16 @@ pub fn parse_fast_command_with_history_and_scroll(
         }).unwrap_or(history.len());
         let previous_user = history[..current].iter().rev()
             .find(|message| message.role == "user")?;
-        let previous = parse_fast_command(&previous_user.content)?;
         let recent = recent_scroll?;
+        let previous = if let Some(call) = parse_fast_command(&previous_user.content) {
+            call
+        } else if normalize(&previous_user.content)
+            .is_some_and(|previous_phrase| is_scroll_repeat_phrase(&previous_phrase))
+        {
+            recent.clone()
+        } else {
+            return None;
+        };
         if previous.name != "desktop_scroll" || recent.name != "desktop_scroll"
             || previous.arguments["direction"] != recent.arguments["direction"]
             || previous.arguments["amount"] != recent.arguments["amount"]
