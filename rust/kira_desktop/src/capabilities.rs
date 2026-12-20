@@ -264,6 +264,6 @@ impl Adapter for DesktopAdapter {
             },
             _ => return Err(AdapterError::Unavailable),
         };
-        r.map_err(|e| AdapterError::Failed(e.message()))
+        r
     }
 }
