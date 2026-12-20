@@ -2097,6 +2097,39 @@ mod registered_app_discovery_tests {
     }
 
     #[test]
+    fn portable_scan_finds_unregistered_exe_and_rejects_replaced_file() {
+        let root = std::env::temp_dir().join(format!("kira-portable-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temporary portable root");
+        let executable = root.join("PortableDemo.exe");
+        std::fs::write(&executable, b"MZ").expect("temporary executable fixture");
+
+        let mut discovered = Vec::new();
+        let mut visited = 0usize;
+        let mut seen = std::collections::HashSet::new();
+        collect_portable_executables(
+            &root,
+            &root,
+            0,
+            1,
+            &mut visited,
+            &mut seen,
+            &mut discovered,
+            Some("portable"),
+            Instant::now() + Duration::from_secs(2),
+        );
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].display_name, "PortableDemo");
+        let locator = discovered[0].locator.clone();
+        assert!(validate_portable_locator(&locator).is_ok(), "fresh file identity must validate");
+
+        std::fs::write(&executable, b"MZ replacement with a different size")
+            .expect("replace executable fixture");
+        assert!(validate_portable_locator(&locator).is_err(), "replaced file must not reuse an old discovery token");
+        std::fs::remove_dir_all(&root).expect("remove temporary portable root");
+    }
+
+    #[test]
     fn registered_executable_values_parse_quoted_and_unquoted_paths_without_forwarding_arguments() {
         assert_eq!(
             registered_executable_candidates(r#""C:\Program Files\Steam\steam.exe" --unsafe"#),
