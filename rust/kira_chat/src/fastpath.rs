@@ -299,33 +299,34 @@ pub fn parse_fast_command_with_history_and_scroll(
         let current = history.iter().rposition(|message| {
             message.role == "user" && message.content.trim() == text.trim()
         }).unwrap_or(history.len());
-        let previous_user = history[..current].iter().rev()
-            .find(|message| message.role == "user")?;
-        let recent = recent_scroll?;
-        let previous = if let Some(call) = parse_fast_command(&previous_user.content) {
-            call
-        } else if normalize(&previous_user.content)
-            .is_some_and(|previous_phrase| is_scroll_repeat_phrase(&previous_phrase))
-        {
-            recent.clone()
-        } else {
-            return None;
-        };
-        if previous.name != "desktop_scroll" || recent.name != "desktop_scroll"
-            || previous.arguments["direction"] != recent.arguments["direction"]
-            || previous.arguments["amount"] != recent.arguments["amount"]
-        {
-            return None;
+        if let (Some(previous_user), Some(recent)) = (
+            history[..current].iter().rev().find(|message| message.role == "user"),
+            recent_scroll,
+        ) {
+            let previous = parse_fast_command(&previous_user.content)
+                .filter(|call| call.name == "desktop_scroll")
+                .or_else(|| {
+                    normalize(&previous_user.content)
+                        .filter(|previous_phrase| is_scroll_repeat_phrase(previous_phrase))
+                        .map(|_| recent.clone())
+                });
+            if let Some(previous) = previous {
+                if recent.name == "desktop_scroll"
+                    && previous.arguments["direction"] == recent.arguments["direction"]
+                    && previous.arguments["amount"] == recent.arguments["amount"]
+                {
+                    let mut arguments = recent.arguments.clone();
+                    if is_little_more_phrase(&phrase) {
+                        arguments["amount"] = json!(1);
+                    }
+                    return Some(ToolCall {
+                        id: "fast_desktop_scroll_repeat".into(),
+                        name: "desktop_scroll".into(),
+                        arguments,
+                    });
+                }
+            }
         }
-        let mut arguments = recent.arguments.clone();
-        if is_little_more_phrase(&phrase) {
-            arguments["amount"] = json!(1);
-        }
-        return Some(ToolCall {
-            id: "fast_desktop_scroll_repeat".into(),
-            name: "desktop_scroll".into(),
-            arguments,
-        });
     }
     if !is_retry_phrase(&phrase) {
         return None;
