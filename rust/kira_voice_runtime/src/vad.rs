@@ -1048,13 +1048,14 @@ mod tests {
         let silence = vec![0.0; 512];
         let mut result = None;
         for index in 0..30 {
-            result = vad.feed(&silence, false, 0.0).expect("silence");
+            result = vad.feed(&silence, false, 0.0).expect("silence")
+                .map(|event| event.kind());
             if index == 5 {
                 assert!(vad.draft_snapshot().is_empty(), "short noise must not launch speculative ASR");
             }
             if result.is_some() { break; }
         }
-        assert!(matches!(result, Some(SpeechEvent::RejectedNoise)));
+        assert_eq!(result, Some(SpeechEventKind::RejectedNoise));
         assert!(vad.take_rejected_segment());
     }
 
