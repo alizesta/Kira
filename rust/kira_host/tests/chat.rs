@@ -809,22 +809,22 @@ fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
     submit_voice(&r, &sid, "اسکرول پایین");
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 1);
-    assert!(calls.lock().unwrap()[0].contains("\\"direction\\":\\"down\\""));
+    assert!(calls.lock().unwrap()[0].contains("\"direction\":\"down\""));
 
     submit_voice(&r, &sid, "again");
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 2);
-    assert!(calls.lock().unwrap()[1].contains("\\"amount\\":3"));
+    assert!(calls.lock().unwrap()[1].contains("\"amount\":3"));
 
     submit_voice(&r, &sid, "a little more");
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 3);
-    assert!(calls.lock().unwrap()[2].contains("\\"amount\\":1"));
+    assert!(calls.lock().unwrap()[2].contains("\"amount\":1"));
 
     submit_voice(&r, &sid, "scroll up 2");
     events_until(&r, 1);
     assert_eq!(calls.lock().unwrap().len(), 4);
-    assert!(calls.lock().unwrap()[3].contains("\\"direction\\":\\"up\\""));
+    assert!(calls.lock().unwrap()[3].contains("\"direction\":\"up\""));
 
     submit_voice(&r, &sid, r#"type "Hello, Kira!" "#);
     events_until(&r, 1);
