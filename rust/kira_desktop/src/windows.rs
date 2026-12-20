@@ -79,7 +79,7 @@ const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
 const MAX_PACKAGED_APP_RECORDS: usize = 1_024;
 const PORTABLE_SCAN_BUDGET: Duration = Duration::from_millis(650);
 const MAX_PORTABLE_APPS: usize = 512;
-const EXCLUDED_PORTABLE_DIRS: &[&str] = &["$recycle.bin", "system volume information", "windows", "windowsapps", "programdata", "users", "node_modules", ".git", "temp", "cache", "recovery", "common files", "drivers", "winsxs", "installer"];
+const EXCLUDED_PORTABLE_DIRS: &[&str] = &["$recycle.bin", "system volume information", "windows", "windowsapps", "programdata", "users", "appdata", "node_modules", ".git", "temp", "cache", "recovery", "common files", "drivers", "winsxs", "installer"];
 const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &["app", "launcher", "start", "setup", "install", "uninstall", "update", "unins000", "crashpad_handler"];
 
 fn start_menu_roots() -> Vec<PathBuf> {
@@ -522,6 +522,9 @@ fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
             "Apps", "Applications", "Programs", "Tools", "Games", "Software"] {
             push_portable_root(&mut roots, profile.join(folder), MAX_PORTABLE_SCAN_DEPTH);
         }
+        // Also cover user-created folders outside the conventional portable-app locations.
+        // AppData is skipped during recursion; LocalAppData\Programs is scanned separately.
+        push_portable_root(&mut roots, profile, MAX_PORTABLE_SCAN_DEPTH);
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         push_portable_root(&mut roots, local.join("Programs"), MAX_PORTABLE_SCAN_DEPTH);
