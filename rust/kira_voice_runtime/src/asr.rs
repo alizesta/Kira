@@ -1025,6 +1025,7 @@ mod tests {
                 job_id: 2,
                 turn_epoch: 2,
                 samples: Vec::new(),
+                draft_id: None,
             })
             .unwrap();
 
