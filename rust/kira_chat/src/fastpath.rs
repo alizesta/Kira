@@ -185,7 +185,7 @@ fn app_launch_target(phrase: &str) -> Option<ToolCall> {
 /// treated as data (not parsed as another command) and remain subject to the normal approval gate.
 fn quoted_type_call(text: &str) -> Option<ToolCall> {
     const PREFIXES: &[&str] = &[
-        "type ", "type text ", "please type ", "could you type ", "can you type ", "would you type ", "write ", "enter text ", "enter ",
+        "type text ", "type ", "please type ", "could you type ", "can you type ", "would you type ", "enter text ", "enter ", "write ",
         "تایپ کن ", "لطفا تایپ کن ", "لطفاً تایپ کن ", "میشه تایپ کنی ", "میتونی تایپ کنی ", "بنویس ", "لطفا بنویس ", "متن را تایپ کن ", "متن رو تایپ کن ",
         "متن را بنویس ", "متن رو بنویس ", "وارد کن ",
     ];
@@ -762,6 +762,8 @@ mod tests {
         assert_eq!(persian.arguments["text"], "سلام دنیا");
         let polite = parse_fast_command(r#"please type "quoted text""#).unwrap();
         assert_eq!(polite.arguments["text"], "quoted text");
+        let explicit_type_text = parse_fast_command(r#"type text "second payload""#).unwrap();
+        assert_eq!(explicit_type_text.arguments["text"], "second payload");
         let polite_persian = parse_fast_command("لطفا تایپ کن «متن نقل قول‌شده»").unwrap();
         assert_eq!(polite_persian.arguments["text"], "متن نقل قول‌شده");
         assert!(parse_fast_command("type hello world").is_none());
