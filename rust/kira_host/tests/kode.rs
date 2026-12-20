@@ -494,3 +494,62 @@ fn session_close_cancels_its_kode_run() {
     );
     rt.shutdown();
 }
+
+#[test]
+fn kode_is_exclusive_to_kira_for_direct_and_ipc_entry_points() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let (fake, vault) = scripted_gemini(vec![]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+
+    for character in ["ren", "mika"] {
+        let mut rejected_approval = false;
+        let mut non_kira_task = task(ws.path());
+        non_kira_task.character = character.to_owned();
+
+        let direct = h.kode().run(&non_kira_task, &mut |_| {
+            rejected_approval = true;
+            true
+        });
+        assert_eq!(
+            direct,
+            KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned()),
+            "direct Kode execution must reject {character}"
+        );
+        assert!(!rejected_approval, "a rejected character must never reach approval");
+
+        let registered = h.kode().run_registered_project(&non_kira_task, &mut |_| {
+            rejected_approval = true;
+            true
+        });
+        assert_eq!(
+            registered,
+            KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned()),
+            "registered-project execution must reject {character}"
+        );
+        assert!(!rejected_approval, "a rejected character must never reach approval");
+
+        let session = call(
+            &h,
+            "session.create",
+            serde_json::json!({"character_id": character}),
+        );
+        assert_eq!(session["ok"], true, "session fixture for {character}: {session}");
+        let session_id = session["payload"]["session_id"].as_str().unwrap();
+        let start = call(
+            &h,
+            "coding.start",
+            serde_json::json!({
+                "session_id": session_id,
+                "character_id": character,
+                "workspace": ws.path(),
+                "task": "must be rejected before workspace or model access"
+            }),
+        );
+        assert_eq!(start["ok"], false, "IPC Kode must reject {character}: {start}");
+    }
+
+    h.close();
+    rt.shutdown();
+}
