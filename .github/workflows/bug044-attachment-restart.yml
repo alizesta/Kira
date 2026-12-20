@@ -61,7 +61,7 @@ jobs:
           & $procdump -accepteula -e -ma -x $dumpDir $testExe.FullName "turn_attachments_survive_a_restart" "--exact" "--test-threads=1" "--nocapture"
           $testExit = $LASTEXITCODE
           if ($testExit -ne 0) { throw "BUG-044 attachment restart regression failed with exit $testExit." }
-      - name: Analyze native crash dump with WinDbg
+      - name: Analyze native crash dump with Windows Debugging Tools
         if: always()
         continue-on-error: true
         shell: pwsh
@@ -71,23 +71,49 @@ jobs:
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
           if (-not $dump) { Write-Host "No native dump to analyze."; exit 0 }
-          winget install --id Microsoft.WinDbg --silent --accept-package-agreements --accept-source-agreements
-          $windbg = Get-Command WinDbgX.exe -ErrorAction SilentlyContinue
-          if (-not $windbg) {
-            $package = Get-AppxPackage -Name Microsoft.WinDbg | Select-Object -First 1
-            if ($package) {
-              $windbg = Get-ChildItem $package.InstallLocation -Filter "WinDbgX.exe" -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-            }
-          }
-          if (-not $windbg) { Write-Host "WinDbg executable not found; preserving dump and symbols."; exit 0 }
           $testExe = Get-ChildItem "rust/target/debug" -Recurse -Filter "bootstrap-*.exe" |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
           $imageDir = if ($testExe) { Split-Path $testExe.FullName } else { (Get-Location).Path }
           $symbols = "srv*$env:RUNNER_TEMP\bug044-symbols*https://msdl.microsoft.com/download/symbols;$imageDir"
-          $windbgPath = if ($windbg.Source) { $windbg.Source } else { $windbg.FullName }
           $analysisLog = Join-Path $dumpDir "windbg-analysis.txt"
+
+          $cdb = Get-Command cdb.exe -ErrorAction SilentlyContinue
+          if (-not $cdb) {
+            $debuggerRoots = @(
+              (Join-Path \${env:ProgramFiles(x86)} "Windows Kits\10\Debuggers"),
+              (Join-Path $env:ProgramFiles "Windows Kits\10\Debuggers")
+            )
+            $cdb = Get-ChildItem $debuggerRoots -Filter "cdb.exe" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          if ($cdb) {
+            $cdbPath = if ($cdb.Source) { $cdb.Source } else { $cdb.FullName }
+            & $cdbPath -z $dump.FullName -logo $analysisLog -y $symbols -i $imageDir -c ".reload /f; !analyze -v; .ecxr; kp; q"
+            Write-Host "CDB exit code: $LASTEXITCODE"
+            exit 0
+          }
+
+          $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+          if ($winget) {
+            $install = Start-Process -FilePath $winget.Source -ArgumentList @(
+              "install", "--id", "Microsoft.WinDbg", "--silent",
+              "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+            ) -PassThru -NoNewWindow
+            if (-not $install.WaitForExit(180000)) {
+              $install.Kill()
+              Write-Host "WinDbg installation timed out; preserving the full dump and symbols."
+              exit 0
+            }
+          }
+          $package = Get-AppxPackage -Name Microsoft.WinDbg | Select-Object -First 1
+          $windbg = Get-Command WinDbgX.exe -ErrorAction SilentlyContinue
+          if (-not $windbg -and $package) {
+            $windbg = Get-ChildItem $package.InstallLocation -Filter "WinDbgX.exe" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          if (-not $windbg) { Write-Host "No CDB/WinDbg executable available; preserving dump and symbols."; exit 0 }
+          $windbgPath = if ($windbg.Source) { $windbg.Source } else { $windbg.FullName }
           & $windbgPath -Q -v -logo $analysisLog -y $symbols -i $imageDir -z $dump.FullName -c ".reload /f; !analyze -v; .ecxr; kp; q"
           Write-Host "WinDbg exit code: $LASTEXITCODE"
       - name: Upload native dump and matching symbols
