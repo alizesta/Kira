@@ -502,6 +502,22 @@ fn portable_display_name(path: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+fn portable_display_name_for_query(path: &Path, query: Option<&str>) -> Option<String> {
+    let name = portable_display_name(path)?;
+    let Some(needle) = query.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Some(name);
+    };
+    if name.to_lowercase().contains(&needle.to_lowercase()) {
+        return Some(name);
+    }
+    let parent = path.parent()?.file_name()?.to_str()?.trim();
+    if parent.to_lowercase().contains(&needle.to_lowercase()) {
+        let display: String = parent.chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect();
+        return (!display.is_empty()).then_some(display);
+    }
+    Some(name)
+}
+
 fn excluded_portable_directory(name: &str) -> bool {
     EXCLUDED_PORTABLE_DIRS.iter().any(|excluded| name.eq_ignore_ascii_case(excluded))
 }
@@ -597,7 +613,7 @@ fn collect_portable_executables(
         if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe")) { continue; }
         let Ok(canonical) = path.canonicalize() else { continue; };
         if !canonical.starts_with(root) { continue; }
-        let Some(display_name) = portable_display_name(&canonical) else { continue; };
+        let Some(display_name) = portable_display_name_for_query(&canonical, query) else { continue; };
         if !app_name_matches(&display_name, query) { continue; }
         let Some(locator) = portable_locator(&canonical) else { continue; };
         output.push(AppLaunchTarget { display_name, locator });
@@ -2104,6 +2120,18 @@ mod registered_app_discovery_tests {
     fn portable_display_names_use_parent_for_generic_launchers() {
         assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\vlc.exe")).as_deref(), Some("vlc"));
         assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\launcher.exe")).as_deref(), Some("VLC"));
+    }
+
+    #[test]
+    fn portable_query_can_match_the_application_folder_name() {
+        assert_eq!(
+            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("mytool")).as_deref(),
+            Some("MyTool")
+        );
+        assert_eq!(
+            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("core")).as_deref(),
+            Some("core")
+        );
     }
 
     #[test]
