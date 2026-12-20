@@ -183,7 +183,7 @@ impl Adapter for DesktopAdapter {
                 self.ctl.click_target(need("name")?, arg(args, "role"), ordinal(args)?, point(args)?, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
             "desktop.type" => {
-                self.ctl.type_target(need("name")?, arg(args, "role"), ordinal(args)?, need("text")?, cancel)
+                self.ctl.type_target(need("name")?, arg(args, "role"), ordinal(args)?, need("text")?, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
             "desktop.scroll" => {
                 let amount = match args.get("amount") {
