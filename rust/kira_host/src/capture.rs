@@ -139,7 +139,9 @@ fn capture_and_route_inner(
             }
             frame.observation_id = context.frame_id.clone();
             frame.captured_at_ms = clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            frame.monitor_id = request.monitor_id.clone();
+            if frame.monitor_id.is_empty() {
+                frame.monitor_id = request.monitor_id.clone();
+            }
             if !orchestrator.is_fresh(&context, clock.elapsed()) {
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Timeout);
