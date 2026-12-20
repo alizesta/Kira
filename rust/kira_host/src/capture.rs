@@ -7,6 +7,7 @@ use kira_vision::consent::{Consent, Purpose};
 use kira_vision::gate::policy_for;
 use kira_vision::orchestrator::{Budget, FrameJob, Orchestrator, Route, MAX_PAYLOAD_BYTES};
 use kira_vision::privacy::{RuleKind, Verdict, WindowInfo, WindowPolicy};
+use kira_desktop::dpi::{FrameTransform, ScreenRect};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,8 @@ pub struct CaptureFrame {
     pub width: u32,
     pub height: u32,
     pub window: Option<WindowInfo>,
+    /// Reversible mapping from absolute physical screen coordinates to this exact frame.
+    pub transform: Option<FrameTransform>,
 }
 
 impl CaptureFrame {
@@ -135,6 +138,7 @@ fn capture_and_route_inner(
             let width = frame.width;
             let height = frame.height;
             let window = frame.window;
+            let transform = frame.transform;
             if !orchestrator.enqueue(FrameJob {
                 context: context.clone(),
                 payload: frame.image,
@@ -155,6 +159,7 @@ fn capture_and_route_inner(
                 width,
                 height,
                 window,
+                transform,
             })
         }
         Route::Drop("frame_budget_exhausted") => Err(CaptureError::FrameBudget),
@@ -187,6 +192,7 @@ pub trait CaptureAdapter: Send + Sync + 'static {
             width: frame.width,
             height: frame.height,
             window: None,
+            transform: None,
         })
     }
 }
@@ -598,6 +604,9 @@ fn capture_approved_foreground_window(
         image: captured.image,
         width: captured.width,
         height: captured.height,
+        transform: window.rect.and_then(|(left, top, right, bottom)| {
+            FrameTransform::new(ScreenRect { left, top, right, bottom }, captured.width, captured.height)
+        }),
         window: Some(window),
     })
 }
