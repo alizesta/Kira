@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn click_description_forbids_raw_coordinates() {
-        assert!(describe("desktop.click").contains("never click by raw coordinates"));
+        assert!(describe("desktop.click").contains("never click raw coordinates"));
         assert!(describe("desktop.click").contains("desktop_scan now primes the named-target cache"));
         assert!(describe("desktop.type").contains("ordinal"));
     }
