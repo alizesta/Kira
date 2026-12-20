@@ -20,6 +20,11 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
+    HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS,
+    REG_SZ,
+};
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetProcessTimes, OpenProcess, WaitForSingleObject,
     PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -94,6 +99,222 @@ fn collect_shortcuts(
     }
 }
 
+const MAX_START_MENU_APPS: usize = 2_048;
+const MAX_REGISTERED_APP_PATH_KEYS: u32 = 512;
+const MAX_REGISTRY_VALUE_BYTES: u32 = 32 * 1024;
+
+struct RegistryKey(HKEY);
+
+impl Drop for RegistryKey {
+    fn drop(&mut self) {
+        // SAFETY: this wrapper uniquely owns the key returned by RegOpenKeyExW.
+        unsafe { let _ = RegCloseKey(self.0); }
+    }
+}
+
+fn wide_null(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn open_registry_key(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<RegistryKey> {
+    let wide = wide_null(path);
+    let mut key = HKEY::default();
+    let access = REG_SAM_FLAGS(KEY_READ.0 | view.0);
+    // SAFETY: the path is NUL-terminated and the output handle is writable.
+    let status = unsafe {
+        RegOpenKeyExW(
+            hive,
+            windows::core::PCWSTR::from_raw(wide.as_ptr()),
+            0,
+            access,
+            &mut key,
+        )
+    };
+    (status.0 == 0).then_some(RegistryKey(key))
+}
+
+fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<String> {
+    let key = open_registry_key(hive, path, view)?;
+    let mut kind = windows::Win32::System::Registry::REG_VALUE_TYPE(0);
+    let mut byte_count = 0u32;
+    // SAFETY: null data asks Windows for the bounded byte count only.
+    let status = unsafe {
+        RegQueryValueExW(
+            key.0,
+            windows::core::PCWSTR::null(),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut byte_count),
+        )
+    };
+    if status.0 != 0 || kind != REG_SZ || byte_count < 2 || byte_count > MAX_REGISTRY_VALUE_BYTES {
+        return None;
+    }
+    let mut bytes = vec![0u8; byte_count as usize];
+    let mut actual = byte_count;
+    // SAFETY: bytes is writable for byte_count bytes and actual is initialized to that capacity.
+    let status = unsafe {
+        RegQueryValueExW(
+            key.0,
+            windows::core::PCWSTR::null(),
+            None,
+            Some(&mut kind),
+            Some(bytes.as_mut_ptr()),
+            Some(&mut actual),
+        )
+    };
+    if status.0 != 0 || actual > byte_count || actual < 2 || actual % 2 != 0 {
+        return None;
+    }
+    bytes.truncate(actual as usize);
+    let words = unsafe {
+        std::slice::from_raw_parts(bytes.as_ptr().cast::<u16>(), bytes.len() / 2)
+    };
+    let value = String::from_utf16_lossy(words);
+    let value = value.trim_end_matches('\\0').trim().to_owned();
+    (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
+}
+
+fn canonical_registered_executable(value: &str) -> Option<PathBuf> {
+    let value = value.trim();
+    let candidate = if let Some(quoted) = value.strip_prefix('"') {
+        quoted.split_once('"')?.0
+    } else {
+        // An unquoted value containing spaces may include arguments; reject rather than guess.
+        if value.chars().any(char::is_whitespace) {
+            return None;
+        }
+        value
+    };
+    if candidate.is_empty() || candidate.contains('%') {
+        return None;
+    }
+    let path = PathBuf::from(candidate);
+    if !path.is_absolute() {
+        return None;
+    }
+    let canonical = path.canonicalize().ok()?;
+    if !canonical.is_file()
+        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+    {
+        return None;
+    }
+    Some(canonical)
+}
+
+fn registered_locator(
+    hive_name: &str,
+    view_name: &str,
+    key_name: &str,
+    executable: &Path,
+) -> Option<String> {
+    if key_name.is_empty() || key_name.contains('|') || key_name.chars().any(char::is_control) {
+        return None;
+    }
+    let path = executable.to_str()?;
+    (!path.contains('|')).then(|| {
+        format!("app-paths|{hive_name}|{view_name}|{key_name}|{path}")
+    })
+}
+
+fn registered_locator_parts(locator: &str) -> Option<(&str, &str, &str, &str)> {
+    let mut parts = locator.splitn(5, '|');
+    if parts.next()? != "app-paths" {
+        return None;
+    }
+    let hive = parts.next()?;
+    let view = parts.next()?;
+    let key = parts.next()?;
+    let path = parts.next()?;
+    if !matches!(hive, "HKCU" | "HKLM")
+        || !matches!(view, "32" | "64")
+        || key.is_empty()
+        || path.is_empty()
+    {
+        return None;
+    }
+    Some((hive, view, key, path))
+}
+
+fn validate_registered_app_locator(locator: &str) -> Result<PathBuf, BackendError> {
+    let (hive_name, view_name, key_name, expected_path) = registered_locator_parts(locator)
+        .ok_or_else(|| BackendError::Failed("registered application target is invalid".into()))?;
+    let hive = if hive_name == "HKCU" { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
+    let view = if view_name == "32" { KEY_WOW64_32KEY } else { KEY_WOW64_64KEY };
+    let key_path = format!(r"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{key_name}");
+    let raw = registry_default_string(hive, &key_path, view)
+        .ok_or_else(|| BackendError::Failed("registered application is no longer available".into()))?;
+    let executable = canonical_registered_executable(&raw)
+        .ok_or_else(|| BackendError::Failed("registered application executable is invalid".into()))?;
+    if !executable.to_string_lossy().eq_ignore_ascii_case(expected_path) {
+        return Err(BackendError::Failed("registered application target changed after discovery".into()));
+    }
+    Ok(executable)
+}
+
+fn collect_registered_app_paths(
+    hive: HKEY,
+    hive_name: &str,
+    view: REG_SAM_FLAGS,
+    view_name: &str,
+    output: &mut Vec<AppLaunchTarget>,
+) {
+    let root = r"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+    let Some(key) = open_registry_key(hive, root, view) else { return; };
+    for index in 0..MAX_REGISTERED_APP_PATH_KEYS {
+        let mut name = [0u16; 260];
+        let mut length = name.len() as u32;
+        // SAFETY: name is a writable UTF-16 buffer and length describes its capacity.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key.0,
+                index,
+                windows::core::PWSTR::from_raw(name.as_mut_ptr()),
+                &mut length,
+                None,
+                windows::core::PWSTR::null(),
+                None,
+                None,
+            )
+        };
+        if status.0 != 0 {
+            break;
+        }
+        let key_name = String::from_utf16_lossy(&name[..(length as usize).min(name.len())]);
+        if key_name.is_empty() || key_name.contains('|') || key_name.chars().any(char::is_control) {
+            continue;
+        }
+        let key_path = format!(r"{root}\\{key_name}");
+        let Some(raw) = registry_default_string(hive, &key_path, view) else { continue; };
+        let Some(executable) = canonical_registered_executable(&raw) else { continue; };
+        let Some(locator) = registered_locator(hive_name, view_name, &key_name, &executable) else { continue; };
+        let display_name = key_name
+            .strip_suffix(".exe")
+            .or_else(|| key_name.strip_suffix(".EXE"))
+            .unwrap_or(&key_name)
+            .trim()
+            .to_owned();
+        if display_name.is_empty() {
+            continue;
+        }
+        output.push(AppLaunchTarget { display_name, locator });
+    }
+}
+
+fn launch_registered_app(path: &Path) -> Result<(), BackendError> {
+    use windows::core::PCWSTR;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: the absolute executable path is NUL-terminated and lives through ShellExecuteW.
+    let result = unsafe {
+        ShellExecuteW(HWND(0), PCWSTR::null(), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    if result.0 as isize <= 32 {
+        return Err(BackendError::Failed("Windows could not launch the registered application".into()));
+    }
+    Ok(())
+}
+
 fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
     let mut output = Vec::new();
     let mut visited = 0usize;
@@ -101,9 +322,25 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
         if visited >= MAX_APP_SCAN_VISITED { break; }
         let Ok(canonical_root) = root.canonicalize() else { continue; };
         if !canonical_root.is_dir() { continue; }
-        collect_shortcuts(&canonical_root, &canonical_root, 0, &mut visited, &mut output, MAX_APP_SCAN_VISITED);
+        collect_shortcuts(
+            &canonical_root,
+            &canonical_root,
+            0,
+            &mut visited,
+            &mut output,
+            MAX_START_MENU_APPS,
+        );
     }
-    output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()).then_with(|| a.locator.cmp(&b.locator)));
+    for (hive, hive_name) in [(HKEY_CURRENT_USER, "HKCU"), (HKEY_LOCAL_MACHINE, "HKLM")] {
+        collect_registered_app_paths(hive, hive_name, KEY_WOW64_64KEY, "64", &mut output);
+        collect_registered_app_paths(hive, hive_name, KEY_WOW64_32KEY, "32", &mut output);
+    }
+    output.sort_by(|a, b| {
+        a.display_name
+            .to_lowercase()
+            .cmp(&b.display_name.to_lowercase())
+            .then_with(|| a.locator.cmp(&b.locator))
+    });
     output.dedup_by(|a, b| a.locator.eq_ignore_ascii_case(&b.locator));
     output.truncate(max);
     Ok(output)
@@ -999,8 +1236,13 @@ impl DesktopBackend for WindowsBackend {
         if self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
-        let path = validate_shortcut_locator(&target.locator)?;
-        launch_shortcut(&path)
+        if target.locator.starts_with("app-paths|") {
+            let path = validate_registered_app_locator(&target.locator)?;
+            launch_registered_app(&path)
+        } else {
+            let path = validate_shortcut_locator(&target.locator)?;
+            launch_shortcut(&path)
+        }
     }
 
     fn foreground(&self) -> Result<WindowId, BackendError> {
@@ -1409,5 +1651,34 @@ impl DesktopBackend for WindowsBackend {
         self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clear();
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod registered_app_discovery_tests {
+    use super::*;
+
+    #[test]
+    fn registered_app_locators_are_opaque_and_strictly_parsed() {
+        assert_eq!(
+            registered_locator_parts(r"app-paths|HKLM|64|steam.exe|C:\\Program Files\\Steam\\steam.exe"),
+            Some(("HKLM", "64", "steam.exe", r"C:\\Program Files\\Steam\\steam.exe"))
+        );
+        for invalid in [
+            "app-paths|HKLM|64|steam.exe",
+            "app-paths|HKCR|64|steam.exe|C:\\Steam.exe",
+            "app-paths|HKLM|other|steam.exe|C:\\Steam.exe",
+            "app-paths|HKLM|64||C:\\Steam.exe",
+        ] {
+            assert!(registered_locator_parts(invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn registered_executable_values_reject_arguments_and_relative_paths() {
+        assert!(canonical_registered_executable(r#""C:\\Program Files\\Steam\\steam.exe""#).is_none());
+        assert!(canonical_registered_executable(r#"C:\\Program Files\\Steam\\steam.exe --unsafe"#).is_none());
+        assert!(canonical_registered_executable(r#"steam.exe"#).is_none());
     }
 }
