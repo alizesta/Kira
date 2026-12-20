@@ -232,8 +232,8 @@ fn a_failing_takeover_probe_fails_closed_and_clearing_it_resumes() {
 fn scroll_and_open_app_are_bounded_allowlisted_and_guarded() {
     let (fb, c, k) = setup(vec![]);
     // No snapshot is needed; direction sets the sign and the pointer is not moved.
-    assert_eq!(c.scroll("down", 3, &nc()).unwrap(), "scrolled down 3");
-    assert_eq!(c.scroll("up", 1, &nc()).unwrap(), "scrolled up 1");
+    assert_eq!(c.scroll("down", 3, &nc()).unwrap(), "scrolled down 3; observe the result before the next action");
+    assert_eq!(c.scroll("up", 1, &nc()).unwrap(), "scrolled up 1; observe the result before the next action");
     assert_eq!(fb.state().scrolls, vec![3, -1]);
     assert!(fb.state().clicks.is_empty());
     for (dir, n) in [("left", 1), ("down", 0), ("down", 11)] {
