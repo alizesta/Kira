@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- مبنای کد و تست: آخرین revision کدِ پوشش‌داده‌شده با CI، commit `abc81c12`. تغییرات پس از آن تا HEAD فعلیِ بازبینی، فقط مستندات/ترکر بوده‌اند (`13e2234`، `c5a020f` و `485d926`)؛ هیچ تغییر production code بعد از revision تأییدشده ثبت نشده است.
+- مبنای کد و تست: آخرین revision کدِ پوشش‌داده‌شده با CI، commit `abc81c12`. تا این به‌روزرسانی، تغییرات بعد از آن فقط مستندات/ترکر بوده‌اند؛ تغییر production code جدیدی که نتیجهٔ CI را بی‌اعتبار کند مشاهده نشده است.
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -17,7 +17,7 @@
 
 ## خلاصه مدیریتی
 
-**وضعیت مبنا:** شاخه `new-main`؛ آخرین revision کدِ بررسی‌شده `abc81c12` است و commitهای بعدیِ بررسی‌شده صرفاً مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند. وضعیت نهایی Job ویندوز: `completed / success`.
+**وضعیت مبنا:** شاخه `new-main`؛ آخرین revision کدِ بررسی‌شده `abc81c12` است و تغییرات بعد از آن در این بازبینی صرفاً مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند. وضعیت نهایی Job ویندوز: `completed / success`.
 
 **۱۸ یافتهٔ فعال/نیازمند پذیرش** در این سند باقی است؛ BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام شده‌اند. تفکیک شدت:
 
