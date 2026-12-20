@@ -28,6 +28,9 @@ jobs:
     name: Windows Host attachment persistence across restart
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      RUST_BACKTRACE: full
+      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
