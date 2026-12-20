@@ -901,7 +901,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 
 **Historical CI failures — superseded by later source fixes**
 - Windows Installer `50583162956` and `50583793504` failed before `e6a0460`; their fake-Ollama Chat timeouts and stale `provider_unreachable` assertion are historical, not current source defects.
-- The `turn_attachments_survive_a_restart` crash in `50583793504` occurred after the worker-drain change `b92e8c8`; therefore BUG-044 still needs an independent crash root-cause fix/verification. Do not claim that BUG-107's wiring fix solved this crash.
+- The `turn_attachments_survive_a_restart` crash in `50583793504` was later traced to CPAL/WASAPI COM apartment lifetime and fixed independently in `50dad24c`; dedicated Windows regression `50593581533` now passes it under ProcDump. This is BUG-044 evidence, not a BUG-107 wiring fix.
 - Earlier Live/Emotion/Memory/Presence compile mismatches were fixed in `606c47f`, `b0cc0e5`, `878ce81` and `8159352`; do not report those as current compile failures.
 
 **Current CI evidence — 2026-12-20**
@@ -911,8 +911,8 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Emotion Persistence `50583914833`: Success on Linux and Windows after canonical fixture repair. Follow-up rerun `50584060631` also completed successfully on both OS; OPT-082 is complete and no longer active.
 - IPC Dispatch `50583163010` and post-lifecycle rerun `50583914844`: Linux + Windows Success, including Tauri Host dispatch-pool/Event Viewer and compaction integration.
 - Windows Installer `50583793504` on `d162a45`: post-lifecycle Bootstrap integration still crashed in `turn_attachments_survive_a_restart`; it also predates the fake-Gemini test rewrite. The Self-Observation step was false-green because all four filters ran zero tests.
-- Windows Installer `50584371917` on `d9c1b41`: historical failure only in `turn_attachments_survive_a_restart` (`0xc0000005`); later stack analysis isolated the CPAL/WASAPI COM lifetime issue and `50dad24c` fixed it. Dedicated follow-up `50593581533` now passes attachment restart under ProcDump.
-- Workflow filter fix `a690c50` and fail-if-zero guard `f502ade` are committed. Replacement Installer `50584779301` on `fcb43cbb` is in progress at desktop-control formatting/build/tests; no measurement output yet. Stage-marker revision `7e548e3f` has Installer `50585050230` pending, with no Job started. The corrected Self-Observation measurements and stage-isolated Bootstrap result remain unverified.
+- Windows Installer `50584371917` on `d9c1b41`: historical failure in `turn_attachments_survive_a_restart` (`0xc0000005`); stack analysis isolated the CPAL/WASAPI COM lifetime issue and `50dad24c` fixed it. Dedicated follow-up `50593581533` passes Bootstrap 19/19, Kode lifecycle 7/7 and attachment restart under ProcDump 1/1.
+- Workflow filter fix `a690c50` and fail-if-zero guard `f502ade` are committed. Self-Observation cancellation/latency tests and p50/p95/p99 microbenchmark passed in `50584779301`. Current focused Windows attachment follow-up `50594785697` on `aaacd82886e3` is still running; full Installer `50593592989` on `1329701e7cca` is in desktop formatting/build/tests, while latest-head Installer `50594796863` on `6205776d0f45` is pending. Do not treat older `50584779301`/`50585050230` runs as the current Installer gate.
 
 **Remaining work / acceptance**
 1. Complete latest-head Windows Installer `50594796863` and the active attachment follow-up `50594785697`; confirm formatting, full Host tests and installer packaging remain green on the latest source.
