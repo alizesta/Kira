@@ -995,6 +995,9 @@ impl Host {
         self.dispatcher.close();
         // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
         self.chat.shutdown_reflection();
+        // Cancel and join Chat/compaction workers before Runtime-owned stores are torn down.
+        // Detached workers could otherwise retain Runtime-backed adapters across shutdown.
+        self.chat.shutdown_workers();
         // Stop consented screen sharing before Voice runtime teardown.
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
