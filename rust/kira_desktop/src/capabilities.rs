@@ -180,7 +180,7 @@ impl Adapter for DesktopAdapter {
                 }
             },
             "desktop.click" => {
-                self.ctl.click_target(need("name")?, arg(args, "role"), ordinal(args)?, point(args)?, cancel)
+                self.ctl.click_target(need("name")?, arg(args, "role"), ordinal(args)?, point(args)?, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
             "desktop.type" => {
                 self.ctl.type_target(need("name")?, arg(args, "role"), ordinal(args)?, need("text")?, cancel)
