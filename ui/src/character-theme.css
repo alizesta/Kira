@@ -475,3 +475,20 @@
   background: transparent !important;
   border-color: transparent !important;
 }
+
+/* Hero actions: three equal icon-only buttons sized in percentages; labels live in the tooltip. */
+.kira-app .kira-hero-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3%; padding: 4%; }
+.kira-app .kira-hero-actions button:nth-child(n) {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 0; aspect-ratio: 5 / 3; padding: 0; overflow: hidden;
+  color: #e9ddff; background: rgba(255, 255, 255, .07); border: 1px solid var(--kira-accent-border); box-shadow: none;
+}
+.kira-app .kira-hero-actions button:nth-child(n) .kira-icon { width: 36%; height: auto; max-height: 56%; }
+.kira-app .kira-hero-actions button:nth-child(n) span {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.kira-app .kira-hero-actions button.is-on:nth-child(n) {
+  color: #fff; border-color: var(--kira-accent-border-strong);
+  background: linear-gradient(145deg, var(--kira-accent), var(--kira-accent-strong));
+  box-shadow: 0 0 14px var(--kira-character-glow);
+}

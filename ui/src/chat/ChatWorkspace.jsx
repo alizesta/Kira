@@ -438,6 +438,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [archiveTarget, setArchiveTarget] = useState("");
   const [conversationMenuTarget, setConversationMenuTarget] = useState("");
   const [conversationMenuPos, setConversationMenuPos] = useState(null);
+  const [eyeEnabled, setEyeEnabled] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const lastSpokenRef = useRef("");
   const [renameTarget, setRenameTarget] = useState("");
   const [renameDraft, setRenameDraft] = useState("");
   const [deleteTarget, setDeleteTarget] = useState("");
@@ -735,8 +740,10 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       try {
         const vision = await call("vision.get_state", {}, characterId);
         setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
+        setEyeEnabled(vision?.eye_mode_enabled === true);
       } catch {
         setCaptureAvailable(false);
+        setEyeEnabled(false);
       }
 
       try { setMood(await call("mood.current", { character_id: characterId }, characterId)); }
@@ -1487,21 +1494,53 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     }
   };
 
-  const addSurprise = () => {
-    const suggestions = fa
-      ? ["یه ایده تازه را با هم بررسی کنیم.", "امروز یک چیز کوچک و جالب یاد بگیریم.", "یک سؤال غیرمنتظره برای شروع: چه چیزی این روزها کنجکاوت کرده؟"]
-      : ["Let's explore a fresh idea together.", "Let's learn one small, interesting thing today.", "An unexpected starter: what has made you curious lately?"];
-    const suggestion = suggestions[Math.floor(Math.random() * suggestions.length)];
-    setLocalMessages(current => [...current, {
-      id: "local-surprise-" + Date.now().toString(36),
-      role: "assistant",
-      kind: "local",
-      text: suggestion,
-      createdAt: null
-    }]);
-    setStatusMessage(text.surpriseLocal);
+  const refreshLive = useCallback(async () => {
+    try {
+      const st = await call("voice.status", {}, activeCharacterRef.current);
+      setLiveActive(st?.voice_session_active === true && String(st?.active_route || st?.route?.route || "") === "gemini_live");
+    } catch { /* keep last value */ }
+  }, []);
+  const startLive = async () => {
+    await call("voice.update_settings", { values: { voice_engine: "gemini_live" } }, activeCharacterRef.current);
+    await call("voice.command", { operation: "start", route: "gemini_live" }, activeCharacterRef.current);
+    setLiveActive(true);
   };
-
+  const stopLive = async () => {
+    await call("voice.command", { operation: "stop_primary" }, activeCharacterRef.current);
+    setLiveActive(false);
+  };
+  const failStatus = error => setStatusMessage(error instanceof Error && error.message ? error.message : (fa ? "عملیات ناموفق بود." : "Operation failed."));
+  const toggleLive = async () => {
+    if (liveBusy) return;
+    setLiveBusy(true);
+    try {
+      if (liveActive) {
+        if (eyeEnabled) { try { await call("vision.stop_live", {}, activeCharacterRef.current); } catch { /* not streaming */ } }
+        await stopLive();
+      } else await startLive();
+    } catch (error) { failStatus(error); } finally { setLiveBusy(false); void refreshLive(); }
+  };
+  const toggleEye = async () => {
+    if (liveBusy) return;
+    setLiveBusy(true);
+    const id = activeCharacterRef.current;
+    try {
+      if (eyeEnabled) {
+        try { await call("vision.stop_live", {}, id); } catch { /* not streaming */ }
+        await stopLive();
+        await call("vision.set_eye_enabled", { enabled: false }, id);
+        setEyeEnabled(false);
+        setCaptureAvailable(false);
+      } else {
+        await call("vision.set_eye_enabled", { enabled: true }, id);
+        setEyeEnabled(true);
+        if (!liveActive) await startLive();
+        await call("vision.start_live", { user_confirmed: true }, id);
+        const vision = await call("vision.get_state", {}, id);
+        setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
+      }
+    } catch (error) { failStatus(error); } finally { setLiveBusy(false); void refreshLive(); }
+  };
   const performMessageAction = async (action, message) => {
     if (action === "copy") {
       try {
@@ -1896,6 +1935,17 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
 
+  useEffect(() => { void refreshLive(); }, [refreshLive, activeCharacterId]);
+  useEffect(() => {
+    if (!autoSpeak) return;
+    const id = lastReadableMessage ? String(lastReadableMessage.id) : "";
+    if (!lastSpokenRef.current) { lastSpokenRef.current = id; return; }
+    if (!id || id === lastSpokenRef.current || lastReadableMessage.streaming || isBusy) return;
+    lastSpokenRef.current = id;
+    if (liveActive || lastReadableMessage.kind === "local") return; /* Gemini Live speaks by itself: local TTS stays off */
+    void performMessageAction("speak", lastReadableMessage);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
   const characterName = activeCharacter?.name || "Kira";
   const hour = new Date().getHours();
   const greetingTitle = fa
@@ -2066,10 +2116,15 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{text.profile}</p></div>
         </div>
         <div className="kira-hero-actions">
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId: "voice" } }))}><Icon name="voice" /><span>{fa ? "تماس" : "Call"}</span></button>
-          <button type="button" title={text.voiceLast} disabled={!bridgeReady || loading || isBusy || !lastReadableMessage}
-            onClick={() => void performMessageAction("speak", lastReadableMessage)}><Icon name="wave" /><span>{fa ? "صدا" : "Voice"}</span></button>
-          <button type="button" disabled={loading} onClick={addSurprise}><Icon name="gift" /><span>{fa ? "سورپرایز" : "Surprise"}</span></button>
+          <button type="button" className={liveActive ? "is-on" : ""} aria-pressed={liveActive} disabled={!bridgeReady || loading || liveBusy}
+            title={liveActive ? (fa ? "پایان مکالمه‌ی زنده" : "End live conversation") : (fa ? "شروع مکالمه‌ی زنده (Gemini Live)" : "Start live conversation (Gemini Live)")}
+            onClick={() => void toggleLive()}><Icon name="voice" /><span>{fa ? "مکالمه" : "Live"}</span></button>
+          <button type="button" className={autoSpeak && !liveActive ? "is-on" : ""} aria-pressed={autoSpeak} disabled={!bridgeReady || loading}
+            title={liveActive ? (fa ? "در مکالمه‌ی زنده، TTS محلی خاموش است" : "Local TTS is off during live conversation") : (fa ? "خواندن خودکار پاسخ‌ها با TTS" : "Read replies aloud with TTS")}
+            onClick={() => { lastSpokenRef.current = ""; setAutoSpeak(value => !value); }}><Icon name="wave" /><span>{fa ? "صدا" : "Voice"}</span></button>
+          <button type="button" className={eyeEnabled ? "is-on" : ""} aria-pressed={eyeEnabled} disabled={!bridgeReady || loading || liveBusy}
+            title={eyeEnabled ? (fa ? "خاموش کردن Eye Vision" : "Turn Eye Vision off") : (fa ? "Eye Vision: ببیند، حرف بزند و بخواند" : "Eye Vision: see, talk and read")}
+            onClick={() => void toggleEye()}><Icon name="eye" /><span>Eye Vision</span></button>
         </div>
       </GlassSurface>
       <MoodCard fa={fa} moodName="" moodSub="" level={moodLevel} emotion={emotionKeyOf(mood)} />
