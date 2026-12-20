@@ -10,11 +10,15 @@ use std::path::{Path, PathBuf};
 use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use windows::Win32::Foundation::{
     CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
+use windows::ApplicationModel::Core::AppListEntry;
+use windows::Management::Deployment::PackageManager;
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::core::HSTRING;
 use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -50,6 +54,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const MAX_APP_SCAN_VISITED: usize = 4096;
 const MAX_APP_SCAN_DEPTH: usize = 6;
+const MAX_PORTABLE_SCAN_VISITED: usize = 8_192;
+const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
+const MAX_PORTABLE_APPS: usize = 512;
+const EXCLUDED_PORTABLE_DIRS: &[&str] = &[\"$recycle.bin\", \"system volume information\", \"windows\", \"windowsapps\", \"programdata\", \"users\", \"node_modules\", \".git\", \"temp\", \"cache\", \"recovery\", \"common files\", \"drivers\", \"winsxs\", \"installer\"];
+const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &[\"app\", \"launcher\", \"start\", \"setup\", \"install\", \"uninstall\", \"update\", \"unins000\", \"crashpad_handler\"];
 
 fn start_menu_roots() -> Vec<PathBuf> {
     ["APPDATA", "PROGRAMDATA"]
@@ -67,6 +76,7 @@ fn collect_shortcuts(
     visited: &mut usize,
     output: &mut Vec<AppLaunchTarget>,
     max: usize,
+    query: Option<&str>,
 ) {
     if depth > MAX_APP_SCAN_DEPTH || *visited >= MAX_APP_SCAN_VISITED || output.len() >= max {
         return;
@@ -79,7 +89,7 @@ fn collect_shortcuts(
         let Ok(kind) = entry.file_type() else { continue; };
         let path = entry.path();
         if kind.is_dir() {
-            collect_shortcuts(&path, root, depth + 1, visited, output, max);
+            collect_shortcuts(&path, root, depth + 1, visited, output, max, query);
             continue;
         }
         if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk")) {
@@ -92,7 +102,7 @@ fn collect_shortcuts(
             .filter(|ch| !ch.is_control() && *ch != '|' && *ch != '\n')
             .take(100)
             .collect();
-        if display_name.is_empty() { continue; }
+        if display_name.is_empty() || !app_name_matches(&display_name, query) { continue; }
         output.push(AppLaunchTarget {
             display_name,
             locator: canonical.to_string_lossy().into_owned(),
@@ -270,6 +280,8 @@ fn validate_registered_app_locator(locator: &str) -> Result<PathBuf, BackendErro
 fn has_start_menu_entry(output: &[AppLaunchTarget], display_name: &str) -> bool {
     output.iter().any(|target| {
         !target.locator.starts_with("app-paths|")
+            && !target.locator.starts_with("appx|")
+            && !target.locator.starts_with("portable|")
             && target.display_name.eq_ignore_ascii_case(display_name)
     })
 }
@@ -280,6 +292,7 @@ fn collect_registered_app_paths(
     view: REG_SAM_FLAGS,
     view_name: &str,
     output: &mut Vec<AppLaunchTarget>,
+    query: Option<&str>,
 ) {
     let root = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
     let Some(key) = open_registry_key(hive, root, view) else { return; };
@@ -316,7 +329,7 @@ fn collect_registered_app_paths(
             .unwrap_or(&key_name)
             .trim()
             .to_owned();
-        if display_name.is_empty() || has_start_menu_entry(output, &display_name) {
+        if display_name.is_empty() || !app_name_matches(&display_name, query) || has_start_menu_entry(output, &display_name) {
             continue;
         }
         output.push(AppLaunchTarget { display_name, locator });
@@ -345,11 +358,250 @@ fn same_discovered_app(a: &AppLaunchTarget, b: &AppLaunchTarget) -> bool {
     }
     match (registered_locator_parts(&a.locator), registered_locator_parts(&b.locator)) {
         (Some((_, _, _, left)), Some((_, _, _, right))) => left.eq_ignore_ascii_case(right),
+        _ if a.locator.starts_with("appx|") && b.locator.starts_with("appx|") => a.locator.eq_ignore_ascii_case(&b.locator),
+        _ if a.locator.starts_with("portable|") && b.locator.starts_with("portable|") => a.locator.eq_ignore_ascii_case(&b.locator),
         _ => false,
     }
 }
 
-fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
+
+fn app_name_matches(name: &str, query: Option<&str>) -> bool {
+    query.map_or(true, |needle| name.to_lowercase().contains(&needle.trim().to_lowercase()))
+}
+
+fn valid_aumid(value: &str) -> bool {
+    if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
+        return false;
+    }
+    let Some((family, app)) = value.split_once('!') else { return false; };
+    !family.is_empty() && !app.is_empty() && !app.contains('!')
+        && value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '!'))
+}
+
+fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
+    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+    let Ok(manager) = PackageManager::new() else { return Vec::new(); };
+    let Ok(packages) = manager.FindPackagesByUserSecurityId(&HSTRING::new()) else { return Vec::new(); };
+    let mut output = Vec::new();
+    for package in packages {
+        if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
+            continue;
+        }
+        let Ok(entries) = package.GetAppListEntriesAsync().and_then(|operation| operation.get()) else {
+            continue;
+        };
+        for entry in entries {
+            let Ok(display_name) = entry.DisplayInfo().and_then(|info| info.DisplayName()) else { continue; };
+            let display_name = display_name.to_string();
+            let Ok(aumid) = entry.AppUserModelId() else { continue; };
+            let aumid = aumid.to_string();
+            if display_name.trim().is_empty() || !app_name_matches(&display_name, query) || !valid_aumid(&aumid) {
+                continue;
+            }
+            output.push(AppLaunchTarget {
+                display_name: display_name.trim().chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect(),
+                locator: format!("appx|{aumid}"),
+            });
+            if output.len() >= MAX_PORTABLE_APPS { return output; }
+        }
+    }
+    output
+}
+
+fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
+    if !valid_aumid(aumid) {
+        return Err(BackendError::Failed("packaged application identity is invalid".into()));
+    }
+    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+    let manager = PackageManager::new().map_err(fail)?;
+    let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+    for package in packages {
+        if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
+            continue;
+        }
+        let Ok(entries) = package.GetAppListEntriesAsync().and_then(|operation| operation.get()) else { continue; };
+        for entry in entries {
+            if entry.AppUserModelId().is_ok_and(|candidate| candidate.to_string() == aumid) {
+                return Ok(entry);
+            }
+        }
+    }
+    Err(BackendError::Failed("packaged application is no longer installed for this user".into()))
+}
+
+fn launch_packaged_app(aumid: &str) -> Result<(), BackendError> {
+    let entry = find_packaged_entry(aumid)?;
+    let launched = entry.LaunchAsync().and_then(|operation| operation.get()).map_err(fail)?;
+    if !launched {
+        return Err(BackendError::Failed("Windows declined to activate the packaged application".into()));
+    }
+    Ok(())
+}
+
+fn portable_file_stamp(path: &Path) -> Option<(u64, u128)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() { return None; }
+    let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    Some((metadata.len(), modified))
+}
+
+fn portable_locator(path: &Path) -> Option<String> {
+    let canonical = path.canonicalize().ok()?;
+    let value = canonical.to_str()?;
+    if !canonical.is_file() || value.contains('|') || value.chars().any(char::is_control) { return None; }
+    let (length, modified) = portable_file_stamp(&canonical)?;
+    Some(format!("portable|{length}|{modified}|{value}"))
+}
+
+fn portable_locator_parts(locator: &str) -> Option<(u64, u128, &str)> {
+    let mut parts = locator.splitn(4, '|');
+    if parts.next()? != "portable" { return None; }
+    let length = parts.next()?.parse().ok()?;
+    let modified = parts.next()?.parse().ok()?;
+    let path = parts.next()?;
+    (!path.is_empty()).then_some((length, modified, path))
+}
+
+fn portable_display_name(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?.trim();
+    let selected = if GENERIC_PORTABLE_EXE_NAMES.iter().any(|name| stem.eq_ignore_ascii_case(name)) {
+        path.parent()?.file_name()?.to_str()?.trim()
+    } else { stem };
+    let name: String = selected.chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+fn excluded_portable_directory(name: &str) -> bool {
+    EXCLUDED_PORTABLE_DIRS.iter().any(|excluded| name.eq_ignore_ascii_case(excluded))
+}
+
+fn push_portable_root(roots: &mut Vec<(PathBuf, usize)>, path: PathBuf, depth: usize) {
+    let Ok(canonical) = path.canonicalize() else { return; };
+    if !canonical.is_dir() { return; }
+    if let Some(windows_dir) = std::env::var_os("WINDIR").and_then(|value| PathBuf::from(value).canonicalize().ok()) {
+        if canonical.starts_with(windows_dir) { return; }
+    }
+    if roots.iter().any(|(existing, _)| existing == &canonical) { return; }
+    roots.push((canonical, depth));
+}
+
+fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
+    let mut roots = Vec::new();
+    if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        for folder in ["Desktop", "Downloads", "Documents", "PortableApps", "Portable Apps",
+            "Apps", "Applications", "Programs", "Tools", "Games", "Software"] {
+            push_portable_root(&mut roots, profile.join(folder), MAX_PORTABLE_SCAN_DEPTH);
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        push_portable_root(&mut roots, local.join("Programs"), MAX_PORTABLE_SCAN_DEPTH);
+    }
+    for key in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(value) = std::env::var_os(key) {
+            push_portable_root(&mut roots, PathBuf::from(value), 3);
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for directory in std::env::split_paths(&path) {
+            push_portable_root(&mut roots, directory, 0);
+        }
+    }
+    // Query across local fixed volumes, not network shares or removable media. The
+    // global 8,192-entry / depth-4 budget keeps arbitrary unregistered scans bounded.
+    for letter in b'A'..=b'Z' {
+        let root = format!("{}:\\", letter as char);
+        let wide = wide_null(&root);
+        if unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) } != 3 { continue; }
+        push_portable_root(&mut roots, PathBuf::from(root), MAX_PORTABLE_SCAN_DEPTH);
+    }
+    roots
+}
+
+fn collect_portable_executables(
+    directory: &Path,
+    root: &Path,
+    depth: usize,
+    max_depth: usize,
+    visited: &mut usize,
+    seen_directories: &mut std::collections::HashSet<PathBuf>,
+    output: &mut Vec<AppLaunchTarget>,
+    query: Option<&str>,
+) {
+    if depth > max_depth || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { return; }
+    let Ok(canonical_directory) = directory.canonicalize() else { return; };
+    if !canonical_directory.starts_with(root) || !seen_directories.insert(canonical_directory.clone()) { return; }
+    let Ok(entries) = std::fs::read_dir(&canonical_directory) else { return; };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        let query_match = query.map_or(false, |needle| name.contains(&needle.to_lowercase()));
+        let preferred = ["portableapps", "apps", "applications", "programs", "tools", "games", "software"]
+            .iter().any(|value| name == *value);
+        (!query_match, !preferred, name)
+    });
+    for entry in entries {
+        if *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
+        *visited += 1;
+        let Ok(kind) = entry.file_type() else { continue; };
+        if kind.is_symlink() { continue; }
+        let path = entry.path();
+        if kind.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if depth < max_depth && !excluded_portable_directory(&name) {
+                collect_portable_executables(&path, root, depth + 1, max_depth, visited, seen_directories, output, query);
+            }
+            continue;
+        }
+        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe")) { continue; }
+        let Ok(canonical) = path.canonicalize() else { continue; };
+        if !canonical.starts_with(root) { continue; }
+        let Some(display_name) = portable_display_name(&canonical) else { continue; };
+        if !app_name_matches(&display_name, query) { continue; }
+        let Some(locator) = portable_locator(&canonical) else { continue; };
+        output.push(AppLaunchTarget { display_name, locator });
+    }
+}
+
+fn discover_portable_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
+    let mut output = Vec::new();
+    let mut visited = 0usize;
+    let mut seen_directories = std::collections::HashSet::new();
+    for (root, depth) in portable_scan_roots() {
+        if visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
+        collect_portable_executables(&root, &root, 0, depth, &mut visited, &mut seen_directories, &mut output, query);
+    }
+    output
+}
+
+fn validate_portable_locator(locator: &str) -> Result<PathBuf, BackendError> {
+    let (expected_length, expected_modified, raw_path) = portable_locator_parts(locator)
+        .ok_or_else(|| BackendError::Failed("portable application target is invalid".into()))?;
+    let canonical = PathBuf::from(raw_path).canonicalize()
+        .map_err(|_| BackendError::Failed("portable application is no longer available".into()))?;
+    if !canonical.is_file()
+        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+        || !portable_scan_roots().iter().any(|(root, _)| canonical.starts_with(root)) {
+        return Err(BackendError::Failed("portable application is outside supported discovery roots".into()));
+    }
+    if portable_file_stamp(&canonical) != Some((expected_length, expected_modified)) {
+        return Err(BackendError::Failed("portable application changed after discovery".into()));
+    }
+    Ok(canonical)
+}
+
+fn launch_portable_app(path: &Path) -> Result<(), BackendError> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(HWND(0), windows::core::PCWSTR::null(), windows::core::PCWSTR(wide.as_ptr()),
+            windows::core::PCWSTR::null(), windows::core::PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    if result.0 as isize <= 32 {
+        return Err(BackendError::Failed("Windows could not launch the discovered portable application".into()));
+    }
+    Ok(())
+}
+
+fn discover_start_menu_apps(max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
     let mut output = Vec::new();
     let mut visited = 0usize;
     for root in start_menu_roots() {
@@ -363,11 +615,12 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
             &mut visited,
             &mut output,
             MAX_START_MENU_APPS,
+            query,
         );
     }
     for (hive, hive_name) in [(HKEY_CURRENT_USER, "HKCU"), (HKEY_LOCAL_MACHINE, "HKLM")] {
-        collect_registered_app_paths(hive, hive_name, KEY_WOW64_64KEY, "64", &mut output);
-        collect_registered_app_paths(hive, hive_name, KEY_WOW64_32KEY, "32", &mut output);
+        collect_registered_app_paths(hive, hive_name, KEY_WOW64_64KEY, "64", &mut output, query);
+        collect_registered_app_paths(hive, hive_name, KEY_WOW64_32KEY, "32", &mut output, query);
     }
     output.sort_by(|a, b| {
         a.display_name
@@ -1273,8 +1526,25 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
 }
 
 impl DesktopBackend for WindowsBackend {
-    fn discover_apps(&self, max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
-        discover_start_menu_apps(max.min(crate::controller::MAX_APP_DISCOVERY_CANDIDATES))
+    fn discover_apps(&self, max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+        let limit = max.min(crate::controller::MAX_APP_DISCOVERY_CANDIDATES);
+        let mut output = discover_start_menu_apps(limit, query)?;
+        for target in discover_packaged_apps(query) {
+            if !has_start_menu_entry(&output, &target.display_name)
+                && !output.iter().any(|existing| existing.display_name.eq_ignore_ascii_case(&target.display_name)) {
+                output.push(target);
+            }
+        }
+        for target in discover_portable_apps(query) {
+            if !output.iter().any(|existing| existing.display_name.eq_ignore_ascii_case(&target.display_name)) {
+                output.push(target);
+            }
+        }
+        output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase())
+            .then_with(|| a.locator.cmp(&b.locator)));
+        output.dedup_by(|a, b| same_discovered_app(a, b));
+        output.truncate(limit);
+        Ok(output)
     }
 
     fn launch_discovered_app(&self, target: &AppLaunchTarget) -> Result<(), BackendError> {
@@ -1284,6 +1554,11 @@ impl DesktopBackend for WindowsBackend {
         if target.locator.starts_with("app-paths|") {
             let path = validate_registered_app_locator(&target.locator)?;
             launch_registered_app(&path)
+        } else if let Some(aumid) = target.locator.strip_prefix("appx|") {
+            launch_packaged_app(aumid)
+        } else if target.locator.starts_with("portable|") {
+            let path = validate_portable_locator(&target.locator)?;
+            launch_portable_app(&path)
         } else {
             let path = validate_shortcut_locator(&target.locator)?;
             launch_shortcut(&path)
@@ -1751,6 +2026,29 @@ mod registered_app_discovery_tests {
             locator: r"app-paths|HKLM|64|steam.exe|C:\\Steam\\steam.exe".into(),
         }];
         assert!(!has_start_menu_entry(&registered_only, "Steam"));
+    }
+
+    #[test]
+    fn packaged_app_ids_require_a_valid_family_and_entry_separator() {
+        assert!(valid_aumid("Microsoft.WindowsStore_8wekyb3d8bbwe!App"));
+        assert!(!valid_aumid("!App"));
+        assert!(!valid_aumid("Package!"));
+        assert!(!valid_aumid("Package!App!Extra"));
+        assert!(!valid_aumid("Package!App|unsafe"));
+    }
+
+    #[test]
+    fn portable_locators_bind_path_size_and_modified_stamp() {
+        let parsed = portable_locator_parts("portable|12|34|C:\\Apps\\Demo.exe");
+        assert_eq!(parsed, Some((12, 34, "C:\\Apps\\Demo.exe")));
+        assert!(portable_locator_parts("portable|12|34").is_none());
+        assert!(portable_locator_parts("portable|bad|34|C:\\Apps\\Demo.exe").is_none());
+    }
+
+    #[test]
+    fn portable_display_names_use_parent_for_generic_launchers() {
+        assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\vlc.exe")).as_deref(), Some("vlc"));
+        assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\launcher.exe")).as_deref(), Some("VLC"));
     }
 
     #[test]
