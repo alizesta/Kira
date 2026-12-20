@@ -670,6 +670,7 @@ impl Host {
                             hwnd: window.hwnd,
                             pid: window.pid,
                             monitor_id: frame.monitor_id,
+                            captured_at_ms: frame.captured_at_ms,
                             transform,
                         }))
                     })
