@@ -57,6 +57,16 @@
 - [ ] نتیجه را با Request ID به این مدخل در `Bugsbunny.md` و `PROJECT_TRACKER.md` برگردان.
 **بستن:** گفت‌وگوی عادی، Cancellation و رفتار stream روی build نصب‌شده موفق باشند و خطای واقعی با Request ID و جزئیات امن قابل تشخیص باشد. `CONTINUATION` در نسخه فعلی عمداً incomplete گزارش می‌شود؛ resume خودکار هنوز پیاده‌سازی نشده است.
 
+### OPT-059 — Gemini Live warm-start Windows performance acceptance
+**وضعیت رسمی:** [a] — پیاده‌سازی و تست اختصاصی Windows CI سبز؛ اندازه‌گیری نصب‌شدهٔ مالک باقی است.  
+**CI:** [Voice Live Transport 50555321913](https://github.com/alizesta/Kira/actions/runs/50555321913) — هر چهار مرحله موفق.
+- [ ] روی یک دستگاه Windows و یک نسخهٔ نصب‌شدهٔ Kira، baseline پیش از تغییر و build شامل OPT-059 را با provider/model، شبکه، ورودی/خروجی صوتی و شرایط یکسان اجرا کن.
+- [ ] برای هر build حداقل ۳۰ شروع مستقل Live ثبت کن؛ از زمان فرمان صریح شروع تا اولین audio واقعاً ارسال‌شده به مدل، فقط با timestamp یکنواخت/monotonic و بدون ثبت transcript، audio یا API key.
+- [ ] برای هر دو مجموعه p50 و p95 را جداگانه محاسبه و تعداد نمونه‌ها و شرایط اجرا را ثبت کن؛ خطاها، timeoutها و reconnectها را از نمونه‌های موفق پنهان یا حذف نکن و جداگانه گزارش کن.
+- [ ] تأیید کن پیش از رضایت صریح هیچ media ارسال نمی‌شود و لغو consent هنگام startup باعث فعال‌شدن Local Voice نمی‌شود؛ این موارد در CI پوشش داده شده‌اند اما در نسخهٔ نصب‌شده نیز smoke-test شوند.
+- [ ] نتیجه و اعداد خام را در مدخل OPT-059 در `PROJECT_TRACKER.md` ثبت کن.
+**بستن:** p50/p95 قبل و بعد با روش یکسان ثبت شوند، رفتار consent در نسخهٔ نصب‌شده تأیید شود و نتیجهٔ واقعی بدون ادعای بهبودِ اثبات‌نشده گزارش شود.
+
 ## Tasks / UI acceptance
 
 ### OPT-033 — Windows junction / reparse-point behavior
