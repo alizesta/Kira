@@ -1,0 +1,275 @@
+//! Versioned settings migrations and retired-key cleanup.
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn migrate_settings(
+    settings: &mut Value,
+    source_version: u32,
+    schema: &SettingsSchema,
+    warnings: &mut Vec<String>,
+) -> Result<(), SettingsError> {
+    if source_version > schema.version {
+        return Err(SettingsError::FutureSchema(source_version));
+    }
+    for version in source_version..schema.version {
+        match version {
+            0 => migrate_v0_to_v1(settings),
+            1 => migrate_v1_to_v2(settings, warnings),
+            2 => migrate_v2_to_v3(settings, warnings),
+            3 => migrate_v3_to_v4(settings),
+            4 => remove_keys(settings, &["voice_engine_migrated"]),
+            5 => remove_keys(settings, RETIRED_V5_KEYS),
+            6 => migrate_v6_to_v7(settings, warnings),
+            7 => migrate_v7_to_v8(settings, schema, warnings),
+            8 => migrate_v8_to_v9(settings, schema),
+            9 => migrate_v9_to_v10(settings, schema),
+            10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
+            11 => migrate_v11_to_v12(settings),
+            12 => {} // v12 -> v13 adds schema defaults; `merge_defaults` applies the new live input setting.
+            _ => return Err(SettingsError::InvalidSchema),
+        }
+        set_schema_version(settings, version + 1);
+    }
+    Ok(())
+}
+
+pub(super) fn migrate_v0_to_v1(settings: &mut Value) {
+    remove_keys(settings, RETIRED_V0_KEYS);
+    if let Some(profiles) = settings
+        .get_mut("character_voice")
+        .and_then(Value::as_object_mut)
+    {
+        for profile in profiles.values_mut() {
+            remove_keys(profile, RETIRED_PROFILE_V0_KEYS);
+        }
+    }
+}
+
+pub(super) fn migrate_v1_to_v2(settings: &mut Value, warnings: &mut Vec<String>) {
+    let retired_model = settings
+        .get("providers")
+        .and_then(|value| value.get("groq"))
+        .and_then(|value| value.get("model"))
+        .and_then(Value::as_str)
+        .and_then(|model| {
+            RETIRED_GROQ_MODELS
+                .iter()
+                .find(|(old, _)| *old == model)
+                .map(|(old, new)| ((*old).to_owned(), (*new).to_owned()))
+        });
+    let Some((old, new)) = retired_model else {
+        return;
+    };
+
+    let groq_roles: Vec<String> = settings
+        .get("role_provider_allowlist")
+        .and_then(Value::as_object)
+        .map(|allowlists| {
+            allowlists
+                .iter()
+                .filter_map(|(role, providers)| {
+                    providers
+                        .as_array()
+                        .filter(|items| items.iter().any(|item| item.as_str() == Some("groq")))
+                        .map(|_| role.clone())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if let Some(model) = settings
+        .get_mut("providers")
+        .and_then(|value| value.get_mut("groq"))
+        .and_then(Value::as_object_mut)
+        .and_then(|provider| provider.get_mut("model"))
+    {
+        *model = Value::String(new.clone());
+    }
+    if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
+        for route in routes {
+            let groq_route = route.get("provider").and_then(Value::as_str) == Some("groq");
+            if groq_route && route.get("model").and_then(Value::as_str) == Some(old.as_str()) {
+                if let Some(route) = route.as_object_mut() {
+                    route.insert("model".into(), Value::String(new.clone()));
+                }
+            }
+        }
+    }
+    if let Some(models) = settings
+        .get_mut("role_route_models")
+        .and_then(Value::as_object_mut)
+    {
+        for (role, values) in models {
+            if groq_roles.iter().any(|allowed| allowed == role) {
+                if let Some(items) = values.as_array_mut() {
+                    for item in items {
+                        if item.as_str() == Some(old.as_str()) {
+                            *item = Value::String(new.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    warnings.push(format!("Retired provider model reference migrated: {old}"));
+}
+
+pub(super) fn migrate_v2_to_v3(settings: &mut Value, warnings: &mut Vec<String>) {
+    let ollama_disabled = settings
+        .get("providers")
+        .and_then(|value| value.get("ollama"))
+        .and_then(|value| value.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(false);
+    if !ollama_disabled {
+        return;
+    }
+    let mut changed = 0usize;
+    if let Some(routes) = settings.get_mut("routes").and_then(Value::as_array_mut) {
+        for route in routes {
+            let is_ollama = route.get("provider").and_then(Value::as_str) == Some("ollama");
+            let enabled = route
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            if is_ollama && enabled {
+                if let Some(route) = route.as_object_mut() {
+                    route.insert("enabled".into(), Value::Bool(false));
+                    changed += 1;
+                }
+            }
+        }
+    }
+    if changed > 0 {
+        warnings.push(format!(
+            "Disabled {changed} Ollama routes because the provider is disabled."
+        ));
+    }
+}
+
+pub(super) fn migrate_v3_to_v4(settings: &mut Value) {
+    remove_keys(
+        settings,
+        &[
+            "api_registry",
+            "ollama_models",
+            "model_catalog_refreshed_at",
+            "model_tests",
+        ],
+    );
+}
+
+pub(super) fn migrate_v6_to_v7(settings: &mut Value, warnings: &mut Vec<String>) {
+    let had_notes = settings
+        .as_object_mut()
+        .and_then(|object| object.remove("route_notes"))
+        .is_some_and(|value| !value.is_null());
+    if had_notes {
+        warnings.push("Temporary route-health notes were removed from persistent settings.".into());
+    }
+}
+
+pub(super) fn migrate_v7_to_v8(
+    settings: &mut Value,
+    schema: &SettingsSchema,
+    warnings: &mut Vec<String>,
+) {
+    if settings.get("network_policy").and_then(Value::as_str) != Some("local_only") {
+        return;
+    }
+    let allowlists = settings
+        .get("role_provider_allowlist")
+        .and_then(Value::as_object);
+    let surface = allowlists.and_then(|map| map.get("surface"));
+    let should_migrate = match surface {
+        Some(Value::Array(values)) => values.len() == 1 && values[0].as_str() == Some("ollama"),
+        Some(Value::Null) | None => true,
+        Some(_) => false,
+    };
+    if !should_migrate {
+        return;
+    }
+    let _ = write_path(
+        settings,
+        "network_policy",
+        Value::String("cloud_permitted".into()),
+    );
+    if let Some(default_surface) =
+        read_path(&schema.defaults, "role_provider_allowlist.surface").cloned()
+    {
+        let _ = write_path(settings, "role_provider_allowlist.surface", default_surface);
+    }
+    warnings.push("Untouched factory network policy migrated to cloud_permitted.".into());
+}
+
+pub(super) fn migrate_v8_to_v9(settings: &mut Value, schema: &SettingsSchema) {
+    let default = read_path(&schema.defaults, "news_health_region")
+        .cloned()
+        .unwrap_or_else(|| Value::Object(Map::new()));
+    let current = settings.get("news_health_region").cloned();
+    let merged = match current {
+        Some(Value::Object(mut object)) => {
+            if let Some(default_object) = default.as_object() {
+                for (key, value) in default_object {
+                    object.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            Value::Object(object)
+        }
+        _ => default,
+    };
+    let _ = write_path(settings, "news_health_region", merged);
+}
+
+/// OWN-006: the Voice profile bucket has one key, `character_voice`. A legacy
+/// `character_tts_profiles` object is merged in (existing `character_voice` fields win), then retired.
+pub(super) fn migrate_v11_to_v12(settings: &mut Value) {
+    let Some(object) = settings.as_object_mut() else {
+        return;
+    };
+    let Some(legacy) = object.remove("character_tts_profiles") else {
+        return;
+    };
+    let Some(legacy) = legacy.as_object() else {
+        return;
+    };
+    let target = object
+        .entry("character_voice")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(target) = target.as_object_mut() else {
+        return;
+    };
+    for (character, profile) in legacy {
+        match (target.get_mut(character), profile.as_object()) {
+            (None, _) => {
+                target.insert(character.clone(), profile.clone());
+            }
+            (Some(Value::Object(existing)), Some(old)) => {
+                for (field, value) in old {
+                    existing
+                        .entry(field.clone())
+                        .or_insert_with(|| value.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn migrate_v9_to_v10(settings: &mut Value, schema: &SettingsSchema) {
+    for key in UI_ACCESSIBILITY_KEYS {
+        if read_path(settings, key).is_none() {
+            if let Some(default) = read_path(&schema.defaults, key).cloned() {
+                let _ = write_path(settings, key, default);
+            }
+        }
+    }
+}
+
+pub(super) fn remove_keys(target: &mut Value, keys: &[&str]) {
+    if let Some(object) = target.as_object_mut() {
+        for key in keys {
+            object.remove(*key);
+        }
+    }
+}
