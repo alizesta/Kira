@@ -173,9 +173,9 @@ impl Adapter for DesktopAdapter {
                 let hwnd = args.get("expected_hwnd").and_then(|v| v.as_u64());
                 let pid = args.get("expected_pid").and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
                 match (args.get("expected_hwnd"), args.get("expected_pid"), hwnd, pid) {
-                    (None, None, _, _) => self.ctl.snapshot(),
+                    (None, None, _, _) => self.ctl.snapshot().map_err(|error| AdapterError::Failed(error.message())),
                     (Some(_), Some(_), Some(hwnd), Some(pid)) if hwnd > 0 && pid > 0 =>
-                        self.ctl.snapshot_expected(Some((hwnd, pid))),
+                        self.ctl.snapshot_expected(Some((hwnd, pid))).map_err(|error| AdapterError::Failed(error.message())),
                     _ => return Err(AdapterError::Failed("expected_hwnd and expected_pid must be supplied together as positive integers".into())),
                 }
             },
