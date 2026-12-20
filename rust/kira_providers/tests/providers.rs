@@ -475,3 +475,27 @@ fn default_trait_refuses_tools_permanently() {
         .unwrap_err();
     assert_eq!((e.kind.as_str(), e.retryable), ("tools_unsupported", false));
 }
+
+#[test]
+fn quota_429_body_reports_window_and_retry_delay() {
+    use kira_chat::retry::QuotaWindow;
+    use kira_providers::common::map_status_with_detail;
+    use std::time::Duration;
+    let minute = br#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[
+        {"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},
+        {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"35s"}]}}"#;
+    let e = map_status_with_detail(429, minute);
+    assert_eq!(e.kind, "quota");
+    assert_eq!(e.quota_window, QuotaWindow::Minute);
+    assert_eq!(e.retry_after, Some(Duration::from_secs(35)));
+
+    let day = br#"{"error":{"details":[{"violations":[
+        {"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"},
+        {"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}"#;
+    assert_eq!(map_status_with_detail(429, day).quota_window, QuotaWindow::Day);
+
+    let bare = map_status_with_detail(429, b"{}");
+    assert_eq!((bare.quota_window, bare.retry_after), (QuotaWindow::Unknown, None));
+    // Only 429 carries a hint.
+    assert_eq!(map_status_with_detail(503, minute).quota_window, QuotaWindow::Unknown);
+}

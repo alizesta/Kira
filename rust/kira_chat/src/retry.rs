@@ -16,11 +16,25 @@ impl ReplayPolicy {
     }
 }
 
+/// Which quota window a 429 reported. `Unknown` keeps the old fixed backoff.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum QuotaWindow {
+    #[default]
+    Unknown,
+    /// Requests/tokens per minute: temporary, honour `retry_after` when given.
+    Minute,
+    /// Requests per day: blocked until the provider's next daily reset.
+    Day,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProviderError {
     pub kind: String,
     pub message: String,
     pub retryable: bool,
+    /// Provider-supplied wait (Google `RetryInfo.retryDelay`), only ever set on quota errors.
+    pub retry_after: Option<std::time::Duration>,
+    pub quota_window: QuotaWindow,
 }
 
 impl ProviderError {
@@ -29,7 +43,16 @@ impl ProviderError {
             kind: kind.into(),
             message: message.into(),
             retryable,
+            retry_after: None,
+            quota_window: QuotaWindow::Unknown,
         }
+    }
+
+    /// Attach the quota window and provider wait parsed from a 429 body.
+    pub fn with_quota_hint(mut self, window: QuotaWindow, retry_after: Option<std::time::Duration>) -> Self {
+        self.quota_window = window;
+        self.retry_after = retry_after;
+        self
     }
 }
 

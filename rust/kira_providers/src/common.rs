@@ -1,6 +1,6 @@
 use kira_chat::context::Message;
 use kira_chat::gateway::ToolCall;
-use kira_chat::retry::ProviderError;
+use kira_chat::retry::{ProviderError, QuotaWindow};
 use std::io::{self, BufRead};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -128,8 +128,39 @@ pub fn map_status_with_detail(code: u16, body: &[u8]) -> ProviderError {
             parts.push(format!("field={field}"));
         }
     }
+    if code == 429 {
+        let (window, retry_after) = quota_hint(&parsed);
+        e = e.with_quota_hint(window, retry_after);
+    }
     e.message = format!("{} ({})", e.message, parts.join(", "));
     e
+}
+
+/// Quota window and wait from a Google 429 body (OPT-090): `RetryInfo.retryDelay` ("35s",
+/// "0.5s") and `QuotaFailure.violations[].quotaId` containing `PerDay` / `PerMinute`. Only the
+/// number and the two window words are read; no body text is kept.
+pub fn quota_hint(parsed: &serde_json::Value) -> (QuotaWindow, Option<Duration>) {
+    let mut window = QuotaWindow::Unknown;
+    let mut retry_after = None;
+    for detail in parsed["error"]["details"].as_array().into_iter().flatten() {
+        if let Some(delay) = detail["retryDelay"].as_str() {
+            if let Some(seconds) = delay.strip_suffix('s').and_then(|n| n.parse::<f64>().ok()) {
+                if seconds.is_finite() && seconds >= 0.0 {
+                    retry_after = Some(Duration::from_secs_f64(seconds.min(86_400.0)));
+                }
+            }
+        }
+        for violation in detail["violations"].as_array().into_iter().flatten() {
+            let id = violation["quotaId"].as_str().unwrap_or_default();
+            // A per-day violation wins: one exhausted daily pool blocks the model until reset.
+            if id.contains("PerDay") {
+                window = QuotaWindow::Day;
+            } else if id.contains("PerMinute") && window != QuotaWindow::Day {
+                window = QuotaWindow::Minute;
+            }
+        }
+    }
+    (window, retry_after)
 }
 
 pub fn map_error(e: ureq::Error) -> ProviderError {

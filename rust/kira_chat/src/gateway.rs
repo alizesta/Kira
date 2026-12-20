@@ -98,6 +98,14 @@ pub struct GatewayConfig {
     pub same_target_retries: u32,
 }
 
+/// Wall-clock seconds for the provider's daily-reset calendar; monotonic time cannot know it.
+fn unix_now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 impl Default for GatewayConfig {
     fn default() -> Self {
         Self {
@@ -455,7 +463,7 @@ impl ModelGateway {
                                 Self::scope(route),
                                 QuotaBlock {
                                     reason: err.kind.clone(),
-                                    expires_at: Some(now + self.config.quota_backoff),
+                                    expires_at: Some(now + crate::quota::quota_block_duration(&err, self.config.quota_backoff, unix_now_secs())),
                                 },
                             );
                         } else {

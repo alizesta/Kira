@@ -7,6 +7,7 @@ pub mod fastpath;
 pub mod gateway;
 pub mod latency;
 pub mod queue;
+pub mod quota;
 pub mod retry;
 pub mod route;
 pub mod strategy;
