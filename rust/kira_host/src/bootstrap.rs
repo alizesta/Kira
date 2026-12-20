@@ -1019,7 +1019,8 @@ fn register_host_ipc(
     crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
     crate::news::register(&mut dispatcher, news)?;
     crate::presence::register(&mut dispatcher, presence)?;
-    crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
+    crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone(), cfg.data_dir.clone())?;
+    crate::model_commands::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
     crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
     crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
     // KSE is in product scope again (owner decision): expose the supervisor health status.

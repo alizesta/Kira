@@ -119,24 +119,24 @@ fn target_for(provider_id: &str, user_provider: Option<(String, bool)>) -> Optio
 }
 
 /// A stored line is switched off when it starts with `#`.
-fn is_disabled(line: &str) -> bool {
+pub(crate) fn is_disabled(line: &str) -> bool {
     line.starts_with('#')
 }
 
 /// The key text of one stored line, without the switch marker.
-fn key_text(line: &str) -> &str {
+pub(crate) fn key_text(line: &str) -> &str {
     line.strip_prefix('#').map(str::trim).unwrap_or(line)
 }
 
 /// Zeroizing owner for short-lived Google key text. Debug output is always redacted.
-struct ProtectedKeyLine(Zeroizing<String>);
+pub(crate) struct ProtectedKeyLine(Zeroizing<String>);
 
 impl ProtectedKeyLine {
     fn new(value: String) -> Self {
         Self(Zeroizing::new(value))
     }
 
-    fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         self.0.as_str()
     }
 
@@ -239,7 +239,7 @@ where
 }
 
 /// The stored Google lines, switched-off ones included, in stored order.
-fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<ProtectedKeyLine>, IpcError>
+pub(crate) fn stored_google_lines<A>(settings: &SettingsHandle<A>) -> Result<Vec<ProtectedKeyLine>, IpcError>
 where
     A: SettingsAuthorizer + 'static,
 {
@@ -305,6 +305,7 @@ pub fn register<A>(
     d: &mut Dispatcher,
     registry: Arc<RouteRegistry>,
     settings: SettingsHandle<A>,
+    data_dir: std::path::PathBuf,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -402,6 +403,7 @@ where
     )?;
 
     let remove_settings = settings.clone();
+    let remove_dir = data_dir.clone();
     d.register(
         "providers.remove_google_key",
         Box::new(move |r| {
@@ -416,6 +418,7 @@ where
                 IpcError::new("invalid_payload", "no stored key has that index", false)
             })?;
             save_google_lines(&remove_settings, &remaining)?;
+            crate::model_commands::forget_key(&remove_dir, index);
             Ok(json!({"removed": true, "remaining": remaining.len()}))
         }),
     )?;

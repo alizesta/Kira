@@ -7,6 +7,9 @@
 use crate::usage::FREE_MODELS;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::Read;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 /// Date the curated eligibility table was last checked against AI Studio and Google's tier docs.
 pub const ELIGIBILITY_VERIFIED: &str = "2026-12-20";
@@ -142,6 +145,119 @@ pub fn discover_all(mut fetch: impl FnMut(Option<&str>) -> Result<Value, String>
         }
     }
     out
+}
+
+/// Largest ListModels page body read (a page of ~1000 models is well under this).
+const MAX_PAGE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// One authenticated ListModels request through the guarded provider agent. Only the parsed JSON
+/// page is returned; errors are short safe codes (`HTTP 403`, `unreachable`, `bad_json`) and never
+/// include the key, the URL or any body text.
+pub fn fetch_models_page(
+    base_url: &str,
+    api_key: &str,
+    page_token: Option<&str>,
+    timeout: Duration,
+    allow_loopback: bool,
+    allow_public_https: bool,
+) -> Result<Value, String> {
+    let mut url = url::Url::parse(base_url).map_err(|_| "unreachable".to_owned())?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("pageSize", "1000");
+        if let Some(token) = page_token {
+            query.append_pair("pageToken", token);
+        }
+    }
+    let cancel = AtomicBool::new(false);
+    let agent = crate::common::guarded_agent(url.as_str(), timeout, timeout, allow_loopback, allow_public_https, &cancel)
+        .map_err(|_| "unreachable".to_owned())?;
+    match agent.get(url.as_str()).timeout(timeout).set("x-goog-api-key", api_key).call() {
+        Ok(response) => {
+            let mut body = Vec::new();
+            response
+                .into_reader()
+                .take(MAX_PAGE_BYTES)
+                .read_to_end(&mut body)
+                .map_err(|_| "unreachable".to_owned())?;
+            serde_json::from_slice(&body).map_err(|_| "bad_json".to_owned())
+        }
+        Err(ureq::Error::Status(code, _)) => Err(format!("HTTP {code}")),
+        Err(ureq::Error::Transport(_)) => Err("unreachable".to_owned()),
+    }
+}
+
+/// Everything Check All persists: which project each key belongs to (by 1-based key position,
+/// the same index the Google key commands use) and one catalogue per project.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ModelCatalogFile {
+    pub key_projects: BTreeMap<u32, String>,
+    pub projects: BTreeMap<String, ProjectCatalog>,
+}
+
+pub const DEFAULT_PROJECT: &str = "default";
+
+/// A project label the owner may type: short, no control characters or separators.
+pub fn valid_project_label(label: &str) -> bool {
+    let label = label.trim();
+    !label.is_empty()
+        && label.chars().count() <= 40
+        && label.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.'))
+}
+
+impl ModelCatalogFile {
+    pub fn project_for(&self, key_index: u32) -> &str {
+        self.key_projects.get(&key_index).map(String::as_str).unwrap_or(DEFAULT_PROJECT)
+    }
+
+    pub fn set_key_project(&mut self, key_index: u32, label: &str) -> bool {
+        if key_index == 0 || !valid_project_label(label) {
+            return false;
+        }
+        self.key_projects.insert(key_index, label.trim().to_owned());
+        true
+    }
+
+    /// A key was removed: drop its label and shift the labels of the keys after it, so labels
+    /// keep following the keys (positions are what the key commands use).
+    pub fn forget_key(&mut self, removed_index: u32) {
+        self.key_projects = std::mem::take(&mut self.key_projects)
+            .into_iter()
+            .filter(|(index, _)| *index != removed_index)
+            .map(|(index, label)| (if index > removed_index { index - 1 } else { index }, label))
+            .collect();
+    }
+
+    pub fn catalog_mut(&mut self, project: &str) -> &mut ProjectCatalog {
+        self.projects.entry(project.to_owned()).or_insert_with(|| ProjectCatalog::new(project))
+    }
+
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "version": 1,
+            "key_projects": self.key_projects.iter().map(|(i, l)| (i.to_string(), Value::String(l.clone()))).collect::<serde_json::Map<_, _>>(),
+            "projects": self.projects.values().map(ProjectCatalog::to_json).collect::<Vec<_>>(),
+        })
+    }
+
+    pub fn from_json(value: &Value) -> Self {
+        let mut file = Self::default();
+        if value["version"].as_u64() != Some(1) {
+            return file;
+        }
+        for (index, label) in value["key_projects"].as_object().into_iter().flatten() {
+            if let (Ok(index), Some(label)) = (index.parse::<u32>(), label.as_str()) {
+                file.set_key_project(index, label);
+            }
+        }
+        for item in value["projects"].as_array().into_iter().flatten() {
+            let catalog = ProjectCatalog::from_json(item);
+            if valid_project_label(&catalog.project) {
+                file.projects.insert(catalog.project.clone(), catalog);
+            }
+        }
+        file
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -443,5 +559,53 @@ mod tests {
         assert_eq!(ProjectCatalog::from_json(&json), catalog);
         assert!(ProjectCatalog::from_json(&json!({"version": 9, "models": [{"id": "x"}]})).entries.is_empty());
         assert!(ProjectCatalog::from_json(&json!("junk")).entries.is_empty());
+    }
+
+    #[test]
+    fn key_labels_follow_keys_when_one_is_removed_and_reject_bad_labels() {
+        let mut file = ModelCatalogFile::default();
+        assert_eq!(file.project_for(1), DEFAULT_PROJECT);
+        assert!(file.set_key_project(1, "Home"));
+        assert!(file.set_key_project(2, "Work"));
+        assert!(file.set_key_project(3, "Home"));
+        assert!(!file.set_key_project(0, "x") && !file.set_key_project(4, "") && !file.set_key_project(4, "bad/label"));
+        file.forget_key(2);
+        assert_eq!((file.project_for(1), file.project_for(2)), ("Home", "Home"));
+        assert_eq!(file.project_for(3), DEFAULT_PROJECT);
+        let again = ModelCatalogFile::from_json(&file.to_json());
+        assert_eq!(again.key_projects, file.key_projects);
+    }
+
+    #[test]
+    fn fetch_pages_over_a_loopback_server_without_leaking_the_key_or_body() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1beta/models", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for body in [
+                r#"{"models":[{"name":"models/a","supportedGenerationMethods":["generateContent"]}],"nextPageToken":"t 2"}"#,
+                r#"{"models":[{"name":"models/b"}]}"#,
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap();
+                seen.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            seen
+        });
+        let found = discover_all(|token| fetch_models_page(&base, "test-key", token, Duration::from_secs(3), true, false));
+        let seen = server.join().unwrap();
+        assert_eq!(found.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert!(found.error.is_none());
+        assert!(seen[0].contains("pageSize=1000") && !seen[0].contains("pageToken"));
+        assert!(seen[1].contains("pageToken=t+2") || seen[1].contains("pageToken=t%202"), "{}", seen[1]);
+        assert!(seen[0].to_ascii_lowercase().contains("x-goog-api-key: test-key"));
+        assert!(!seen[0].contains("key=test-key"), "the key must travel in a header, not the URL");
+        // A refused destination is reported as a short code.
+        let blocked = fetch_models_page("https://127.0.0.1/v1beta/models", "k", None, Duration::from_secs(1), false, true);
+        assert_eq!(blocked, Err("unreachable".to_owned()));
     }
 }

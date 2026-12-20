@@ -1015,11 +1015,27 @@
     "providers.set_routing_weights": {
       "type": "object",
       "properties": {
-        "reliability": {"type": "number", "minimum": 0, "maximum": 100},
-        "speed": {"type": "number", "minimum": 0, "maximum": 100},
-        "intelligence": {"type": "number", "minimum": 0, "maximum": 100}
+        "reliability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "intelligence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
       },
-      "required": ["reliability", "speed", "intelligence"],
+      "required": [
+        "reliability",
+        "speed",
+        "intelligence"
+      ],
       "additionalProperties": false
     },
     "providers.set_failover": {
@@ -1844,9 +1860,15 @@
       "description": "Replace the Google API key set while retaining the single built-in Google provider. The reply contains counts only.",
       "type": "object",
       "properties": {
-        "value": { "type": "string", "minLength": 1, "maxLength": 65536 }
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
       },
-      "required": ["value"],
+      "required": [
+        "value"
+      ],
       "additionalProperties": false
     },
     "providers.list_google_keys": {
@@ -1887,6 +1909,73 @@
       "required": [
         "index",
         "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "providers.refresh_models": {
+      "description": "Explicit Check All: list the models each enabled Google key's project can see (ListModels only, never a generation call) and store them. Never runs in the background. Reply carries models and per-project results, never key material.",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "providers.list_models": {
+      "description": "Read the stored per-project model catalogue (tier with source and verified date, enabled, priority, owner_allowed).",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "providers.set_key_project": {
+      "description": "Label which Google project a stored key belongs to (by 1-based position). Keys with the same label share one quota pool.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[\\p{L}\\p{N} _.-]+$"
+        }
+      },
+      "required": [
+        "index",
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "providers.set_model_pref": {
+      "description": "Owner choice for one discovered model of a project: enable or disable, fallback priority (null clears), or explicitly allow an Unknown/Paid model for fallback.",
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "priority": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "owner_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "model"
       ],
       "additionalProperties": false
     },

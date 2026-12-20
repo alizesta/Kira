@@ -40,6 +40,7 @@ pub mod news;
 pub mod project;
 pub mod presence;
 pub mod research_store;
+pub mod model_commands;
 pub mod provider_test;
 pub mod providers;
 pub mod settings;
