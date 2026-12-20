@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: `c4a78f84a31a0c5035c4efd112b1521691cf1bd3` (بررسی سورس و CI شاخهٔ جدید)
+- Commit مبنا: source `46c1c71d3fef7820969463467189cf72151c3f94`؛ آخرین HEAD مستندات `7764a6733ce6d0e6e34ab206850f6c5c81fca4bd` (فقط اسناد/Claim تغییر کرده‌اند).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -17,7 +17,7 @@
 
 ## خلاصه مدیریتی
 
-پس از بازبینی مجدد سورس و CI تا `c4a78f84a31a0c5035c4efd112b1521691cf1bd3`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
+پس از بازبینی مجدد سورس و CI تا `46c1c71d3fef7820969463467189cf72151c3f94`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
 1. شکست فعلی Build/Host composition و اتصال‌های حذف‌شدهٔ Runtime/Live (BUG-107، P0).
@@ -900,4 +900,4 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 8. Regressions اضافه کنید که Chat Memory/Alias، Presence، worker join، Emotion restart parity، Live cancellation/zeroization و tool approval را در Composition Root Production تست کنند.
 
 **Ownership / status**
-BUG-107 هنوز unclaimed است؛ BUG-044 و BUG-095 همچنان مالکیت/پذیرش خود را حفظ می‌کنند. این پرونده مجوز ساخت Runtime، Store یا Event Bus موازی نمی‌دهد.
+BUG-107 اکنون با کامیت Tracker `6b4f77b6` به GPT-6 claim شده است؛ هنوز اصلاح کد در این پرونده ثبت نشده. مالکیت BUG-044 و BUG-095 نیز دست‌نخورده باقی می‌ماند. این پرونده مجوز ساخت Runtime، Store یا Event Bus موازی نمی‌دهد.
