@@ -5,15 +5,10 @@ use kira_app::voice::{
 use kira_voice_live_bridge::GeminiLiveTransport;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub struct HostGeminiLiveTransportFactory;
-
-// Bound the preconnected socket's wait for the user-consented audio runtime.
-// App-start prewarming remains disabled; this timeout applies only after voice.command start.
-const LIVE_WARM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Executes a tool the live model called (OPT-081). It may block, for example while the
 /// owner is asked to approve; authorization stays inside the implementation, so a live
@@ -22,6 +17,63 @@ pub trait LiveToolExecutor: Send + Sync {
     fn call(&self, id: &str, name: &str, args: &Value) -> Value;
     /// The model cancelled these call ids; matching `call`s should stop promptly.
     fn cancel(&self, ids: &[String]);
+    /// Gemini function declarations for the session being started (empty = no tools).
+    fn declarations(&self) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Extra system-instruction text for a session that has tools.
+    fn guidance(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Executor installed after the Host has built its tool factories (the voice service is
+/// created earlier). Until [`DeferredLiveTools::install`] runs it exposes and runs nothing.
+#[derive(Default)]
+pub struct DeferredLiveTools(OnceLock<Arc<dyn LiveToolExecutor>>);
+
+impl DeferredLiveTools {
+    pub fn install(&self, executor: Arc<dyn LiveToolExecutor>) -> bool {
+        self.0.set(executor).is_ok()
+    }
+}
+
+impl LiveToolExecutor for DeferredLiveTools {
+    fn call(&self, id: &str, name: &str, args: &Value) -> Value {
+        match self.0.get() {
+            Some(executor) => executor.call(id, name, args),
+            None => json!({"error": "tools are not ready yet"}),
+        }
+    }
+    fn cancel(&self, ids: &[String]) {
+        if let Some(executor) = self.0.get() {
+            executor.cancel(ids);
+        }
+    }
+    fn declarations(&self) -> Vec<Value> {
+        self.0.get().map(|executor| executor.declarations()).unwrap_or_default()
+    }
+    fn guidance(&self) -> Option<String> {
+        self.0.get().and_then(|executor| executor.guidance())
+    }
+}
+
+/// Add the tool declarations (and guidance) to a Live setup payload. With no declarations the
+/// payload is returned unchanged, so a character without tools keeps a plain voice session.
+fn setup_with_tools(payload: &str, declarations: Vec<Value>, guidance: Option<String>) -> Result<String, ()> {
+    if declarations.is_empty() {
+        return Ok(payload.to_owned());
+    }
+    let mut setup: Value = serde_json::from_str(payload).map_err(|_| ())?;
+    let object = setup.get_mut("setup").and_then(Value::as_object_mut).ok_or(())?;
+    let tools = object.entry("tools").or_insert_with(|| json!([]));
+    tools.as_array_mut().ok_or(())?.push(json!({"functionDeclarations": declarations}));
+    if let Some(text) = guidance.filter(|text| !text.trim().is_empty()) {
+        let instruction = object.entry("systemInstruction").or_insert_with(|| json!({"parts": []}));
+        let parts = instruction.get_mut("parts").and_then(Value::as_array_mut).ok_or(())?;
+        parts.push(json!({"text": text}));
+    }
+    Ok(setup.to_string())
 }
 
 /// Where tool results go back to the live session.
@@ -135,29 +187,28 @@ struct HostGeminiLiveTransport {
 }
 
 fn start_transport(
-    config: GeminiLiveConfig,
+    mut config: GeminiLiveConfig,
     executor: Option<Arc<dyn LiveToolExecutor>>,
-    cancel: Arc<AtomicBool>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-    // Transfer the move-only vault lease directly to the bridge; no plaintext String copy.
-    let GeminiLiveConfig {
-        api_key,
-        setup_payload,
-        input_device,
-        output_device,
-        mic_gain,
-        output_gain,
-    } = config;
+    // Move the credential directly into the bridge's zeroizing owner. The
+    // config's Drop then clears any credential not transferred successfully.
+    let api_key = std::mem::take(&mut config.api_key);
+    let setup_payload = std::mem::take(&mut config.setup_payload);
+    let setup_payload = match &executor {
+        Some(executor) => setup_with_tools(&setup_payload, executor.declarations(), executor.guidance())
+            .map_err(|_| VoiceError::LiveInitializationFailed)?,
+        None => setup_payload,
+    };
+    let input_device = std::mem::take(&mut config.input_device);
+    let output_device = std::mem::take(&mut config.output_device);
     let transport = Arc::new(
         GeminiLiveTransport::start(
             api_key,
             setup_payload,
             input_device,
             output_device,
-            mic_gain,
-            output_gain,
-            LIVE_WARM_IDLE_TIMEOUT,
-            cancel,
+            config.mic_gain,
+            config.output_gain,
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );
@@ -202,22 +253,14 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveTransportFactory {
-    fn start(
-        &self,
-        config: GeminiLiveConfig,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, None, cancel)
+    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, None)
     }
 }
 
 impl LiveVoiceTransportFactory for HostGeminiLiveToolFactory {
-    fn start(
-        &self,
-        config: GeminiLiveConfig,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-        start_transport(config, Some(Arc::clone(&self.executor)), cancel)
+    fn start(&self, config: GeminiLiveConfig) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        start_transport(config, Some(Arc::clone(&self.executor)))
     }
 }
 
@@ -333,15 +376,43 @@ mod tests {
     }
 
     #[test]
+    fn tools_and_guidance_are_merged_into_the_live_setup_only_when_there_are_tools() {
+        let base = r#"{"setup":{"model":"models/m","systemInstruction":{"parts":[{"text":"hi"}]}}}"#;
+        assert_eq!(setup_with_tools(base, vec![], Some("g".into())).unwrap(), base);
+        let merged: Value = serde_json::from_str(
+            &setup_with_tools(base, vec![json!({"name": "desktop_screen"})], Some("see".into())).unwrap(),
+        ).unwrap();
+        assert_eq!(merged["setup"]["tools"][0]["functionDeclarations"][0]["name"], "desktop_screen");
+        assert_eq!(merged["setup"]["systemInstruction"]["parts"][1]["text"], "see");
+        assert_eq!(merged["setup"]["systemInstruction"]["parts"][0]["text"], "hi");
+        let bare = setup_with_tools(r#"{"setup":{}}"#, vec![json!({"name": "a"})], Some("x".into())).unwrap();
+        let bare: Value = serde_json::from_str(&bare).unwrap();
+        assert_eq!(bare["setup"]["systemInstruction"]["parts"][0]["text"], "x");
+        assert!(setup_with_tools("nope", vec![json!({})], None).is_err());
+        assert!(setup_with_tools(r#"{"x":1}"#, vec![json!({})], None).is_err());
+    }
+
+    #[test]
+    fn deferred_tools_do_nothing_until_installed() {
+        let deferred = DeferredLiveTools::default();
+        assert!(deferred.declarations().is_empty() && deferred.guidance().is_none());
+        assert!(deferred.call("1", "x", &json!({}))["error"].as_str().is_some());
+        let executor = Arc::new(Echo { cancelled: Mutex::new(Vec::new()) });
+        assert!(deferred.install(executor.clone()));
+        assert!(!deferred.install(executor));
+        assert_eq!(deferred.call("1", "t", &json!({"x": 2}))["output"], "1:2");
+    }
+
+    #[test]
     fn bridge_initialization_failure_is_mapped_to_the_safe_voice_error() {
         let result = HostGeminiLiveTransportFactory.start(GeminiLiveConfig {
-            api_key: kira_app::credentials::SecretLease::new(b"test-key".to_vec()).unwrap(),
+            api_key: String::new(),
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: String::new(),
             output_device: String::new(),
             mic_gain: 1.0,
             output_gain: 1.0,
-        }, Arc::new(AtomicBool::new(false)));
+        });
         assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
     }
 }
