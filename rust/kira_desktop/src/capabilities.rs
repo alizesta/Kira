@@ -176,7 +176,7 @@ impl Adapter for DesktopAdapter {
                     (None, None, _, _) => self.ctl.snapshot(),
                     (Some(_), Some(_), Some(hwnd), Some(pid)) if hwnd > 0 && pid > 0 =>
                         self.ctl.snapshot_expected(Some((hwnd, pid))),
-                    _ => Err(AdapterError::Failed("expected_hwnd and expected_pid must be supplied together as positive integers".into())),
+                    _ => return Err(AdapterError::Failed("expected_hwnd and expected_pid must be supplied together as positive integers".into())),
                 }
             },
             "desktop.click" => {
