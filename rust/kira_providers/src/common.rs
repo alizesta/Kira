@@ -25,6 +25,7 @@ pub fn map_status(code: u16) -> ProviderError {
             "provider does not know this model",
             false,
         ),
+        409 => ProviderError::new("conflict", "provider reported a transient conflict", true),
         408 | 504 => ProviderError::new("timeout", "provider timed out", true),
         429 => ProviderError::new("quota", "provider quota or rate limit reached", true),
         400..=499 => ProviderError::new("bad_request", "provider refused the request", false),

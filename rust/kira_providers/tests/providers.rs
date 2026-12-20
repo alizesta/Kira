@@ -517,3 +517,75 @@ fn retry_after_header_fills_a_missing_body_delay_only_for_quota() {
     let server = ProviderError::new("server_error", "x", true);
     assert_eq!(apply_retry_after_header(server.clone(), Some("30")), server);
 }
+
+struct Keys(Vec<&'static str>);
+impl GoogleKeySource for Keys {
+    fn leases(&self) -> Result<Vec<SecretLease>, CredentialAvailability> {
+        Ok(self.0.iter().map(|k| SecretLease::new(k.as_bytes().to_vec()).unwrap()).collect())
+    }
+}
+
+/// Serves one scripted response per connection and records the api key of every request.
+fn serve_script(responses: Vec<&'static str>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    let keys = Arc::new(Mutex::new(Vec::new()));
+    let k2 = keys.clone();
+    std::thread::spawn(move || {
+        for response in responses {
+            let Ok((mut c, _)) = l.accept() else { return };
+            c.set_read_timeout(Some(Duration::from_millis(300))).ok();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            while let Ok(n) = c.read(&mut tmp) {
+                if n == 0 { break; }
+                buf.extend_from_slice(&tmp[..n]);
+                let text = String::from_utf8_lossy(&buf).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let want = text[..end].to_lowercase().lines()
+                        .find_map(|l| l.strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if buf.len() >= end + 4 + want { break; }
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).to_lowercase();
+            let key = text.lines().find_map(|l| l.strip_prefix("x-goog-api-key:").map(|v| v.trim().to_owned())).unwrap_or_default();
+            k2.lock().unwrap().push(key);
+            c.write_all(response.as_bytes()).ok();
+        }
+    });
+    (url, keys)
+}
+
+#[test]
+fn gemini_key_failover_is_key_first_and_project_aware() {
+    const R429: &str = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    const R503: &str = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    const R401: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    // Keys 1-2 share project "a", key 3 is project "b", key 4 is project "b" too.
+    set_key_project_resolver(Arc::new(|| vec!["a".into(), "a".into(), "b".into(), "b".into()]));
+
+    // 429 on key 1 skips key 2 (same project), then key 3 answers.
+    let (url, seen) = serve_script(vec![R429, SSE]);
+    let (r, _) = run(&GeminiProvider::new(&url, Arc::new(Keys(vec!["k1", "k2", "k3", "k4"]))));
+    assert_eq!(r.unwrap(), "Salam");
+    assert_eq!(*seen.lock().unwrap(), ["k1", "k3"]);
+
+    // 503 rotates to the very next key, even inside the same project.
+    let (url, seen) = serve_script(vec![R503, SSE]);
+    let (r, _) = run(&GeminiProvider::new(&url, Arc::new(Keys(vec!["k1", "k2", "k3", "k4"]))));
+    assert_eq!(r.unwrap(), "Salam");
+    assert_eq!(*seen.lock().unwrap(), ["k1", "k2"]);
+
+    // Every project exhausted: one truthful quota error, no endless loop (k1 then k3 only).
+    let (url, seen) = serve_script(vec![R429, R429]);
+    let (r, _) = run(&GeminiProvider::new(&url, Arc::new(Keys(vec!["k1", "k2", "k3", "k4"]))));
+    assert_eq!(r.unwrap_err().kind, "quota");
+    assert_eq!(*seen.lock().unwrap(), ["k1", "k3"]);
+
+    // A rejected key is final: no rotation.
+    let (url, seen) = serve_script(vec![R401, SSE]);
+    let (r, _) = run(&GeminiProvider::new(&url, Arc::new(Keys(vec!["k1", "k2"]))));
+    assert_eq!(r.unwrap_err().kind, "credential_rejected");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}

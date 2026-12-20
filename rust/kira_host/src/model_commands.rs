@@ -118,6 +118,18 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
     json!({"projects": projects, "key_projects": key_projects})
 }
 
+/// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
+pub fn install_key_project_resolver(data_dir: PathBuf) {
+    kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move || {
+        let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let file = load(&data_dir);
+        let last = file.key_projects.keys().next_back().copied().unwrap_or(0);
+        (1..=last)
+            .map(|index| file.project_for(index).to_owned())
+            .collect()
+    }));
+}
+
 pub fn register<A>(
     d: &mut Dispatcher,
     settings: SettingsHandle<A>,

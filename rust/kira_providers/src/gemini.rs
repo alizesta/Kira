@@ -560,6 +560,31 @@ fn read_stream_reader(
     Ok(TurnOutput { text: full, calls })
 }
 
+/// Resolves the owner-assigned project label of each stored Google key (by 1-based position).
+/// Installed once by the Host; without it every key belongs to one `default` project.
+pub type KeyProjectResolver = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+static KEY_PROJECTS: std::sync::OnceLock<KeyProjectResolver> = std::sync::OnceLock::new();
+
+pub fn set_key_project_resolver(resolver: KeyProjectResolver) {
+    let _ = KEY_PROJECTS.set(resolver);
+}
+
+fn key_projects() -> Vec<String> {
+    KEY_PROJECTS.get().map(|resolve| resolve()).unwrap_or_default()
+}
+
+/// How a failed attempt may be recovered: quota retires the project, a transient server or
+/// conflict error rotates the key; everything else (bad key, bad request, safety) is final.
+fn failure_class(error: &ProviderError) -> Option<kira_chat::failover::Failure> {
+    use kira_chat::failover::Failure;
+    match error.kind.as_str() {
+        "quota" => Some(Failure::Quota),
+        "server_error" | "conflict" => Some(Failure::Transient),
+        _ => None,
+    }
+}
+
+#[allow(dead_code)]
 fn can_retry_sse_quota(
     error: &ProviderError,
     emitted_text: bool,
@@ -601,8 +626,8 @@ impl ModelProvider for GeminiProvider {
     ) -> Result<TurnOutput, ProviderError> {
         let key_leases = self.keys.leases()
             .map_err(|availability| missing_key_error(availability, "Google"))?;
-        let mut keys: Vec<&str> = Vec::with_capacity(key_leases.len());
-        for lease in &key_leases {
+        let mut keys: Vec<(u32, &str)> = Vec::with_capacity(key_leases.len());
+        for (slot, lease) in key_leases.iter().enumerate() {
             let text = std::str::from_utf8(lease.as_bytes()).map_err(|_| ProviderError::new(
                 "credential_invalid_encoding",
                 "stored Google credential is not valid UTF-8",
@@ -610,7 +635,7 @@ impl ModelProvider for GeminiProvider {
             ))?;
             let key = text.trim();
             if !key.is_empty() && !key.starts_with('#') {
-                keys.push(key);
+                keys.push((slot as u32 + 1, key));
             }
         }
         if keys.is_empty() {
@@ -684,13 +709,32 @@ impl ModelProvider for GeminiProvider {
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
             self.base_url, model
         );
-        // Keys are tried in stored order. Only a quota refusal moves on to the next key, and only
-        // because the refusal arrived before any answer text; every other error is returned as is.
-        // The last failure of each model is kept in the usage ledger so the Keys page can show why
-        // the model stopped; a later successful call clears it.
+        // One deterministic plan per request (OPT-092): a transient 409/503 rotates to the next
+        // key of the SAME model; a 429 retires the key's whole project (one quota pool) so only a
+        // key of another project is tried; every other error is returned as is. Nothing is retried
+        // once answer text was emitted or after cancellation. The last failure is kept in the
+        // usage ledger so the Keys page can show why the model stopped.
+        let projects = key_projects();
+        let slots: Vec<kira_chat::failover::KeySlot> = keys
+            .iter()
+            .map(|(position, _)| kira_chat::failover::KeySlot {
+                index: *position,
+                project: projects
+                    .get(*position as usize - 1)
+                    .cloned()
+                    .unwrap_or_else(|| "default".to_owned()),
+            })
+            .collect();
+        let mut plan = kira_chat::failover::FailoverPlan::new(vec![model.clone()], slots);
         let mut last_error: Option<ProviderError> = None;
-        for (index, key) in keys.iter().enumerate() {
-            let label = format!("google-key-{}", index + 1);
+        while let Some(attempt) = plan.next_attempt() {
+            let position = attempt.key.index;
+            let key = keys
+                .iter()
+                .find(|(p, _)| *p == position)
+                .map(|(_, key)| *key)
+                .unwrap_or_default();
+            let label = format!("google-key-{position}");
             let agent = guarded_agent(
                 &url,
                 q.timeout.min(std::time::Duration::from_secs(5)),
@@ -705,7 +749,7 @@ impl ModelProvider for GeminiProvider {
                 .set("x-goog-api-key", key)
                 .send_json(body.clone())
                 .map_err(map_error);
-            match sent {
+            let error = match sent {
                 Ok(resp) => {
                     let mut record = |input: u64, output: u64| {
                         self.usage.record("google", &label, &model, input, output);
@@ -718,31 +762,30 @@ impl ModelProvider for GeminiProvider {
                         emit(chunk);
                     };
                     let outcome = read_stream(resp, cancel, &mut attempt_emit, &mut record);
-                    if let Err(error) = &outcome {
-                        // An SSE quota event may arrive after an HTTP 200. Try another key only
-                        // before any user-visible output and never after cancellation.
-                        if can_retry_sse_quota(
-                            error,
-                            emitted_text,
-                            cancel.load(std::sync::atomic::Ordering::SeqCst),
-                            index + 1 < keys.len(),
-                        ) {
-                            last_error = Some(error.clone());
-                            continue;
+                    match outcome {
+                        Ok(turn) => {
+                            self.usage.clear_error(&route.model);
+                            return Ok(turn);
                         }
-                    }
-                    match &outcome {
-                        Ok(_) => self.usage.clear_error(&route.model),
+                        // An SSE error event may arrive after an HTTP 200; only before output.
                         Err(error) => {
-                            self.usage.record_error(&route.model, &error.kind, &error.message)
+                            if emitted_text {
+                                self.usage.record_error(&route.model, &error.kind, &error.message);
+                                return Err(error);
+                            }
+                            error
                         }
                     }
-                    return outcome;
                 }
-                Err(error) if error.kind == "quota" && index + 1 < keys.len() => {
+                Err(error) => error,
+            };
+            let cancelled = cancel.load(std::sync::atomic::Ordering::SeqCst);
+            match failure_class(&error).filter(|_| !cancelled) {
+                Some(failure) => {
+                    plan.report(&attempt, failure);
                     last_error = Some(error);
                 }
-                Err(error) => {
+                None => {
                     self.usage.record_error(&route.model, &error.kind, &error.message);
                     return Err(error);
                 }
