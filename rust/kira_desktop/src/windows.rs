@@ -54,6 +54,48 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 
+static APPX_OPERATION_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+struct AppxBusyGuard;
+
+impl Drop for AppxBusyGuard {
+    fn drop(&mut self) {
+        APPX_OPERATION_ACTIVE.store(false, Ordering::SeqCst);
+    }
+}
+
+fn run_appx_worker<T, F>(timeout: Duration, work: F) -> Result<T, BackendError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, BackendError> + Send + 'static,
+{
+    if APPX_OPERATION_ACTIVE.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err(BackendError::Failed("Windows package catalog is already busy".into()));
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new()
+        .name("kira-appx-worker".into())
+        .spawn(move || {
+            let guard = AppxBusyGuard;
+            let result = work();
+            drop(guard);
+            let _ = sender.send(result);
+        });
+    if spawned.is_err() {
+        APPX_OPERATION_ACTIVE.store(false, Ordering::SeqCst);
+        return Err(BackendError::Failed("Windows package worker could not start".into()));
+    }
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err(BackendError::Failed("Windows package operation timed out".into()))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err(BackendError::Failed("Windows package worker stopped unexpectedly".into()))
+        }
+    }
+}
+
 struct WinRtMta;
 
 impl Drop for WinRtMta {
@@ -402,9 +444,17 @@ fn valid_aumid(value: &str) -> bool {
 }
 
 fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
-    if !ensure_winrt_mta() { return Vec::new(); }
-    let Ok(manager) = PackageManager::new() else { return Vec::new(); };
-    let Ok(packages) = manager.FindPackagesByUserSecurityId(&HSTRING::new()) else { return Vec::new(); };
+    let query = query.map(str::to_owned);
+    run_appx_worker(Duration::from_secs(3), move || discover_packaged_apps_inner(query.as_deref()))
+        .unwrap_or_default()
+}
+
+fn discover_packaged_apps_inner(query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+    if !ensure_winrt_mta() {
+        return Err(BackendError::Failed("Windows Runtime initialization is unavailable".into()));
+    }
+    let manager = PackageManager::new().map_err(fail)?;
+    let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
     let mut output = Vec::new();
     let mut visited_packages = 0usize;
     for package in packages {
@@ -428,10 +478,10 @@ fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
                 display_name: display_name.trim().chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect(),
                 locator: format!("appx|{aumid}"),
             });
-            if output.len() >= MAX_PORTABLE_APPS { return output; }
+            if output.len() >= MAX_PORTABLE_APPS { return Ok(output); }
         }
     }
-    output
+    Ok(output)
 }
 
 fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
@@ -461,12 +511,15 @@ fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
 }
 
 fn launch_packaged_app(aumid: &str) -> Result<(), BackendError> {
-    let entry = find_packaged_entry(aumid)?;
-    let launched = entry.LaunchAsync().and_then(|operation| operation.get()).map_err(fail)?;
-    if !launched {
-        return Err(BackendError::Failed("Windows declined to activate the packaged application".into()));
-    }
-    Ok(())
+    let aumid = aumid.to_owned();
+    run_appx_worker(Duration::from_secs(5), move || {
+        let entry = find_packaged_entry(&aumid)?;
+        let launched = entry.LaunchAsync().and_then(|operation| operation.get()).map_err(fail)?;
+        if !launched {
+            return Err(BackendError::Failed("Windows declined to activate the packaged application".into()));
+        }
+        Ok(())
+    })
 }
 
 fn portable_file_stamp(path: &Path) -> Option<(u64, u128)> {
@@ -2100,18 +2153,22 @@ mod registered_app_discovery_tests {
     }
 
     #[test]
-    fn winrt_package_manager_can_query_the_current_users_catalog() {
-        assert!(ensure_winrt_mta(), "WinRT MTA initialization must succeed");
-        let manager = PackageManager::new().expect("PackageManager activation");
-        let packages = manager
-            .FindPackages()
-            .expect("current-user package catalog query");
-        // Force enumeration and validate identities when the runner has installed packages.
-        for package in packages {
-            let identity = package.Id().expect("package identity");
-            let name = identity.Name().expect("package name");
-            assert!(!name.to_string().is_empty());
-        }
+    fn winrt_package_manager_can_query_the_current_users_catalog_with_a_bounded_wait() {
+        let result = run_appx_worker(Duration::from_secs(8), || {
+            if !ensure_winrt_mta() {
+                return Err(BackendError::Failed("WinRT MTA initialization failed".into()));
+            }
+            let manager = PackageManager::new().map_err(fail)?;
+            let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+            for package in packages {
+                let identity = package.Id().map_err(fail)?;
+                let name = identity.Name().map_err(fail)?;
+                assert!(!name.to_string().is_empty());
+                break;
+            }
+            Ok(())
+        });
+        assert!(result.is_ok(), "current-user package catalog must be queryable: {result:?}");
     }
 
     #[test]
