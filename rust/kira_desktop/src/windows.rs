@@ -418,7 +418,7 @@ fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
     if !valid_aumid(aumid) {
         return Err(BackendError::Failed("packaged application identity is invalid".into()));
     }
-    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+    unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
     let manager = PackageManager::new().map_err(fail)?;
     let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
     let mut visited_packages = 0usize;
