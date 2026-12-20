@@ -675,9 +675,7 @@ impl LocalVoiceRuntime{
                     }
                 }
                 RuntimeEvent::TranscriptDraft { draft_id, turn_epoch, text } => {
-                    if turn_epoch == self.current_turn_epoch
-                        && self.pending_draft_id == Some(draft_id)
-                    {
+                    if draft_event_matches(self.pending_draft_id, self.current_turn_epoch, draft_id, turn_epoch) {
                         self.completed_draft = Some((draft_id, text));
                     }
                 }
@@ -918,6 +916,15 @@ impl LocalVoiceRuntime{
     }
 }
 impl Drop for LocalVoiceRuntime{fn drop(&mut self){self.shutdown();}}
+fn draft_event_matches(
+    pending_draft_id: Option<u64>,
+    current_turn_epoch: u64,
+    draft_id: u64,
+    event_turn_epoch: u64,
+) -> bool {
+    pending_draft_id == Some(draft_id) && current_turn_epoch == event_turn_epoch
+}
+
 /// Ok(true): ASR accepted the finish. Ok(false): queue full, finish deferred for `epoch`.
 fn finish_or_defer(
     pending: &mut Option<u64>,
@@ -953,6 +960,19 @@ fn retry_pending_finish(
         return Ok(false);
     }
     finish_or_defer(pending, epoch, finish)
+}
+
+#[cfg(test)]
+mod speculative_draft_tests {
+    use super::draft_event_matches;
+
+    #[test]
+    fn only_the_current_unrevoked_draft_can_be_promoted() {
+        assert!(draft_event_matches(Some(9), 4, 9, 4));
+        assert!(!draft_event_matches(None, 4, 9, 4), "resume/cancel discards late results");
+        assert!(!draft_event_matches(Some(10), 4, 9, 4), "older draft ids are stale");
+        assert!(!draft_event_matches(Some(9), 5, 9, 4), "older turns are stale");
+    }
 }
 
 #[cfg(test)]
