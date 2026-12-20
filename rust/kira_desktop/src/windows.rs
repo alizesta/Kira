@@ -813,7 +813,7 @@ impl WindowsBackend {
         // The POINT is a plain value and the returned HWNDs are compared, never dereferenced.
         unsafe {
             let hit = WindowFromPoint(POINT { x, y });
-            if hit.0.is_null() || GetAncestor(hit, GA_ROOT).0 as usize != window.handle as usize {
+            if hit.0 == 0 || GetAncestor(hit, GA_ROOT).0 as usize != window.handle as usize {
                 return Err(BackendError::Failed("element is covered by another window".into()));
             }
         }
