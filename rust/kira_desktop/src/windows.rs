@@ -315,6 +315,19 @@ fn launch_registered_app(path: &Path) -> Result<(), BackendError> {
     Ok(())
 }
 
+fn same_discovered_app(a: &AppLaunchTarget, b: &AppLaunchTarget) -> bool {
+    if a.locator.eq_ignore_ascii_case(&b.locator) {
+        return true;
+    }
+    if !a.display_name.eq_ignore_ascii_case(&b.display_name) {
+        return false;
+    }
+    match (registered_locator_parts(&a.locator), registered_locator_parts(&b.locator)) {
+        (Some((_, _, _, left)), Some((_, _, _, right))) => left.eq_ignore_ascii_case(right),
+        _ => false,
+    }
+}
+
 fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendError> {
     let mut output = Vec::new();
     let mut visited = 0usize;
@@ -341,7 +354,7 @@ fn discover_start_menu_apps(max: usize) -> Result<Vec<AppLaunchTarget>, BackendE
             .cmp(&b.display_name.to_lowercase())
             .then_with(|| a.locator.cmp(&b.locator))
     });
-    output.dedup_by(|a, b| a.locator.eq_ignore_ascii_case(&b.locator));
+    output.dedup_by(same_discovered_app);
     output.truncate(max);
     Ok(output)
 }
@@ -1673,6 +1686,24 @@ mod registered_app_discovery_tests {
         ] {
             assert!(registered_locator_parts(invalid).is_none());
         }
+    }
+
+    #[test]
+    fn duplicate_registry_views_for_the_same_executable_are_deduplicated() {
+        let left = AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: r"app-paths|HKLM|64|steam.exe|C:\\Steam\\steam.exe".into(),
+        };
+        let right = AppLaunchTarget {
+            display_name: "steam".into(),
+            locator: r"app-paths|HKLM|32|steam.exe|c:\\steam\\steam.exe".into(),
+        };
+        assert!(same_discovered_app(&left, &right));
+        let other = AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: r"app-paths|HKCU|64|steam.exe|C:\\Other\\steam.exe".into(),
+        };
+        assert!(!same_discovered_app(&left, &other));
     }
 
     #[test]
