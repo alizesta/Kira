@@ -31,12 +31,12 @@ The review checks responsibility ownership, dependency direction, runtime/lifecy
 
 ## Findings
 
-### M1 — Domain crates own concrete SQLite persistence mechanics
-**Severity: Medium · Follow-up tasks: OPT-082 (Emotion), OPT-083 (Memory)**
+### M1 — Memory domain still owns concrete SQLite persistence mechanics
+**Severity: Medium · Follow-up task: OPT-083 (Memory); OPT-082 (Emotion) completed**
 
-Both domain crates depend on `kira-sqlite` and directly declare `rusqlite`; this is not a manifest-only dependency leak. Emotion's `journaled_store.rs` owns the complete checkpoint/journal transaction, generation counter, schema contract, rotating backup, corruption preservation and restore flow. Memory's `MemoryStore` contains `Mutex<Connection>`, a pooled read-connection collection, and SQL-backed transaction/recovery operations across its `store/` modules. `kira-app::MemoryEmotionServices` directly calls `MemoryStore::open` and the Emotion `save_checkpoint` / `load_checkpoint` / `has_database` functions. Removing the Cargo edges without relocating these mechanics and injecting typed ports would either break behavior or merely hide the dependency.
+The Emotion side of this finding is now closed: `kira-emotional-engine` no longer declares `kira-sqlite` or `rusqlite`; checkpoint persistence is exposed through the engine-owned port and implemented by the existing Host adapter. Cross-platform Emotion Persistence runs `50583914833` and `50584060631` passed on Linux and Windows, including lockfile reproducibility, Host adapter, durable recovery, legacy sidecar migration/restart and chat-turn persistence. Memory remains a concrete SQLite implementation inside `kira-memory-engine`: `MemoryStore` owns `Mutex<Connection>`, a pooled read-connection collection, writer transaction state and vector-index state across its `store/` modules. `kira-app::MemoryService::recover` still calls `MemoryStore::open` directly. Removing the Cargo edges without relocating these mechanics and injecting a typed domain-owned port would either break behavior or merely hide the dependency.
 
-**Required closure:** OPT-082 moves Emotion checkpoint persistence behind an Emotion-owned port and a Host-provided SQLite adapter; OPT-083 separately does the same for Memory's much broader store API. Preserve all existing database formats, transaction semantics, character isolation, recovery and backup behavior; no new crate or second store without owner approval. Do not duplicate stores or introduce a second persistence abstraction in parallel.
+**Required closure:** OPT-082 is complete. OPT-083 must move Memory persistence behind a domain-owned port and a single SQLite adapter at the existing Host composition boundary. Preserve schema v3, per-character isolation, reader pooling, writer transaction boundaries, pending-forget precedence, corruption preservation, vector-index consistency and backup/restore. Do not add a new crate, second store or parallel persistence abstraction.
 
 ### M2 — Application layer directly depends on the Voice runtime adapter
 **Severity: Medium · Historical exception tag: OPT-023 (no active tracker entry found)**
@@ -70,14 +70,25 @@ The broad `pub mod` surface in `kira-host/src/lib.rs` initially looked wider tha
 
 ## Evidence status
 
-The root tracker records green UI checks (188 tests, typecheck, production build), Windows Secret Lifecycle and Gemini Provider Reliability workflows, plus unresolved Windows/owner acceptance. IPC Dispatch Verification run `50552889562` has now completed: cross-platform IPC dispatcher regressions passed; on Windows, IPC library tests, dispatch-metadata regressions, Event Viewer regression and the release build of `kira-voice-asr-host` passed, but the Tauri Host dispatch-pool test step failed before running because Cargo refused to update `ui/src-tauri/Cargo.lock` under `--locked`. This is a lockfile/reproducibility blocker, not evidence of an architecture runtime failure; it still prevents a green Windows desktop verification result. These are repository-recorded results, not tests executed by this review. The tracker also records unresolved Windows lifecycle and installed-profile checks; none are silently promoted to passes here.
+Repository-recorded evidence has materially advanced since the initial review: Emotion Persistence runs `50583914833` and `50584060631` passed Linux and Windows; IPC Dispatch Verification `50583914844` passed Linux and Windows, including Tauri Host dispatch pool, Event Viewer, compaction/checkpoint and generated UI bridge checks; Secret Lifecycle `50583141207`, Voice Live Transport `50583141217` and Gemini Provider Reliability `50583034528` passed their focused workflows. These are CI results, not tests executed by this review. Windows installed-app acceptance remains open. Windows Installer `50584371917` reached Bootstrap isolation but recorded `0xc0000005` in `turn_attachments_survive_a_restart` plus three Bootstrap assertion failures. The follow-up run `50584779301` includes the corrected full test filters and zero-test guard: desktop build/tests and Host IPC passed, Self-Observation step 14 passed, and Bootstrap crash isolation step 15 is still running. No green Windows Installer or target-hardware performance acceptance is claimed.
 
 ## Closure order
 
-1. Owner must explicitly authorize follow-up work for the historical OPT-022/023 dependency exceptions; neither ID currently has an active entry in the root tracker. Remove Memory/Emotion → SQLite and App → Voice adapter edges only through scoped, tested changes.
+1. OPT-082 (Emotion → SQLite) is complete. OPT-083 (Memory → SQLite) remains blocked until Host Bootstrap/Shutdown validation stabilizes. The App → Voice adapter edge still requires an owner-approved typed port and parity tests; historical OPT-023 has no active tracker entry.
 2. Reassess M4 encapsulation without breaking integration tests.
 3. Keep OPT-077 inactive unless the owner explicitly reactivates it; if reactivated, split only the composition function, not the Runtime/event/store ownership model.
 4. Record target-Windows build, lifecycle, credential, desktop and performance evidence. A Linux pass or source inspection is not Windows acceptance.
 5. Obtain owner acceptance and a separate final independent sign-off.
 
 **Final decision:** OPT-040 remains open and uncertified. The architecture is directionally sound, but it is not 10/10 and should not be described as such.
+
+## Evidence addendum — 2026-12-20
+
+This addendum updates execution evidence only; it is **not** a new independent certification and does not change the original evidence-capped score of **6.7/10**.
+
+- **Emotion persistence boundary:** OPT-082 is closed. `kira-emotional-engine` no longer depends on SQLite infrastructure; Host owns the adapter. Runs `50583914833` and `50584060631` passed on both Linux and Windows.
+- **Memory persistence boundary:** still open under OPT-083. `kira-memory-engine` directly depends on `kira-sqlite` and `rusqlite`; the concrete `MemoryStore` remains in the domain crate, and App opens it directly. The required Host adapter/factory refactor has not been implemented.
+- **IPC/compaction:** run `50583914844` passed Linux and Windows, including the Tauri Host dispatch pool and compaction/checkpoint checks. BUG-096 therefore has only installed Windows `/compact` UI/checkpoint acceptance left.
+- **Voice/secrets/provider:** focused workflows `50583141217`, `50583141207` and `50583034528` passed. Their installed Windows consent, credential migration/restore and latency acceptance remain in Local Tester.
+- **Bootstrap/Shutdown:** Windows Installer run `50584371917` failed Bootstrap isolation with `0xc0000005` in `turn_attachments_survive_a_restart` and three assertion failures. The latest run `50584779301` includes the corrected exact test filters and zero-test guard; desktop build/tests, Host IPC and Self-Observation stages passed, while Bootstrap crash isolation is still in progress. This prevents a green Windows build/release gate and blocks OPT-083 Host composition work.
+- **Architecture conclusion:** the Emotion → SQLite edge is removed, but Memory → SQLite and App → Voice runtime edges remain. The Host composition root is still a hotspot, intentionally not split under deferred OPT-077. The architecture remains **NOT CERTIFIED**; do not describe it as 10/10 until OPT-083, the App/Voice boundary decision, Windows lifecycle acceptance and a separate final sign-off are complete.
