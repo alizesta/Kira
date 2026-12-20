@@ -166,7 +166,7 @@
 **بستن:** تمام سناریوها روی Windows واقعی با ثبت DPI، مانیتورها و نتیجهٔ هر مورد.
 
 ### OPT-053 — Local command Fast Path benchmark
-**وضعیت:** سورس OPT-057 + OPT-061 ادغام شده و مسیر Fast Path در Chat و transcript نهایی Local Voice متصل است؛ بنچمارک واقعی Windows پس از رفع BUG-107 و پذیرش تعاملی باقی است.
+**وضعیت:** سورس OPT-057 + OPT-061 ادغام شده و تست‌های parser/Host روی Linux و Windows سبز هستند؛ بنچمارک واقعی Windows پس از رفع BUG-107 و پذیرش تعاملی باقی است.
 - [ ] دستورات فارسی و انگلیسی یک‌مرحله‌ای را با Fast Path اجرا و زمان شروع تا نتیجه را ثبت کن.
 - [ ] همان مجموعه را با Gemini round-trip مقایسه کن؛ تعداد نمونه‌ها و شرایط شبکه/مدل را ثابت نگه دار.
 - [ ] p50/p95/p99 را جداگانه برای Fast Path و Gemini گزارش کن؛ شکست‌ها/تأییدها/لغوها را از داده حذف نکن.
@@ -174,7 +174,7 @@
 **بستن:** دادهٔ خام، شرایط و اعداد p50/p95/p99 در مدخل OPT-057 ثبت شود.
 
 ### OPT-057 + OPT-061 — Bilingual Desktop Fast Path (Owner Windows acceptance)
-**وضعیت:** سورس ادغام شده؛ تست‌های parser در Linux و Windows موفق، Host compile و regression قبلی Fast Path روی Windows موفق. regression جدید repeat/quoted typing در CI در حال اجرا است؛ تا سبز شدن آن بسته نشود.
+**وضعیت:** سورس ادغام شده؛ تست‌های parser در Linux و Windows موفق، Host compile و هر دو regression مربوط به Fast Path روی Windows موفق‌اند. فقط پذیرش تعاملی روی Windows واقعی و بنچمارک OPT-053 باقی است.
 - [ ] از Local Voice، فرمان‌های فارسی و انگلیسی «اسکرول پایین»، «scroll up»، «page down» و scroll عددی را اجرا کن؛ فقط همان Action تشخیص‌داده‌شده اجرا شود.
 - [ ] پس از یک scroll موفق، «again» و «a little more» را در همان نشست و زیر ۱۵ ثانیه امتحان کن؛ جهت حفظ شود، «a little more» یک notch باشد.
 - [ ] پس از گذشت ۱۵ ثانیه، پس از Action غیر-Scroll، و از نشست/شخصیت دیگر، تکرار نباید Scroll قبلی را اجرا کند.
