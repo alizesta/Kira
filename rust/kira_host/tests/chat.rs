@@ -787,6 +787,7 @@ impl kira_host::chat_tools::ToolFactory for FastDesktopFactory {
                 vec![
                     ToolSpec { name: "desktop_scroll".into(), description: "d".into(), schema: json!({"type": "object"}) },
                     ToolSpec { name: "desktop_open_app".into(), description: "d".into(), schema: json!({"type": "object"}) },
+                    ToolSpec { name: "desktop_type_text".into(), description: "d".into(), schema: json!({"type": "object"}) },
                 ]
             }
             fn execute(&self, c: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
@@ -798,6 +799,45 @@ impl kira_host::chat_tools::ToolFactory for FastDesktopFactory {
     }
 }
 
+#[test]
+fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
+    let r = rig(4);
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    r.chat.set_tools(Arc::new(FastDesktopFactory(calls.clone())));
+    let sid = open(&r);
+
+    submit_voice(&r, &sid, "اسکرول پایین");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert!(calls.lock().unwrap()[0].contains("\\"direction\\":\\"down\\""));
+
+    submit_voice(&r, &sid, "again");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    assert!(calls.lock().unwrap()[1].contains("\\"amount\\":3"));
+
+    submit_voice(&r, &sid, "a little more");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 3);
+    assert!(calls.lock().unwrap()[2].contains("\\"amount\\":1"));
+
+    submit_voice(&r, &sid, "scroll up 2");
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 4);
+    assert!(calls.lock().unwrap()[3].contains("\\"direction\\":\\"up\\""));
+
+    submit_voice(&r, &sid, r#"type "Hello, Kira!" "#);
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 5);
+    assert!(calls.lock().unwrap()[4].starts_with("desktop_type_text"));
+    assert!(calls.lock().unwrap()[4].contains("Hello, Kira!"));
+
+    let compound = r#"type "hello" and scroll down"#;
+    submit_voice(&r, &sid, compound);
+    events_until(&r, 1);
+    assert_eq!(calls.lock().unwrap().len(), 5, "compound text must not dispatch locally");
+    assert_eq!(saved(&r).last().unwrap().1, format!("echo:{compound}"));
+}
 #[test]
 fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model() {
     let r = rig(4);
