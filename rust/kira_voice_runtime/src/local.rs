@@ -85,7 +85,7 @@ pub struct LocalVoiceRuntime{
  device:Option<AudioDeviceRuntime>,asr:Option<SherpaAsrEngine>,scheduler:Option<TtsScheduler>,vad:VadSegmenter,
  input_resampler:LinearResampler,mono_input_spec:AudioSpec,vad_spec:AudioSpec,capture_tail:VecDeque<f32>,
  tail_epoch:Option<u64>,tail_next_sample_index:u64,next_vad_sequence:u64,current_turn_epoch:u64,
- active_asr_epoch:Option<u64>,pending_asr_finish:Option<u64>,barge_in_enabled:bool,mic_gain:f32,input_level:f32,muted:bool,
+ active_asr_epoch:Option<u64>,pending_asr_finish:Option<u64>,pending_draft_id:Option<u64>,completed_draft:Option<(u64,String)>,barge_in_enabled:bool,mic_gain:f32,input_level:f32,muted:bool,
  next_request_id:u64,pending_frames:VecDeque<PendingFrame>,submitted_frames:VecDeque<SubmittedFrame>,
  requests:HashMap<u64,RequestState>,
 }
@@ -249,6 +249,8 @@ impl LocalVoiceRuntime{
    current_turn_epoch: config.initial_turn_epoch,
    active_asr_epoch: None,
    pending_asr_finish: None,
+   pending_draft_id: None,
+   completed_draft: None,
    barge_in_enabled: config.barge_in_enabled,
    mic_gain: if config.mic_gain.is_finite() { config.mic_gain.clamp(0.5, 3.0) } else { 1.0 },
    input_level: 0.0,
@@ -341,6 +343,7 @@ impl LocalVoiceRuntime{
   Ok(LocalVoiceMetrics{turn_epoch:self.current_turn_epoch,is_speaking:self.is_speaking_native(),pending_frame_bytes:self.pending_bytes(),input_level:self.input_level,output_level:device.output_level(),device:device.metrics(),asr_inference:asr.inference_metrics(),asr_samples_ns:asr.inference_samples_ns(),tts:tts.metrics(),diagnostic_samples:device.diagnostic_ring(),input_device:device.input_endpoint.name.clone(),output_device:device.output_endpoint.name.clone()})
  }
  pub fn shutdown(&mut self){
+  self.cancel_asr_draft();
   self.pending_frames.clear();self.submitted_frames.clear();self.requests.clear();self.active_asr_epoch=None;self.capture_tail.clear();
   if let Some(mut scheduler)=self.scheduler.take(){scheduler.shutdown();}
   let asr=self.asr.take();drop(asr);
@@ -350,6 +353,7 @@ impl LocalVoiceRuntime{
         if self.active_asr_epoch == Some(epoch) {
             return Ok(());
         }
+        self.cancel_asr_draft();
         if let Some(previous) = self.active_asr_epoch.take() {
             if let Some(asr) = self.asr.as_mut() {
                 let _ = asr.cancel_turn(previous);
@@ -362,9 +366,35 @@ impl LocalVoiceRuntime{
         Ok(())
     }
 
+    fn start_asr_draft(&mut self, epoch: u64) -> AudioResult<()> {
+        if self.pending_draft_id.is_some() {
+            return Ok(());
+        }
+        let samples = self.vad.draft_snapshot();
+        if samples.is_empty() {
+            return Ok(());
+        }
+        let draft_id = self.asr.as_mut()
+            .ok_or(AudioError::InvalidState("Local ASR runtime is closed"))?
+            .submit_draft(epoch, &samples)?;
+        self.pending_draft_id = Some(draft_id);
+        self.completed_draft = None;
+        Ok(())
+    }
+
+    fn cancel_asr_draft(&mut self) {
+        if let Some(draft_id) = self.pending_draft_id.take() {
+            if let Some(asr) = self.asr.as_mut() {
+                let _ = asr.cancel_draft(draft_id);
+            }
+        }
+        self.completed_draft = None;
+    }
+
     fn advance_turn_for_barge_in(&mut self, events: &mut Vec<LocalVoiceEvent>) -> AudioResult<u64> {
         let next = self.current_turn_epoch.checked_add(1)
             .ok_or(AudioError::InvalidState("voice turn epoch exhausted"))?;
+        self.cancel_asr_draft();
         if let Some(previous) = self.active_asr_epoch.take() {
             if let Some(asr) = self.asr.as_mut() {
                 let _ = asr.cancel_turn(previous);
@@ -405,6 +435,7 @@ impl LocalVoiceRuntime{
             return Ok(());
         }
         if frame.metadata.turn_epoch > self.current_turn_epoch {
+            self.cancel_asr_draft();
             self.current_turn_epoch = frame.metadata.turn_epoch;
             self.capture_tail.clear();
             self.tail_epoch = None;
@@ -493,7 +524,20 @@ impl LocalVoiceRuntime{
         }, buffer)?;
         self.next_vad_sequence = self.next_vad_sequence.saturating_add(1);
 
-        match self.vad.process(&frame)? {
+        let vad_result = self.vad.process(&frame)?;
+        if let Some(paused) = self.vad.take_pause_transition() {
+            if paused {
+                match self.start_asr_draft(epoch) {
+                    Ok(()) | Err(AudioError::QueueFull) => {}
+                    Err(error) => events.push(LocalVoiceEvent::error(
+                        "asr_draft", "draft_unavailable", error.to_string(), epoch,
+                    )),
+                }
+            } else {
+                self.cancel_asr_draft();
+            }
+        }
+        match vad_result {
             VadResult::SpeechStarted { .. } => {
                 self.start_asr_turn(epoch)?;
                 events.push(LocalVoiceEvent::new("speech_started", epoch));
@@ -515,6 +559,21 @@ impl LocalVoiceRuntime{
         if self.active_asr_epoch != Some(epoch) {
             self.start_asr_turn(epoch)?;
         }
+        if let (Some(expected_id), Some((completed_id, text))) =
+            (self.pending_draft_id.take(), self.completed_draft.take())
+        {
+            if expected_id == completed_id {
+                if let Some(asr) = self.asr.as_mut() {
+                    let _ = asr.cancel_turn(epoch);
+                }
+                self.active_asr_epoch = None;
+                let mut event = LocalVoiceEvent::new("transcript_final", epoch);
+                event.text = Some(text);
+                events.push(event);
+                return Ok(());
+            }
+        }
+        self.cancel_asr_draft();
         let Some(samples) = self.vad.last_segment() else {
             if let Some(asr) = self.asr.as_mut() {
                 let _ = asr.cancel_turn(epoch);
@@ -606,6 +665,21 @@ impl LocalVoiceRuntime{
                         let mut item = LocalVoiceEvent::new("transcript_final", turn_epoch);
                         item.text = Some(text);
                         events.push(item);
+                    }
+                }
+                RuntimeEvent::TranscriptDraft { draft_id, turn_epoch, text } => {
+                    if turn_epoch == self.current_turn_epoch
+                        && self.pending_draft_id == Some(draft_id)
+                    {
+                        self.completed_draft = Some((draft_id, text));
+                    }
+                }
+                RuntimeEvent::AsrDraftError { draft_id, turn_epoch, .. } => {
+                    if turn_epoch == self.current_turn_epoch
+                        && self.pending_draft_id == Some(draft_id)
+                    {
+                        self.pending_draft_id = None;
+                        self.completed_draft = None;
                     }
                 }
                 RuntimeEvent::TranscriptPartial { turn_epoch, text } => {
@@ -781,8 +855,10 @@ impl LocalVoiceRuntime{
 
     fn poll_native(&mut self) -> AudioResult<Vec<LocalVoiceEvent>> {
         let mut events = Vec::new();
-        self.poll_capture(&mut events)?;
+        // Drain completed drafts before processing a capture block that may close
+        // the utterance on this poll; a ready draft can then be promoted directly.
         self.poll_asr(&mut events)?;
+        self.poll_capture(&mut events)?;
         self.poll_tts(&mut events)?;
         self.pump_playback(&mut events)?;
         self.reclaim_playback(&mut events)?;
@@ -793,6 +869,7 @@ impl LocalVoiceRuntime{
         let old = self.current_turn_epoch;
         let next = old.checked_add(1)
             .ok_or(AudioError::InvalidState("voice turn epoch exhausted"))?;
+        self.cancel_asr_draft();
         if let Some(active) = self.active_asr_epoch.take() {
             if let Some(asr) = self.asr.as_mut() {
                 let _ = asr.cancel_turn(active);
