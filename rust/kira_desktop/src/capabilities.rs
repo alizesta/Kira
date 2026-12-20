@@ -216,7 +216,7 @@ impl Adapter for DesktopAdapter {
                     int(args, "y")?,
                     duration_ms,
                     cancel,
-                );
+                ).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             },
@@ -234,7 +234,7 @@ impl Adapter for DesktopAdapter {
                     arg(args, "button").unwrap_or("left"),
                     count,
                     cancel,
-                );
+                ).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             }
@@ -243,22 +243,22 @@ impl Adapter for DesktopAdapter {
                     (int(args, "from_x")?, int(args, "from_y")?),
                     (int(args, "to_x")?, int(args, "to_y")?),
                     cancel,
-                );
+                ).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             }
             "desktop.mouse_path" => {
-                let result = self.raw()?.draw_path(need("path")?, cancel);
+                let result = self.raw()?.draw_path(need("path")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             }
             "desktop.key_combo" => {
-                let result = self.raw()?.key_combo(need("keys")?, cancel);
+                let result = self.raw()?.key_combo(need("keys")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             }
             "desktop.type_text" => {
-                let result = self.raw()?.type_text(need("text")?, cancel);
+                let result = self.raw()?.type_text(need("text")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
                 if result.is_ok() { self.ctl.invalidate_observation(); }
                 result
             },
