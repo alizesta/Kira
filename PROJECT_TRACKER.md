@@ -9,7 +9,7 @@
 
 ## Verification snapshot — 2026-12-20
 
-Audit baseline: `new-main` at `4d8f1a6e2460c1be62077099002afe0aeeea274c`.
+Audit baseline: current source through `46c1c71d3fef7820969463467189cf72151c3f94`; latest HEAD at audit `b072bec5daabff90414ba87e6a1e9e0cc704ff91` (documentation/ownership update only).
 
 - **Host build is currently broken:** Windows Desktop Installer `50582329287` failed at production Host compilation. Errors include stale `LiveVoiceTransportFactory::start` signatures, calling `std::mem::take` on non-Default `SecretLease`, missing arguments to `GeminiLiveTransport::start`, and the old `MemoryEmotionServices::new_with_legacy_files` call signature.
 - **Secret lifecycle:** `50582253252` passed core SecretLease, Settings ownership transfer, Live transport lifecycle, consent-revocation and IPC move tests, then failed at Host Gemini Live lease validation. Treat the Host adapter as unverified, not the lower-level lease tests.
