@@ -658,8 +658,21 @@ impl Host {
                     .trim()
                     .to_owned();
                 shot_capture
-                    .capture("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
-                    .map(|c| (c.image, c.width, c.height))
+                    .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
+                    .and_then(|frame| {
+                        let window = frame.window.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
+                        let transform = frame.transform.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
+                        if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
+                            return Err(crate::capture::CaptureError::PrivacyDenied);
+                        }
+                        Ok((frame.image, frame.width, frame.height, crate::screenshot_tool::ScreenshotObservation {
+                            frame_id: frame.observation_id,
+                            hwnd: window.hwnd,
+                            pid: window.pid,
+                            monitor_id: frame.monitor_id,
+                            transform,
+                        }))
+                    })
                     .map_err(|e| e.safe_message().to_owned())
             }))));
         }
