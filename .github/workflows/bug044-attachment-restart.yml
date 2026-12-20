@@ -86,8 +86,9 @@ jobs:
             Select-Object -First 1
           $imageDir = if ($testExe) { Split-Path $testExe.FullName } else { (Get-Location).Path }
           $symbols = "srv*$env:RUNNER_TEMP\bug044-symbols*https://msdl.microsoft.com/download/symbols;$imageDir"
+          $windbgPath = if ($windbg.Source) { $windbg.Source } else { $windbg.FullName }
           $analysisLog = Join-Path $dumpDir "windbg-analysis.txt"
-          & $windbg.Source -Q -v -logo $analysisLog -y $symbols -i $imageDir -z $dump.FullName -c ".reload /f; !analyze -v; .ecxr; kp; q"
+          & $windbgPath -Q -v -logo $analysisLog -y $symbols -i $imageDir -z $dump.FullName -c ".reload /f; !analyze -v; .ecxr; kp; q"
           Write-Host "WinDbg exit code: $LASTEXITCODE"
       - name: Upload native dump and matching symbols
         if: always()
