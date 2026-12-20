@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `00ec233be928` (Host lifecycle/Bootstrap/Emotion fixture fixes)؛ آخرین HEAD بررسی‌شده `893efc8d439894bbbde3548b63b50e7c7be56bdb` (docs/status only).
+- Commit مبنا: سورس `00ec233be928` (Host lifecycle/Bootstrap/Emotion fixture fixes)؛ آخرین HEAD بررسی‌شده `7e548e3f0fa822e4856564ee2ea130647854438f` (docs/status only).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -21,7 +21,7 @@
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
 1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** `chat.shutdown_workers()` اکنون در Host close فراخوانی می‌شود، اما Windows Bootstrap در اجرای پس از این اصلاح همچنان `0xc0000005` دارد؛ اندازه‌گیری Self-Observation نیز در اجرای قبلی صفر تست اجرا کرده و اجرای دارای فیلتر اصلاح‌شده لغو شده است.
-2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و test fixtures اصلاح شده‌اند؛ Installer جدید و IPC rerun هنوز نتیجهٔ نهایی سبز ندارند.
+2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و test fixtures اصلاح شده‌اند؛ IPC rerun روی Linux و Windows سبز است و فقط Windows Installer/Bootstrap validation pending است.
 3. **P1 — BUG-095 Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click.
 4. **P1 — OPT-051 Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات.
 5. **P2 — Architecture:** OPT-082 پس از fixture canonical در Run `50583914833` و rerun `50584060631` روی Linux و Windows سبز شد؛ BUG-096 نیز از نظر سورس و Linux/Windows CI بستهٔ فنی شده و فقط پذیرش UI نصب‌شده در Local Tester باقی دارد.
@@ -703,12 +703,12 @@ The missing command caused bootstrap to reject `chat.compact_session` before des
 1. Start the Kira build produced from a fully green current Host/IPC workflow and invoke `/compact` from the UI.
 2. Confirm busy/start and terminal success/failure states are scoped to that session and the UI never remains busy.
 3. Restart Kira and confirm the tagged checkpoint persists without rewriting the original transcript.
-**CI status:** IPC Dispatch run `50583163010` passed both Linux dispatcher regressions and Windows Tauri Host dispatch-pool/Event Viewer checks. The old `--locked` manifest drift is corrected; Windows locked-dependency reproducibility passed in run `50583163042`. No active source or CI task remains for BUG-096.
+**CI status:** IPC Dispatch run `50583163010` passed both Linux dispatcher regressions and Windows Tauri Host dispatch-pool/Event Viewer checks. The old `--locked` manifest drift is corrected; Windows locked-dependency reproducibility passed in run `50584060631`. No active source or CI task remains for BUG-096.
 
 **وضعیت نهایی CI — 2026-12-20:**
 - `50553397908`: Linux IPC/compaction + UI contracts, Windows Event Viewer + manual compaction integration all passed.
 - `50583163010`: Linux dispatcher job and Windows Tauri Host dispatch metadata/dispatch-pool job both completed with Success.
-- `50583163042`: Windows locked-dependency reproducibility stage passed; its later Emotion fixture failure is separate and tracked under OPT-082.
+- `50584060631`: Windows locked-dependency reproducibility, Emotion/App persistence-port consumers, Host SQLite adapter, recovery and legacy sidecar migration/restart all passed. OPT-082 is complete.
 - تنها مورد باقی‌مانده اجرای `/compact` در UI نصب‌شده و بررسی state/checkpoint پس از Restart است؛ این پذیرش فقط در `LOCAL_TESTER.md` قرار دارد و دیگر در صف فعال `PROJECT_TRACKER.md` تکرار نمی‌شود.
 ### BUG-094 — Google/Gemini Credential Vault، Migration و Backup/Restore چند Slot
 **شدت: Major | اولویت: P1 | وضعیت: [a] Owner hold — منطق Slot-aware پیاده‌سازی شده؛ پذیرش پروفایل Windows مالک باقی است.**
@@ -902,7 +902,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 - Desktop Pointer Regression `50583163055`: Success.
 - Secret Lifecycle `50583141207`: Success; SecretLease/Host lease validation, cancellable Live lifecycle and slot-aware Backup/Restore all passed.
 - Emotion Persistence `50583914833`: Success on Linux and Windows after canonical fixture repair. Follow-up rerun `50584060631` also completed successfully on both OS; OPT-082 is complete and no longer active.
-- IPC Dispatch `50583163010`: Linux + Windows Success, including Tauri Host dispatch-pool/Event Viewer and compaction integration. Post-lifecycle rerun `50583914844` has Linux Success; Windows Tauri Host dispatch-pool job was still in progress at last inspection.
+- IPC Dispatch `50583163010` and post-lifecycle rerun `50583914844`: Linux + Windows Success, including Tauri Host dispatch-pool/Event Viewer and compaction integration.
 - Windows Installer `50583793504` on `d162a45`: post-lifecycle Bootstrap integration still crashed in `turn_attachments_survive_a_restart`; it also predates the fake-Gemini test rewrite. The Self-Observation step was false-green because all four filters ran zero tests.
 - Windows Installer `50584371917` on `d9c1b41`: still in progress at Bootstrap isolation/capture; this revision includes the fake-Gemini fixture rewrite but predates corrected `chat_tools::` Self-Observation filters.
 - Workflow filter fix `a690c50` and fail-if-zero guard `f502ade` are committed. Run `50584574766` on `bb7eb23` was cancelled; replacement `50584779301` on `fcb43cbb` is currently pending with no job started. The corrected Self-Observation measurements and post-fix full Bootstrap suite have **not** yet been verified.
@@ -910,7 +910,7 @@ Gemini-backed Kira turns advertising the tool set could fail at request validati
 **Remaining work / acceptance**
 1. Run the Windows Installer workflow on the current source with `a690c50` filter fix and latest Bootstrap fixtures; verify the four Self-Observation commands actually execute one test each and record non-empty p50/p95/p99 output.
 2. Obtain a clean Bootstrap/attachment-restart run on the same revision. If `turn_attachments_survive_a_restart` still exits `0xc0000005`, inspect WER/isolated-test logs and fix the actual faulting module/stack; do not assume the previous worker race was the only cause.
-3. Finish the Windows Tauri Host dispatch-pool rerun `50583914844`; Linux dispatcher regressions are already green.
+3. No IPC/Tauri dispatch-pool CI work remains; both Linux and Windows passed in `50583914844`. Keep only installed-app `/compact` acceptance under BUG-096 in Local Tester.
 4. Preserve regression coverage for Emotion adapter, Chat Memory, Presence, Live tool approval/cancellation and move-only SecretLease zeroization.
 5. Do not duplicate BUG-044's worker shutdown implementation or BUG-095's desktop alias/click work here.
 
