@@ -55,6 +55,13 @@ pub fn freellmapi_budget(model: &str) -> Option<u64> {
     }
 }
 
+/// Requests-per-minute limit of a free model: a number, or no limit at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RpmLimit {
+    PerMinute(u64),
+    Unlimited,
+}
+
 /// One Gemini API model that has a free tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
@@ -62,44 +69,70 @@ pub struct CatalogModel {
     pub label: &'static str,
     /// text, live or embedding
     pub kind: &'static str,
+    /// Read from the owner's own AI Studio rate-limit page (Default Gemini Project, free tier,
+    /// 2026-12-20). `None` means no source reported it.
+    pub rpm: Option<RpmLimit>,
+    pub tpm: Option<u64>,
 }
 
-/// Gemini API models with a confirmed free tier as of 2026-12-19: Google's pricing page, the
-/// Gemini API deprecations page and release notes (gemini-live-1 is stated to be on the Free and
-/// Paid tiers). Retired models are left out (gemini-2.5-flash and gemini-2.5-pro since 2026-12-01,
-/// gemini-3.1-flash-live-preview since 2026-03-11, the preview TTS models). Models whose free
-/// access could not be confirmed are left out rather than guessed: gemini-3.8-live, gemini-4-live,
-/// Gemma 4 (no verified id) and text-to-speech models. Models with an announced shutdown carry it
-/// in the label. Google no longer publishes per-model RPM/TPM/RPD: those are per project and only
-/// visible in AI Studio, so limits are shown only where a source reported them. Kira's own TTS
-/// uses the separate Cloud Text-to-Speech models listed in `voice_tts.rs`, not this catalog.
+const fn model(id: &'static str, label: &'static str, kind: &'static str) -> CatalogModel {
+    CatalogModel { id, label, kind, rpm: None, tpm: None }
+}
+
+const fn measured(
+    id: &'static str,
+    label: &'static str,
+    kind: &'static str,
+    rpm: RpmLimit,
+    tpm: u64,
+) -> CatalogModel {
+    CatalogModel { id, label, kind, rpm: Some(rpm), tpm: Some(tpm) }
+}
+
+/// Gemini API models with a confirmed free tier as of 2026-12-20. Limits come from the owner's
+/// AI Studio rate-limit page where the model was listed there (`measured`), otherwise they stay
+/// unknown. Retired models are left out (gemini-2.5-flash and gemini-2.5-pro since 2026-12-01,
+/// gemini-3.1-flash-live-preview since 2026-03-11, the preview TTS models); models that are not
+/// free for this project (Lyria 4 shows 0/0) are left out too. Models with an announced shutdown
+/// carry it in the label. Google no longer publishes per-model limits: they are per project and
+/// only visible in AI Studio. Kira's own TTS uses the separate Cloud Text-to-Speech models listed
+/// in `voice_tts.rs`, not this catalog.
 pub const FREE_MODELS: &[CatalogModel] = &[
-    CatalogModel { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", kind: "text" },
-    CatalogModel { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", kind: "text" },
-    CatalogModel { id: "gemini-3.6-flash", label: "Gemini 3.6 Flash", kind: "text" },
-    CatalogModel { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", kind: "text" },
-    CatalogModel { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite (latest alias)", kind: "text" },
-    CatalogModel { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (shuts down 2027-05-07)", kind: "text" },
-    CatalogModel { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview", kind: "text" },
-    CatalogModel { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", kind: "text" },
-    CatalogModel { id: "gemini-live-1", label: "Gemini Live 1", kind: "live" },
-    CatalogModel { id: "gemini-embedding-2", label: "Gemini Embedding 2", kind: "embedding" },
-    CatalogModel { id: "gemini-embedding-001", label: "Gemini Embedding", kind: "embedding" },
+    measured("gemini-helium", "Gemini Helium", "text", RpmLimit::PerMinute(5), 250_000),
+    model("gemini-4-hydrogen", "Gemini 4 Hydrogen", "text"),
+    model("gemini-3.8-flash", "Gemini 3.8 Flash", "text"),
+    model("gemini-3.6-flash", "Gemini 3.6 Flash", "text"),
+    model("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "text"),
+    model("gemini-flash-lite-latest", "Gemini Flash-Lite (latest alias)", "text"),
+    model("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite (shuts down 2027-05-07)", "text"),
+    model("gemini-3-flash-preview", "Gemini 3 Flash Preview", "text"),
+    model("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "text"),
+    measured("gemini-4-live", "Gemini 4 Live", "live", RpmLimit::Unlimited, 65_000),
+    measured("gemini-3.8-live", "Gemini 3.8 Live", "live", RpmLimit::Unlimited, 65_000),
+    measured("gemini-live-1", "Gemini Live 1", "live", RpmLimit::PerMinute(5), 65_000),
+    model("gemini-embedding-2", "Gemini Embedding 2", "embedding"),
+    model("gemini-embedding-001", "Gemini Embedding", "embedding"),
 ];
 
-/// The catalog as the Keys page reads it. A limit is `null` when no source reported it.
+/// The catalog as the Keys page reads it. A limit is `null` when no source reported it, and the
+/// string "unlimited" for a requests-per-minute limit that does not exist.
 pub fn catalog_json() -> serde_json::Value {
     serde_json::Value::Array(
         FREE_MODELS
             .iter()
             .map(|m| {
                 let limits = free_limits(m.id);
+                let rpm = match m.rpm {
+                    Some(RpmLimit::PerMinute(value)) => serde_json::json!(value),
+                    Some(RpmLimit::Unlimited) => serde_json::json!("unlimited"),
+                    None => serde_json::json!(free_rpm(m.id)),
+                };
                 serde_json::json!({
                     "id": m.id,
                     "label": m.label,
                     "kind": m.kind,
-                    "rpm": free_rpm(m.id),
-                    "tpm": limits.map(|l| l.tpm),
+                    "rpm": rpm,
+                    "tpm": m.tpm.or(limits.map(|l| l.tpm)),
                     "rpd": limits.map(|l| l.rpd),
                 })
             })
@@ -348,6 +381,25 @@ mod tests {
     }
 
     #[test]
+    fn measured_limits_from_the_ai_studio_page_are_reported_as_read() {
+        let catalog = catalog_json();
+        let rows = catalog.as_array().unwrap();
+        let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap().clone();
+        let helium = find("gemini-helium");
+        assert_eq!((helium["rpm"].clone(), helium["tpm"].clone()), (serde_json::json!(5), serde_json::json!(250_000)));
+        // Live models: no requests-per-minute limit, 65K tokens per minute.
+        for id in ["gemini-4-live", "gemini-3.8-live"] {
+            let row = find(id);
+            assert_eq!(row["rpm"], "unlimited", "{id}");
+            assert_eq!(row["tpm"], 65_000, "{id}");
+            assert_eq!(row["kind"], "live", "{id}");
+        }
+        // Gemini Live 1 is capped at 5 requests per minute, unlike the other Live models.
+        let live1 = find("gemini-live-1");
+        assert_eq!((live1["rpm"].clone(), live1["tpm"].clone()), (serde_json::json!(5), serde_json::json!(65_000)));
+    }
+
+    #[test]
     fn catalog_has_no_retired_model_and_every_id_is_unique() {
         for retired in [
             "gemini-2.5-flash",
@@ -363,6 +415,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), FREE_MODELS.len());
         assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-4-hydrogen"));
+        assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-helium"));
         assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-live-1" && m.kind == "live"));
     }
 }
