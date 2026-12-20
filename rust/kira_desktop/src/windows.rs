@@ -285,7 +285,7 @@ fn collect_registered_app_paths(
         if key_name.is_empty() || key_name.contains('|') || key_name.chars().any(char::is_control) {
             continue;
         }
-        let key_path = format!(r"{root}\\{key_name}");
+        let key_path = format!("{root}\\{key_name}");
         let Some(raw) = registry_default_string(hive, &key_path, view) else { continue; };
         let Some(executable) = canonical_registered_executable(&raw) else { continue; };
         let Some(locator) = registered_locator(hive_name, view_name, &key_name, &executable) else { continue; };
