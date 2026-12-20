@@ -158,6 +158,7 @@ fn key_allowlist_focus_and_kill() {
     assert_eq!(c.press_key("f4", &nc()), Err(DesktopError::BadKey));
     c.press_key("Enter", &nc()).unwrap();
     assert_eq!(fb.state().keys, vec!["enter".to_string()]);
+    c.snapshot().unwrap(); // successful input invalidates the prior UIA observation
     fb.state().window = Some(WindowId { handle: 2, pid: 7, title: "Other".into() });
     assert!(matches!(c.press_key("tab", &nc()), Err(DesktopError::Stale(_))));
     fb.state().window = Some(WindowId { handle: 1, pid: 7, title: "App".into() });
@@ -172,14 +173,17 @@ fn drag_resolves_both_ends_and_refuses_stale_secure_or_killed() {
     b.rect = Rect { left: 100, top: 100, right: 120, bottom: 120 };
     let mut pw = el("p", "edit", "Pass");
     pw.secure = true;
-    let (fb, c, k) = setup(vec![el("a", "button", "Src"), b, pw]);
+    let (fb, c, k) = setup(vec![el("a", "button", "Src"), b.clone(), pw]);
     c.snapshot().unwrap();
     c.drag("Src", "Target", &nc()).unwrap();
     assert_eq!(fb.state().drags, vec![((20, 15), (110, 110))]);
+    c.snapshot().unwrap(); // a successful drag invalidates the previous UIA observation
     assert_eq!(c.drag("Src", "Pass", &nc()), Err(DesktopError::NotFound));
     assert_eq!(c.drag("Src", "Nope", &nc()), Err(DesktopError::NotFound));
     fb.state().elements.retain(|e| e.id != "b");
     assert!(matches!(c.drag("Src", "Target", &nc()), Err(DesktopError::Stale(_))));
+    fb.state().elements.push(b);
+    c.snapshot().unwrap();
     k.trip();
     assert_eq!(c.drag("Src", "Target", &nc()), Err(DesktopError::Interrupted));
     assert_eq!(fb.state().drags.len(), 1);
