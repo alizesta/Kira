@@ -22,7 +22,7 @@ Audit baseline: source through `00ec233be928` (includes Host lifecycle, Bootstra
 - **Gemini provider diagnostics:** `50581278614` and `50583034528` passed provider/chat regression suites. Only installed-Windows `bad_request` Request ID correlation remains in Local Tester (BUG-100).
 - **UI:** `50581728412` passed contracts, typecheck, 188 UI tests and production build; Mika/Ren rendered visual Windows acceptance is in Local Tester.
 - **Desktop fake-backend regression:** `50583163055` passed the desktop, settings, Host wiring, spoken Fast Path, UIA and raw-input steps. It does not replace target-machine Windows interaction acceptance.
-- **Compaction/IPC:** `50583163010` passed Linux and Windows dispatcher/Host dispatch-pool/Event Viewer checks. The post-lifecycle IPC rerun `50583914844` has Linux Success and Windows Tauri Host metadata/build checks in progress. The previous locked-dependency mismatch is corrected. BUG-096 has no active source work; only installed UI `/compact` acceptance is in Local Tester.
+- **Compaction/IPC:** `50583163010` and post-lifecycle rerun `50583914844` both passed Linux and Windows dispatcher/Host dispatch-pool/Event Viewer checks. Manual compaction/checkpoint, Windows Event Viewer, ASR host build and Tauri Host dispatch pool are green. Locked-dependency reproducibility passed in `50584060631` on both OS. BUG-096 has no active source/CI work; only installed UI `/compact` acceptance remains in `LOCAL_TESTER.md`.
 
 Windows-only/manual-owner acceptance is deliberately excluded from this active queue and kept in `LOCAL_TESTER.md`.
 ## Priority order — actual remaining work
