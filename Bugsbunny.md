@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `a13178f22da31cc66717ebe5431dd2ce6ce92b15` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
+- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `fc8b5550b18f705163fb40abf8b83411c6fdd0ec` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -17,7 +17,7 @@
 
 ## خلاصه مدیریتی
 
-پس از بازبینی مجدد سورس و CI تا `46c1c71d3fef7820969463467189cf72151c3f94`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
+پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
 1. شکست فعلی Build/Host composition و اتصال‌های حذف‌شدهٔ Runtime/Live (BUG-107، P0).
@@ -702,9 +702,9 @@ The missing command caused bootstrap to reject `chat.compact_session` before des
 **وضعیت CI پس از بازسازی Host — 2026-12-20:
 - IPC Dispatch run 50553397908 قبلاً تست Linux compaction و مراحل Windows Event Viewer/manual-compaction را گذرانده بود.
 - اجرای قدیمی‌تر 50580907286 پیش از اصلاحات Host به علت compile errors در BUG-107 قابل نتیجه‌گیری نبود.
-- اجرای فعلی روی source 8159352 یعنی 50583163010 اکنون در مرحله Cross-platform IPC regressions و Windows Tauri Host metadata regressions در حال اجراست؛ هنوز نتیجه نهایی ندارد.
-- علت مستقل --locked اکنون مشخص است: package Tauri با نام kira-desktop-app در manifest تغییر کرده، اما entry متناظر در ui/src-tauri/Cargo.lock همگام نشده است. این کار سورسی/قفل وابستگی است و باید پیش از پذیرش UI نصب‌شده رفع شود.
-- اجرای واقعی /compact و بررسی checkpoint پس از Restart در Local Tester باقی می‌ماند؛ آن را با کار CI/lockfile یکی نکنید.
+- اجرای فعلی روی source 8159352 یعنی 50583163010: job لینوکس با Success تمام شده؛ job Windows Tauri Host metadata/Event Viewer در آخرین بررسی هنوز در حال اجرا بود.
+- lockfile/manifest اکنون همگام است: ui/src-tauri/Cargo.toml و Cargo.lock هر دو package با نام kira-desktop-app را در کنار crate kira-desktop دارند. Commitهای 932e8cb2 و 9e4701f5 dependencyهای Emotion و Voice Live Bridge را نیز در lockfile sync کرده‌اند؛ در صورت شکست جدید فقط بر اساس لاگ همان HEAD تصمیم بگیرید.
+- اجرای واقعی /compact و بررسی checkpoint پس از Restart در Local Tester باقی می‌ماند؛ تا پایان job ویندوز، BUG-096 از صف CI خارج نمی‌شود.
 
 ### BUG-094 — Google/Gemini Credential Vault، Migration و Backup/Restore چند Slot
 **شدت: Major | اولویت: P1 | وضعیت: [a] Owner hold — منطق Slot-aware پیاده‌سازی شده؛ پذیرش پروفایل Windows مالک باقی است.**
@@ -717,7 +717,7 @@ The missing command caused bootstrap to reject `chat.compact_session` before des
 - Google API keyها به Slotهای مستقل و ordered تبدیل شده‌اند؛ Slot غیرفعال حفظ می‌شود و هنگام failover از آن استفاده نمی‌شود.
 - Backup جدید keyset مرتب و وضعیت enabled/disabled را نگه می‌دارد؛ Import قالب‌های legacy `google_api_key` و `providers.google.api_key` را به keyset ارتقا می‌دهد.
 - Restore پیش از side effect شناسه‌ها را validate می‌کند، write/deleteها را read-back verify می‌کند، Slotهای کهنه و target legacy را retire می‌کند و در failure تراکنش Vault را rollback می‌کند.
-- Secret Lifecycle run `50550684318` تمام ۱۴ مرحله را روی Windows گذراند. در run `50582253252`، Core SecretLease، Settings ownership transfer، Live transport lifecycle، consent revocation و IPC move سبز شدند؛ مرحله Host آن پیش از اصلاحات `878ce81` شکست خورد و دیگر شاهد وضعیت source فعلی نیست. اجرای تازه Secret Lifecycle `50583141207` پس از اصلاحات در مرحله slot-aware secret Backup/Restore در حال اجراست؛ تا نتیجه کامل آن، CI جدید را سبز اعلام نکنید. بنابراین منطق پایین‌دستی را با وضعیت Build Host یکی نکنید.
+- Secret Lifecycle run `50550684318` تمام ۱۴ مرحله را روی Windows گذراند. در run `50582253252`، Core SecretLease، Settings ownership transfer، Live transport lifecycle، consent revocation و IPC move سبز شدند؛ مرحله Host آن پیش از اصلاحات `878ce81` شکست خورد و دیگر شاهد وضعیت source فعلی نیست. اجرای تازه Secret Lifecycle `50583141207` پس از اصلاحات کامل شد و Success گرفت؛ پس از اصلاحات Host/Live، تست‌های credential ownership و slot-aware Backup/Restore عبور کردند. فقط پذیرش روی پروفایل واقعی Windows مالک در Local Tester باقی است. بنابراین منطق پایین‌دستی را با وضعیت Build Host یکی نکنید.
 - این پرونده همچنین پذیرش SEC-003 (قرارداد Credential Manager، Migration و Rollback روی پروفایل مالک) را جذب می‌کند تا دو چک‌لیست تکراری نشوند.
 
 **پذیرش مالک باقی‌مانده**
@@ -896,10 +896,10 @@ These issues were real in intermediate CI runs 50582329287, 50582253252 and 5058
 **Current CI evidence — do not overstate**
 - Voice Live Transport run 50583133346 on commit 878ce81 completed successfully, including Host transport adapter validation and cancellation forwarding.
 - Desktop Pointer Regression run 50583163055 on commit 8159352 completed successfully.
-- Windows Desktop Installer 50583162956 on 8159352 is still running at desktop formatting/build/tests.
-- IPC Dispatch Verification 50583163010 on 8159352 is running Linux + Windows dispatcher/Host metadata jobs.
-- Emotion Persistence Boundary 50583163042 on 8159352 has been queued but has not produced job results yet; the earlier fixture failure 50555490233 used a non-canonical trait set.
-- Secret Lifecycle run 50583141207 is still running at slot-aware Backup/Restore. Its predecessor 50582253252 passed Core SecretLease, Settings ownership, Live transport lifecycle, consent-revocation and IPC transfer tests, but failed in the pre-fix Host adapter; do not treat that Host result as current.
+- Windows Desktop Installer 50583162956 on 8159352 is still running at desktop formatting/build/tests; no final build result is available yet.
+- IPC Dispatch Verification 50583163010 on 8159352: Linux dispatcher regressions passed; Windows Tauri Host metadata/Event Viewer checks were still running at last inspection.
+- Emotion Persistence Boundary 50583163042 on 8159352: Linux prerequisites and Windows locked-dependency reproducibility checks are running; final adapter/restart-parity outcome is pending. The earlier fixture failure 50555490233 used a non-canonical trait set.
+- Secret Lifecycle run 50583141207 completed successfully after the Host repairs; Core ownership/zeroization, cancellable Live transport, Host lease validation and slot-aware Backup/Restore checks passed. The pre-fix failure in 50582253252 is historical.
 - Therefore source-level compile defects are repaired, but the complete current-revision Host/Installer/Emotion/IPC/Secret gate is not yet green.
 
 **Remaining work / acceptance**
