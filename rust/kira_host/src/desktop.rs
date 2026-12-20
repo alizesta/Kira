@@ -161,7 +161,7 @@ fn describe(id: &str) -> String {
     let base = format!("Desktop capability {id} (read-only observations are allowed; every Windows mutation requires explicit owner approval)");
     let hint = match id {
         "desktop.click" => {
-            ". Target an element from desktop_snapshot by name, optionally role and 1-based ordinal; \
+            ". Requires a fresh desktop_snapshot; desktop_scan does not populate the UIA snapshot cache. Target an element by name, optionally role and 1-based ordinal; \
              never click by raw coordinates (x,y are only checked against the named target)"
         }
         "desktop.type" => {
@@ -507,6 +507,7 @@ mod tests {
     #[test]
     fn click_description_forbids_raw_coordinates() {
         assert!(describe("desktop.click").contains("never click by raw coordinates"));
+        assert!(describe("desktop.click").contains("desktop_scan does not populate the UIA snapshot cache"));
         assert!(describe("desktop.type").contains("ordinal"));
     }
 }
