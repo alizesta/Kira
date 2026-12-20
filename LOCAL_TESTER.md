@@ -166,12 +166,23 @@
 **بستن:** تمام سناریوها روی Windows واقعی با ثبت DPI، مانیتورها و نتیجهٔ هر مورد.
 
 ### OPT-053 — Local command Fast Path benchmark
-**وضعیت:** مسیر Fast Path در Chat و ارسال transcript نهایی Local Voice به Chat وصل است؛ فقط بنچمارک Windows باقی است. وابسته به رفع BUG-107 و پایان کار سورسی OPT-057.
+**وضعیت:** سورس OPT-057 + OPT-061 ادغام شده و مسیر Fast Path در Chat و transcript نهایی Local Voice متصل است؛ بنچمارک واقعی Windows پس از رفع BUG-107 و پذیرش تعاملی باقی است.
 - [ ] دستورات فارسی و انگلیسی یک‌مرحله‌ای را با Fast Path اجرا و زمان شروع تا نتیجه را ثبت کن.
 - [ ] همان مجموعه را با Gemini round-trip مقایسه کن؛ تعداد نمونه‌ها و شرایط شبکه/مدل را ثابت نگه دار.
 - [ ] p50/p95/p99 را جداگانه برای Fast Path و Gemini گزارش کن؛ شکست‌ها/تأییدها/لغوها را از داده حذف نکن.
 - [ ] فرمان ناشناخته به Gemini برسد؛ رد تأیید، ابهام و لغو نباید اجرا یا یادگیری Alias ایجاد کند.
 **بستن:** دادهٔ خام، شرایط و اعداد p50/p95/p99 در مدخل OPT-057 ثبت شود.
+
+### OPT-057 + OPT-061 — Bilingual Desktop Fast Path (Owner Windows acceptance)
+**وضعیت:** سورس ادغام شده؛ تست‌های parser در Linux و Windows موفق، Host compile و regression قبلی Fast Path روی Windows موفق. regression جدید repeat/quoted typing در CI در حال اجرا است؛ تا سبز شدن آن بسته نشود.
+- [ ] از Local Voice، فرمان‌های فارسی و انگلیسی «اسکرول پایین»، «scroll up»، «page down» و scroll عددی را اجرا کن؛ فقط همان Action تشخیص‌داده‌شده اجرا شود.
+- [ ] پس از یک scroll موفق، «again» و «a little more» را در همان نشست و زیر ۱۵ ثانیه امتحان کن؛ جهت حفظ شود، «a little more» یک notch باشد.
+- [ ] پس از گذشت ۱۵ ثانیه، پس از Action غیر-Scroll، و از نشست/شخصیت دیگر، تکرار نباید Scroll قبلی را اجرا کند.
+- [ ] متن انگلیسی داخل `"…"` و متن فارسی داخل `«…»` را تایپ کن؛ متن باید دقیقاً حفظ شود و تأیید Elevated همان Action الزامی باشد. تایپ بدون نقل‌قول نباید Fast Path شود.
+- [ ] فرمان مرکب مثل `scroll down and click save` و `type "hello" and scroll down` را امتحان کن؛ هیچ Action محلی جزئی اجرا نشود و transcript کامل و بدون تغییر به Gemini برسد.
+- [ ] تعداد درخواست‌های Provider را بررسی کن: فرمان یک‌مرحله‌ای موفق نباید درخواست Gemini بسازد؛ فرمان مرکب باید دقیقاً از مسیر Gemini عبور کند.
+- [ ] نتیجهٔ واقعی page scroll و تکرار را روی پنجرهٔ هدف بررسی کن؛ از حرکت ناخواستهٔ Pointer یا تغییر Focus جلوگیری شود.
+**بستن:** همهٔ موارد روی Windows واقعی سبز؛ برای بنچمارک OPT-053 تعداد نمونه، شرایط شبکه/مدل و دادهٔ خام ثبت و p50/p95/p99 Fast Path و Gemini جداگانه گزارش شود.
 
 ### OPT-068 — Google-only Keys UI و پاک‌سازی Provider/Routeهای سفارشی
 **وضعیت:** UI قبلاً در Kira تأیید شده؛ Reset واقعی و Credential Manager روی Windows هنوز پذیرش می‌خواهد.
