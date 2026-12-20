@@ -95,7 +95,6 @@
 
 **مکان**
 - ui/src-tauri/src/main.rs::start_event_forwarder
-- ui/src-tauri/src/main.rs::start_event_forwarder
 - rust/kira_host/src/bootstrap.rs محل ساخت EventHub
 - ui/src/bridge/tauri-ipc.js::subscribeEvents
 
@@ -105,6 +104,7 @@
 - همین مسیر برای Eventهای سبک و همچنین Eventهای Stream/Chunk استفاده شده است.
 - مستندات Tauri Events را برای بار کم/Notification می‌داند؛ برای داده حجیم، Throughput بالا و ترتیب تضمین‌شده، Channel را توصیه می‌کند.
 
+**بازممیزی سورس 2026-12-20:** start_event_forwarder روی host.drain_events_wait و Condvar منتظر می‌ماند و با wake_events بیدار می‌شود. بخش Polling ثابت رفع شده است. باقی‌ماندهٔ واقعی: تحویل هنوز با app.emit(EVENT_CHANNEL, envelope) روی Global Event انجام می‌شود؛ Tauri Channel اختصاصی هر Request، backpressure و resync/ordering مستقل هنوز پیاده نشده‌اند.
 **اثر قابل انتظار**
 - Polling ثابت هزینه Wake-up و تأخیر وابسته به Interval ایجاد می‌کند.
 - ارسال Chunkهای متعدد به‌شکل Global JSON Event ممکن است Serialization و Fan-out غیرضروری ایجاد کند و تضمین ترتیب پردازش Listenerهای Async را دشوار کند.
@@ -128,7 +128,6 @@
 ## تسک‌های تفکیک فایل‌های بزرگ
 
 **قاعده اجرا:** تعداد خط به‌تنهایی دلیل شکستن فایل نیست. هدف، جداکردن مسئولیت‌هایی است که مرز تست/تغییر مستقل دارند. ابتدا استخراج Module داخلی در همان Crate/Package؛ Crate جدید، Runtime دوم یا Service موازی فقط با دلیل معماری و اندازه‌گیری پذیرفته است. Facade عمومی و رفتار فعلی تا پایان Migration حفظ شوند.
-**بازممیزی سورس 2026-12-20:** start_event_forwarder روی host.drain_events_wait و Condvar منتظر می‌ماند و با wake_events بیدار می‌شود. بخش Polling ثابت رفع شده است. باقی‌ماندهٔ واقعی: تحویل هنوز با app.emit(EVENT_CHANNEL, envelope) روی Global Event انجام می‌شود؛ Tauri Channel اختصاصی هر Request، backpressure و resync/ordering مستقل هنوز پیاده نشده‌اند.
 
 ### BUG-032 — تفکیک Settings به Schema، Service، Migration و Adapterهای مستقل
 **شدت: Moderate | اطمینان: بالا**
