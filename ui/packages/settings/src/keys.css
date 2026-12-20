@@ -113,3 +113,10 @@
 .kk-adjust { display: grid; gap: .6rem; margin-top: .6rem; padding: .75rem 1rem; border: 1px solid var(--kk-line); border-radius: .75rem; }
 .kkeys .kk-adjust label { display: grid; gap: .25rem; font-size: .8rem; }
 .kkeys .kk-adjust input[type="range"] { width: 100%; }
+
+.kkeys .kk-routing-rank { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.kkeys .kk-routing-rank li { position: relative; display: flex; align-items: center; gap: .6rem; padding: .4rem .6rem; border-radius: .5rem; overflow: hidden; font-size: .8rem; background: color-mix(in oklab, var(--kk-card) 80%, transparent); }
+.kkeys .kk-routing-rank li i { position: absolute; inset-block: 0; inset-inline-start: 0; opacity: .18; background: var(--kk-primary); pointer-events: none; }
+.kkeys .kk-routing-rank li b { color: var(--kk-muted); font-weight: 600; min-width: 1rem; }
+.kkeys .kk-routing-rank li span { flex: 1; position: relative; }
+.kkeys .kk-routing-rank li em { font-style: normal; color: var(--kk-muted); position: relative; }

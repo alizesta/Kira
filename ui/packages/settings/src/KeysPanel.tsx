@@ -69,11 +69,19 @@ const FIXED_WEIGHTS: Record<string, Weights> = {
   reliable: { reliability: 70, speed: 15, intelligence: 15 },
 };
 
+const MODEL_SCORES: Record<string, [number, number, number]> = {
+  "gemini-4-hydrogen": [0.8, 0.3, 1.0],
+  "gemini-3.8-flash": [0.8, 0.6, 0.8],
+  "gemini-flash-lite-latest": [0.8, 1.0, 0.5],
+};
+type RouteRow = { id: string; model: string };
+
 function RoutingStrategy({ client, fa }: { client: SettingsDomainClient; fa: boolean }) {
   const [strategy, setStrategy] = useState("manual");
   const [custom, setCustom] = useState<Weights>({ reliability: 50, speed: 25, intelligence: 25 });
   const [adjust, setAdjust] = useState(false);
   const [status, setStatus] = useState("");
+  const [routes, setRoutes] = useState<RouteRow[]>([]);
   const items: [string, string][] = [
     ["manual", fa ? "دستی" : "Manual"], ["balanced", fa ? "متعادل" : "Balanced"],
     ["smartest", fa ? "هوشمندترین" : "Smartest"], ["fastest", fa ? "سریع‌ترین" : "Fastest"],
@@ -84,6 +92,7 @@ function RoutingStrategy({ client, fa }: { client: SettingsDomainClient; fa: boo
   useEffect(() => {
     void client.call("providers.get_routes", {}).then(reply => {
       const r = reply as Record<string, unknown>;
+      if (Array.isArray(r.routes)) setRoutes((r.routes as Record<string, unknown>[]).map(x => ({ id: String(x.id ?? x.route_id ?? ""), model: String(x.model ?? "") })).filter(x => x.model));
       if (typeof r.routing_strategy === "string") setStrategy(r.routing_strategy);
       const w = r.routing_weights as Partial<Weights> | undefined;
       if (w) setCustom({ reliability: Number(w.reliability ?? 50), speed: Number(w.speed ?? 25), intelligence: Number(w.intelligence ?? 25) });
@@ -114,6 +123,18 @@ function RoutingStrategy({ client, fa }: { client: SettingsDomainClient; fa: boo
   const summary = shown
     ? `${fa ? "قابلیت اطمینان" : "reliability"} ${pct(shown.reliability)}% · ${fa ? "سرعت" : "speed"} ${pct(shown.speed)}% · ${fa ? "هوش" : "intelligence"} ${pct(shown.intelligence)}%`
     : "";
+  const ranked = shown && total > 0 ? routes.map(r => {
+    const [rel, spd, intel] = MODEL_SCORES[r.model] ?? [0.5, 0.5, 0.5];
+    return { ...r, score: (rel * shown.reliability + spd * shown.speed + intel * shown.intelligence) / total };
+  }).sort((a, b) => b.score - a.score) : [];
+  const desc: Record<string, [string, string]> = {
+    manual: ["فقط مدلی که انتخاب کرده‌ای.", "Only the model you pinned."],
+    balanced: ["تعادل بین اطمینان، سرعت و هوش.", "A balance of reliability, speed and intelligence."],
+    smartest: ["اولویت با قوی‌ترین مدل؛ کندتر است.", "Strongest model first; slower."],
+    fastest: ["اولویت با کم‌تأخیرترین مدل.", "Lowest-latency model first."],
+    reliable: ["اولویت با مدلی که کمتر خطا می‌دهد.", "Model least likely to fail first."],
+    custom: ["وزن‌ها را خودت با «تنظیم» تعیین می‌کنی.", "You set the weights with Adjust."],
+  };
   const note = strategy === "manual"
     ? (fa ? "درخواست‌ها به مدلی می‌روند که خودت انتخاب کرده‌ای." : "Requests go to the model you choose yourself.")
     : (fa ? "امتیازها تخمینی هستند، نه اندازه‌گیری زنده." : "Scores are estimates per model, not live measurements.");
@@ -129,13 +150,18 @@ function RoutingStrategy({ client, fa }: { client: SettingsDomainClient; fa: boo
         onClick={() => void choose(id)}>{label}</button>)}
       {strategy === "custom" && <button type="button" onClick={() => setAdjust(v => !v)}>{fa ? "تنظیم" : "Adjust"}</button>}
     </div>
+    {desc[strategy] && <p className="kk-routing-note">{fa ? desc[strategy][0] : desc[strategy][1]}</p>}
+    {ranked.length > 0 && <ol className="kk-routing-rank" aria-label={fa ? "ترتیب مدل‌ها" : "Model order"}>
+      {ranked.map((r, i) => <li key={r.id}><b>{i + 1}</b><span dir="ltr">{r.model}</span>
+        <i style={{ width: `${Math.round(r.score * 100)}%` }} /><em>{Math.round(r.score * 100)}</em></li>)}
+    </ol>}
     {adjust && strategy === "custom" && <div className="kk-adjust">
       {(["reliability", "speed", "intelligence"] as const).map(key => <label key={key}>
         <span>{key === "reliability" ? (fa ? "قابلیت اطمینان" : "Reliability") : key === "speed" ? (fa ? "سرعت" : "Speed") : (fa ? "هوش" : "Intelligence")} {custom[key]}</span>
         <input type="range" min={0} max={100} value={custom[key]}
           onChange={event => setCustom({ ...custom, [key]: Number(event.target.value) })} />
       </label>)}
-      <button type="button" className="kk-btn is-primary" onClick={() => void applyCustom()}>{fa ? "اعمال" : "Applied"}</button>
+      <button type="button" className="kk-btn is-primary" onClick={() => void applyCustom()}>{fa ? "اعمال" : "Apply"}</button>
     </div>}
     <p className="kk-routing-note">{note}</p>
     {status && <p className="kk-error" role="status">{status}</p>}
