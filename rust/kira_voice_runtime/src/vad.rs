@@ -1013,6 +1013,25 @@ mod tests {
     }
 
     #[test]
+    fn long_utterance_endpoint_stays_at_thirteen_quiet_blocks() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 {
+            vad.calibrate(&vec![0.0; 512]).expect("calibrate");
+        }
+        let tone = tone_block(0.1, 0);
+        for _ in 0..40 {
+            let _ = vad.feed(&tone, false, 0.0).expect("speech");
+        }
+        let silence = vec![0.0; 512];
+        for _ in 0..12 {
+            let event = vad.feed(&silence, false, 0.0).expect("long endpoint grace");
+            assert!(event.is_none(), "speculative pause must not shorten the long-utterance endpoint");
+        }
+        let endpoint = vad.feed(&silence, false, 0.0).expect("long endpoint");
+        assert!(matches!(endpoint, Some(SpeechEvent::Segment { .. })));
+    }
+
+    #[test]
     fn out_of_band_hum_and_single_click_do_not_start_speech() {
         let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
         let hum = |offset: usize| -> Vec<f32> {
