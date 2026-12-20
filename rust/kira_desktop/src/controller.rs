@@ -188,6 +188,12 @@ impl Controller {
         self.last.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// A mutation invalidates the observation it acted on. The next dependent UIA action
+    /// must obtain a new post-action snapshot instead of chaining against pre-action state.
+    fn invalidate_snapshot(&self) {
+        *self.last() = None;
+    }
+
     /// Foreground window snapshot as text lines; secure controls are omitted entirely.
     pub fn snapshot(&self) -> Result<String, DesktopError> {
         let captured_at = Instant::now();
@@ -374,15 +380,22 @@ impl Controller {
             return Err(DesktopError::RawCoordinates);
         }
         match self.guarded(cancel, || self.backend.activate(&window, &fresh))? {
-            Activation::Invoked => return Ok(format!("clicked {} via UIA invoke (pointer not moved)", target.role)),
-            Activation::Toggled => return Ok(format!("clicked {} via UIA toggle (pointer not moved)", target.role)),
+            Activation::Invoked => {
+                self.invalidate_snapshot();
+                return Ok(format!("dispatched {} via UIA invoke; observe the result before the next action", target.role));
+            }
+            Activation::Toggled => {
+                self.invalidate_snapshot();
+                return Ok(format!("dispatched {} via UIA toggle; observe the result before the next action", target.role));
+            }
             Activation::NoPattern => {}
         }
         // Pattern lookup can race with a layout/focus change. Revalidate before pointer fallback.
         let latest = self.revalidate(&window, &target)?;
         let (x, y) = latest.rect.center();
         self.guarded(cancel, || self.backend.click(x, y))?;
-        Ok(format!("clicked {} via SendInput pointer fallback (pointer moved)", target.role))
+        self.invalidate_snapshot();
+        Ok(format!("dispatched {} via SendInput pointer fallback; observe the result before the next action", target.role))
     }
 
     pub fn type_into(
@@ -413,7 +426,8 @@ impl Controller {
         // The backend verifies the same foreground HWND/PID before every character.
         self.revalidate(&window, &target)?;
         self.guarded(cancel, || self.backend.type_text_in(&window, text))?;
-        Ok(format!("typed {} chars", text.chars().count()))
+        self.invalidate_snapshot();
+        Ok(format!("typed {} chars; observe the field before the next action", text.chars().count()))
     }
 
     /// Press one allowed key in the snapshot window after revalidating focus.
@@ -431,7 +445,8 @@ impl Controller {
             return Err(DesktopError::Stale("focus or process changed"));
         }
         self.guarded(cancel, || self.backend.key(&key))?;
-        Ok(format!("pressed {key}"))
+        self.invalidate_snapshot();
+        Ok(format!("dispatched {key}; observe the result before the next action"))
     }
 
     /// Scroll at the current pointer position. No snapshot is needed and the pointer does not
@@ -707,7 +722,8 @@ impl Controller {
         let fa = self.revalidate(&window, &a)?;
         let fb = self.revalidate(&window, &b)?;
         self.guarded(cancel, || self.backend.drag(fa.rect.center(), fb.rect.center()))?;
-        Ok("dragged".into())
+        self.invalidate_snapshot();
+        Ok("drag dispatched; observe the result before the next action".into())
     }
 }
 
