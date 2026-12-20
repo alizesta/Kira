@@ -206,9 +206,9 @@ impl Controller {
             *self.last() = None;
             return Err(DesktopError::Stale("foreground changed during UIA observation"));
         }
-        let mut out = format!("window pid={} title={}\\n", window.pid, window.title);
+        let mut out = format!("window pid={} title={}\n", window.pid, window.title);
         for e in &elements {
-            out.push_str(&format!("{}|{}|{}|{}\\n", e.id, e.role, e.name, position(&e.rect)));
+            out.push_str(&format!("{}|{}|{}|{}\n", e.id, e.role, e.name, position(&e.rect)));
         }
         *self.last() = Some(Snap { window, elements, captured_at });
         Ok(out)
@@ -708,5 +708,50 @@ impl Controller {
         let fb = self.revalidate(&window, &b)?;
         self.guarded(cancel, || self.backend.drag(fa.rect.center(), fb.rect.center()))?;
         Ok("dragged".into())
+    }
+}
+
+#[cfg(test)]
+mod snapshot_freshness_tests {
+    use super::*;
+    use crate::fake::FakeBackend;
+
+    fn test_backend() -> FakeBackend {
+        let backend = FakeBackend::default();
+        backend.state().window = Some(WindowId {
+            handle: 10,
+            pid: 20,
+            title: "Test".into(),
+        });
+        backend
+    }
+
+    #[test]
+    fn snapshot_expires_before_it_can_authorize_a_late_action() {
+        let backend = test_backend();
+        let controller = Controller::new(Arc::new(backend), KillSwitch::default());
+        controller.snapshot().expect("initial snapshot");
+        controller.last().as_mut().expect("cached snapshot").captured_at =
+            Instant::now() - SNAPSHOT_MAX_AGE - Duration::from_millis(1);
+        assert!(matches!(
+            controller.require_fresh_snapshot(),
+            Err(DesktopError::Stale("UIA observation expired"))
+        ));
+    }
+
+    #[test]
+    fn snapshot_is_rejected_when_foreground_identity_changes() {
+        let backend = test_backend();
+        let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
+        controller.snapshot().expect("initial snapshot");
+        backend.state().window = Some(WindowId {
+            handle: 11,
+            pid: 21,
+            title: "Replacement".into(),
+        });
+        assert!(matches!(
+            controller.require_fresh_snapshot(),
+            Err(DesktopError::Stale("foreground or process changed after UIA observation"))
+        ));
     }
 }
