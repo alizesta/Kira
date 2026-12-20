@@ -9,7 +9,7 @@
 
 ## Verification snapshot — 2026-12-20
 
-Audit baseline: source through `8159352ad9647563b5653b1bb877bd29fd3dca88`; latest HEAD at audit `4b74dffaae92ef602c184a5f4806530b6a46a412` (docs/owner updates only).
+Audit baseline: source through `8159352ad9647563b5653b1bb877bd29fd3dca88`; latest HEAD at audit `936eeb88511e4a8fa1a85d93098d124a24c5b5ea` (docs/owner updates only).
 
 - **Host source repairs are committed:** Emotion adapter registration + six-argument construction, Chat Memory reattachment, PresenceService registration, and the Live cancellable factory/SecretLease transfer are fixed in `606c47f`, `b0cc0e5`, `8159352` and `878ce81`. Older compile failures in `50582329287` and `50583120639` predate these repairs.
 - **Latest post-repair focused passes:** Voice Live Transport `50583133346` passed its Host adapter/cancellation checks; Desktop Pointer Regression `50583163055` passed; Secret Lifecycle `50583141207` passed. These focused results are current enough for their respective source changes.
