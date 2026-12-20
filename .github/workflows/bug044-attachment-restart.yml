@@ -49,6 +49,11 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib device_inventory::tests::cpal_wasapi_owner_survives_service_restart -- --exact --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "WASAPI COM owner restart regression failed." }
+      - name: Run complete Windows Bootstrap integration suite
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw "The complete Windows Bootstrap integration suite failed." }
       - name: Capture attachment restart crash with ProcDump
         shell: pwsh
         run: |
