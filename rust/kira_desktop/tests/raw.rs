@@ -23,6 +23,11 @@ struct Recorded {
     kill_switch: Option<KillSwitch>,
     releases: usize,
     paths: Vec<Vec<(i32, i32)>>,
+    path_active: bool,
+    path_samples: usize,
+    path_cancel_after_samples: Option<usize>,
+    path_cancel_flag: Option<Arc<AtomicBool>>,
+    path_fail_at_sample: Option<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -68,9 +73,40 @@ impl ScreenBackend for Screen {
     fn drag(&self, _from: (i32, i32), _to: (i32, i32)) -> Result<(), BackendError> {
         Ok(())
     }
-    fn path(&self, points: &[(i32, i32)]) -> Result<(), BackendError> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).paths.push(points.to_vec());
-        Ok(())
+    fn path(&self, points: &[(i32, i32)], cancel: &AtomicBool) -> Result<(), BackendError> {
+        let (cancel_after, cancel_flag, fail_at) = {
+            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            state.paths.push(points.to_vec());
+            state.path_active = true;
+            (
+                state.path_cancel_after_samples,
+                state.path_cancel_flag.clone(),
+                state.path_fail_at_sample,
+            )
+        };
+        let mut outcome = Ok(());
+        for (index, _) in points.iter().enumerate() {
+            if cancel.load(Ordering::SeqCst) {
+                outcome = Err(BackendError::Failed("interrupted".into()));
+                break;
+            }
+            if fail_at == Some(index) {
+                outcome = Err(BackendError::Failed("injected path failure".into()));
+                break;
+            }
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).path_samples += 1;
+            if cancel_after == Some(index + 1) {
+                if let Some(flag) = &cancel_flag {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.path_active {
+            state.path_active = false;
+            state.releases += 1;
+        }
+        outcome
     }
     fn chord(&self, keys: &[String]) -> Result<(), BackendError> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).chords.push(keys.to_vec());
@@ -345,4 +381,38 @@ fn path_is_blocked_by_takeover_and_kill_switch() {
     kill.trip();
     assert_eq!(input.draw_path("100,100;200,200", &AtomicBool::new(false)), Err(DesktopError::Interrupted));
     assert!(screen.0.lock().unwrap_or_else(|e| e.into_inner()).paths.is_empty());
+}
+
+#[test]
+fn path_cancellation_mid_gesture_stops_samples_and_releases_left_button() {
+    let (input, screen, _kill) = raw();
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.path_cancel_after_samples = Some(2);
+        state.path_cancel_flag = Some(cancel.clone());
+    }
+    assert_eq!(
+        input.draw_path("100,100;500,500", &cancel),
+        Err(DesktopError::Interrupted)
+    );
+    let state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(state.path_samples, 2, "no samples may be sent after cancellation");
+    assert!(!state.path_active, "the Kira-owned left button must be released");
+    assert!(state.releases > 0);
+}
+
+#[test]
+fn path_backend_failure_mid_gesture_releases_left_button() {
+    let (input, screen, _kill) = raw();
+    {
+        let mut state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.path_fail_at_sample = Some(2);
+    }
+    let result = input.draw_path("100,100;500,500", &AtomicBool::new(false));
+    assert!(matches!(result, Err(DesktopError::Backend(_))));
+    let state = screen.0.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(state.path_samples, 2, "no samples may be sent after a backend failure");
+    assert!(!state.path_active, "the Kira-owned left button must be released");
+    assert!(state.releases > 0);
 }

@@ -3,7 +3,7 @@
 use crate::backend::{clamp_pointer_tolerance_px, has_unowned_pressed_key, BackendError, PointerToleranceProvider, Rect, DEFAULT_POINTER_TOLERANCE_PX};
 use crate::controller::KillSwitch;
 use crate::raw::{trajectory_point, trajectory_steps, MouseButton, ScreenBackend, DEFAULT_DRAG_DURATION_MS};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::POINT;
@@ -352,8 +352,11 @@ impl ScreenBackend for WindowsScreen {
         result.and(self.release_owned_inputs())
     }
 
-    fn path(&self, points: &[(i32, i32)]) -> Result<(), BackendError> {
+    fn path(&self, points: &[(i32, i32)], cancel: &AtomicBool) -> Result<(), BackendError> {
         self.check_kill()?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(BackendError::Failed("interrupted".into()));
+        }
         let Some(first) = points.first() else {
             return Err(BackendError::Failed("empty path".into()));
         };
@@ -361,6 +364,10 @@ impl ScreenBackend for WindowsScreen {
             return Err(BackendError::UserTookControl);
         }
         self.place(first.0, first.1)?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            let _ = self.release_owned_inputs();
+            return Err(BackendError::Failed("interrupted".into()));
+        }
         self.held_mouse_button.store(1, Ordering::SeqCst);
         if let Err(error) = send(&[mouse(MOUSEEVENTF_LEFTDOWN)]) {
             let _ = self.release_owned_inputs();
@@ -368,7 +375,7 @@ impl ScreenBackend for WindowsScreen {
         }
         let mut result = Ok(());
         for (x, y) in &points[1..] {
-            if self.kill.tripped() {
+            if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
                 result = Err(BackendError::Failed("interrupted".into()));
                 break;
             }
@@ -382,7 +389,7 @@ impl ScreenBackend for WindowsScreen {
             }
             std::thread::sleep(Duration::from_millis(8));
         }
-        // The button is released on every path; never an up for a user-held button.
+        // Release only the button Kira acquired on every exit path; never a user-held button.
         result.and(self.release_owned_inputs())
     }
 

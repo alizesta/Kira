@@ -30,8 +30,9 @@ pub trait ScreenBackend: Send + Sync {
     /// Left-button drag; the button is always released.
     fn drag(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), BackendError>;
     /// Hold the left button across an ordered pointer path (first point = press, last = release).
-    /// Implementations must release the button on every path and check kill/takeover per sample.
-    fn path(&self, _points: &[(i32, i32)]) -> Result<(), BackendError> {
+    /// Implementations must check cancellation before pressing and before every sample, release
+    /// only Kira-owned input on every exit path, and check kill/takeover per sample.
+    fn path(&self, _points: &[(i32, i32)], _cancel: &AtomicBool) -> Result<(), BackendError> {
         Err(BackendError::Unavailable)
     }
     /// Press a chord from `parse_chord` and release it in reverse order.
@@ -356,7 +357,23 @@ impl RawInput {
         }
         let dense = densify(&points)?;
         self.move_pointer(i64::from(points[0].0), i64::from(points[0].1), None, cancel)?;
-        self.guarded(cancel, || self.backend.path(&dense))?;
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            let _ = self.backend.release_all();
+            return Err(DesktopError::Interrupted);
+        }
+        if self.backend.user_took_control().unwrap_or(true) {
+            let _ = self.backend.release_all();
+            return Err(DesktopError::UserTookControl);
+        }
+        let out = self.backend.path(&dense, cancel);
+        if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+            let _ = self.backend.release_all();
+            return Err(DesktopError::Interrupted);
+        }
+        if out.is_err() {
+            let _ = self.backend.release_all();
+        }
+        out.map_err(convert)?;
         Ok(format!(
             "drew a path of {} points ({} samples) with the left button; verify the result on screen",
             points.len(),
