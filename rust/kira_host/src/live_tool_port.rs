@@ -20,7 +20,7 @@ const APPROVAL_WAIT: Duration = Duration::from_secs(120);
 const MAX_GUIDANCE_CHARS: usize = 4_000;
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
-const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video first, act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly.";
+const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly.";
 
 /// Keys Gemini accepts in a function parameter schema.
 const SCHEMA_KEYS: &[&str] = &[
@@ -111,6 +111,23 @@ pub struct PortLiveExecutor {
     active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     frames_active: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    observed_at: Mutex<Option<Instant>>,
+}
+
+/// A coordinate action must follow an observation at most this old.
+const OBSERVATION_TTL: Duration = Duration::from_secs(20);
+
+fn is_observation(name: &str) -> bool {
+    matches!(name, "desktop_screen" | "desktop_scan" | "desktop_snapshot")
+}
+
+/// Tools that can change focus, windows or layout, so earlier observations no longer hold.
+fn invalidates_observation(name: &str) -> bool {
+    matches!(
+        name,
+        "desktop_open_app" | "desktop_activate_window" | "desktop_close_window"
+            | "desktop_close_process" | "desktop_key" | "desktop_key_combo"
+    )
 }
 
 /// Tools that act on screen coordinates: they must not run blind.
@@ -134,7 +151,7 @@ impl PortLiveExecutor {
         approve: Approver,
         active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
-        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None }
+        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None, observed_at: Mutex::new(None) }
     }
 
     fn kira_is_active(&self) -> bool {
@@ -178,6 +195,16 @@ impl LiveToolExecutor for PortLiveExecutor {
         if needs_frames(name) && self.frames_active.as_ref().is_some_and(|active| !active()) {
             return json!({"error": "screen sharing is off, so I cannot see the screen; ask the owner to turn on live screen sharing, then try again"});
         }
+        if needs_frames(name) {
+            let fresh = self
+                .observed_at
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .is_some_and(|at| at.elapsed() <= OBSERVATION_TTL);
+            if !fresh {
+                return json!({"error": "no fresh look at the screen: call desktop_screen or desktop_scan first, pick the target from what it shows, then act"});
+            }
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), Arc::clone(&cancel));
         let run_id = format!("live-call-{id}");
@@ -192,6 +219,15 @@ impl LiveToolExecutor for PortLiveExecutor {
         match result {
             None => json!({"error": "this tool is not available in live voice"}),
             Some(result) => {
+                {
+                    // Any attempt at a focus-changing tool drops the observation, even a failed one.
+                    let mut seen = self.observed_at.lock().unwrap_or_else(|p| p.into_inner());
+                    if is_observation(name) && !result.is_error {
+                        *seen = Some(Instant::now());
+                    } else if invalidates_observation(name) {
+                        *seen = None;
+                    }
+                }
                 let (text, image) = split_image(&result.text);
                 let mut text = text.to_owned();
                 if image.is_some() {
@@ -239,6 +275,7 @@ mod tests {
                         "properties": {"x": {"type": "integer", "minimum": 0, "title": "X"}}, "required": ["x"]}),
                 },
                 ToolSpec { name: "desktop_screen".into(), description: "look".into(), schema: json!({"type": "object"}) },
+                ToolSpec { name: "desktop_key".into(), description: "key".into(), schema: json!({"type": "object"}) },
                 ToolSpec { name: "kode_agent_run".into(), description: "code".into(), schema: json!({"type": "object"}) },
             ]
         }
@@ -280,7 +317,7 @@ mod tests {
         let (exec, _) = executor("kira");
         let decls = exec.declarations();
         let names: Vec<_> = decls.iter().map(|d| d["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["desktop_click", "desktop_screen"]);
+        assert_eq!(names, vec!["desktop_click", "desktop_screen", "desktop_key"]);
         let params = &decls[0]["parameters"];
         assert_eq!(params["properties"]["x"], json!({"type": "integer", "minimum": 0}));
         assert!(params.get("additionalProperties").is_none() && params.get("$schema").is_none());
@@ -300,9 +337,9 @@ mod tests {
     #[test]
     fn calls_run_through_the_port_and_map_results_without_pixels() {
         let (exec, seen) = executor("kira");
+        let looked = exec.call("b", "desktop_screen", &json!({}));
         let refused = exec.call("a", "desktop_click", &json!({"x": 5}));
         assert_eq!(refused, json!({"error": "refused by owner"}));
-        let looked = exec.call("b", "desktop_screen", &json!({}));
         let output = looked["output"].as_str().unwrap();
         assert!(output.starts_with("looked") && !output.contains("AAAA") && output.contains("live video"));
         assert_eq!(seen.lock().unwrap().len(), 2);
@@ -316,11 +353,28 @@ mod tests {
     fn coordinate_actions_need_the_screen_stream() {
         let (exec, seen) = executor("kira");
         let exec = exec.with_frames_active(Arc::new(|| false));
+        assert!(exec.call("0", "desktop_screen", &json!({}))["output"].is_string());
         let blocked = exec.call("a", "desktop_mouse_path", &json!({}));
         assert!(blocked["error"].as_str().unwrap().contains("screen sharing"));
+        assert_eq!(seen.lock().unwrap().len(), 1, "only the observation ran");
+    }
+
+    #[test]
+    fn coordinate_actions_need_a_fresh_observation_and_focus_changes_invalidate_it() {
+        let (exec, seen) = executor("kira");
+        let blind = exec.call("a", "desktop_click", &json!({"x": 1}));
+        assert!(blind["error"].as_str().unwrap().contains("desktop_screen"));
         assert!(seen.lock().unwrap().is_empty());
-        // Non-coordinate tools still work without frames.
         assert!(exec.call("b", "desktop_screen", &json!({}))["output"].is_string());
+        // Observed: the click now reaches the port (the fake port refuses it, which is fine).
+        assert_eq!(exec.call("c", "desktop_click", &json!({"x": 1})), json!({"error": "refused by owner"}));
+        // A stale observation is refused again.
+        *exec.observed_at.lock().unwrap() = Some(Instant::now() - OBSERVATION_TTL - Duration::from_secs(1));
+        assert!(exec.call("d", "desktop_click", &json!({"x": 1}))["error"].as_str().unwrap().contains("fresh look"));
+        // A focus-changing tool clears it.
+        assert!(exec.call("e", "desktop_screen", &json!({}))["output"].is_string());
+        exec.call("f", "desktop_key", &json!({}));
+        assert!(exec.call("g", "desktop_click", &json!({"x": 1}))["error"].as_str().unwrap().contains("fresh look"));
     }
 
     #[test]
