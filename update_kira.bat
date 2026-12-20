@@ -181,6 +181,40 @@ if not "%FINAL_REV%"=="%REMOTE_REV%" if not "%OLD_REV%"=="%REMOTE_REV%" (
 )
 git status --short
 
+rem A fast-forward can leave residual tracked deletions/modifications in a damaged
+rem Windows worktree. Preserve any such changes before building so the dependency
+rem gate always sees the complete committed source tree.
+set "POST_SYNC_DIRTY="
+for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "POST_SYNC_DIRTY=1"
+if defined POST_SYNC_DIRTY (
+  echo [WARNING] Residual local changes remain after sync; preserving them before build...
+  git stash push --include-untracked -m "Kira auto-update post-sync saved from %FINAL_REV:~0,7%"
+  if errorlevel 1 (
+    echo [ERROR] Could not safely preserve post-sync changes. Build cancelled.
+    exit /b 1
+  )
+  set "POST_SYNC_DIRTY="
+  for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "POST_SYNC_DIRTY=1"
+  if defined POST_SYNC_DIRTY (
+    echo [ERROR] The worktree remains dirty after the post-sync stash. Build cancelled.
+    echo [ACTION] No source was overwritten. Inspect git status and git stash list.
+    exit /b 1
+  )
+  echo [INFO] Post-sync changes were saved in git stash and NOT re-applied.
+)
+
+rem Never run a source build or record a revision against an incomplete checkout.
+git diff --quiet
+if errorlevel 1 (
+  echo [ERROR] Updated tracked files differ from HEAD. Build cancelled.
+  exit /b 1
+)
+git diff --cached --quiet
+if errorlevel 1 (
+  echo [ERROR] The Git index differs from HEAD. Build cancelled.
+  exit /b 1
+)
+
 rem BUG-063: the build manifest records the last fully successful build revision.
 rem It lives under the ignored target directory so checking it never dirties the worktree.
 set "BUILT_REVISION_FILE=rust\target\built_revision.txt"
