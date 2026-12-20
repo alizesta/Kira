@@ -495,6 +495,30 @@ fn usable_secret_lease(lease: SecretLease) -> Option<SecretLease> {
     (!secret.trim().is_empty()).then_some(lease)
 }
 
+/// Gemini Live uses the built-in Google provider unless the owner picked another one.
+const DEFAULT_LIVE_PROVIDER: &str = "google";
+
+fn live_provider_or_default(configured: &str) -> String {
+    let configured = configured.trim();
+    if configured.is_empty() {
+        DEFAULT_LIVE_PROVIDER.to_owned()
+    } else {
+        configured.to_owned()
+    }
+}
+
+/// The first switched-on Google key. Google keys live in independent Credential Manager slots;
+/// a slot whose text starts with `#` is switched off and is never used. The lease is kept as is,
+/// without copying its buffer.
+fn first_enabled_google_lease(leases: Vec<SecretLease>) -> Option<SecretLease> {
+    leases.into_iter().find(|lease| {
+        lease.as_str().map(|text| {
+            let text = text.trim();
+            !text.is_empty() && !text.starts_with('#')
+        }).unwrap_or(false)
+    })
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -504,16 +528,24 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
-    let provider = setting_string(settings, "gemini_live_provider").ok()?;
-    if provider.is_empty() {
-        return None;
-    }
-    let secret_key = format!("providers.{provider}.api_key");
-    let api_key = settings
-        .read_secret_lease_for_provider(&secret_key)
-        .ok()
-        .and_then(|state| state.ok())
-        .and_then(usable_secret_lease)?;
+    let provider = live_provider_or_default(&setting_string(settings, "gemini_live_provider").ok()?);
+    let legacy_key = || {
+        let secret_key = format!("providers.{provider}.api_key");
+        settings
+            .read_secret_lease_for_provider(&secret_key)
+            .ok()
+            .and_then(|state| state.ok())
+            .and_then(usable_secret_lease)
+    };
+    let api_key = if provider == DEFAULT_LIVE_PROVIDER {
+        settings
+            .read_google_key_leases()
+            .ok()
+            .and_then(first_enabled_google_lease)
+            .or_else(legacy_key)?
+    } else {
+        legacy_key()?
+    };
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
@@ -1663,6 +1695,45 @@ mod secret_copy_tests {
             usable_secret_lease(SecretLease::new(vec![0xff, 0xfe, b'k']).unwrap()).is_none(),
             "invalid UTF-8 must be rejected without creating a String copy"
         );
+    }
+}
+
+#[cfg(test)]
+mod live_provider_default_tests {
+    use super::{first_enabled_google_lease, live_provider_or_default, DEFAULT_LIVE_PROVIDER};
+    use kira_app::credentials::SecretLease;
+
+    #[test]
+    fn an_empty_live_provider_means_the_built_in_google_provider() {
+        assert_eq!(DEFAULT_LIVE_PROVIDER, "google");
+        assert_eq!(live_provider_or_default(""), "google");
+        assert_eq!(live_provider_or_default("  \n"), "google");
+    }
+
+    #[test]
+    fn an_explicit_live_provider_is_kept() {
+        assert_eq!(live_provider_or_default(" custom-x "), "custom-x");
+        assert_eq!(live_provider_or_default("google"), "google");
+    }
+
+    #[test]
+    fn the_first_switched_on_google_key_is_used_and_switched_off_keys_are_skipped() {
+        let leases = vec![
+            SecretLease::new(b"#key-off".to_vec()).unwrap(),
+            SecretLease::new(b"  \n".to_vec()).unwrap(),
+            SecretLease::new(vec![0xff, 0xfe]).unwrap(),
+            SecretLease::new(b"key-on".to_vec()).unwrap(),
+            SecretLease::new(b"key-later".to_vec()).unwrap(),
+        ];
+        let chosen = first_enabled_google_lease(leases).expect("a switched-on key exists");
+        assert_eq!(chosen.as_str(), Ok("key-on"));
+    }
+
+    #[test]
+    fn no_google_key_means_no_live_key() {
+        assert!(first_enabled_google_lease(Vec::new()).is_none());
+        let only_off = vec![SecretLease::new(b"#key-off".to_vec()).unwrap()];
+        assert!(first_enabled_google_lease(only_off).is_none());
     }
 }
 
