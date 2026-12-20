@@ -211,12 +211,14 @@ impl Adapter for DesktopAdapter {
                         "duration_ms must be an integer between 60 and 2000".into()
                     ))
                 }).transpose()?;
-                self.raw()?.move_pointer(
+                let result = self.raw()?.move_pointer(
                     int(args, "x")?,
                     int(args, "y")?,
                     duration_ms,
                     cancel,
-                )
+                );
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
             },
             "desktop.mouse_click" => {
                 let count = match args.get("count") {
@@ -226,22 +228,40 @@ impl Adapter for DesktopAdapter {
                         .and_then(|n| u32::try_from(n).ok())
                         .ok_or_else(|| AdapterError::Failed("count must be 1 to 3".into()))?,
                 };
-                self.raw()?.click_at(
+                let result = self.raw()?.click_at(
                     int(args, "x")?,
                     int(args, "y")?,
                     arg(args, "button").unwrap_or("left"),
                     count,
                     cancel,
-                )
+                );
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
             }
-            "desktop.mouse_drag" => self.raw()?.drag_between(
-                (int(args, "from_x")?, int(args, "from_y")?),
-                (int(args, "to_x")?, int(args, "to_y")?),
-                cancel,
-            ),
-            "desktop.mouse_path" => self.raw()?.draw_path(need("path")?, cancel),
-            "desktop.key_combo" => self.raw()?.key_combo(need("keys")?, cancel),
-            "desktop.type_text" => self.raw()?.type_text(need("text")?, cancel),
+            "desktop.mouse_drag" => {
+                let result = self.raw()?.drag_between(
+                    (int(args, "from_x")?, int(args, "from_y")?),
+                    (int(args, "to_x")?, int(args, "to_y")?),
+                    cancel,
+                );
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
+            }
+            "desktop.mouse_path" => {
+                let result = self.raw()?.draw_path(need("path")?, cancel);
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
+            }
+            "desktop.key_combo" => {
+                let result = self.raw()?.key_combo(need("keys")?, cancel);
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
+            }
+            "desktop.type_text" => {
+                let result = self.raw()?.type_text(need("text")?, cancel);
+                if result.is_ok() { self.ctl.invalidate_observation(); }
+                result
+            },
             _ => return Err(AdapterError::Unavailable),
         };
         r.map_err(|e| AdapterError::Failed(e.message()))
