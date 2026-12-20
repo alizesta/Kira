@@ -75,6 +75,7 @@ fn ensure_winrt_mta() -> bool {
 const MAX_APP_SCAN_VISITED: usize = 4096;
 const MAX_APP_SCAN_DEPTH: usize = 6;
 const MAX_PORTABLE_SCAN_VISITED: usize = 8_192;
+const MAX_PORTABLE_DIRECTORY_ENTRIES: usize = 2_048;
 const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
 const MAX_PACKAGED_APP_RECORDS: usize = 1_024;
 const PORTABLE_SCAN_BUDGET: Duration = Duration::from_millis(650);
@@ -565,8 +566,14 @@ fn collect_portable_executables(
         || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { return; }
     let Ok(canonical_directory) = directory.canonicalize() else { return; };
     if !canonical_directory.starts_with(root) || !seen_directories.insert(canonical_directory.clone()) { return; }
-    let Ok(entries) = std::fs::read_dir(&canonical_directory) else { return; };
-    let mut entries: Vec<_> = entries.flatten().collect();
+    let Ok(directory_entries) = std::fs::read_dir(&canonical_directory) else { return; };
+    let remaining = MAX_PORTABLE_SCAN_VISITED.saturating_sub(*visited);
+    let per_directory_limit = remaining.min(MAX_PORTABLE_DIRECTORY_ENTRIES);
+    let mut entries = Vec::new();
+    for entry in directory_entries {
+        if Instant::now() >= deadline || entries.len() >= per_directory_limit { break; }
+        if let Ok(entry) = entry { entries.push(entry); }
+    }
     entries.sort_by_key(|entry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
         let query_match = query.map_or(false, |needle| name.contains(&needle.to_lowercase()));
