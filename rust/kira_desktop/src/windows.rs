@@ -2109,7 +2109,8 @@ mod registered_app_discovery_tests {
         // Force enumeration and validate identities when the runner has installed packages.
         for package in packages {
             let identity = package.Id().expect("package identity");
-            assert!(!identity.Name().unwrap_or_default().to_string().is_empty());
+            let name = identity.Name().expect("package name");
+            assert!(!name.to_string().is_empty());
         }
     }
 
