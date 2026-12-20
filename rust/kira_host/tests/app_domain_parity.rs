@@ -553,7 +553,10 @@ fn legacy_emotion_sidecar_migrates_to_host_sqlite_and_survives_restart() {
         id: CharacterId::new(id).unwrap(),
         display_name: display_name.to_owned(),
         identity_version: 1,
-        baseline_traits: BTreeMap::new(),
+        baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect(),
     };
     let profiles = vec![
         profile("kira", "Kira"),
