@@ -121,7 +121,6 @@ pub fn image_data_uri(b64: &str) -> Result<String, &'static str> {
     Ok(format!("data:{mime};base64,{raw}"))
 }
 
-
 pub(super) const MAX_KEPT_TURNS: usize = 64;
 pub(super) const MAX_KEPT_BYTES: usize = 8 * 1024 * 1024;
 
