@@ -255,6 +255,13 @@ fn validate_registered_app_locator(locator: &str) -> Result<PathBuf, BackendErro
     Ok(executable)
 }
 
+fn has_start_menu_entry(output: &[AppLaunchTarget], display_name: &str) -> bool {
+    output.iter().any(|target| {
+        !target.locator.starts_with("app-paths|")
+            && target.display_name.eq_ignore_ascii_case(display_name)
+    })
+}
+
 fn collect_registered_app_paths(
     hive: HKEY,
     hive_name: &str,
@@ -297,7 +304,7 @@ fn collect_registered_app_paths(
             .unwrap_or(&key_name)
             .trim()
             .to_owned();
-        if display_name.is_empty() {
+        if display_name.is_empty() || has_start_menu_entry(output, &display_name) {
             continue;
         }
         output.push(AppLaunchTarget { display_name, locator });
@@ -1706,6 +1713,21 @@ mod registered_app_discovery_tests {
             locator: r"app-paths|HKCU|64|steam.exe|C:\Other\steam.exe".into(),
         };
         assert!(!same_discovered_app(&left, &other));
+    }
+
+    #[test]
+    fn app_paths_entries_do_not_duplicate_start_menu_names() {
+        let start_menu = vec![AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: r"C:\\Users\\Public\\Start Menu\\Steam.lnk".into(),
+        }];
+        assert!(has_start_menu_entry(&start_menu, "steam"));
+        assert!(!has_start_menu_entry(&start_menu, "Notepad"));
+        let registered_only = vec![AppLaunchTarget {
+            display_name: "Steam".into(),
+            locator: r"app-paths|HKLM|64|steam.exe|C:\\Steam\\steam.exe".into(),
+        }];
+        assert!(!has_start_menu_entry(&registered_only, "Steam"));
     }
 
     #[test]
