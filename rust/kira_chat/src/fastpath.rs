@@ -29,11 +29,17 @@ fn table(phrase: &str) -> Option<(&'static str, Value)> {
         "show logs" | "console logs" | "show console logs" | "لاگ ها" | "نمایش لاگ ها" | "لاگ کنسول" => {
             Some(("kira_console_logs", json!({"limit": 50})))
         }
-        "scroll down" | "page down" | "اسکرول پایین" | "برو پایین" | "پایین" => {
+        "scroll down" | "اسکرول پایین" | "برو پایین" | "پایین" => {
             Some(("desktop_scroll", json!({"direction": "down", "amount": 3})))
         }
-        "scroll up" | "page up" | "اسکرول بالا" | "برو بالا" | "بالا" => {
+        "scroll up" | "اسکرول بالا" | "برو بالا" | "بالا" => {
             Some(("desktop_scroll", json!({"direction": "up", "amount": 3})))
+        }
+        "page down" | "pagedown" | "صفحه پایین" | "صفحه بعد" => {
+            Some(("desktop_scroll", json!({"direction": "down", "amount": 10})))
+        }
+        "page up" | "pageup" | "صفحه بالا" | "صفحه قبل" => {
+            Some(("desktop_scroll", json!({"direction": "up", "amount": 10})))
         }
         "open notepad" | "notepad" | "نوت پد" | "باز کن نوت پد" => {
             Some(("desktop_open_app", json!({"app": "notepad"})))
@@ -175,9 +181,59 @@ fn app_launch_target(phrase: &str) -> Option<ToolCall> {
     app_launch_call(target)
 }
 
+/// Only explicit quoted text can enter the raw typing capability. The quote contents are
+/// treated as data (not parsed as another command) and remain subject to the normal approval gate.
+fn quoted_type_call(text: &str) -> Option<ToolCall> {
+    const PREFIXES: &[&str] = &[
+        "type ", "type text ", "write ", "enter text ", "enter ",
+        "تایپ کن ", "بنویس ", "متن را تایپ کن ", "متن رو تایپ کن ",
+        "متن را بنویس ", "متن رو بنویس ", "وارد کن ",
+    ];
+    let trimmed = text.trim();
+    let lower = trimmed.to_lowercase();
+    let prefix = PREFIXES.iter().find(|prefix| lower.starts_with(**prefix))?;
+    let payload = trimmed.get(prefix.len()..)?.trim();
+    let pairs = [('"', '"'), ('“', '”'), ('«', '»'), ('‘', '’'), ('\'', '\'')];
+    let (open, close) = pairs.iter().find(|(open, close)| {
+        payload.starts_with(*open) && payload.ends_with(*close) && payload.chars().count() >= 2
+    }).copied()?;
+    let value = payload.strip_prefix(open)?.strip_suffix(close)?;
+    if value.trim().is_empty() || value.chars().count() > 2048 {
+        return None;
+    }
+    Some(ToolCall {
+        id: "fast_desktop_type_text".into(),
+        name: "desktop_type_text".into(),
+        arguments: json!({"text": value}),
+    })
+}
+
+/// Parse a bounded numeric scroll command without accepting arbitrary trailing words.
+fn numeric_scroll_call(phrase: &str) -> Option<ToolCall> {
+    let words: Vec<_> = phrase.split_whitespace().collect();
+    if words.len() != 3 { return None; }
+    let amount = words[2].parse::<u32>().ok().filter(|n| (1..=10).contains(n))?;
+    let direction = match (words[0], words[1]) {
+        ("scroll", "down") | ("اسکرول", "پایین") | ("برو", "پایین") => "down",
+        ("scroll", "up") | ("اسکرول", "بالا") | ("برو", "بالا") => "up",
+        _ => return None,
+    };
+    Some(ToolCall {
+        id: "fast_desktop_scroll".into(),
+        name: "desktop_scroll".into(),
+        arguments: json!({"direction": direction, "amount": amount}),
+    })
+}
+
 /// Exact known commands and unambiguous app launch requests use the local action path.
 pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
+    if let Some(call) = quoted_type_call(text) {
+        return Some(call);
+    }
     let phrase = normalize(text)?;
+    if let Some(call) = numeric_scroll_call(&phrase) {
+        return Some(call);
+    }
     if let Some((name, arguments)) = table(&phrase) {
         return Some(ToolCall {
             id: format!("fast_{}", name),
@@ -186,6 +242,22 @@ pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
         });
     }
     app_launch_target(&phrase)
+}
+
+fn is_scroll_repeat_phrase(phrase: &str) -> bool {
+    matches!(phrase,
+        "again" | "do that again" | "repeat" | "repeat that" | "scroll again"
+        | "a little more" | "a bit more" | "some more"
+        | "دوباره" | "بازم" | "یه کم دیگه" | "یک کم دیگه" | "کمی بیشتر"
+        | "یه مقدار بیشتر" | "یکم بیشتر" | "ادامه بده"
+    )
+}
+
+fn is_little_more_phrase(phrase: &str) -> bool {
+    matches!(phrase,
+        "a little more" | "a bit more" | "some more"
+        | "یه کم دیگه" | "یک کم دیگه" | "کمی بیشتر" | "یه مقدار بیشتر" | "یکم بیشتر"
+    )
 }
 
 fn is_retry_phrase(phrase: &str) -> bool {
@@ -211,12 +283,42 @@ pub fn recent_user_messages(history: &[Message]) -> Vec<Message> {
     recent
 }
 
-/// A retry replays only the immediately preceding user app-launch request.
-pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Option<ToolCall> {
+/// Resolve direct commands and narrowly scoped repeats. A scroll repeat is valid only when the
+/// immediately preceding user turn was itself a scroll and the Host supplies its recent successful
+/// action (the Host enforces the 15-second window and session/character scope).
+pub fn parse_fast_command_with_history_and_scroll(
+    text: &str,
+    history: &[Message],
+    recent_scroll: Option<&ToolCall>,
+) -> Option<ToolCall> {
     if let Some(call) = parse_fast_command(text) {
         return Some(call);
     }
     let phrase = normalize(text)?;
+    if is_scroll_repeat_phrase(&phrase) {
+        let current = history.iter().rposition(|message| {
+            message.role == "user" && message.content.trim() == text.trim()
+        }).unwrap_or(history.len());
+        let previous_user = history[..current].iter().rev()
+            .find(|message| message.role == "user")?;
+        let previous = parse_fast_command(&previous_user.content)?;
+        let recent = recent_scroll?;
+        if previous.name != "desktop_scroll" || recent.name != "desktop_scroll"
+            || previous.arguments["direction"] != recent.arguments["direction"]
+            || previous.arguments["amount"] != recent.arguments["amount"]
+        {
+            return None;
+        }
+        let mut arguments = recent.arguments.clone();
+        if is_little_more_phrase(&phrase) {
+            arguments["amount"] = json!(1);
+        }
+        return Some(ToolCall {
+            id: "fast_desktop_scroll_repeat".into(),
+            name: "desktop_scroll".into(),
+            arguments,
+        });
+    }
     if !is_retry_phrase(&phrase) {
         return None;
     }
@@ -227,6 +329,11 @@ pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Optio
         .find(|message| message.role == "user")?;
     let previous_phrase = normalize(&previous_user.content)?;
     app_launch_target(&previous_phrase)
+}
+
+/// Backward-compatible history parser for app-launch retries.
+pub fn parse_fast_command_with_history(text: &str, history: &[Message]) -> Option<ToolCall> {
+    parse_fast_command_with_history_and_scroll(text, history, None)
 }
 
 /// Check after an action: run `call`, its result must be non-error and contain `expect_contains`.
