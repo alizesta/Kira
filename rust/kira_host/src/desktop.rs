@@ -204,7 +204,7 @@ impl ToolFactory for DesktopTools {
             "Never use shell commands, PowerShell, executable paths or model-supplied arguments. ",
             "For explicit requests to move or click the mouse, drag, press keys or type, use desktop_mouse_move, desktop_mouse_click, ",
             "desktop_mouse_drag, desktop_mouse_path (draw a circle with path circle:cx,cy,r or lines with x,y;x,y points, never many separate move calls), desktop_key_combo and desktop_type_text with absolute screen coordinates. desktop_screen gives virtual-screen bounds and the live pointer position; ",
-            "desktop_scan maps visible window elements to screen positions. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
+            "desktop_scan maps visible window elements to screen positions. For named UIA clicks, call desktop_snapshot immediately before desktop_click; desktop_scan does not populate the desktop_click snapshot cache. For coordinate clicks, use desktop_scan then desktop_mouse_click. For a normal move, send only the final destination to desktop_mouse_move and optionally set duration_ms from 60 to 2000 (default 240); ",
             "the native Rust backend creates the smooth, cancellable trajectory at approximately 60 Hz. Do not approximate a smooth move with repeated tool calls or intermediate coordinates. ",
             "For a relative request like moving the pointer up or down, start from the cursor=x,y value in desktop_screen and calculate the destination. Never claim you lack mouse or keyboard control."
         ).into())
@@ -499,6 +499,8 @@ mod tests {
         assert!(guidance.contains("explicit per-action owner approval"));
         assert!(guidance.contains("desktop_processes"));
         assert!(guidance.contains("desktop_windows"));
+        assert!(guidance.contains("desktop_snapshot immediately before desktop_click"));
+        assert!(guidance.contains("desktop_scan does not populate the desktop_click snapshot cache"));
         assert!(describe("desktop.open_app").contains("ordinary installed display name"));
     }
 
