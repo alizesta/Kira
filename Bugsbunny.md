@@ -24,7 +24,7 @@
 2. **P0 — Chat worker lifecycle / Self-Observation:** نبود `chat.shutdown_workers()` در `Host::close` و Crash تازهٔ `0xc0000005` در Bootstrap (BUG-044).
 3. **P1 — Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click (BUG-095).
 4. **P1 — Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات (OPT-051؛ در Tracker).
-5. **P1/P2 — Persistence و IPC:** fixture شکست‌خوردهٔ Emotion migration (OPT-082؛ در Tracker) و Windows Tauri Host dispatch-pool verification/پذیرش UI Compact (BUG-096).
+5. **P1/P2 — Persistence:** fixture شکست‌خوردهٔ Emotion migration (OPT-082؛ در Tracker). BUG-096 از نظر سورس و Linux/Windows CI بستهٔ فنی شده و فقط پذیرش UI نصب‌شده در Local Tester باقی دارد.
 6. **P2 — Credential/Provider:** پذیرش پروفایل واقعی Credential Manager و تطبیق خطای Runtime Gemini روی نصب Windows (BUG-094، BUG-100؛ پذیرش‌های Windows در Local Tester).
 7. **P2/P3 — معماری:** Memory SQLite boundary و تفکیک Shared Kernel/Telemetry (OPT-083 در Tracker؛ BUG-026، BUG-029، BUG-031 تا BUG-043).
 
@@ -670,7 +670,7 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - گزارش مالک درباره شکست desktop_click هنوز Root Cause ندارد؛ تا ثبت متن خطا/trace، آن را به takeover، approval یا backend خاصی نسبت ندهید.
 - process/window post-launch verification باید fresh و به همان app identity bind باشد؛ click و launch نباید صرفاً از روی ارسال input موفق اعلام شوند.
 ### BUG-096 — Chat session compaction is registered outside the canonical IPC v1 contract
-**Severity: Critical | Priority: P0 | Status: SOURCE + CROSS-PLATFORM CI VERIFIED / INSTALLED-APP ACCEPTANCE PENDING — GPT-6, 2026-12-20 | Confidence: Confirmed by source and Windows/Linux CI**
+**Severity: Major | Priority: P2 | Status: [a] OWNER HOLD — SOURCE + LINUX/WINDOWS CI VERIFIED; INSTALLED-APP ACCEPTANCE ONLY — GPT-6, 2026-12-20 | Confidence: Confirmed by source and Linux/Windows CI**
 
 **Affected paths**
 - `rust/kira_host/src/chat.rs` — `ChatService::register` registers `chat.compact_session`.
@@ -698,25 +698,17 @@ The missing command caused bootstrap to reject `chat.compact_session` before des
 - The integration regression `manual_compaction_emits_scoped_terminal_event_and_keeps_transcript` proves that `chat.compact_session` is accepted, emits correctly scoped started + terminal events, appends a tagged checkpoint, and preserves the original transcript.
 - The workflow's later Tauri Host dispatch-pool test failed separately because `ui/src-tauri/Cargo.lock` needs an update under `--locked`; this did not fail the BUG-096 tests.
 
-**Remaining acceptance**
-1. Start the installed Windows Kira build and invoke `/compact` from the UI.
-2. Confirm the visible busy/terminal state and persisted checkpoint in the actual installed app.
-3. Keep this finding active until owner-side UI acceptance is recorded.
+**Remaining acceptance — Windows owner only**
+1. Start the Kira build produced from a fully green current Host/IPC workflow and invoke `/compact` from the UI.
+2. Confirm busy/start and terminal success/failure states are scoped to that session and the UI never remains busy.
+3. Restart Kira and confirm the tagged checkpoint persists without rewriting the original transcript.
+**CI status:** IPC Dispatch run `50583163010` passed both Linux dispatcher regressions and Windows Tauri Host dispatch-pool/Event Viewer checks. The old `--locked` manifest drift is corrected; Windows locked-dependency reproducibility passed in run `50583163042`. No active source or CI task remains for BUG-096.
 
-
-
-**وضعیت CI پس از بازسازی Host — 2026-12-20:
-- IPC Dispatch run 50553397908 قبلاً تست Linux compaction و مراحل Windows Event Viewer/manual-compaction را گذرانده بود.
-- اجرای قدیمی‌تر 50580907286 پیش از اصلاحات Host به علت compile errors در BUG-107 قابل نتیجه‌گیری نبود.
-- اجرای فعلی روی source 8159352 یعنی 50583163010: job لینوکس با Success تمام شده؛ job Windows Tauri Host metadata/Event Viewer در آخرین بررسی هنوز در حال اجرا بود.
-- lockfile/manifest اکنون همگام است: ui/src-tauri/Cargo.toml و Cargo.lock هر دو package با نام kira-desktop-app را در کنار crate kira-desktop دارند. Commitهای 932e8cb2 و 9e4701f5 dependencyهای Emotion و Voice Live Bridge را نیز در lockfile sync کرده‌اند؛ در صورت شکست جدید فقط بر اساس لاگ همان HEAD تصمیم بگیرید.
-- اجرای واقعی /compact و بررسی checkpoint پس از Restart در Local Tester باقی می‌ماند؛ تا پایان job ویندوز، BUG-096 از صف CI خارج نمی‌شود.
-
-
-**اصلاح وضعیت CI پس از بازسازی Host — 2026-12-20:**
-- `ui/src-tauri/Cargo.toml` و `ui/src-tauri/Cargo.lock` اکنون packageهای `kira-desktop-app` و `kira-desktop` را همگام دارند؛ Windows مرحلهٔ locked-dependency reproducibility را در Run `50583163042` گذرانده است. شکست قدیمی lockfile را به‌عنوان نقص فعلی تکرار نکنید.
-- IPC Dispatch run `50583163010`: job Linux با Success تمام شد؛ job Windows Tauri Host dispatch metadata در آخرین بررسی هنوز در مرحلهٔ `Run Tauri Host dispatch pool tests` بود. هنوز نتیجهٔ نهایی Windows نداریم.
-- پس از پایان job، فقط پذیرش واقعی `/compact` و UI busy/terminal/checkpoint در نسخهٔ نصب‌شده، در Local Tester می‌ماند.
+**وضعیت نهایی CI — 2026-12-20:**
+- `50553397908`: Linux IPC/compaction + UI contracts, Windows Event Viewer + manual compaction integration all passed.
+- `50583163010`: Linux dispatcher job and Windows Tauri Host dispatch metadata/dispatch-pool job both completed with Success.
+- `50583163042`: Windows locked-dependency reproducibility stage passed; its later Emotion fixture failure is separate and tracked under OPT-082.
+- تنها مورد باقی‌مانده اجرای `/compact` در UI نصب‌شده و بررسی state/checkpoint پس از Restart است؛ این پذیرش فقط در `LOCAL_TESTER.md` قرار دارد و دیگر در صف فعال `PROJECT_TRACKER.md` تکرار نمی‌شود.
 ### BUG-094 — Google/Gemini Credential Vault، Migration و Backup/Restore چند Slot
 **شدت: Major | اولویت: P1 | وضعیت: [a] Owner hold — منطق Slot-aware پیاده‌سازی شده؛ پذیرش پروفایل Windows مالک باقی است.**
 
