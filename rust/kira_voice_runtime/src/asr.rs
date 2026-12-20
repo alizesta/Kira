@@ -328,8 +328,8 @@ impl crate::AsrEngine for SherpaAsrEngine {
             // No final Transcribe command exists yet; drop the recorded samples.
             self.active_turn = None;
             self.samples.clear();
+            return Ok(());
         }
-        // A speculative draft may already be executing while the final turn records.
         let _control_guard = self.control_gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match self.cancellations.try_send(WorkerCancellation::Turn(turn_epoch)) {
             Ok(()) => Ok(()),
