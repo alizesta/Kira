@@ -27,7 +27,7 @@ fn invoke_presses_without_moving_the_pointer_and_says_which_path_ran() {
     fb.state().invoke_ids.push("a".into());
     c.snapshot().unwrap();
     let out = c.click("OK", None, &nc()).unwrap();
-    assert!(out.contains("invoke") && out.contains("pointer not moved"), "{out}");
+    assert!(out.contains("invoke") && out.contains("observe the result before the next action"), "{out}");
     let s = fb.state();
     assert_eq!(s.activations, vec!["a".to_owned()]);
     assert!(s.clicks.is_empty(), "the pointer path must not run when a pattern pressed the control");
@@ -48,7 +48,7 @@ fn a_control_without_a_pattern_is_pressed_with_the_pointer_as_before() {
     let (fb, c) = setup(vec![el("a", "button", "OK")]);
     c.snapshot().unwrap();
     let out = c.click("OK", None, &nc()).unwrap();
-    assert!(out.contains("SendInput pointer fallback") && out.contains("pointer moved"), "{out}");
+    assert!(out.contains("SendInput pointer fallback") && out.contains("observe the result before the next action"), "{out}");
     let s = fb.state();
     assert_eq!(s.clicks, vec![(20, 15)]);
     assert!(s.activations.is_empty());
@@ -106,7 +106,7 @@ fn typing_stops_the_moment_another_window_takes_focus() {
 fn typing_in_a_stable_window_types_everything_once() {
     let (fb, c) = setup(vec![el("n", "edit", "Name")]);
     c.snapshot().unwrap();
-    assert_eq!(c.type_into("Name", None, "hello", &nc()).unwrap(), "typed 5 chars");
+    assert_eq!(c.type_into("Name", None, "hello", &nc()).unwrap(), "typed 5 chars; observe the field before the next action");
     assert_eq!(fb.state().typed, vec!["hello".to_owned()]);
 }
 
