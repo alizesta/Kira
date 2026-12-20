@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `b50f2a01d1e793de49ebee044e2075dd88a33721` (تغییرات بعدی صرفاً وضعیت اسناد/مالکیت‌اند).
+- Commit مبنا: سورس `8159352ad9647563b5653b1bb877bd29fd3dca88`؛ آخرین HEAD بررسی‌شده `7945df2d91a352faf2889e4353393a07eda02c58` (تغییرات بعدی صرفاً اسناد/وضعیت‌اند).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -34,7 +34,7 @@
 
 **BUG-098 بسته شد — Event Viewer:** IPC Dispatch Verification Run `50553397908` تست واقعی Windows `wevtutil qe` را با حداقل یک کانال قابل‌خواندن، خروجی ساختاریافته، سقف خروجی و cancellation تأیید کرد. تست Windows برای Application و System، خطای مستقل کانال غیرقابل‌خواندن، سقف حجم خروجی و cancellation سبز شد؛ تست‌های Redaction و UTF-8 bounding نیز موفق بودند. شکست نهایی همان Workflow مربوط به تست جداگانهٔ Tauri Host و `ui/src-tauri/Cargo.lock` با `--locked` بود و به تست Event Viewer مربوط نبود.
 
-**BUG-096 — Compaction:** همان Run، تست قرارداد IPC، parity قرارداد UI، و integration test فشرده‌سازی را در Linux و Windows گذراند. تنها پذیرش باقی‌مانده اجرای `/compact` در نسخهٔ نصب‌شده و مشاهدهٔ UI است. اجرای نهایی workflow به‌دلیل lockfile drift در تست جداگانهٔ Tauri Host با `--locked` شکست خورد؛ تست‌های هدف BUG-096/098 سبز بودند.
+**BUG-096 — Compaction (آخرین وضعیت):** Run `50553397908` تست قرارداد IPC، parity قرارداد UI و integration test فشرده‌سازی را در Linux و Windows گذراند. در Run جدید `50583163010`، job Linux dispatcher با Success تمام شد و job Windows در آخرین بررسی هنوز در `Run Tauri Host dispatch pool tests` بود. اختلاف قدیمی `ui/src-tauri/Cargo.lock` رفع شده؛ Windows در Run `50583163042` مرحلهٔ locked-dependency reproducibility را پاس کرد. پذیرش واقعی `/compact` در UI نصب‌شده فقط بعد از سبزشدن job فعلی در Local Tester می‌ماند.
 
 **وضعیت Windows/Bootstrap در BUG-044 — به‌روزرسانی با Run `50583162956`:** اجرای جدید پس از اصلاحات اخیر سورس تا Bootstrap isolation پیش رفت، اما `turn_attachments_survive_a_restart` با `0xc0000005 (STATUS_ACCESS_VIOLATION)` پردازش تست را متوقف کرد. WER dump در Artifact پیدا نشد؛ Artifact `17348258107` شامل logها و EXE/PDB متناظر است. این شاهد جدید جایگزین وضعیت قدیمی Run `50531429494` است؛ Root Cause انحصاری هنوز از Stack Trace اثبات نشده است.
 
@@ -534,7 +534,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - نتیجه ابزارها به‌صورت متن به Context اضافه می‌شود؛ وضعیت منبع، زمان مشاهده، محدودیت پوشش و خطا ساختاریافته و قابل‌ردیابی نیست.
 - رفتار خطای جزئی، Deadline، Cancellation، سقف خروجی و حفظ شواهد موفق هنگام شکست یک منبع باید صریح و قابل‌آزمون باشد.
 - در نسخهٔ مبنای ثبت BUG، `RuntimeDiagnosticsAdapter::execute` پارامتر Cancellation را با نام `_cancel` نادیده می‌گرفت؛ این مسیر اکنون در کد اصلاح شده و باید با تست‌های اجراشده تأیید شود.
-- گزارش تاریخی Windows CI از شکست تست `a_user_added_local_route_serves_the_turn_through_the_openai_driver` با `0xc0000005 (STATUS_ACCESS_VIOLATION)` خبر می‌دهد؛ این تست در `bootstrap.rs` روی HEAD فعلی پیدا نشد و Run/Commit مرجع شکست هنوز مشخص نیست. برای Root-Cause قطعی به SHA و لاگ Job تاریخی نیاز است.
+- شواهد Windows جدید در Run `50583162956` شامل Crash با `0xc0000005` در `turn_attachments_survive_a_restart` است؛ این تست و Run دقیق مشخص‌اند، اما WER dump/stack trace در Artifact تولید نشده و Root Cause انحصاری هنوز تأیید نشده است. تست قدیمی‌تر custom-route از تاریخچه جداگانه نگهداری می‌شود و نباید با این Crash یکی فرض شود.
 
 **تسک اصلاح**
 1. یک Intent Resolver قطعی و واحد بسازید که درخواست فارسی/انگلیسی را به Intentهای محدود و تایپ‌شده مانند ConsoleLogs، Telemetry، CrashEvidence، Health و CapabilityInventory نگاشت کند؛ واژه عمومی به‌تنهایی نباید همه منابع را فعال کند.
@@ -899,6 +899,10 @@ The Live-tool integration commit `963dde2f` overlapped several Host composition 
 4. `8159352`: restored `PresenceService::open` and `presence.current` dispatcher registration. Presence remains in the canonical v1 schema, generated UI contract and Host integration tests.
 5. Production Live `PortLiveExecutor` wiring remains intact: Kira-only `desktop_*` tools through the existing Host ToolFactory/authorizer/approval path and Live cancellation relay.
 
+**Bootstrap failure details — Windows run `50583162956`:**
+- `full_turn_through_the_composition_root` and `host_brain_reads_reflection_mode_from_the_rust_settings_owner` timed out after 10 seconds without `request_completed`; both use the fake Ollama fixture. These remain unclassified Host Chat completion failures, not yet attributed to the worker crash.
+- `cloud_route_is_not_used_under_local_only` got `no_route` while the test expects `provider_unreachable`; determine whether this is a stale assertion or a routing behavior regression before changing production semantics.
+- `turn_attachments_survive_a_restart` terminated the isolated test process with `0xc0000005`; BUG-044 owns the shutdown ordering investigation. No WER dump was created; Artifact `17348258107` has EXE/PDB and per-test logs.
 **Current CI evidence — 2026-12-20**
 - Voice Live Transport `50583133346` on `878ce81`: Success, including Host adapter and cancellation forwarding.
 - Desktop Pointer Regression `50583163055` on `8159352`: Success.
