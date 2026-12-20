@@ -20,6 +20,7 @@ pub struct ScreenshotObservation {
     pub hwnd: u64,
     pub pid: u32,
     pub monitor_id: String,
+    pub captured_at_ms: u64,
     pub transform: FrameTransform,
 }
 
@@ -89,7 +90,7 @@ impl ToolPort for ScreenshotToolPort {
                 ToolResult {
                     text: with_image(
                         &format!(
-                            "Screenshot attached: {width}x{height} pixels. Trusted observation: frame_id={} hwnd={} pid={} monitor={} screen_rect={:?} frame_size={:?}. Before a named UIA action, call desktop_snapshot with expected_hwnd={} and expected_pid={}; reject the action if the identity does not match.", observation.frame_id, observation.hwnd, observation.pid, observation.monitor_id, observation.transform.screen_rect(), observation.transform.frame_size(), observation.hwnd, observation.pid
+                            "Screenshot attached: {width}x{height} pixels. Trusted observation: frame_id={} hwnd={} pid={} monitor={} captured_at_ms={} screen_rect={:?} frame_size={:?}. Before a named UIA action, call desktop_snapshot with expected_hwnd={} and expected_pid={}; reject the action if the identity does not match.", observation.frame_id, observation.hwnd, observation.pid, observation.monitor_id, observation.captured_at_ms, observation.transform.screen_rect(), observation.transform.frame_size(), observation.hwnd, observation.pid
                         ),
                         "image/png",
                         &b64,
@@ -125,6 +126,7 @@ mod tests {
             hwnd: 10,
             pid: 20,
             monitor_id: "DISPLAY1".into(),
+            captured_at_ms: 1234,
             transform: FrameTransform::new(
                 ScreenRect { left: -100, top: 0, right: 100, bottom: 100 },
                 200, 100,
@@ -147,6 +149,7 @@ mod tests {
         assert!(text.contains("frame_id=frame-test"));
         assert!(text.contains("hwnd=10 pid=20"));
         assert!(text.contains("expected_hwnd=10"));
+        assert!(text.contains("captured_at_ms=1234"));
         assert_eq!(image, Some(("image/png", "AQID")));
     }
 
