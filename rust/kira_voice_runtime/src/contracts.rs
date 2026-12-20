@@ -27,6 +27,10 @@ pub trait AsrEngine: Send {
     fn start_turn(&mut self, turn_epoch: u64, input_spec: AudioSpec) -> AudioResult<()>;
     fn submit(&mut self, frame: AudioFrame) -> AudioResult<()>;
     fn finish_turn(&mut self, turn_epoch: u64) -> AudioResult<()>;
+    /// Queue a bounded speculative recognition of the current utterance snapshot.
+    /// Drafts are provisional and never enter the provider/tool dispatch path.
+    fn submit_draft(&mut self, turn_epoch: u64, samples: &[f32]) -> AudioResult<u64>;
+    fn cancel_draft(&mut self, draft_id: u64) -> AudioResult<()>;
     fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()>;
     fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>>;
 }
