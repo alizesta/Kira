@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: آخرین سورس/testهای مرتبط تا `ce7e50badec9` (WASAPI COM owner، Host/Kode/provider-registry regressions)؛ آخرین HEAD بررسی‌شده `cced47e5ba06c818c9cd103c8bb36062343fc31d` (docs/status only).
+- مبنای کد و تست: آخرین revision کدِ پوشش‌داده‌شده با CI، commit `abc81c12`. تغییرات پس از آن تا HEAD فعلیِ بازبینی، فقط مستندات/ترکر بوده‌اند (`13e2234`، `c5a020f` و `485d926`)؛ هیچ تغییر production code بعد از revision تأییدشده ثبت نشده است.
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -17,18 +17,18 @@
 
 ## خلاصه مدیریتی
 
-**وضعیت مبنا:** شاخه `new-main`، HEAD فعلی `13e2234`. آخرین تغییر کد در `abc81c12` بوده و تغییرات بعدی تا HEAD فعلی فقط مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان آخرین revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند.
+**وضعیت مبنا:** شاخه `new-main`؛ آخرین revision کدِ بررسی‌شده `abc81c12` است و commitهای بعدیِ بررسی‌شده صرفاً مستندات/ترکر بوده‌اند. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی همان revision کد **با موفقیت کامل شد**؛ همهٔ مراحل formatting، build و تست Desktop/Host، تست‌های کامل Rust، ساخت ASR host، Tauri bridge، UI contracts/typecheck/tests/build و NSIS installer سبز شدند. وضعیت نهایی Job ویندوز: `completed / success`.
 
 **۱۸ یافتهٔ فعال/نیازمند پذیرش** در این سند باقی است؛ BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام شده‌اند. تفکیک شدت:
 
-| شدت | تعداد | شناسه‌ها |
-|---|---:|---|
-| Critical | 1 | BUG-044 |
-| High | 1 | BUG-029 |
-| Major | 2 | BUG-095، BUG-108 |
-| Moderate | 13 | BUG-026، BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
-| Minor | 1 | BUG-041 |
-| **جمع** | **18** | |
+| شدت | تعداد | نمودار | شناسه‌ها |
+|---|---:|---|---|
+| Critical | 1 | █ | BUG-044 |
+| High | 1 | █ | BUG-029 |
+| Major | 2 | ██ | BUG-095، BUG-108 |
+| Moderate | 13 | █████████████ | BUG-026، BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
+| Minor | 1 | █ | BUG-041 |
+| **جمع یافته‌های فعال** | **18** | **18** | |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
