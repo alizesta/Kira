@@ -14,6 +14,7 @@ on:
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/chat.rs"
       - "rust/kira_host/tests/bootstrap.rs"
+      - "rust/kira_app/src/device_inventory.rs"
       - ".github/workflows/bug044-attachment-restart.yml"
   workflow_dispatch:
 
