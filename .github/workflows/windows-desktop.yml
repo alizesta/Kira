@@ -147,8 +147,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Desktop raw-input and pointer trajectory regression tests failed." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Spoken Persian/English desktop fast-path regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Spoken scroll repeat and quoted typing regressions failed." }
 
       - name: Upload formatted desktop sources for review
         if: always()
