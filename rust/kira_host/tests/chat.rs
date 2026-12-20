@@ -838,6 +838,7 @@ fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
     assert_eq!(calls.lock().unwrap().len(), 5, "compound text must not dispatch locally");
     assert_eq!(saved(&r).last().unwrap().1, format!("echo:{compound}"));
 }
+
 #[test]
 fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model() {
     let r = rig(4);
