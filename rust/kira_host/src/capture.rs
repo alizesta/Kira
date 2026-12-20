@@ -37,6 +37,12 @@ pub struct CaptureFrame {
     pub width: u32,
     pub height: u32,
     pub window: Option<WindowInfo>,
+    /// Unique Vision frame identity shared by every consumer of this capture.
+    pub observation_id: String,
+    /// Monotonic capture timestamp in milliseconds since the capture worker started.
+    pub captured_at_ms: u64,
+    /// Display device selected for this observation (empty only for legacy adapters).
+    pub monitor_id: String,
     /// Reversible mapping from absolute physical screen coordinates to this exact frame.
     pub transform: Option<FrameTransform>,
 }
@@ -115,7 +121,7 @@ fn capture_and_route_inner(
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Unavailable);
             }
-            let frame = match adapter.capture_frame(
+            let mut frame = match adapter.capture_frame(
                 &request.profile,
                 &request.monitor_id,
                 &request.allowlist,
@@ -131,6 +137,9 @@ fn capture_and_route_inner(
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Unavailable);
             }
+            frame.observation_id = context.frame_id.clone();
+            frame.captured_at_ms = clock.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            frame.monitor_id = request.monitor_id.clone();
             if !orchestrator.is_fresh(&context, clock.elapsed()) {
                 orchestrator.abandon(&context.frame_id);
                 return Err(CaptureError::Timeout);
@@ -159,6 +168,9 @@ fn capture_and_route_inner(
                 width,
                 height,
                 window,
+                observation_id: frame.observation_id,
+                captured_at_ms: frame.captured_at_ms,
+                monitor_id: frame.monitor_id,
                 transform,
             })
         }
@@ -192,6 +204,9 @@ pub trait CaptureAdapter: Send + Sync + 'static {
             width: frame.width,
             height: frame.height,
             window: None,
+            observation_id: String::new(),
+            captured_at_ms: 0,
+            monitor_id: String::new(),
             transform: None,
         })
     }
@@ -608,6 +623,9 @@ fn capture_approved_foreground_window(
             FrameTransform::new(ScreenRect { left, top, right, bottom }, captured.width, captured.height)
         }),
         window: Some(window),
+        observation_id: String::new(),
+        captured_at_ms: 0,
+        monitor_id: monitor_id.to_owned(),
     })
 }
 
