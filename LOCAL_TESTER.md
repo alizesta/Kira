@@ -46,7 +46,7 @@
 
 ### BUG-096 — Chat session compaction UI acceptance
 **وضعیت رسمی:** [a] — سورس و CI قرارداد/dispatch روی Linux و Windows سبز؛ فقط پذیرش UI روی Kira نصب‌شدهٔ Windows باقی است.
-**CI:** [IPC Dispatch Verification 50583163010](https://github.com/alizesta/Kira/actions/runs/50583163010) — هر دو Job موفق؛ Windows Event Viewer، manual compaction/checkpoint، ASR host build و Tauri Host dispatch pool همگی سبز. Tauri lockfile reproducibility نیز در [Emotion Persistence 50583163042](https://github.com/alizesta/Kira/actions/runs/50583163042) روی هر دو سیستم‌عامل موفق شد.
+**CI:** [IPC Dispatch Verification 50583914844](https://github.com/alizesta/Kira/actions/runs/50583914844) — هر دو Job موفق؛ Windows Event Viewer، manual compaction/checkpoint، ASR host build و Tauri Host dispatch pool همگی سبز. [Emotion Persistence 50584060631](https://github.com/alizesta/Kira/actions/runs/50584060631) نیز روی هر دو سیستم‌عامل و با lockfile reproducibility موفق شد.
 - [ ] پس از سبزشدن دروازهٔ سراسری BUG-107، Kira نصب‌شده را به build تأییدشده به‌روزرسانی کن و commit/version را ثبت کن.
 - [ ] در یک Session معتبر `/compact` را اجرا کن؛ وضعیت busy/start باید فقط برای همان Session نمایش داده شود.
 - [ ] پایان موفق و شکست باید state را ببندند و UI در حالت busy باقی نماند.
