@@ -2098,9 +2098,10 @@ mod registered_app_discovery_tests {
 
     #[test]
     fn portable_scan_finds_unregistered_exe_and_rejects_replaced_file() {
-        let root = std::env::temp_dir().join(format!("kira-portable-discovery-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("temporary portable root");
+        let temporary_root = std::env::temp_dir().join(format!("kira-portable-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temporary_root);
+        std::fs::create_dir_all(&temporary_root).expect("temporary portable root");
+        let root = temporary_root.canonicalize().expect("canonical temporary portable root");
         let executable = root.join("PortableDemo.exe");
         std::fs::write(&executable, b"MZ").expect("temporary executable fixture");
 
@@ -2126,7 +2127,7 @@ mod registered_app_discovery_tests {
         std::fs::write(&executable, b"MZ replacement with a different size")
             .expect("replace executable fixture");
         assert!(validate_portable_locator(&locator).is_err(), "replaced file must not reuse an old discovery token");
-        std::fs::remove_dir_all(&root).expect("remove temporary portable root");
+        std::fs::remove_dir_all(&temporary_root).expect("remove temporary portable root");
     }
 
     #[test]
