@@ -60,17 +60,19 @@ pub fn freellmapi_budget(model: &str) -> Option<u64> {
 pub struct CatalogModel {
     pub id: &'static str,
     pub label: &'static str,
-    /// text, live, tts or embedding
+    /// text, live or embedding
     pub kind: &'static str,
 }
 
-/// Gemini API models with a free tier as of 2026-12-19: Google's pricing page (free input and
-/// output tokens), the Gemini API deprecations page and release notes. Retired models are left
-/// out (gemini-2.5-flash and gemini-2.5-pro since 2026-12-01, both preview TTS models since
-/// 2026-12-18); models with an announced shutdown carry it in the label. Google no longer
-/// publishes per-model RPM/TPM/RPD: those are per project and only visible in AI Studio, and
-/// Live, TTS and embedding access can vary by project and region. Limits are therefore shown
-/// only where a source reported them. Gemma 4 is free too but has no verified model id here.
+/// Gemini API models with a confirmed free tier as of 2026-12-19: Google's pricing page, the
+/// Gemini API deprecations page and release notes (gemini-live-1 is stated to be on the Free and
+/// Paid tiers). Retired models are left out (gemini-2.5-flash and gemini-2.5-pro since 2026-12-01,
+/// gemini-3.1-flash-live-preview since 2026-03-11, the preview TTS models). Models whose free
+/// access could not be confirmed are left out rather than guessed: gemini-3.8-live, gemini-4-live,
+/// Gemma 4 (no verified id) and text-to-speech models. Models with an announced shutdown carry it
+/// in the label. Google no longer publishes per-model RPM/TPM/RPD: those are per project and only
+/// visible in AI Studio, so limits are shown only where a source reported them. Kira's own TTS
+/// uses the separate Cloud Text-to-Speech models listed in `voice_tts.rs`, not this catalog.
 pub const FREE_MODELS: &[CatalogModel] = &[
     CatalogModel { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", kind: "text" },
     CatalogModel { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", kind: "text" },
@@ -80,9 +82,7 @@ pub const FREE_MODELS: &[CatalogModel] = &[
     CatalogModel { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite (shuts down 2027-05-07)", kind: "text" },
     CatalogModel { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview", kind: "text" },
     CatalogModel { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", kind: "text" },
-    CatalogModel { id: "gemini-3.1-flash-live-preview", label: "Gemini 3.1 Flash Live Preview", kind: "live" },
-    CatalogModel { id: "gemini-2.5-flash-native-audio-preview-12-2025", label: "Gemini 2.5 Flash Native Audio (shuts down 2027-03-31)", kind: "live" },
-    CatalogModel { id: "gemini-3.8-flash-tts", label: "Gemini 3.8 Flash TTS", kind: "tts" },
+    CatalogModel { id: "gemini-live-1", label: "Gemini Live 1", kind: "live" },
     CatalogModel { id: "gemini-embedding-2", label: "Gemini Embedding 2", kind: "embedding" },
     CatalogModel { id: "gemini-embedding-001", label: "Gemini Embedding", kind: "embedding" },
 ];
@@ -354,6 +354,7 @@ mod tests {
             "gemini-2.5-pro",
             "gemini-2.5-flash-preview-tts",
             "gemini-3.1-flash-tts-preview",
+            "gemini-3.1-flash-live-preview",
         ] {
             assert!(FREE_MODELS.iter().all(|m| m.id != retired), "{retired} is retired");
         }
@@ -362,5 +363,6 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), FREE_MODELS.len());
         assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-4-hydrogen"));
+        assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-live-1" && m.kind == "live"));
     }
 }
