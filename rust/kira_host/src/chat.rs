@@ -1984,8 +1984,8 @@ impl ChatService {
             Some(port) => {
                 let recent_scroll = lock(&self.last_fast_scroll).as_ref().and_then(
                     |(character_id, session_id, at, call)| {
-                        (character_id == &job.scope.character
-                            && session_id == &job.scope.session
+                        (job.scope.character.as_deref() == Some(character_id.as_str())
+                            && job.scope.session.as_deref() == Some(session_id.as_str())
                             && at.elapsed() <= Duration::from_secs(15)
                             && call.name == "desktop_scroll")
                             .then(|| call.clone())
@@ -2072,8 +2072,8 @@ impl ChatService {
                             *last_scroll = None;
                         } else {
                             *last_scroll = Some((
-                                job.scope.character.clone(),
-                                job.scope.session.clone(),
+                                job.scope.character.clone().unwrap_or_default(),
+                                job.scope.session.clone().unwrap_or_default(),
                                 std::time::Instant::now(),
                                 call.clone(),
                             ));
