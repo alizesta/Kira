@@ -847,6 +847,15 @@ mod snapshot_freshness_tests {
     }
 
     #[test]
+    fn scrolling_invalidates_the_pre_scroll_uia_snapshot() {
+        let backend = test_backend();
+        let controller = Controller::new(Arc::new(backend), KillSwitch::default());
+        controller.snapshot().expect("fresh UIA snapshot");
+        controller.scroll("down", 1, &AtomicBool::new(false)).expect("scroll dispatch");
+        assert!(matches!(controller.require_fresh_snapshot(), Err(DesktopError::NoSnapshot)));
+    }
+
+    #[test]
     fn successful_mutation_invalidates_the_pre_action_snapshot() {
         let backend = test_backend();
         backend.state().elements.push(Element {
