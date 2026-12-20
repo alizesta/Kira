@@ -535,7 +535,11 @@ fn kode_is_exclusive_to_kira_for_direct_and_ipc_entry_points() {
             "session.create",
             serde_json::json!({"character_id": character}),
         );
-        assert_eq!(session["ok"], true, "session fixture for {character}: {session}");
+        assert_eq!(
+            session["ok"],
+            true,
+            "session fixture for {character}: {session}"
+        );
         let session_id = session["payload"]["session_id"].as_str().unwrap();
         let start = call(
             &h,
@@ -547,7 +551,11 @@ fn kode_is_exclusive_to_kira_for_direct_and_ipc_entry_points() {
                 "task": "must be rejected before workspace or model access"
             }),
         );
-        assert_eq!(start["ok"], false, "IPC Kode must reject {character}: {start}");
+        assert_eq!(
+            start["ok"],
+            false,
+            "IPC Kode must reject {character}: {start}"
+        );
     }
 
     h.close();
