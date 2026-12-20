@@ -163,12 +163,29 @@ pub fn quota_hint(parsed: &serde_json::Value) -> (QuotaWindow, Option<Duration>)
     (window, retry_after)
 }
 
+/// Use an HTTP `Retry-After` header (delay-seconds form) on a quota error when the body gave no
+/// `retryDelay`. HTTP-date values and anything non-numeric are ignored; the bounds are applied
+/// later by `kira_chat::quota::quota_block_duration`.
+pub fn apply_retry_after_header(error: ProviderError, header: Option<&str>) -> ProviderError {
+    if error.kind != "quota" || error.retry_after.is_some() {
+        return error;
+    }
+    match header.and_then(|value| value.trim().parse::<u64>().ok()) {
+        Some(seconds) => {
+            let window = error.quota_window;
+            error.with_quota_hint(window, Some(Duration::from_secs(seconds.min(86_400))))
+        }
+        None => error,
+    }
+}
+
 pub fn map_error(e: ureq::Error) -> ProviderError {
     match e {
         ureq::Error::Status(code, resp) => {
+            let retry_after_header = resp.header("retry-after").map(str::to_owned);
             let mut body = Vec::new();
             let _ = std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), 8192), &mut body);
-            map_status_with_detail(code, &body)
+            apply_retry_after_header(map_status_with_detail(code, &body), retry_after_header.as_deref())
         }
         ureq::Error::Transport(t) => match t.kind() {
             ureq::ErrorKind::Io if t.to_string().to_lowercase().contains("timed out") => {

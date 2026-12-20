@@ -485,6 +485,46 @@ fn cooldown_and_quota_gate_routes_until_expiry() {
 }
 
 #[test]
+fn quota_block_follows_provider_window_instead_of_a_fixed_five_minutes() {
+    use kira_chat::retry::QuotaWindow;
+    // Per-minute 429 with retryDelay 20 s: route "a" is usable again after 21 s.
+    let minute = ProviderError::new("quota", "q", true)
+        .with_quota_hint(QuotaWindow::Minute, Some(Duration::from_secs(20)));
+    let (g, f, clock) = gw(
+        vec![
+            ("a", Err(minute)),
+            ("b", Ok((vec![], "ok".into()))),
+            ("a", Ok((vec![], "back".into()))),
+        ],
+        None,
+    );
+    let c = AtomicBool::new(false);
+    g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    clock.advance(Duration::from_secs(21));
+    let (o, _) = g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert_eq!(o, Outcome::Completed { route_id: "a".into(), text: "back".into() });
+    assert_eq!(*f.calls.lock().unwrap(), ["a", "b", "a"]);
+
+    // Per-day 429: blocked until the provider reset (wall clock; the 30 s margin after midnight
+    // guarantees it is still blocked 20 s later whatever time the test runs). The exact duration
+    // is covered by `quota::tests`.
+    let day = ProviderError::new("quota", "q", true).with_quota_hint(QuotaWindow::Day, None);
+    let (g, f, clock) = gw(
+        vec![
+            ("a", Err(day)),
+            ("b", Ok((vec![], "ok".into()))),
+            ("b", Ok((vec![], "ok2".into()))),
+        ],
+        None,
+    );
+    g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    clock.advance(Duration::from_secs(20));
+    let (_, att) = g.run(&plan(), &mreq(false), &c, &mut |_| {});
+    assert_eq!(att[0].result, "quota_blocked");
+    assert_eq!(*f.calls.lock().unwrap(), ["a", "b", "b"]);
+}
+
+#[test]
 fn all_routes_failed_reports_last_error() {
     let (g, _, _) = gw(
         vec![

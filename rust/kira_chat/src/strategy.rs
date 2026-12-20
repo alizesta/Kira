@@ -39,6 +39,7 @@ pub fn strategy_weights(strategy: &str, custom: Weights) -> Option<Weights> {
 /// (reliability, speed, intelligence) in 0..=1, assumed per Gemini model Kira calls.
 pub fn model_scores(route: &Route) -> (f64, f64, f64) {
     match route.model.as_str() {
+        "gemini-helium" => (0.7, 0.45, 1.0), // free tier is only 5 RPM, so reliability is lower
         "gemini-4-hydrogen" => (0.8, 0.3, 1.0),
         "gemini-3.8-flash" => (0.8, 0.6, 0.8),
         "gemini-flash-lite-latest" => (0.8, 1.0, 0.5),

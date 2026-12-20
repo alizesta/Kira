@@ -499,3 +499,21 @@ fn quota_429_body_reports_window_and_retry_delay() {
     // Only 429 carries a hint.
     assert_eq!(map_status_with_detail(503, minute).quota_window, QuotaWindow::Unknown);
 }
+
+#[test]
+fn retry_after_header_fills_a_missing_body_delay_only_for_quota() {
+    use kira_chat::retry::{ProviderError, QuotaWindow};
+    use kira_providers::common::{apply_retry_after_header, map_status_with_detail};
+    use std::time::Duration;
+    let quota = map_status_with_detail(429, b"{}");
+    assert_eq!(apply_retry_after_header(quota.clone(), Some(" 12 ")).retry_after, Some(Duration::from_secs(12)));
+    assert_eq!(apply_retry_after_header(quota.clone(), Some("Wed, 21 Oct 2026 07:28:00 GMT")).retry_after, None);
+    assert_eq!(apply_retry_after_header(quota, None).retry_after, None);
+    // The body's delay wins over the header, and the window is kept.
+    let minute = map_status_with_detail(429, br#"{"error":{"details":[{"retryDelay":"5s"},{"violations":[{"quotaId":"XPerMinuteY"}]}]}}"#);
+    let kept = apply_retry_after_header(minute, Some("99"));
+    assert_eq!((kept.retry_after, kept.quota_window), (Some(Duration::from_secs(5)), QuotaWindow::Minute));
+    // Non-quota errors are untouched.
+    let server = ProviderError::new("server_error", "x", true);
+    assert_eq!(apply_retry_after_header(server.clone(), Some("30")), server);
+}

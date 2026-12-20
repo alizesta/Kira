@@ -70,6 +70,7 @@ const FIXED_WEIGHTS: Record<string, Weights> = {
 };
 
 const MODEL_SCORES: Record<string, [number, number, number]> = {
+  "gemini-helium": [0.7, 0.45, 1.0],
   "gemini-4-hydrogen": [0.8, 0.3, 1.0],
   "gemini-3.8-flash": [0.8, 0.6, 0.8],
   "gemini-flash-lite-latest": [0.8, 1.0, 0.5],
