@@ -564,6 +564,8 @@ impl LocalVoiceRuntime{
     }
 
     fn finish_asr_turn(&mut self, epoch: u64, events: &mut Vec<LocalVoiceEvent>) -> AudioResult<()> {
+        // Drain a draft that may have completed on the endpoint block itself.
+        self.poll_asr(events)?;
         if self.active_asr_epoch != Some(epoch) {
             self.start_asr_turn(epoch)?;
         }
@@ -860,10 +862,8 @@ impl LocalVoiceRuntime{
 
     fn poll_native(&mut self) -> AudioResult<Vec<LocalVoiceEvent>> {
         let mut events = Vec::new();
-        // Drain completed drafts before processing a capture block that may close
-        // the utterance on this poll; a ready draft can then be promoted directly.
-        self.poll_asr(&mut events)?;
         self.poll_capture(&mut events)?;
+        self.poll_asr(&mut events)?;
         self.poll_tts(&mut events)?;
         self.pump_playback(&mut events)?;
         self.reclaim_playback(&mut events)?;
