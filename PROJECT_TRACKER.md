@@ -9,7 +9,7 @@
 
 ## Verification snapshot — 2026-12-20
 
-Audit baseline: source through `8159352ad9647563b5653b1bb877bd29fd3dca88`; latest HEAD at audit `6969418b2d7c8f74be493831c3058440c1fbc5a8` (docs/status only).
+Audit baseline: source through `8159352ad9647563b5653b1bb877bd29fd3dca88`; latest HEAD at audit `53536351c6fd79487d7b30e3f4b83c118e8b55ca` (docs/status only).
 
 - **Host source repairs are committed:** Emotion adapter registration + six-argument construction, Chat Memory reattachment, PresenceService registration, and the Live cancellable factory/SecretLease transfer are fixed in `606c47f`, `b0cc0e5`, `8159352` and `878ce81`. Older compile failures in `50582329287` and `50583120639` predate these repairs.
 - **Latest post-repair focused passes:** Voice Live Transport `50583133346` passed its Host adapter/cancellation checks; Desktop Pointer Regression `50583163055` passed; Secret Lifecycle `50583141207` passed. These focused results are current enough for their respective source changes.
@@ -48,7 +48,7 @@ Windows-only/manual-owner acceptance is deliberately excluded from this active q
 
 - BUG-029, BUG-031 and the BUG-032..043 module-boundary work remain with the parallel agent's existing claim in Bugsbunny. Do not duplicate, take over or parallelize those tasks here.
 - All Windows-only/manual acceptance checklists are in `LOCAL_TESTER.md`; they are deliberately omitted from this active queue.
-- Completed items removed from this queue after evidence: BUG-086, BUG-098, BUG-106, OPT-063 (now Windows-only in Local Tester), OPT-069, OPT-072 and the verified build/updater cleanup. OPT-074 and OPT-081 are merged into OPT-051, not independent unfinished tasks. BUG-101/102 are already merged into BUG-100.
+- Completed items removed from this queue after evidence: BUG-086, BUG-096 (source/contract and Linux + Windows CI green; installed UI acceptance is in Local Tester), BUG-098, BUG-106, OPT-063 (now Windows-only in Local Tester), OPT-069, OPT-072 and the verified build/updater cleanup. OPT-074 and OPT-081 are merged into OPT-051, not independent unfinished tasks. BUG-101/102 are already merged into BUG-100.
 
 
 ## Deferred / inactive — Bootstrap architecture (owner instruction, 2026-12-19; plan revised 2026-12-19)
