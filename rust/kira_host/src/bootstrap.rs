@@ -62,15 +62,6 @@ fn profile_extra_projection(
         .unwrap_or_default()
 }
 
-/// Deterministic empty inventory used by headless Host tests; never touches OS audio/COM.
-struct HeadlessDeviceEnumerator;
-
-impl kira_app::device_inventory::DeviceEnumerator for HeadlessDeviceEnumerator {
-    fn enumerate(&self) -> Result<Vec<kira_voice_runtime::DeviceDescriptor>, ()> {
-        Ok(Vec::new())
-    }
-}
-
 struct HostCrashEvidenceStderrSink;
 
 impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
@@ -102,8 +93,6 @@ pub struct HostConfig {
     pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
     /// Test/headless override for the OS credential vault; `None` uses the platform vault.
     pub credential_vault: Option<crate::credential_vault::VaultHandle>,
-    /// Disable real CPAL endpoint enumeration in deterministic headless/test hosts.
-    pub device_inventory_enabled: bool,
 }
 
 impl HostConfig {
@@ -119,7 +108,6 @@ impl HostConfig {
             news_offline: false,
             mic_test_factory: None,
             credential_vault: None,
-            device_inventory_enabled: true,
         }
     }
 }
@@ -257,14 +245,8 @@ impl Host {
             ))
             .with_crash_evidence(crash_evidence.clone());
         let voice = voice_service.handle();
-        let device_inventory_service = if cfg.device_inventory_enabled {
-            DeviceInventoryService::new().with_crash_evidence(crash_evidence.clone())
-        } else {
-            DeviceInventoryService::with_enumerator(
-                Arc::new(HeadlessDeviceEnumerator),
-                std::time::Duration::from_secs(30),
-            ).with_crash_evidence(crash_evidence.clone())
-        };
+        let device_inventory_service =
+            DeviceInventoryService::new().with_crash_evidence(crash_evidence.clone());
         let device_inventory = device_inventory_service.handle();
         let capture_service =
             CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
@@ -335,15 +317,8 @@ impl Host {
         })
         .collect::<Result<HashMap<_, _>, String>>()?;
         let emotion_profiles = profiles.clone();
-        let emotion_directory = cfg.data_dir.join("emotion_runtime");
-        let checkpoint_store = Arc::new(
-            crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
-                emotion_directory.clone(),
-            ),
-        );
         let domain = MemoryEmotionServices::new_with_legacy_files(
-            checkpoint_store,
-            emotion_directory,
+            cfg.data_dir.join("emotion_runtime"),
             cfg.data_dir.clone(),
             supported,
             legacy_files,
@@ -554,11 +529,6 @@ impl Host {
                 kira_chat::strategy::order(routed, &pick("routing_strategy"), custom)
             }
         });
-        let presence = crate::presence::PresenceService::open(
-            &cfg.data_dir,
-            gateway.clone(),
-            planner.clone(),
-        );
         let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles.clone()));
         let news = crate::news::open_service(
             &cfg.data_dir,
@@ -620,7 +590,6 @@ impl Host {
             planner,
             cfg.max_pending,
         );
-        chat.attach_memory(memory.clone())?;
         chat.attach_crash_evidence(crash_evidence.clone());
         kode.attach_chat_approvals(chat.approvals());
         let console = Arc::new(crate::device::ConsoleLog::default());
@@ -658,22 +627,8 @@ impl Host {
                     .trim()
                     .to_owned();
                 shot_capture
-                    .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
-                    .and_then(|frame| {
-                        let window = frame.window.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
-                        let transform = frame.transform.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
-                        if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
-                            return Err(crate::capture::CaptureError::PrivacyDenied);
-                        }
-                        Ok((frame.image, frame.width, frame.height, crate::screenshot_tool::ScreenshotObservation {
-                            frame_id: frame.observation_id,
-                            hwnd: window.hwnd,
-                            pid: window.pid,
-                            monitor_id: frame.monitor_id,
-                            captured_at_ms: frame.captured_at_ms,
-                            transform,
-                        }))
-                    })
+                    .capture("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
+                    .map(|c| (c.image, c.width, c.height))
                     .map_err(|e| e.safe_message().to_owned())
             }))));
         }
@@ -781,7 +736,6 @@ impl Host {
         )?;
         crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
         crate::news::register(&mut dispatcher, news)?;
-        crate::presence::register(&mut dispatcher, presence)?;
         crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone())?;
         crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
         crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
@@ -824,7 +778,10 @@ impl Host {
                 }),
             ),
             Arc::new(move || live_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
-        )));
+        ).with_frames_active({
+            let vision = vision_live.clone();
+            Arc::new(move || vision.is_running())
+        })));
         let active_profiles = profiles.clone();
         crate::settings::register(
             &mut dispatcher,
@@ -1027,9 +984,6 @@ impl Host {
         self.dispatcher.close();
         // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
         self.chat.shutdown_reflection();
-        // Cancel and join Chat/compaction workers before Runtime-owned stores are torn down.
-        // Detached workers could otherwise retain Runtime-backed adapters across shutdown.
-        self.chat.shutdown_workers();
         // Stop consented screen sharing before Voice runtime teardown.
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
