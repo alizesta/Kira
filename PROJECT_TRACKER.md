@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-20
 
-**Source:** `new-main` HEAD `c5a020f` (2026-12-20). Latest code-verification gate: Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060), completed **success** on code commit `abc81c12`. Both commits after that code revision are documentation-only: `13e2234` (Tracker snapshot) and `c5a020f` (Bugsbunny progress/Windows verification). The workflow's Windows installer job is completed/success.
+**Source:** `new-main`; latest code revision covered by the verification gate is `abc81c12`. Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) completed **success** on that revision. All later commits inspected during this refresh are documentation/tracker-only; no production-code change invalidates this gate.
 
 | وضعیت ردیف ترکر | تعداد | نمودار |
 |---|---:|---|
