@@ -770,4 +770,23 @@ mod snapshot_freshness_tests {
             Err(DesktopError::Stale("foreground or process changed after UIA observation"))
         ));
     }
+
+
+    #[test]
+    fn successful_mutation_invalidates_the_pre_action_snapshot() {
+        let backend = test_backend();
+        backend.state().elements.push(Element {
+            id: "save-1".into(),
+            role: "button".into(),
+            name: "Save".into(),
+            rect: Rect { left: 10, top: 10, right: 30, bottom: 30 },
+            enabled: true,
+            secure: false,
+        });
+        let controller = Controller::new(Arc::new(backend), KillSwitch::default());
+        controller.snapshot().expect("fresh UIA snapshot");
+        controller.click("Save", Some("button"), &AtomicBool::new(false)).expect("click dispatch");
+        assert!(matches!(controller.require_fresh_snapshot(), Err(DesktopError::NoSnapshot)),
+            "a dependent action must not reuse the pre-click observation");
+    }
 }
