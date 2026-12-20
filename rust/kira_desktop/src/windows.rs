@@ -242,7 +242,7 @@ fn validate_registered_app_locator(locator: &str) -> Result<PathBuf, BackendErro
         .ok_or_else(|| BackendError::Failed("registered application target is invalid".into()))?;
     let hive = if hive_name == "HKCU" { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
     let view = if view_name == "32" { KEY_WOW64_32KEY } else { KEY_WOW64_64KEY };
-    let key_path = format!(r"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{key_name}");
+    let key_path = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\\{key_name}");
     let raw = registry_default_string(hive, &key_path, view)
         .ok_or_else(|| BackendError::Failed("registered application is no longer available".into()))?;
     let executable = canonical_registered_executable(&raw)
@@ -260,7 +260,7 @@ fn collect_registered_app_paths(
     view_name: &str,
     output: &mut Vec<AppLaunchTarget>,
 ) {
-    let root = r"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+    let root = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
     let Some(key) = open_registry_key(hive, root, view) else { return; };
     for index in 0..MAX_REGISTERED_APP_PATH_KEYS {
         let mut name = [0u16; 260];
