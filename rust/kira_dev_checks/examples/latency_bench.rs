@@ -4,7 +4,7 @@
 //! cargo run -p kira-dev-checks --example latency_bench -- [out.jsonl] [requests]
 //!     [asr_ms] [inference_ms] [transport_ms] [dispatch_ms] [app_ms]
 use kira_chat::fastpath::{ActionClock, LatencyRecorder, RequestClocks};
-use kira_core::telemetry::{self, RuntimeEvent};
+use kira_host::telemetry_runtime as telemetry;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -66,7 +66,7 @@ pub fn run(out: &Path, requests: usize, d: &Delays, c: &Content) -> Result<(), S
     for i in 0..requests {
         let (details, total) = one_request(d, c);
         done.record(total);
-        telemetry::record(RuntimeEvent {
+        telemetry::record(kira_core::telemetry::RuntimeEvent {
             component: "latency_bench".to_owned(),
             operation: "request_latency".to_owned(),
             status: "measured".to_owned(),

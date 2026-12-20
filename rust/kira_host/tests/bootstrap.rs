@@ -939,7 +939,7 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
     )
     .expect("start Host with both durable sinks");
 
-    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+    kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
         component: "host_test".to_owned(),
         operation: "startup".to_owned(),
         status: "ok".to_owned(),
@@ -948,7 +948,7 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         details: vec![("api_key".to_owned(), "must-not-persist-this-secret".to_owned())],
     });
     assert!(
-        kira_core::telemetry::flush(Duration::from_secs(2)),
+        kira_app::telemetry_runtime::flush(Duration::from_secs(2)),
         "telemetry worker should persist the queued event before timeout"
     );
     assert_eq!(

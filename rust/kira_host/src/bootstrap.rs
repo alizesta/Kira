@@ -1112,7 +1112,7 @@ fn register_settings_and_brain_ipc(
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
-        kira_core::telemetry::measure_result("host", "startup", None, Vec::new(), || {
+        kira_app::telemetry_runtime::measure_result("host", "startup", None, Vec::new(), || {
             Self::start_with_crash_evidence_sink(cfg, Arc::new(HostCrashEvidenceStderrSink))
         })
     }
@@ -1345,7 +1345,7 @@ impl Host {
                     // Explicit lag policy (BUG-031): the subscriber was cut off, the UI is told
                     // to resync, and the occurrence is counted and recorded.
                     self.event_lag_markers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                    kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
                         component: "host".to_owned(),
                         operation: "event_forwarder".to_owned(),
                         status: "lagged".to_owned(),
@@ -1435,7 +1435,7 @@ impl Host {
         let report = self
             .kode
             .complete_shutdown(kode_cancelled, crate::kode::KODE_SHUTDOWN_GRACE);
-        kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+        kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
             component: "host".to_owned(),
             operation: "kode_shutdown".to_owned(),
             status: if report.remaining == 0 { "ok" } else { "timeout" }.to_owned(),

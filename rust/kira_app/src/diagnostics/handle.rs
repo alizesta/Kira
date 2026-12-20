@@ -233,7 +233,7 @@ impl DiagnosticsHandle {
         };
 
         for event in &events {
-            telemetry::record(RuntimeEvent {
+            crate::telemetry_runtime::record(RuntimeEvent {
                 component: "health".to_owned(),
                 operation: format!("{:?}", event.event_type).to_ascii_lowercase(),
                 status: format!("{:?}", event.severity).to_ascii_lowercase(),

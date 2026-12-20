@@ -1,5 +1,5 @@
 //! Durable bounded JSONL persistence for redacted telemetry events. Moved out of `kira-core`
-//! (BUG-029/042): the kernel keeps only the event contract, queue and redaction.
+//! (BUG-029/042): the kernel keeps only the event contract and redaction; the queue lives in kira-app.
 use kira_core::boundary::IntoEnvelope;
 use kira_core::telemetry::RuntimeEvent;
 use std::fs::File;
@@ -260,9 +260,9 @@ pub fn install_jsonl_file_sink_with_reader(
 ) -> Result<Arc<JsonlTelemetryFileSink>, TelemetryFileSinkError> {
     let sink = Arc::new(JsonlTelemetryFileSink::new(file, max_bytes)?);
     let writer = Arc::clone(&sink);
-    if kira_core::telemetry::install_sink(move |event| {
+    if kira_app::telemetry_runtime::install_sink(move |event| {
         if writer.record(event).is_err() {
-            kira_core::telemetry::record_sink_failure();
+            kira_app::telemetry_runtime::record_sink_failure();
         }
     }) {
         Ok(sink)

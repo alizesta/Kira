@@ -1,7 +1,7 @@
 //! Rust-owned, consent-gated one-shot screen capture worker.
 //! Windows captures only the foreground window after the shared privacy policy approves it.
 use kira_app::Service;
-use kira_core::telemetry;
+use kira_app::telemetry_runtime as telemetry;
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_vision::consent::{Consent, Purpose};
 use kira_vision::gate::policy_for;

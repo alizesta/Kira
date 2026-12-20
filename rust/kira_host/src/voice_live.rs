@@ -217,6 +217,7 @@ fn start_transport(
             output_gain,
             Duration::from_secs(15),
             cancel,
+            Arc::new(|event| kira_app::telemetry_runtime::record(event)),
         )
         .map_err(|_| VoiceError::LiveInitializationFailed)?,
     );

@@ -68,7 +68,7 @@ fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> std::io::Result<Vec
 }
 
 fn record_settings_latency(operation: &str, duration: Duration, status: &str, lock: &str) {
-    kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+    kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
         component: "settings".to_owned(),
         operation: operation.to_owned(),
         status: status.to_owned(),

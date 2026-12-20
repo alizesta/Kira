@@ -185,6 +185,53 @@ fn test_file_can_use_dev_dependency_and_is_exempt_from_native_rule() {
 }
 
 #[test]
+fn forbidden_concrete_source_use_fails_and_requires_narrow_exception() {
+    let root = make(
+        &[
+            ("core/src/ok.rs", "pub fn neutral() {}\n"),
+            ("core/src/fs.rs", "pub fn read() { let _ = std::fs::read(\"x\"); }\n"),
+            ("chat/src/thread.rs", "// std::fs in a comment is ignored\npub fn spawn() { let _ = std::thread::spawn(|| {}); }\n"),
+        ],
+        &[],
+    );
+    let path = |p: &str| root.join(p).to_string_lossy().into_owned();
+    let mut r = rules();
+    r["cargo"]["source_rules"] = json!({
+        "roots": ["src"], "extensions": [".rs"],
+        "forbidden_by_layer": {
+            "kernel": ["std::fs", "std::thread"],
+            "domain": ["std::fs", "std::thread"]
+        },
+        "exceptions": []
+    });
+    let packages = vec![
+        json!({"name": "core", "manifest_path": path("core/Cargo.toml"), "dependencies": []}),
+        json!({"name": "chat", "manifest_path": path("chat/Cargo.toml"), "dependencies": []}),
+        json!({"name": "app", "manifest_path": path("app/Cargo.toml"), "dependencies": []}),
+        json!({"name": "prov", "manifest_path": path("prov/Cargo.toml"), "dependencies": []}),
+        json!({"name": "host", "manifest_path": path("host/Cargo.toml"), "dependencies": []}),
+    ];
+    let errs = cargo(packages.clone(), &r);
+    assert!(errs.iter().any(|e| e.contains("core (kernel) src/fs.rs:1 uses 'std::fs'")));
+    assert!(errs.iter().any(|e| e.contains("chat (domain) src/thread.rs:2 uses 'std::thread'")));
+    assert_eq!(errs.iter().filter(|e| e.contains("forbidden source")).count(), 2);
+
+    r["cargo"]["source_rules"]["exceptions"] = json!([
+        {"crate": "core", "file": "src/fs.rs", "pattern": "std::fs", "reason": "legacy", "task": "BUG-029"},
+        {"crate": "chat", "file_prefix": "src/", "pattern": "std::thread", "reason": "legacy", "task": "BUG-029"}
+    ]);
+    let ok = cargo(packages.clone(), &r);
+    assert!(ok.is_empty(), "narrow exceptions cover the two exact uses: {ok:?}");
+
+    r["cargo"]["source_rules"]["exceptions"] = json!([
+        {"crate": "core", "file": "src/ok.rs", "pattern": "std::fs", "reason": "unused", "task": "BUG-029"}
+    ]);
+    let stale = cargo(packages, &r);
+    assert!(stale.iter().any(|e| e.contains("stale source exception")));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn actual_repository_passes() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
     let rules: Value = serde_json::from_str(&std::fs::read_to_string(repo.join("scripts/dependency_rules.json")).expect("rules")).expect("json");

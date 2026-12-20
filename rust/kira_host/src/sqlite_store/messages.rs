@@ -46,7 +46,7 @@ impl ChatStore for SqliteChatStore {
         role: &str,
         text: &str,
     ) -> Result<u64, String> {
-        kira_core::telemetry::measure_result("chat_store", "append", None, Vec::new(), || {
+        kira_app::telemetry_runtime::measure_result("chat_store", "append", None, Vec::new(), || {
             self.insert(character, conversation, role, text, None)
         })
     }
@@ -59,7 +59,7 @@ impl ChatStore for SqliteChatStore {
         text: &str,
         turn: &str,
     ) -> Result<u64, String> {
-        kira_core::telemetry::measure_result("chat_store", "append_turn", None, Vec::new(), || {
+        kira_app::telemetry_runtime::measure_result("chat_store", "append_turn", None, Vec::new(), || {
             self.insert(character, conversation, role, text, Some(turn))
         })
     }
@@ -280,7 +280,7 @@ impl ChatStore for SqliteChatStore {
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String> {
-        let v = kira_core::telemetry::measure_result("chat_store", "recent", None, Vec::new(), || -> Result<Vec<Value>, String> {
+        let v = kira_app::telemetry_runtime::measure_result("chat_store", "recent", None, Vec::new(), || -> Result<Vec<Value>, String> {
             if !self.owns(character, conversation)? {
                 return Ok(Vec::new());
             }

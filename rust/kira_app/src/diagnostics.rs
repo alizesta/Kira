@@ -16,7 +16,7 @@ use crate::crash_evidence::CrashEvidenceHandle;
 use crate::Service;
 use kira_core::boundary::IntoEnvelope;
 use kira_core::kernel::CorrelationId;
-use kira_core::telemetry::{self, RuntimeEvent};
+use kira_core::telemetry::RuntimeEvent;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};

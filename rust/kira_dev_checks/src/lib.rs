@@ -170,7 +170,105 @@ pub fn check_cargo(metadata: &Value, rules: &Value) -> Vec<String> {
     for comp in cycles(&graph) {
         errors.push(format!("dependency cycle: {}", comp.join(" <-> ")));
     }
+    check_rust_sources(&pkgs, &layer_of, cfg, &mut errors);
     errors
+}
+
+/// Mechanical source-content guard (BUG-029/042): a layer may not reach around its ports to
+/// concrete file, thread, network, Win32 or driver APIs. Exceptions are narrow, reasoned and
+/// reported as stale once they no longer match.
+fn check_rust_sources(pkgs: &[Value], layer_of: &BTreeMap<String, String>, cfg: &Value, errors: &mut Vec<String>) {
+    let rules = &cfg["source_rules"];
+    let Some(forbidden_layers) = rules["forbidden_by_layer"].as_object() else { return };
+    if forbidden_layers.is_empty() {
+        return;
+    }
+    let roots = strings(&rules["roots"]);
+    let extensions = strings(&rules["extensions"]);
+    let exceptions = rules["exceptions"].as_array().cloned().unwrap_or_default();
+    missing_reason(&exceptions, errors);
+    let mut used = BTreeSet::new();
+    for p in pkgs {
+        let Some(layer) = layer_of.get(str_of(p, "name")).cloned() else { continue };
+        let patterns = forbidden_layers
+            .get(layer.as_str())
+            .map(strings)
+            .unwrap_or_default();
+        if patterns.is_empty() {
+            continue;
+        }
+        let base = Path::new(str_of(p, "manifest_path"))
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        if !base.is_dir() {
+            continue;
+        }
+        let mut source_files = Vec::new();
+        for root in &roots {
+            let dir = base.join(root);
+            if dir.is_dir() {
+                walk(&dir, &mut source_files);
+            }
+        }
+        for file in source_files {
+            let ext = file.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            if !extensions.is_empty() && !extensions.contains(&ext) {
+                continue;
+            }
+            let Ok(relative) = file.strip_prefix(&base) else { continue };
+            let relative = posix(relative);
+            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            for (line_index, line) in text.lines().enumerate() {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                for pattern in &patterns {
+                    if !line.contains(pattern.as_str()) {
+                        continue;
+                    }
+                    let exception = exceptions.iter().find(|e| {
+                        str_of(e, "crate") == str_of(p, "name")
+                            && str_of(e, "pattern") == pattern
+                            && (str_of(e, "file") == relative
+                                || (!str_of(e, "file_prefix").is_empty()
+                                    && relative.starts_with(str_of(e, "file_prefix"))))
+                    });
+                    if let Some(exception) = exception {
+                        used.insert((
+                            str_of(exception, "crate").to_owned(),
+                            str_of(exception, "file").to_owned(),
+                            str_of(exception, "file_prefix").to_owned(),
+                            str_of(exception, "pattern").to_owned(),
+                        ));
+                    } else {
+                        errors.push(format!(
+                            "forbidden source dependency: {} ({}) {}:{} uses '{pattern}'",
+                            str_of(p, "name"),
+                            layer,
+                            relative,
+                            line_index + 1
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    for exception in &exceptions {
+        let key = (
+            str_of(exception, "crate").to_owned(),
+            str_of(exception, "file").to_owned(),
+            str_of(exception, "file_prefix").to_owned(),
+            str_of(exception, "pattern").to_owned(),
+        );
+        if !used.contains(&key) {
+            errors.push(format!(
+                "stale source exception: {} {} uses '{}'",
+                key.0, key.3, key.1
+            ));
+        }
+    }
 }
 
 fn import_regexes() -> Result<[Regex; 3], String> {

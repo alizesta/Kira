@@ -1125,7 +1125,7 @@ impl VoiceRuntimeService {
                                                 if let Some(ended) = observed_at.checked_sub(Duration::from_secs_f64(ms / 1_000.0)) {
                                                     *handle.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some((ended, observed_at));
                                                 }
-                                                kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                                                crate::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
                                                     component: "voice".to_owned(),
                                                     operation: "request_latency".to_owned(),
                                                     status: "measured".to_owned(),

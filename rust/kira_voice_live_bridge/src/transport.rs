@@ -196,6 +196,9 @@ impl TransportControl {
     }
 }
 
+/// Receives non-blocking diagnostics measurements from the transport worker.
+pub type LiveTelemetryObserver = Arc<dyn Fn(kira_core::telemetry::RuntimeEvent) + Send + Sync>;
+
 pub struct GeminiLiveTransport {
     control: Arc<TransportControl>,
     worker: Option<JoinHandle<()>>,
@@ -211,6 +214,7 @@ impl GeminiLiveTransport {
         output_gain: f32,
         warm_idle_timeout: Duration,
         startup_stop: Arc<AtomicBool>,
+        telemetry: LiveTelemetryObserver,
     ) -> Result<Self, String> {
         let startup_started = Instant::now();
         if api_key.as_str().map(|key| key.trim().is_empty()).unwrap_or(true) {
@@ -228,6 +232,7 @@ impl GeminiLiveTransport {
         // devices are opening. No media is sent until setup completes and the audio runtime
         // has been handed to the session worker.
         let worker_stop = Arc::clone(&startup_stop);
+        let worker_telemetry = Arc::clone(&telemetry);
         let (session_tx, session_rx) = tokio::sync::oneshot::channel();
         let worker = thread::Builder::new()
             .name("kira-gemini-live-transport".to_owned())
@@ -272,7 +277,7 @@ impl GeminiLiveTransport {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     runtime_executor.block_on(run_transport(
                         audio, Arc::clone(&control), api_key, setup,
-                        initial_session, resume_handle,
+                        initial_session, resume_handle, worker_telemetry,
                     ));
                 }));
                 if outcome.is_err() {
@@ -378,6 +383,7 @@ async fn run_transport(
     base_setup: Value,
     initial_session: Result<LiveWebSocket, SessionExit>,
     mut resume_handle: Option<String>,
+    telemetry: LiveTelemetryObserver,
 ) {
     let mut first_session = Some(initial_session);
     let mut reconnect_attempt = 0u32;
@@ -407,14 +413,14 @@ async fn run_transport(
         };
         let exit = match first_session.take() {
             Some(Ok(socket)) => run_one_session(
-                &audio, &control, api_key_text, socket, &mut resume_handle,
+                &audio, &control, api_key_text, socket, &mut resume_handle, &telemetry,
             ).await,
             Some(Err(exit)) => exit,
             None => match connect_live_session(
                 &control.stopped, api_key_text, &base_setup, &mut resume_handle,
             ).await {
                 Ok(socket) => run_one_session(
-                    &audio, &control, api_key_text, socket, &mut resume_handle,
+                    &audio, &control, api_key_text, socket, &mut resume_handle, &telemetry,
                 ).await,
                 Err(exit) => exit,
             },
@@ -610,6 +616,7 @@ async fn run_one_session(
     api_key: &str,
     socket: LiveWebSocket,
     resume_handle: &mut Option<String>,
+    telemetry: &LiveTelemetryObserver,
 ) -> SessionExit {
     let (mut writer, mut reader) = socket.split();
     if resume_handle.is_some() {
@@ -675,7 +682,7 @@ async fn run_one_session(
                     }
                     if !control.first_audio_recorded.swap(true, Ordering::AcqRel) {
                         let elapsed = control.startup_started.elapsed();
-                        kira_core::telemetry::record(kira_core::telemetry::RuntimeEvent {
+                        telemetry(kira_core::telemetry::RuntimeEvent {
                             component: "voice_live".to_owned(),
                             operation: "start_to_first_model_audio".to_owned(),
                             status: "sent".to_owned(),

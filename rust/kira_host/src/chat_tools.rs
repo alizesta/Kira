@@ -1167,8 +1167,8 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                     "source": "diagnostics/telemetry.jsonl",
                     "available": entries.is_some(),
                     "entries": entries.unwrap_or_default(),
-                    "dropped_events": kira_core::telemetry::dropped_events(),
-                    "sink_failures": kira_core::telemetry::sink_failures()
+                    "dropped_events": kira_app::telemetry_runtime::dropped_events(),
+                    "sink_failures": kira_app::telemetry_runtime::sink_failures()
                 })
             }
             "kira.crash.evidence" => {

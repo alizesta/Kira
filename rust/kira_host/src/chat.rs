@@ -1,4 +1,4 @@
-﻿//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
+//! `chat.submit_message`: the Rust turn pipeline over ports. Scope check → ownership → request
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
 use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
@@ -20,7 +20,8 @@ use kira_chat::queue::{
 };
 use kira_chat::route::{is_bounded_question, Route};
 use kira_core::kernel::{ConversationId, Deadline, MonotonicClock, RequestId, SessionId, SystemMonotonic};
-use kira_core::telemetry::{self, RuntimeEvent};
+use kira_app::telemetry_runtime as telemetry;
+use kira_core::telemetry::RuntimeEvent;
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};

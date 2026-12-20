@@ -132,7 +132,101 @@
         "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.",
         "task": "OPT-022"
       }
-    ]
+    ],
+    "source_rules": {
+      "roots": ["src"],
+      "extensions": [".rs"],
+      "forbidden_by_layer": {
+        "kernel": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"],
+        "domain": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"]
+      },
+      "exceptions": [
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/emotion_library.rs",
+          "pattern": "std::fs",
+          "reason": "Legacy emotion-library sidecar reader is still owned by the emotion domain; to move behind an emotion repository port.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/legacy_import.rs",
+          "pattern": "std::fs",
+          "reason": "Legacy emotion import reads pre-cutover files; to move behind an emotion repository port.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/persistence.rs",
+          "pattern": "std::fs",
+          "reason": "Emotion recovery file store is still in the domain crate; to move to Host infrastructure.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-emotional-engine",
+          "file": "src/persistence.rs",
+          "pattern": "windows::",
+          "reason": "Atomic replace Win32 FFI is still in emotion recovery; to move to Host infrastructure.",
+          "task": "BUG-029"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file_prefix": "src/",
+          "pattern": "rusqlite",
+          "reason": "Memory SQLite persistence is covered by the existing OPT-022 persistence-port exception.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file": "src/index.rs",
+          "pattern": "std::fs",
+          "reason": "Test-only temporary-directory cleanup inside the memory index tests.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-memory-engine",
+          "file": "src/ingest/tests.rs",
+          "pattern": "std::fs",
+          "reason": "Test-only temporary-directory fixtures inside memory ingest tests.",
+          "task": "OPT-022"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/durable.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness durable effects still use the existing OPT-007 SQLite store; to move behind a persistence port.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/engine/checkpoint.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness checkpoint test uses the existing OPT-007 SQLite store.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/store.rs",
+          "pattern": "rusqlite",
+          "reason": "Harness run store uses the existing OPT-007 SQLite exception; to move behind a persistence port.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-harness-core",
+          "file": "src/store.rs",
+          "pattern": "std::fs",
+          "reason": "Harness store file setup is covered by the existing OPT-007 persistence-port exception.",
+          "task": "OPT-007"
+        },
+        {
+          "crate": "kira-capability",
+          "file": "src/broker.rs",
+          "pattern": "std::thread",
+          "reason": "Capability broker owns a bounded worker reaper thread; keep explicit until the broker worker port is split.",
+          "task": "BUG-029"
+        }
+      ]
+    }
   },
   "ui": {
     "roots": [

@@ -21,6 +21,7 @@ pub mod netguard;
 pub mod research;
 pub mod session;
 pub mod settings;
+pub mod telemetry_runtime;
 pub mod credentials;
 pub mod secret_backup;
 pub mod secret_migration;

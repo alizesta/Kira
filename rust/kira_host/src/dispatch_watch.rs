@@ -1,7 +1,8 @@
 //! Evidence for UI stalls: names the Host command that was slow or that waited too long in the
 //! dispatch queue. Only the command name (never the payload) is recorded, through the bounded,
 //! non-blocking telemetry queue, so the watch itself cannot stall a worker.
-use kira_core::telemetry::{self, RuntimeEvent};
+use kira_app::telemetry_runtime as telemetry;
+use kira_core::telemetry::RuntimeEvent;
 use std::time::Duration;
 
 /// A command or queue wait at or above this is worth a telemetry record.
