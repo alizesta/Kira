@@ -2100,6 +2100,20 @@ mod registered_app_discovery_tests {
     }
 
     #[test]
+    fn winrt_package_manager_can_query_the_current_users_catalog() {
+        assert!(ensure_winrt_mta(), "WinRT MTA initialization must succeed");
+        let manager = PackageManager::new().expect("PackageManager activation");
+        let packages = manager
+            .FindPackagesByUserSecurityId(&HSTRING::new())
+            .expect("current-user package catalog query");
+        // Force enumeration and validate identities when the runner has installed packages.
+        for package in packages {
+            let identity = package.Id().expect("package identity");
+            assert!(!identity.Name().unwrap_or_default().to_string().is_empty());
+        }
+    }
+
+    #[test]
     fn packaged_app_ids_require_a_valid_family_and_entry_separator() {
         assert!(valid_aumid("Microsoft.WindowsStore_8wekyb3d8bbwe!App"));
         assert!(!valid_aumid("!App"));
