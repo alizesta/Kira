@@ -37,8 +37,39 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
-      - name: Run isolated attachment restart regression
+      - name: Build isolated attachment restart test binary
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap turn_attachments_survive_a_restart -- --exact --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "BUG-044 attachment restart regression failed." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap --no-run
+          if ($LASTEXITCODE -ne 0) { throw "BUG-044 bootstrap test binary did not build." }
+      - name: Capture attachment restart crash with ProcDump
+        shell: pwsh
+        run: |
+          $dumpDir = Join-Path $env:RUNNER_TEMP "bug044-attachment-dumps"
+          New-Item -ItemType Directory -Force -Path $dumpDir | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP "procdump.zip"
+          $toolDir = Join-Path $env:RUNNER_TEMP "procdump"
+          Invoke-WebRequest -Uri "https://download.sysinternals.com/files/Procdump.zip" -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $toolDir -Force
+          $procdump = Join-Path $toolDir "procdump64.exe"
+          if (-not (Test-Path $procdump)) { $procdump = Join-Path $toolDir "procdump.exe" }
+          $testExe = Get-ChildItem "rust/target/debug" -Recurse -Filter "bootstrap-*.exe" |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $testExe) { throw "Could not locate the compiled Bootstrap test executable." }
+          Write-Host "Capturing $($testExe.FullName)"
+          & $procdump -accepteula -e -ma -x $dumpDir $testExe.FullName "turn_attachments_survive_a_restart" "--exact" "--test-threads=1" "--nocapture"
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0) { throw "BUG-044 attachment restart regression failed with exit $testExit." }
+      - name: Upload native dump and matching symbols
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUG-044-Attachment-Restart-Native-Diagnostics
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/bug044-attachment-dumps/**
+            rust/target/debug/build/kira-host/**/out/bootstrap-*.exe
+            rust/target/debug/build/kira-host/**/out/bootstrap-*.pdb
+            rust/target/debug/deps/bootstrap-*.exe
+            rust/target/debug/deps/bootstrap-*.pdb
