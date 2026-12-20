@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- Commit مبنا: آخرین سورس/تست‌های مرتبط تا `ce7e50badec9` (WASAPI COM owner، Host/Kode/provider-registry regressions)؛ آخرین HEAD بررسی‌شده `90bbc23bcd9c417582241725bd7985495ef45b51` (docs/status only).
+- Commit مبنا: آخرین سورس/testهای مرتبط تا `ce7e50badec9` (WASAPI COM owner، Host/Kode/provider-registry regressions)؛ آخرین HEAD بررسی‌شده `cced47e5ba06c818c9cd103c8bb36062343fc31d` (docs/status only).
 - تاریخ مبنا: 2026-12-20
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: بررسی و اصلاح سورس، تست‌های regression و workflowهای CI روی `new-main` از طریق GitHub MCP؛ Build/Test محلی اجرا نشده است. شواهد واقعی Windows/Linux CI با شناسهٔ Run ثبت شده‌اند.
@@ -525,7 +525,7 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 - Commit `50dad24c` (بر پایهٔ `bb2bb714`) یک مالک CPAL/WASAPI با عمر فرایند ایجاد می‌کند و Enumeration ویندوز را از طریق کانال محدود و همان Thread انجام می‌دهد؛ Host restart دیگر مالک COM را از بین نمی‌برد. تست `cpal_wasapi_owner_survives_service_restart` نیز پس از توقف سرویس اول، سرویس دوم را اجرا و موجودبودن Snapshot را الزام می‌کند.
 - Windows run `50590429840` روی commit `7a162204` کامل و سبز شد: Build باینری Bootstrap، تست WASAPI owner restart (۱/۱)، کل Bootstrap suite (۱۹/۱۹)، و تست Attachment restart با ProcDump (۱/۱، خروجی فرایند `0x00000000`). این نتیجه با run جدیدتر `50593581533` تقویت شد: Bootstrap **19/19**، Kode lifecycle **7/7** و ProcDump attachment restart **1/1** موفق؛ Artifact `17352678658`.
 - Full Windows Installer `50590417858` یک اجرای قدیمی است و دیگر معیار وضعیت جاری نیست. اجرای `50593592989` روی `1329701e7cca` هنوز در مرحلهٔ desktop formatting/build/tests است؛ اجرای latest-head `50594796863` روی `6205776d0f45` pending است. پس از سبزشدن Installer جدید، فقط پذیرش واقعی دستگاه/میکروفون روی Windows مالک باقی می‌ماند.
-- Workflow متمرکز اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` و اجرای مجزای تست attachment با ProcDump را دارد. `50593581533` هر دو را با موفقیت گذراند؛ follow-up `50594785697` در حال اجراست. وضعیت سورس/Regression سبز است، اما full Installer CI و پذیرش واقعی دستگاه هنوز بازند.
+- Workflow متمرکز اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` و اجرای مجزای تست attachment با ProcDump را دارد. `50593581533` هر دو را با موفقیت گذراند؛ follow-up `50594785697` نیز با موفقیت تمام شد. وضعیت سورس/Regression سبز است، اما full Installer CI و پذیرش واقعی دستگاه هنوز بازند.
 - محدودیت باقی‌مانده: GitHub Runner دستگاه صوتی واقعی کاربر را ندارد؛ تست سخت‌افزار/میکروفون و رفتار نصب‌شده باید روی Windows مالک انجام شود.
 **شدت: Critical | اولویت: P0 | وضعیت: WASAPI ROOT CAUSE FIXED / FOCUSED WINDOWS REGRESSIONS GREEN / FULL INSTALLER CI PENDING — GPT-6, 2026-12-20 | اطمینان: بالا**
 
