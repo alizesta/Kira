@@ -20,7 +20,7 @@
 پس از بازبینی مجدد سورس و CI تا `8159352ad9647563b5653b1bb877bd29fd3dca88`، **22 باگ مستقل/فعال یا نیازمند پذیرش** در این سند نگهداری می‌شوند؛ BUG-094 و BUG-107 در این بازبینی اضافه شدند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده، بر اساس شواهد HEAD:
-1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** `chat.shutdown_workers()` در Host close اصلاح شده، اما Windows Bootstrap در run `50584371917` بعد از این تغییر هنوز فقط در `turn_attachments_survive_a_restart` با `0xc0000005` کرش کرده؛ سه تست دیگر Composition Root بعد از اصلاح fixture پاس شدند. Self-Observation filter پیشین صفر تست اجرا کرده بود؛ fix + fail-if-zero guard ثبت شده و run دارای stage marker `50585050230` pending است.
+1. **P0 — BUG-044 Self-Observation/Bootstrap stability:** Chat worker shutdown, Self-Observation cancellation/latency tests and the WASAPI COM enumerator lifetime fix are committed. The `0xc0000005` root cause was CPAL's process-global enumerator being initialized on a short-lived DeviceInventory worker; its COM apartment died with that thread. Windows enumeration is now serialized through a process-lifetime owner (`50dad24c`). Focused Windows run `50589894414` passed the owner-restart and isolated attachment-restart tests; full Bootstrap suite is running in `50590429840`. Only full Windows suite and installed Windows acceptance remain.
 2. **P1 — BUG-107 Host integration:** wiringهای Live/Emotion/Memory/Presence و test fixtures اصلاح شده‌اند؛ IPC روی Linux و Windows سبز است. Windows Installer `50584779301` در حال اجرا و run تشخیصی Bootstrap با stage marker (`50585050230`) pending است.
 3. **P1 — BUG-095 Desktop Agent:** پوشش ناقص discovery برای برنامه‌های UWP/registered/portable، اثبات یادگیری Alias و Root Cause خطای click.
 4. **P1 — OPT-051 Vision grounding:** اتصال same-turn فریم، HWND/UIA/مختصات، رد هدف stale و تأیید اثر عملیات.
@@ -520,6 +520,13 @@ Shared Kernel هنوز مالک بخشی از Runtime Collector و Thread/Queue 
 وضعیت اعتبارسنجی: در این اجرا دسترسی به محیط محلی Rust/Windows و اجرای cargo test، cargo check، TypeScript و UI Test فراهم نبود. هیچ‌یک از این تست‌ها را موفق یا Pass اعلام نمی‌کنم. موارد بالا تا دریافت نتیجه اجرای واقعی باز می‌مانند.
 
 ### BUG-044 — بازطراحی و بهینه‌سازی Self-Observation و Wiring شواهد در Chat
+**به‌روزرسانی Root Cause و اجرای Windows — 2026-12-20**
+- Stack Trace واقعی نشان داد `0xc0000005` از CPAL 0.16 / WASAPI می‌آید: `IMMDeviceEnumerator::GetDefaultAudioEndpoint` روی COM apartmentای فراخوانی می‌شد که با خروج Thread اولیهٔ DeviceInventory از بین رفته بود. این Crash ناشی از ترتیب Drop کردن Host/Runtime نبود؛ فرض قبلی دربارهٔ Drop نادرست بود.
+- Commit `50dad24c` (بر پایهٔ `bb2bb714`) یک مالک CPAL/WASAPI با عمر فرایند ایجاد می‌کند و Enumeration ویندوز را از طریق کانال محدود و همان Thread انجام می‌دهد؛ Host restart دیگر مالک COM را از بین نمی‌برد. تست `cpal_wasapi_owner_survives_service_restart` نیز پس از توقف سرویس اول، سرویس دوم را اجرا و موجودبودن Snapshot را الزام می‌کند.
+- تست‌های Bootstrap از `headless_host_config` استفاده می‌کنند تا آزمون‌های Host به سخت‌افزار صوتی Runner وابسته نباشند. تست Attachment restart نیز Runtime اول را پیش از بازکردن Host دوم Drop می‌کند. نشانگرهای موقت تشخیصی حذف شدند.
+- Windows run `50589894414` سبز شد: Build باینری Bootstrap، تست WASAPI owner restart (۱/۱)، و تست Attachment restart با ProcDump (۱/۱، خروجی فرایند `0x00000000`). Artifact تشخیصی نیز آپلود شد.
+- Workflow متمرکز اکنون اجرای کل `cargo test -p kira-host --test bootstrap -- --test-threads=1` را هم دارد. اجرای `50590429840` روی commit `7a162204` در حال انجام است؛ بنابراین BUG-044 تا سبز شدن این suite و پذیرش نصب واقعی Windows بسته نمی‌شود.
+- محدودیت باقی‌مانده: GitHub Runner دستگاه صوتی واقعی کاربر را ندارد؛ تست سخت‌افزار/میکروفون و رفتار نصب‌شده باید روی Windows مالک انجام شود.
 **شدت: Critical | اولویت: P0 | وضعیت: SOURCE LIFECYCLE FIX COMMITTED / WINDOWS BOOTSTRAP CRASH STILL REPRODUCED — GPT-6, 2026-12-20 | اطمینان: بالا برای نقص قبلی؛ علت AV فعلی هنوز نامشخص**
 
 **محدوده**
