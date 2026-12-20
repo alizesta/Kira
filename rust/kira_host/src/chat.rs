@@ -509,15 +509,65 @@ fn is_desktop_app_resolution_miss(result: &str) -> bool {
     result.contains(APP_RESOLUTION_MISS)
 }
 
+fn desktop_app_identity_key(name: &str) -> Option<String> {
+    let canonical = canonical_desktop_app_name(name)?;
+    let without_extension = canonical
+        .strip_suffix(".exe")
+        .unwrap_or(&canonical);
+    Some(normalize_desktop_app_alias(without_extension))
+}
+
+fn desktop_app_title_matches(title: &str, expected: &str) -> bool {
+    let Some(expected) = desktop_app_identity_key(expected) else {
+        return false;
+    };
+    let normalized = normalize_desktop_app_alias(title);
+    let padded_title = format!(" {normalized} ");
+    let padded_expected = format!(" {expected} ");
+    padded_title.contains(&padded_expected)
+}
+
+/// A launch is learnable only after a later, successful read-only observation proves the
+/// same application identity is present. ShellExecute acceptance alone is not launch proof.
 fn successful_desktop_app_target(exchanges: &[ToolExchange]) -> Option<&str> {
     let mut launches = exchanges
         .iter()
-        .filter(|exchange| exchange.call.name == "desktop_open_app");
-    let exchange = launches.next()?;
-    if launches.next().is_some() || exchange.is_error {
+        .enumerate()
+        .filter(|(_, exchange)| exchange.call.name == "desktop_open_app");
+    let (launch_index, launch) = launches.next()?;
+    if launches.next().is_some() || launch.is_error {
         return None;
     }
-    exchange.call.arguments.get("app")?.as_str()
+    let requested = launch.call.arguments.get("app")?.as_str()?;
+    let expected = desktop_app_identity_key(requested)?;
+
+    let verified = exchanges.iter().skip(launch_index + 1).any(|exchange| {
+        if exchange.is_error {
+            return false;
+        }
+        match exchange.call.name.as_str() {
+            "desktop_processes" => exchange.result.lines().skip(1).any(|line| {
+                let mut fields = line.split('|');
+                let _target = fields.next();
+                let _pid = fields.next();
+                fields
+                    .next()
+                    .and_then(desktop_app_identity_key)
+                    .is_some_and(|observed| observed == expected)
+            }),
+            "desktop_windows" => exchange.result.lines().skip(1).any(|line| {
+                let mut fields = line.split('|');
+                let _target = fields.next();
+                let _pid = fields.next();
+                let _visible = fields.next();
+                fields
+                    .next()
+                    .is_some_and(|title| desktop_app_title_matches(title, requested))
+            }),
+            _ => false,
+        }
+    });
+    verified.then_some(requested)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -2543,32 +2593,69 @@ mod desktop_app_alias_memory_tests {
     }
 
     #[test]
-    fn one_successful_launch_can_be_verified_with_read_only_tools_and_learned() {
-        let exchanges = [
-            ToolExchange {
-                call: ToolCall {
-                    id: "launch".to_owned(),
-                    name: "desktop_open_app".to_owned(),
-                    arguments: serde_json::json!({"app": "Paint"}),
-                },
-                result: "launched Paint".to_owned(),
-                is_error: false,
+    fn alias_learning_requires_a_later_fresh_process_or_window_identity_match() {
+        let launch = ToolExchange {
+            call: ToolCall {
+                id: "launch".to_owned(),
+                name: "desktop_open_app".to_owned(),
+                arguments: serde_json::json!({"app": "Paint"}),
             },
-            ToolExchange {
-                call: ToolCall {
-                    id: "verify".to_owned(),
-                    name: "desktop_processes".to_owned(),
-                    arguments: serde_json::json!({}),
-                },
-                result: "processes: Paint".to_owned(),
-                is_error: false,
+            result: "launched Paint".to_owned(),
+            is_error: false,
+        };
+        let process_proof = ToolExchange {
+            call: ToolCall {
+                id: "verify-process".to_owned(),
+                name: "desktop_processes".to_owned(),
+                arguments: serde_json::json!({}),
             },
-        ];
-        assert_eq!(successful_desktop_app_target(&exchanges), Some("Paint"));
+            result: "processes: target_id|pid|name\\nprocess#4-1|1234|mspaint.exe".to_owned(),
+            is_error: false,
+        };
+        assert_eq!(
+            successful_desktop_app_target(&[launch.clone(), process_proof.clone()]),
+            Some("Paint")
+        );
 
-        let mut duplicate_launches = exchanges.to_vec();
-        duplicate_launches.push(exchanges[0].clone());
+        let window_proof = ToolExchange {
+            call: ToolCall {
+                id: "verify-window".to_owned(),
+                name: "desktop_windows".to_owned(),
+                arguments: serde_json::json!({}),
+            },
+            result: "windows: target_id|pid|visible|title\\nwindow#5-1|1234|true|Untitled - Paint".to_owned(),
+            is_error: false,
+        };
+        assert_eq!(
+            successful_desktop_app_target(&[launch.clone(), window_proof]),
+            Some("Paint")
+        );
+
+        let no_proof = ToolExchange {
+            call: ToolCall {
+                id: "verify".to_owned(),
+                name: "desktop_processes".to_owned(),
+                arguments: serde_json::json!({}),
+            },
+            result: "processes: target_id|pid|name\\nprocess#4-1|1234|notepad.exe".to_owned(),
+            is_error: false,
+        };
+        assert_eq!(successful_desktop_app_target(&[launch.clone(), no_proof]), None);
+
+        let before_launch = ToolExchange {
+            call: ToolCall {
+                id: "old-observation".to_owned(),
+                name: "desktop_processes".to_owned(),
+                arguments: serde_json::json!({}),
+            },
+            result: "processes: target_id|pid|name\\nprocess#3-1|1234|mspaint.exe".to_owned(),
+            is_error: false,
+        };
+        assert_eq!(successful_desktop_app_target(&[before_launch, launch.clone()]), None);
+
+        let mut duplicate_launches = vec![launch.clone(), process_proof, launch];
         assert_eq!(successful_desktop_app_target(&duplicate_launches), None);
+        duplicate_launches.clear();
     }
 
     #[test]
