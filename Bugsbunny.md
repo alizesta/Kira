@@ -17,19 +17,18 @@
 
 ## خلاصه مدیریتی
 
-پس از پاک‌سازی موارد بسته/منسوخ و ادغام هم‌پوشانی‌ها، **21 باگ مستقل** باقی مانده‌اند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
+پس از پاک‌سازی موارد بسته/منسوخ و ادغام هم‌پوشانی‌ها، **20 باگ مستقل** باقی مانده‌اند. BUG-097 در BUG-044، BUG-099 و BUG-105 در BUG-095، و BUG-101 و BUG-102 در BUG-100 ادغام شده‌اند؛ جزئیات و معیارهای پذیرش در پروندهٔ اصلی حفظ شده‌اند. تعداد باگ‌ها بر اساس شناسه‌های مستقل است، نه تعداد زیرموضوع‌های ادغام‌شده.
 
 تمرکز موارد باقی‌مانده:
 1. Secret lifecycle و کپی String در مسیر Gemini Live (BUG-006).
 2. معماری و جداسازی مسئولیت‌ها در Shared Kernel/Telemetry و Host (BUG-026، BUG-029، BUG-031 تا BUG-044).
-3. Shutdown Process Tree در MCP روی Windows (BUG-086).
 4. اصلاحات Windows/Desktop/Voice/Provider که هنوز بخشی از پذیرش واقعی یا CI کامل را ندارند (BUG-094 تا BUG-105).
 
 **CI مربوط به BUG-085 (بسته‌شده):** Run `50540371210` روی commit `21036b5fe8e94f603978e8ba7d096d674672dea4` با نتیجهٔ نهایی `success` تمام شد. Windows: کتابخانه `122/122`، تست‌های `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. Linux: کتابخانه `130/130`، `safe_fetch` برابر `21/21` و `web_fetch` برابر `1/1`. تست‌های hard worker cap، absolute deadline، Slow-Drip deadline و لغو تکراری Reader در هر دو سیستم‌عامل موفق شدند. جزئیات Lifecycle و محدودیت 500 ms برای socket-read در `docs/WEB_RESEARCH.md` ثبت شده است. BUG-087 نیز پیش‌تر پس از Windows Provider verification در Run `50538916738` از فهرست فعال حذف شده است.
 
-**BUG-086 بسته شد — Windows MCP Process Tree:** Web Fetch Cancellation Run `50553882069` سبز شد. Linux: `kira-research 130/130`؛ Windows: `kira-research 124/124`. هر دو تست Windows برای پایان‌دادن Child/Grandchild، بسته‌شدن inherited pipes، join شدن Readerها، bounded shutdown و خروج غیرعادی Child موفق شدند. `safe_fetch` و `web_fetch` نیز در هر دو سیستم‌عامل سبز بودند. Dedicated MCP Process Tree Run `50554264933` نیز در Linux و Windows سبز شد؛ `rustfmt --check` و تست‌های focused، شامل abnormal-child/idempotent-close، موفق شدند.
+**BUG-086 بسته شد — Windows MCP Process Tree:** Web Fetch Cancellation Run `50553882069` سبز شد. Linux: `kira-research 130/130`؛ Windows: `kira-research 124/124`. هر دو تست Windows برای پایان‌دادن Child/Grandchild، بسته‌شدن inherited pipes، join شدن Readerها، bounded shutdown و خروج غیرعادی Child موفق شدند. `safe_fetch` و `web_fetch` نیز در هر دو سیستم‌عامل سبز بودند. Dedicated MCP Process Tree Run `50554264933` نیز در Linux و Windows سبز شد؛ `rustfmt --check` و تست‌های focused، شامل abnormal-child/idempotent-close، موفق شدند. این دو اجرای مستقل، shutdown درخت فرایند و چرخهٔ عمر Readerها را پوشش می‌دهند؛ هیچ پذیرش نصب‌شدهٔ اضافه‌ای برای بستن این باگ باقی نمانده است.
 
-**BUG-098 بسته شد — Event Viewer:** IPC Dispatch Verification Run `50553397908` تست واقعی Windows `wevtutil qe` را با حداقل یک کانال قابل‌خواندن، خروجی ساختاریافته، سقف خروجی و cancellation تأیید کرد.
+**BUG-098 بسته شد — Event Viewer:** IPC Dispatch Verification Run `50553397908` تست واقعی Windows `wevtutil qe` را با حداقل یک کانال قابل‌خواندن، خروجی ساختاریافته، سقف خروجی و cancellation تأیید کرد. تست Windows برای Application و System، خطای مستقل کانال غیرقابل‌خواندن، سقف حجم خروجی و cancellation سبز شد؛ تست‌های Redaction و UTF-8 bounding نیز موفق بودند. شکست نهایی همان Workflow مربوط به تست جداگانهٔ Tauri Host و `ui/src-tauri/Cargo.lock` با `--locked` بود و به تست Event Viewer مربوط نبود.
 
 **BUG-096 — Compaction:** همان Run، تست قرارداد IPC، parity قرارداد UI، و integration test فشرده‌سازی را در Linux و Windows گذراند. تنها پذیرش باقی‌مانده اجرای `/compact` در نسخهٔ نصب‌شده و مشاهدهٔ UI است. اجرای نهایی workflow به‌دلیل lockfile drift در تست جداگانهٔ Tauri Host با `--locked` شکست خورد؛ تست‌های هدف BUG-096/098 سبز بودند.
 
