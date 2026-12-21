@@ -18,11 +18,11 @@ use kira_voice_runtime::routing::VoiceRoute;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CAPTURE_RATE_LIMIT: usize = 120;
 const CAPTURE_STOP_GRACE: Duration = Duration::from_secs(2);
@@ -62,6 +62,8 @@ struct Inner {
     voice: VoiceHandle,
     running: AtomicBool,
     last_error: Mutex<Option<String>>,
+    frames_sent: AtomicU64,
+    last_frame_sent_unix_ms: AtomicU64,
     lifecycle: Mutex<Lifecycle>,
 }
 
@@ -89,6 +91,10 @@ struct VisionLiveConfig {
 pub struct VisionLiveStatus {
     pub running: bool,
     pub last_error: Option<String>,
+    /// Number of video frames accepted by the Gemini Live transport in this run.
+    pub frames_sent: u64,
+    /// Unix timestamp (milliseconds) of the most recently accepted frame.
+    pub last_frame_sent_unix_ms: Option<u64>,
 }
 
 impl VisionLiveController {
@@ -99,6 +105,8 @@ impl VisionLiveController {
                 voice,
                 running: AtomicBool::new(false),
                 last_error: Mutex::new(None),
+                frames_sent: AtomicU64::new(0),
+                last_frame_sent_unix_ms: AtomicU64::new(0),
                 lifecycle: Mutex::new(Lifecycle::default()),
             }),
         }
@@ -108,9 +116,12 @@ impl VisionLiveController {
         let last_error = self.inner.last_error.lock()
             .map(|value| value.clone())
             .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        let last_frame_sent_unix_ms = self.inner.last_frame_sent_unix_ms.load(Ordering::Acquire);
         VisionLiveStatus {
             running: self.inner.running.load(Ordering::Acquire),
             last_error,
+            frames_sent: self.inner.frames_sent.load(Ordering::Acquire),
+            last_frame_sent_unix_ms: (last_frame_sent_unix_ms != 0).then_some(last_frame_sent_unix_ms),
         }
     }
 
@@ -179,6 +190,8 @@ impl VisionLiveController {
         }
         lifecycle.stop.take();
 
+        self.inner.frames_sent.store(0, Ordering::Release);
+        self.inner.last_frame_sent_unix_ms.store(0, Ordering::Release);
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
         let worker_inner = Arc::clone(&self.inner);
@@ -190,7 +203,14 @@ impl VisionLiveController {
         let worker = match thread::Builder::new()
             .name("kira-vision-live".to_owned())
             .spawn(move || {
-                let result = run_live_worker(&worker_inner.capture, &worker_inner.voice, &config, &worker_stop);
+                let result = run_live_worker(
+                    &worker_inner.capture,
+                    &worker_inner.voice,
+                    &config,
+                    &worker_stop,
+                    &worker_inner.frames_sent,
+                    &worker_inner.last_frame_sent_unix_ms,
+                );
                 if let Err(error) = result {
                     if let Ok(mut last_error) = worker_inner.last_error.lock() {
                         *last_error = Some(error);
@@ -270,6 +290,8 @@ fn run_live_worker(
     voice: &VoiceHandle,
     config: &VisionLiveConfig,
     stop: &AtomicBool,
+    frames_sent: &AtomicU64,
+    last_frame_sent_unix_ms: &AtomicU64,
 ) -> Result<(), String> {
     let extra_block = parse_window_rules(&config.blocklist);
     let mut windows = WindowPolicy::new(&extra_block);
@@ -432,6 +454,8 @@ fn run_live_worker(
                     );
                     return Err("gemini_live_video_rejected_frame".into());
                 }
+                last_frame_sent_unix_ms.store(unix_now_ms(), Ordering::Release);
+                frames_sent.fetch_add(1, Ordering::AcqRel);
                 vision.finish(&job.context.frame_id);
             }
             Admission::Accepted { frame_id, route } => {
@@ -452,6 +476,13 @@ fn run_live_worker(
     }
     vision.revoke(&config.session_id);
     Ok(())
+}
+
+fn unix_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
 }
 
 fn wait_or_stop(stop: &AtomicBool, duration: Duration) {
@@ -501,6 +532,8 @@ fn register<A: SettingsAuthorizer + 'static>(
         Ok(json!({
             "running": status.running,
             "last_error": status.last_error,
+            "frames_sent": status.frames_sent,
+            "last_frame_sent_unix_ms": status.last_frame_sent_unix_ms,
         }))
     }))?;
 
