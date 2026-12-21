@@ -26,6 +26,7 @@ import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
 import { requestOwnerApproval } from "./approval.js";
 import { refreshCharacterNews } from "./news-refresh.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
+import { isGeminiLiveReady } from "./live-status.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 function neonEmoji(text) {
@@ -1497,12 +1498,24 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const refreshLive = useCallback(async () => {
     try {
       const st = await call("voice.status", {}, activeCharacterRef.current);
-      setLiveActive(st?.voice_session_active === true && String(st?.active_route || st?.route?.route || "") === "gemini_live");
+      setLiveActive(isGeminiLiveReady(st));
     } catch { /* keep last value */ }
   }, []);
-  const startLive = async () => {
-    await call("voice.update_settings", { values: { voice_engine: "gemini_live" } }, activeCharacterRef.current);
-    await call("voice.command", { operation: "start", route: "gemini_live" }, activeCharacterRef.current);
+  const waitForLiveReady = async (characterId) => {
+    const deadline = Date.now() + 36_000;
+    let latest = null;
+    while (Date.now() < deadline) {
+      latest = await call("voice.status", {}, characterId);
+      if (isGeminiLiveReady(latest)) return latest;
+      await new Promise(resolve => window.setTimeout(resolve, 200));
+    }
+    const detail = String(latest?.last_error_message || latest?.last_error_code || "").trim();
+    throw new Error(detail || "Gemini Live did not become ready within 36 seconds.");
+  };
+  const startLive = async (characterId = activeCharacterRef.current) => {
+    await call("voice.update_settings", { values: { voice_engine: "gemini_live" } }, characterId);
+    await call("voice.command", { operation: "start", route: "gemini_live" }, characterId);
+    await waitForLiveReady(characterId);
     setLiveActive(true);
   };
   const stopLive = async () => {
@@ -1534,7 +1547,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       } else {
         await call("vision.set_eye_enabled", { enabled: true, user_confirmed: true }, id);
         setEyeEnabled(true);
-        if (!liveActive) await startLive();
+        if (!liveActive) await startLive(id);
+        else await waitForLiveReady(id);
         await call("vision.start_live", { user_confirmed: true }, id);
         const vision = await call("vision.get_state", {}, id);
         setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
