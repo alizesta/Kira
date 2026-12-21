@@ -100,7 +100,7 @@ impl ToolFactory for VisionRuntimeGuidance {
         let snapshot = self.snapshot();
         Some(format!(
             concat!(
-                "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\\n{snapshot}\\n\\n",
+                "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n",
                 "Mandatory interpretation: Use this snapshot, not assumptions about your model identity, ",
                 "to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim ",
                 "that Vision or a real-time channel is absent or unsupported when this runtime reports it ",
