@@ -969,6 +969,25 @@ where
     ) -> Result<SettingsWriteResult, SettingsError> {
         self.with_mutation(|s| s.set(key, value, character_id))
     }
+
+    /// Applies one protected setting after a one-shot grant issued by a trusted, owner-confirmed
+    /// Host command. Grant and write share the same writer transaction, so another mutation
+    /// cannot consume the grant between authorization and persistence.
+    pub fn set_with_owner_confirmation(
+        &self,
+        key: &str,
+        value: Value,
+        character_id: Option<&str>,
+    ) -> Result<SettingsWriteResult, SettingsError> {
+        self.with_mutation(|service| {
+            {
+                let authorizer = service.authorizer.lock().map_err(|_| SettingsError::LockPoisoned)?;
+                authorizer.grant_once(key)?;
+            }
+            service.set(key, value, character_id)
+        })
+    }
+
     pub fn set_many(
         &self,
         values: &BTreeMap<String, Value>,
@@ -992,6 +1011,31 @@ where
             }
             list.push(Value::String(entry.to_owned()));
             s.set_many(&BTreeMap::from([(key.to_owned(), Value::Array(list))]), character_id)
+        })
+    }
+
+    /// Atomic append variant for protected lists changed by an explicit owner action.
+    pub fn append_unique_string_with_owner_confirmation(
+        &self,
+        key: &str,
+        entry: &str,
+        character_id: Option<&str>,
+    ) -> Result<Vec<SettingsWriteResult>, SettingsError> {
+        self.with_mutation(|service| {
+            let current = service.get(key, character_id)?;
+            let mut list = current.as_array().cloned().unwrap_or_default();
+            if list.iter().any(|value| value.as_str() == Some(entry)) {
+                return Ok(Vec::new());
+            }
+            {
+                let authorizer = service.authorizer.lock().map_err(|_| SettingsError::LockPoisoned)?;
+                authorizer.grant_once(key)?;
+            }
+            list.push(Value::String(entry.to_owned()));
+            service.set_many(
+                &BTreeMap::from([(key.to_owned(), Value::Array(list))]),
+                character_id,
+            )
         })
     }
     pub fn set_secret(
