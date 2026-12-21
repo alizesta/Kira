@@ -28,6 +28,7 @@ pub(super) fn migrate_settings(
             12 => {} // v12 -> v13 adds schema defaults; `merge_defaults` applies the new live input setting.
             13 => migrate_v13_to_v14(settings, warnings),
             14 => migrate_v14_to_v15(settings, warnings),
+            15 => migrate_v15_to_v16(settings, warnings),
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -304,9 +305,25 @@ pub(super) fn migrate_v14_to_v15(settings: &mut Value, warnings: &mut Vec<String
     }
 }
 
+/// Upgrade settings that already reached v15 before the Live 1 migration was deployed.
+/// Keep custom model IDs, but eliminate both former automatic Live model IDs.
+pub(super) fn migrate_v15_to_v16(settings: &mut Value, warnings: &mut Vec<String>) {
+    let legacy_live_model = settings
+        .get("gemini_live_model")
+        .and_then(Value::as_str)
+        .map(|model| matches!(model, "gemini-4-live" | "gemini-3.8-live"))
+        .unwrap_or(false);
+    if legacy_live_model {
+        if let Some(object) = settings.as_object_mut() {
+            object.insert("gemini_live_model".into(), Value::String("gemini-live-1".into()));
+            warnings.push("Legacy Gemini Live model migrated to Gemini Live 1.".into());
+        }
+    }
+}
+
 #[cfg(test)]
 mod gemini_live_model_migration_tests {
-    use super::{migrate_v13_to_v14, migrate_v14_to_v15, SettingsSchema};
+    use super::{migrate_v13_to_v14, migrate_v14_to_v15, migrate_v15_to_v16, SettingsSchema};
     use serde_json::json;
 
     #[test]
@@ -371,11 +388,37 @@ mod gemini_live_model_migration_tests {
     }
 
     #[test]
+    fn v15_legacy_gemini_4_and_38_live_models_are_promoted_to_live_1() {
+        for legacy in ["gemini-4-live", "gemini-3.8-live"] {
+            let mut settings = json!({"gemini_live_model": legacy});
+            let mut warnings = Vec::new();
+
+            migrate_v15_to_v16(&mut settings, &mut warnings);
+
+            assert_eq!(settings["gemini_live_model"], "gemini-live-1");
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].contains("Legacy Gemini Live model migrated"));
+        }
+    }
+
+    #[test]
+    fn v15_custom_live_model_is_preserved() {
+        let mut settings = json!({"gemini_live_model": "owner-custom-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v15_to_v16(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "owner-custom-live");
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
     fn current_schema_defaults_to_gemini_live_1() {
         let schema = SettingsSchema::current().expect("compiled settings schema");
         assert_eq!(
             schema.defaults.get("gemini_live_model").and_then(serde_json::Value::as_str),
             Some("gemini-live-1"),
         );
+        assert_eq!(schema.defaults.get("settings_version").and_then(serde_json::Value::as_u64), Some(16));
     }
 }
