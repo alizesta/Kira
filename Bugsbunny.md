@@ -5,7 +5,7 @@
 # Bugsbunny — ممیزی عمیق باگ‌ها و ریسک‌های Kira
 
 - شاخه بررسی‌شده: `new-main`
-- مبنای ممیزی فعلی: HEAD `ff60c8d7f2438643aa16f96adb68084dfb195e00` روی `new-main`؛ 164 commit از baseline قبلی `01de728f` جلوتر است و شامل تغییرات واقعی Production است.
+- مبنای ممیزی کد: `7627244e01ed864a2effb5182dd7f5b77f02de01` روی `new-main`؛ آخرین HEAD مخزن هنگام ثبت این سند `3e1c3035d3b23e443ecec5462174077765940e0e` است و commitهای پس از کد مبنا فقط اسناد/ترکر را تغییر داده‌اند. این کد مبنا 164 commit از baseline قبلی `01de728f` جلوتر است و شامل تغییرات واقعی Production است.
 - تاریخ مبنا: 2026-12-22
 - دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: ممیزی read-only سورس و مستندات، تطبیق وضعیت تسک‌ها با کد و شواهد workflowهای موجود روی new-main؛ در این به‌روزرسانی کد production تغییر نکرده و Build/Test محلی اجرا نشده است.
