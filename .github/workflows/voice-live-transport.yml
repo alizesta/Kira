@@ -9,6 +9,7 @@ on:
       - "rust/kira_app/src/settings/migration.rs"
       - "rust/kira_app/settings_schema_v15.json"
       - "rust/kira_host/src/voice_live.rs"
+      - "rust/kira_host/src/device.rs"
       - "rust/kira_providers/src/model_catalog.rs"
       - "rust/kira_providers/src/usage.rs"
       - "rust/kira_voice_live_bridge/src/**"
@@ -79,11 +80,13 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib bridge_initialization_failure_is_mapped_to_the_safe_voice_error -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live adapter regression." }
 
-      - name: Verify Gemini Live 1 primary and 3.8 startup fallback
+      - name: Verify Gemini Live 1 only and legacy models are not automatic fallbacks
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib default_live_chain_uses_gemini_live_1_then_gemini_38 -- --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Gemini Live 1 primary / Gemini 3.8 Live fallback regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib default_live_route_uses_only_gemini_live_1_without_legacy_fallback -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "A legacy Live model was selected as an automatic fallback." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib live_model_defaults_to_live_1_and_preserves_explicit_owner_selection -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "The Host Live model default is not Gemini Live 1." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib configured_live_fallback_is_respected_without_changing_primary -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Configured Live fallback regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib explicit_non_gemini_live_1_primary_is_not_overridden_or_given_implicit_fallback -- --nocapture
@@ -106,8 +109,12 @@ jobs:
       - name: Verify Gemini Live 1 capability and paid-tier eligibility
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib gemini_live_1_requires_paid_tier_and_bidi_capability -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib gemini_live_1_requires_paid_tier_and_supports_legacy_bidi_transport -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live 1 capability or tier policy regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib specialised_model_capabilities_are_separate_from_list_models_and_chat_fallback -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Specialised TTS capability metadata regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib specialised_models_do_not_enter_chat_fallback_even_when_generate_content_is_present -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Specialised TTS model entered the chat fallback route." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib fallback_uses_only_enabled_compatible_free_or_owner_allowed_models -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Live fallback candidate selection regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib catalog_has_no_retired_model_and_every_id_is_unique -- --nocapture
