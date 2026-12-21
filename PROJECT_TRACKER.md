@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-22 (source-audited)
 
-**Baseline:** `new-main` HEAD `7627244e01ed864a2effb5182dd7f5b77f02de01`. This is 164 commits beyond the prior BUG audit baseline `01de728fcd0473f6184367d559c0d8d0560821c1`; the intervening commits include substantial production-code changes, not documentation-only updates. Current source includes Settings, Memory/Emotion, Chat/SQLite, Research, Brain, Diagnostics/Crash and Telemetry module extraction; Host Vision runtime guidance; model catalogue/Keys UI commands; key/project-aware Gemini failover; Live startup-chain changes; and an Eye UI rollback when Live sharing fails to start.
+**Code baseline:** `new-main` source HEAD `7627244e01ed864a2effb5182dd7f5b77f02de01`; latest repository HEAD at this update is `3e1c3035d3b23e443ecec5462174077765940e0e` (documentation-only commits after the code baseline). The code baseline is 164 commits beyond prior BUG audit baseline `01de728fcd0473f6184367d559c0d8d0560821c1`; the intervening commits include substantial production-code changes, not documentation-only updates. Current source includes Settings, Memory/Emotion, Chat/SQLite, Research, Brain, Diagnostics/Crash and Telemetry module extraction; Host Vision runtime guidance; model catalogue/Keys UI commands; key/project-aware Gemini failover; Live startup-chain changes; and an Eye UI rollback when Live sharing fails to start.
 
 | وضعیت بر اساس سورس فعلی | تعداد / تخمین |
 |---|---:|
