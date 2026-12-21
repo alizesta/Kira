@@ -257,8 +257,23 @@ mod contract_regression_tests {
     fn vision_state_and_policy_commands_have_strict_payload_shapes() {
         assert!(validate("vision.get_state", json!({})).is_ok());
         assert!(validate("vision.get_state", json!({"enabled": true})).is_err());
-        assert!(validate("vision.set_eye_enabled", json!({"enabled": true})).is_ok());
-        assert!(validate("vision.set_eye_enabled", json!({})).is_err());
+        assert!(validate(
+            "vision.set_eye_enabled",
+            json!({"enabled": true, "user_confirmed": true})
+        ).is_ok());
+        assert!(validate(
+            "vision.set_eye_enabled",
+            json!({"enabled": false, "user_confirmed": true})
+        ).is_ok());
+        assert!(validate("vision.set_eye_enabled", json!({"enabled": true})).is_err());
+        assert!(validate(
+            "vision.set_eye_enabled",
+            json!({"enabled": true, "user_confirmed": false})
+        ).is_err());
+        assert!(validate(
+            "vision.set_eye_enabled",
+            json!({"enabled": true, "user_confirmed": true, "unexpected": true})
+        ).is_err());
         assert!(validate("vision.set_profile", json!({"profile": "story"})).is_ok());
         assert!(validate("vision.set_profile", json!({"profile": "unrestricted"})).is_err());
         assert!(validate("vision.set_budget", json!({
