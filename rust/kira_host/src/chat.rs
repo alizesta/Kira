@@ -1143,7 +1143,7 @@ fn estimate_history_tokens(messages: &[Message]) -> u64 {
 
 #[cfg(test)]
 mod worker_spawn_tests {
-    use super::spawn_or_run_inline;
+    use super::spawn_or_run_tracked;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
@@ -1151,24 +1151,25 @@ mod worker_spawn_tests {
     fn chat_worker_runs_inline_when_thread_creation_fails() {
         let ran = Arc::new(AtomicBool::new(false));
         let task_ran = Arc::clone(&ran);
-        let spawned = spawn_or_run_inline(
+        let handle = spawn_or_run_tracked(
             |_| Err(std::io::Error::new(std::io::ErrorKind::Other, "simulated spawn failure")),
             Box::new(move || task_ran.store(true, Ordering::SeqCst)),
         );
-        assert!(!spawned);
+        assert!(handle.is_none());
         assert!(ran.load(Ordering::SeqCst));
     }
 
     #[test]
     fn chat_worker_runs_on_the_spawned_thread_when_creation_succeeds() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = spawn_or_run_inline(
+        let handle = spawn_or_run_tracked(
             |task| std::thread::Builder::new().spawn(task),
             Box::new(move || { let _ = tx.send(()); }),
-        );
-        assert!(spawned);
+        )
+        .expect("worker thread should be spawned");
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .expect("spawned worker should execute");
+        handle.join().expect("tracked worker should finish");
     }
 }
 
