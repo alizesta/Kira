@@ -548,6 +548,8 @@ mod tests {
                 output_device: "unused-output".into(),
                 mic_gain: 1.0,
                 output_gain: 1.0,
+                fallback_api_keys: Vec::new(),
+                fallback_model: None,
             },
             Arc::new(AtomicBool::new(true)),
         );
@@ -565,6 +567,8 @@ mod tests {
                 output_device: String::new(),
                 mic_gain: 1.0,
                 output_gain: 1.0,
+                fallback_api_keys: Vec::new(),
+                fallback_model: None,
             },
             Arc::new(AtomicBool::new(false)),
         );
