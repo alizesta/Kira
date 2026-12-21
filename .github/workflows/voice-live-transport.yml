@@ -9,6 +9,8 @@ on:
       - "rust/kira_app/src/settings/migration.rs"
       - "rust/kira_app/settings_schema_v15.json"
       - "rust/kira_host/src/voice_live.rs"
+      - "rust/kira_providers/src/model_catalog.rs"
+      - "rust/kira_providers/src/usage.rs"
       - "rust/kira_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
@@ -94,6 +96,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model v14 migration regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib current_schema_defaults_to_gemini_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Compiled settings schema does not default to Gemini Live 1." }
+
+      - name: Verify Gemini Live 1 capability and paid-tier eligibility
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib gemini_live_1_requires_paid_tier_and_bidi_capability -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Gemini Live 1 capability or tier policy regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib fallback_uses_only_enabled_compatible_free_or_owner_allowed_models -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Live fallback candidate selection regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib catalog_has_no_retired_model_and_every_id_is_unique -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Free-tier catalogue contains a paid or duplicate model." }
 
       - name: Verify bridge idle expiry, cancellation and session lifecycle
         shell: pwsh
