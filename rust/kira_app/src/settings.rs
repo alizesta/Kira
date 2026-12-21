@@ -1100,7 +1100,7 @@ mod tests {
 
     #[test]
     fn generated_schema_projection_matches_v13_sensitive_and_default_contracts() {
-        let generated = include_str!("../settings_schema_v13.json");
+        let generated = include_str!("../settings_schema_v16.json");
         let schema = SettingsSchema::from_json(generated).expect("generated v13 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
@@ -1173,8 +1173,7 @@ mod tests {
                 "mika": {"voice_id": "mika-voice"}
             }
         });
-        let schema =
-            SettingsSchema::from_json(include_str!("../settings_schema_v13.json")).unwrap();
+        let schema = SettingsSchema::current().unwrap();
         let mut warnings = Vec::new();
         migrate_settings(&mut settings, 11, &schema, &mut warnings).unwrap();
         assert!(settings.get("character_tts_profiles").is_none());
@@ -1298,7 +1297,7 @@ mod tests {
         let service = open_service(
             MemoryRepository {
                 settings: Some(serde_json::json!({
-                    "settings_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+                    "settings_version": schema().version(),
                     "providers": {
                         "custom-google": {
                             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
