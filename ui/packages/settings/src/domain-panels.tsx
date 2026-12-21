@@ -633,7 +633,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   const addAllowRule = () => {
     if (!allowValue.trim()) return;
-    void apply("vision.allow_window", { kind: allowKind, value: allowValue.trim() },
+    void apply("vision.allow_window", { kind: allowKind, value: allowValue.trim(), user_confirmed: true },
       fa ? "قانون مجازسازی ذخیره شد." : "Privacy allow rule saved.");
     setAllowValue("");
   };
@@ -689,7 +689,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     </div>
     <GlassSwitch checked={state.eye_mode_enabled === true} disabled={busy}
       label={fa ? "فعال‌سازی Eye Mode" : "Enable Eye Mode"}
-      onChange={enabled => void apply("vision.set_eye_enabled", { enabled },
+      onChange={enabled => void apply("vision.set_eye_enabled", { enabled, user_confirmed: true },
         enabled ? (fa ? "Eye Mode فعال شد." : "Eye Mode enabled.") : (fa ? "Eye Mode خاموش شد." : "Eye Mode disabled."))} />
     <div className="kira-domain-form">
       <h4>{fa ? "اشتراک زندهٔ صفحه با Gemini Live" : "Live screen sharing to Gemini Live"}</h4>
