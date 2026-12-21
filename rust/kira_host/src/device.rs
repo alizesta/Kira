@@ -507,12 +507,12 @@ fn live_provider_or_default(configured: &str) -> String {
     }
 }
 
-fn gemini_live_fallback_model(primary_model: &str) -> Option<&'static str> {
-    if primary_model.trim().eq_ignore_ascii_case("gemini-4-live") {
-        Some("gemini-3.1-flash-live-preview")
-    } else {
-        None
-    }
+fn configured_live_model(configured: Option<String>) -> String {
+    let model = configured
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "gemini-live-1".to_owned());
+    let model = model.trim();
+    model.strip_prefix("models/").unwrap_or(model).to_owned()
 }
 
 /// All switched-on Google keys in Credential Manager slot order. Disabled, blank and
@@ -571,13 +571,10 @@ where
         (legacy_key()?, Vec::new())
     };
 
-    let model = setting_string(settings, "gemini_live_model").ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "gemini-3.8-live".to_owned());
-    let model = model.strip_prefix("models/").unwrap_or(&model);
-    // Gemini 4 Live is the preferred route. After exhausting every enabled Google key,
-    // retry the same key pool on Google's Gemini 3.1 Flash Live model.
-    let fallback_model = gemini_live_fallback_model(model).map(str::to_owned);
+    // The current Live path is Gemini Live 1. Never silently route a failed Live 1
+    // session through legacy Gemini 4/3.8 WebSocket models; the outer Voice route
+    // handles the configured local cascade instead.
+    let model = configured_live_model(setting_string(settings, "gemini_live_model").ok());
     let voice_name = setting_string(settings, "gemini_voice").ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "Zephyr".to_owned());
@@ -611,7 +608,7 @@ where
     Some(GeminiLiveConfig {
         api_key,
         fallback_api_keys,
-        fallback_model,
+        fallback_model: None,
         setup_payload,
         input_device: setting_string(settings, "mic_device").ok()?,
         output_device: setting_string(settings, "output_device").ok()?,
@@ -1769,12 +1766,12 @@ mod live_provider_default_tests {
     }
 
     #[test]
-    fn gemini_four_live_falls_back_to_gemini_three_flash_live() {
-        assert_eq!(
-            super::gemini_live_fallback_model("gemini-4-live"),
-            Some("gemini-3.1-flash-live-preview")
-        );
-        assert_eq!(super::gemini_live_fallback_model("gemini-3.8-live"), None);
+    fn live_model_defaults_to_live_1_and_preserves_explicit_owner_selection() {
+        assert_eq!(super::configured_live_model(None), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some(String::new())), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some("  ".into())), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some("models/gemini-live-1".into())), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some("gemini-live-custom".into())), "gemini-live-custom");
     }
 
     #[test]
