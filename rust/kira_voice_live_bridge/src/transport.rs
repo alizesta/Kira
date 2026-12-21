@@ -312,22 +312,8 @@ impl GeminiLiveTransport {
             let _ = worker.join();
             return Err("Gemini Live startup was cancelled".to_owned());
         }
-        match startup_result_rx.recv_timeout(CONNECT_TIMEOUT + SETUP_TIMEOUT + Duration::from_secs(5)) {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                drop(session_tx);
-                let _ = worker.join();
-                return Err(error);
-            }
-            Err(_) => {
-                drop(session_tx);
-                let _ = worker.join();
-                return Err("Gemini Live initial handshake did not complete".to_owned());
-            }
-        }
-
-        // Opening the audio devices is the consent boundary: this function is reached only
-        // from the user's voice start command. The network handshake above runs concurrently.
+        // Open audio while the authenticated WebSocket setup is in flight. This keeps
+        // startup latency bounded by the slower of the two independent preparations.
         let runtime = match LiveAudioRuntime::open(
             &input_device, &output_device, mic_gain, output_gain, 1,
         ) {
@@ -340,8 +326,24 @@ impl GeminiLiveTransport {
         };
         if startup_stop.load(Ordering::Acquire) {
             drop(runtime);
+            drop(session_tx);
             let _ = worker.join();
-            return Err("Gemini Live startup expired before audio activation".to_owned());
+            return Err("Gemini Live startup was cancelled".to_owned());
+        }
+        match startup_result_rx.recv_timeout(CONNECT_TIMEOUT + SETUP_TIMEOUT + Duration::from_secs(5)) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                drop(runtime);
+                drop(session_tx);
+                let _ = worker.join();
+                return Err(error);
+            }
+            Err(_) => {
+                drop(runtime);
+                drop(session_tx);
+                let _ = worker.join();
+                return Err("Gemini Live initial handshake did not complete".to_owned());
+            }
         }
         let control = Arc::new(TransportControl::new(
             Arc::clone(&runtime.shared), Arc::clone(&startup_stop), startup_started,
