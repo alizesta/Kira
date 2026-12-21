@@ -97,9 +97,26 @@ fn capture_and_route(
     stopped: &AtomicBool,
     clock: &std::time::Instant,
 ) -> Result<CaptureFrame, CaptureError> {
-    telemetry::measure_result("vision", "capture", None, Vec::new(), || {
+    let result = telemetry::measure_result("vision", "capture", None, Vec::new(), || {
         capture_and_route_inner(orchestrator, request, adapter, stopped, clock)
-    })
+    });
+    if let Err(error) = result.as_ref() {
+        // The duration event above intentionally stays generic. Record only the stable
+        // error code and safe message so capture failures are diagnosable without frames
+        // or foreground-window content entering telemetry.
+        telemetry::record(kira_core::telemetry::RuntimeEvent {
+            component: "vision".to_owned(),
+            operation: "capture_failure".to_owned(),
+            status: "error".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: vec![
+                ("error_code".to_owned(), error.code().to_owned()),
+                ("reason".to_owned(), error.safe_message().to_owned()),
+            ],
+        });
+    }
+    result
 }
 
 fn capture_and_route_inner(
