@@ -228,9 +228,8 @@ impl GeminiLiveTransport {
         if setup.get("setup").and_then(Value::as_object).is_none() {
             return Err("Live setup payload must contain a top-level setup object".to_owned());
         }
-        // Start the authenticated WebSocket setup while the explicitly requested audio
-        // devices are opening. No media is sent until setup completes and the audio runtime
-        // has been handed to the session worker.
+        // Complete the authenticated WebSocket setup before opening audio devices. No media
+        // is sent until setup completes and the audio runtime is handed to the session worker.
         let worker_stop = Arc::clone(&startup_stop);
         let worker_telemetry = Arc::clone(&telemetry);
         let (session_tx, session_rx) = tokio::sync::oneshot::channel();
@@ -243,6 +242,9 @@ impl GeminiLiveTransport {
                     .enable_all()
                     .build();
                 let Ok(runtime_executor) = executor else {
+                    let _ = startup_result_tx.send(Err(
+                        "Could not initialize the Gemini Live async runtime".to_owned()
+                    ));
                     return;
                 };
                 let prepared = runtime_executor.block_on(async {
