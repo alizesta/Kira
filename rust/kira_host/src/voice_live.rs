@@ -201,7 +201,7 @@ fn setup_payload_for_model(payload: &str, model: &str) -> Result<String, VoiceEr
     Ok(setup.to_string())
 }
 
-const PRIMARY_GEMINI_LIVE_MODEL: &str = "gemini-4-live";
+const PRIMARY_GEMINI_LIVE_MODEL: &str = "gemini-live-1";
 const FALLBACK_GEMINI_LIVE_MODEL: &str = "gemini-3.8-live";
 
 /// Resolve the model chain once, before opening a session. The active WebSocket and
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn fallback_setup_payload_replaces_only_the_live_model() {
-        let payload = r#"{"setup":{"model":"models/gemini-4-live","responseModalities":["AUDIO"]}}"#;
+        let payload = r#"{"setup":{"model":"models/gemini-live-1","responseModalities":["AUDIO"]}}"#;
         let fallback = setup_payload_for_model(payload, "gemini-3.1-flash-live-preview")
             .expect("valid setup payload");
         let value: Value = serde_json::from_str(&fallback).expect("valid JSON");
@@ -470,12 +470,12 @@ mod tests {
 
 
     #[test]
-    fn default_live_chain_uses_gemini_4_then_gemini_38() {
+    fn default_live_chain_uses_gemini_live_1_then_gemini_38() {
         let payload = r#"{"setup":{"responseModalities":["AUDIO"]}}"#;
         let payloads = setup_payloads_for_live_models(payload, None).expect("valid model chain");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
         let fallback: Value = serde_json::from_str(&payloads[1]).expect("fallback JSON");
-        assert_eq!(primary["setup"]["model"], "models/gemini-4-live");
+        assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
         assert_eq!(fallback["setup"]["model"], "models/gemini-3.8-live");
         assert_eq!(primary["setup"]["responseModalities"][0], "AUDIO");
         assert_eq!(fallback["setup"]["responseModalities"][0], "AUDIO");
@@ -483,17 +483,17 @@ mod tests {
 
     #[test]
     fn configured_live_fallback_is_respected_without_changing_primary() {
-        let payload = r#"{"setup":{"model":"models/gemini-4-live"}}"#;
+        let payload = r#"{"setup":{"model":"models/gemini-live-1"}}"#;
         let payloads = setup_payloads_for_live_models(payload, Some("gemini-live-custom"))
             .expect("valid model chain");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
         let fallback: Value = serde_json::from_str(&payloads[1]).expect("fallback JSON");
-        assert_eq!(primary["setup"]["model"], "models/gemini-4-live");
+        assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
         assert_eq!(fallback["setup"]["model"], "models/gemini-live-custom");
     }
 
     #[test]
-    fn explicit_non_gemini4_primary_is_not_overridden_or_given_implicit_fallback() {
+    fn explicit_non_gemini_live_1_primary_is_not_overridden_or_given_implicit_fallback() {
         let payload = r#"{"setup":{"model":"models/gemini-3.8-live"}}"#;
         let payloads = setup_payloads_for_live_models(payload, None)
             .expect("valid model chain");
