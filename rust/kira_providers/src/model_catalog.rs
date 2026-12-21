@@ -1020,6 +1020,11 @@ mod tests {
         for id in ["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-transcribe-1"] {
             let entry = catalog.entries.get_mut(id).unwrap();
             entry.enabled = true;
+            // TTS/ASR models have Unknown tier until explicitly reviewed; this
+            // focused routing test owner-allows them to exercise workload filtering.
+            if id != "gemini-3.8-flash" {
+                entry.owner_allowed = true;
+            }
         }
         let ids = |workload: &str| catalog.fallback_candidates_for(workload, "generateContent")
             .iter().map(|entry| entry.model.id.as_str()).collect::<Vec<_>>();
