@@ -103,7 +103,7 @@ jobs:
       - name: Verify existing settings migrate to Gemini Live 1
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_default_live_model_is_promoted_to_gemini_4_live -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_legacy_live_default_is_promoted_then_migrated_to_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Default Gemini Live model migration regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model migration regression." }
@@ -139,3 +139,24 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-voice-live-bridge --lib -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live bridge transport regression." }
+
+  verify-settings-migrations:
+    name: Verify settings schema migrations independently
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+
+      - name: Verify every legacy Gemini Live settings migration
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib gemini_live_model_migration_tests -- --nocapture
