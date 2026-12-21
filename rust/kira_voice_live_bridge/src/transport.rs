@@ -261,10 +261,7 @@ impl GeminiLiveTransport {
                     // to the next key/model; successful handshakes still wait for activation.
                     let initial_session = match connect.await {
                         Ok(socket) => Ok(socket),
-                        Err(_) => {
-                            worker_stop.store(true, Ordering::Release);
-                            return None;
-                        }
+                        Err(_) => return None,
                     };
                     let Some((audio, control)) = wait_for_activation(
                         session_rx, warm_idle_timeout, &worker_stop,
