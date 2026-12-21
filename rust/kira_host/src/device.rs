@@ -1752,10 +1752,6 @@ mod live_provider_default_tests {
             super::gemini_live_fallback_model("gemini-4-live"),
             Some("gemini-3.1-flash-live-preview")
         );
-        assert_eq!(
-            super::gemini_live_fallback_model("gemini-4-live"),
-            Some("gemini-3.1-flash-live-preview")
-        );
         assert_eq!(super::gemini_live_fallback_model("gemini-3.8-live"), None);
     }
 
