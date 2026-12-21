@@ -136,7 +136,7 @@ if defined DIRTY_WORKTREE (
   set "STASH_EXIT=%ERRORLEVEL%"
   set "STASH_AFTER="
   for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_AFTER=%%i"
-  if defined STASH_AFTER if not "%STASH_BEFORE%"=="%STASH_AFTER%" set "STASH_CREATED=1"
+  call if defined STASH_AFTER if not "%%STASH_BEFORE%%"=="%%STASH_AFTER%%" set "STASH_CREATED=1"
 
   if defined NODE_MODULES_LINK_MOVED (
     if defined STASH_CREATED if defined NODE_MODULES_LINK_TRACKED (
@@ -161,7 +161,7 @@ if defined DIRTY_WORKTREE (
   )
 
   if not defined STASH_CREATED (
-    if not "%STASH_EXIT%"=="0" (
+    call if not "%%STASH_EXIT%%"=="0" (
       echo [ERROR] Git did not create a recovery stash. Update cancelled; no local changes were discarded.
       exit /b 1
     )
@@ -174,7 +174,7 @@ if defined DIRTY_WORKTREE (
       echo [ACTION] Your saved changes remain in git stash list.
       exit /b 1
     )
-    if not "%STASH_EXIT%"=="0" echo [WARNING] Git returned a non-zero status after creating a stash; the saved snapshot was verified.
+    call if not "%%STASH_EXIT%%"=="0" echo [WARNING] Git returned a non-zero status after creating a stash; the saved snapshot was verified.
   )
 
   set "DIRTY_AFTER_STASH="
@@ -384,7 +384,7 @@ call build_kira.bat
 if errorlevel 1 goto  
 :cleanup_old_debug
 echo [CLEANUP] Removing stale Kira debug logs and crash dumps older than 14 days...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$cutoff=(Get-Date).AddDays(-14); $roots=New-Object System.Collections.Generic.List[string]; if ($env:KIRA_DATA_DIR) { $roots.Add($env:KIRA_DATA_DIR) }; if ($env:LOCALAPPDATA) { $pointer=Join-Path $env:LOCALAPPDATA 'ProjectKira\install_path.txt'; if (Test-Path -LiteralPath $pointer -PathType Leaf) { $value=(Get-Content -LiteralPath $pointer -ErrorAction SilentlyContinue | Select-Object -First 1).Trim(); if ($value) { $roots.Add($value) } }; $roots.Add((Join-Path $env:LOCALAPPDATA 'Kira')) }; $roots.Add('A:\Project KIRA\Kira Attachments'); $freed=[int64]0; $removed=0; foreach($root in ($roots | Select-Object -Unique)) { $diag=Join-Path $root 'diagnostics'; if (Test-Path -LiteralPath $diag -PathType Container) { $files=Get-ChildItem -LiteralPath $diag -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff -and ($_.Name -match '\.(log|dmp|mdmp|etl|trace|tmp|old|bak)if not exist "rust\target\release\kira-desktop.exe" (
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$cutoff=(Get-Date).AddDays(-14); $roots=New-Object System.Collections.Generic.List[string]; if ($env:KIRA_DATA_DIR) { $roots.Add($env:KIRA_DATA_DIR) }; if ($env:LOCALAPPDATA) { $pointer=Join-Path $env:LOCALAPPDATA 'ProjectKira\install_path.txt'; if (Test-Path -LiteralPath $pointer -PathType Leaf) { $raw=Get-Content -LiteralPath $pointer -ErrorAction SilentlyContinue | Select-Object -First 1; $value=''; if ($raw) { $value=$raw.Trim() }; if ($value) { $roots.Add($value) } }; $roots.Add((Join-Path $env:LOCALAPPDATA 'Kira')); $roots.Add((Join-Path $env:LOCALAPPDATA 'ProjectKira')) }; $roots.Add('A:\Project KIRA\Kira Attachments'); $freed=[int64]0; $removed=0; foreach($root in ($roots | Select-Object -Unique)) { $diag=Join-Path $root 'diagnostics'; if (Test-Path -LiteralPath $diag -PathType Container) { $files=Get-ChildItem -LiteralPath $diag -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff -and ($_.Name -match '\.(log|dmp|mdmp|etl|trace|tmp|old|bak)if not exist "rust\target\release\kira-desktop.exe" (
   echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
   goto :build_failed
 )
