@@ -283,13 +283,13 @@ pub(super) fn migrate_v13_to_v14(settings: &mut Value, warnings: &mut Vec<String
     if settings.get("gemini_live_model").and_then(Value::as_str) == Some("gemini-3.8-live") {
         if let Some(object) = settings.as_object_mut() {
             object.insert("gemini_live_model".into(), Value::String("gemini-4-live".into()));
-            warnings.push("Gemini Live default migrated from Gemini 3.8 Live to Gemini 4 Live; Gemini 3.8 Live remains the fallback.".into());
+            warnings.push("Legacy Gemini Live default staged for v15 migration to Gemini Live 1.".into());
         }
     }
 }
 
-/// Promote the former Gemini 4 Live default to Gemini Live 1, preserving
-/// any explicit owner-selected model. Gemini 3.8 Live remains the startup fallback.
+/// Promote either legacy Live model to Gemini Live 1, preserving any other
+/// explicit owner-selected model. No legacy Live model is an automatic fallback.
 pub(super) fn migrate_v14_to_v15(settings: &mut Value, warnings: &mut Vec<String>) {
     let legacy_live_model = settings
         .get("gemini_live_model")
@@ -320,7 +320,7 @@ mod gemini_live_model_migration_tests {
         migrate_v14_to_v15(&mut settings, &mut warnings);
         assert_eq!(settings["gemini_live_model"], "gemini-live-1");
         assert_eq!(warnings.len(), 2);
-        assert!(warnings[0].contains("Gemini 3.8 Live default migrated"));
+        assert!(warnings[0].contains("staged for v15 migration"));
         assert!(warnings[1].contains("Legacy Gemini Live model migrated"));
     }
 
