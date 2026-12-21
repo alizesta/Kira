@@ -16,6 +16,9 @@ on:
   pull_request:
     paths:
       - "rust/kira_app/src/voice.rs"
+      - "rust/kira_app/src/settings/schema.rs"
+      - "rust/kira_app/src/settings/migration.rs"
+      - "rust/kira_app/settings_schema_v14.json"
       - "rust/kira_host/src/voice_live.rs"
       - "rust/kira_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
@@ -85,6 +88,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Default Gemini Live model migration regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model migration regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib current_schema_defaults_to_gemini_4_live -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Compiled settings schema does not default to Gemini 4 Live." }
 
       - name: Verify bridge idle expiry, cancellation and session lifecycle
         shell: pwsh
