@@ -48,7 +48,7 @@ The following Linux results are historical execution evidence for the recorded s
 - `tests/bootstrap_phases.rs` contains 2 failure-semantics tests: startup aborts when the data directory cannot be created and when the chat database has an unknown layout.
 
 Current CI context:
-- Windows Installer run `50899048545` on HEAD `7627244` is pending; it has not yet confirmed the current full Host/Bootstrap suite.
+- Windows Installer run `50899048545` on HEAD `7627244` was cancelled before a job started; it did not confirm the current full Host/Bootstrap suite. Earlier run `50896930609` on `766686e` was still running Product Rust/Host tests at the last check.
 - The previous Installer run `50896893442` stopped in the App test suite because three schema fixtures were stale; later commits `440fd89` and `766686e` updated them to the current schema v16. A fresh Windows run must confirm the correction.
 - Do not treat the earlier 19/19 Bootstrap result on commit `abc81c12` as verification of the current code.
 
