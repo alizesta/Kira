@@ -656,7 +656,8 @@ mod tests {
             },
             Arc::new(AtomicBool::new(true)),
         );
-        assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
+        // a start cancelled before any attempt is reported as not ready, not as a failure
+        assert!(matches!(result, Err(VoiceError::NotReady)));
     }
 
     #[test]
