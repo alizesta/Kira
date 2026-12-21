@@ -262,6 +262,10 @@ fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
 /// persisted by this service; callers obtain it from the secure provider adapter.
 pub struct GeminiLiveConfig {
     pub api_key: SecretLease,
+    /// Additional enabled Google keys, kept as zeroizing leases for ordered Live failover.
+    pub fallback_api_keys: Vec<SecretLease>,
+    /// Optional model used only after the primary model fails with every configured key.
+    pub fallback_model: Option<String>,
     pub setup_payload: String,
     pub input_device: String,
     pub output_device: String,
@@ -1403,6 +1407,8 @@ mod tests {
     fn valid_live_config() -> GeminiLiveConfig {
         GeminiLiveConfig {
             api_key: SecretLease::new(b"test-key".to_vec()).expect("test secret lease"),
+            fallback_api_keys: Vec::new(),
+            fallback_model: None,
             setup_payload: r#"{"setup":{}}"#.into(),
             input_device: "test-input".into(),
             output_device: "test-output".into(),
