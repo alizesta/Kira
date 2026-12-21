@@ -117,7 +117,8 @@ impl ToolFactory for VisionRuntimeGuidance {
                 "Voice session and is not necessarily attached as pixels to a separate text-chat request. ",
                 "An HTTP 503 is a provider/transport failure, not proof that Eye Mode is disabled or ",
                 "that Vision is unsupported."
-            )
+            ),
+            snapshot = snapshot
         ))
     }
 }
