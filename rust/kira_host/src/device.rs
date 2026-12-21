@@ -511,10 +511,15 @@ fn configured_live_model(configured: Option<String>) -> String {
     let model = configured
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "gemini-live-1".to_owned());
-    let model = model.trim();
-    model.strip_prefix("models/").unwrap_or(model).to_owned()
+    let model = model.trim().strip_prefix("models/").unwrap_or(model.trim());
+    if ["gemini-4-live", "gemini-3.8-live"]
+        .iter()
+        .any(|legacy| model.eq_ignore_ascii_case(legacy))
+    {
+        return "gemini-live-1".to_owned();
+    }
+    model.to_owned()
 }
-
 /// All switched-on Google keys in Credential Manager slot order. Disabled, blank and
 /// invalid-UTF-8 slots are excluded; leases remain zeroizing and are not copied here.
 fn enabled_google_leases(leases: Vec<SecretLease>) -> Vec<SecretLease> {
@@ -623,17 +628,17 @@ mod voice_config_tests {
     use std::fs;
 
     #[test]
-    fn builds_gemini_live_setup_with_the_same_audio_protocol_as_the_legacy_route() {
+    fn builds_gemini_live_1_setup_with_the_expected_audio_protocol() {
         let mut instruction = "پاسخ طبیعی و فارسی".to_owned();
         let payload = build_gemini_live_setup_payload(
-            "models/gemini-3.8-live",
+            "models/gemini-live-1",
             "Zephyr",
             Some("fa"),
             &mut instruction,
         );
         let value: Value = serde_json::from_str(&payload).unwrap();
         let setup = &value["setup"];
-        assert_eq!(setup["model"], "models/gemini-3.8-live");
+        assert_eq!(setup["model"], "models/gemini-live-1");
         assert_eq!(setup["responseModalities"][0], "AUDIO");
         assert_eq!(setup["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
         assert_eq!(setup["speechConfig"]["languageCode"], "fa");
@@ -646,7 +651,7 @@ mod voice_config_tests {
     fn gemini_live_setup_truncates_long_persian_prompts_at_utf8_boundaries() {
         let mut instruction = "پ".repeat(40_000);
         let payload = build_gemini_live_setup_payload(
-            "gemini-3.8-live",
+            "gemini-live-1",
             "Zephyr",
             None,
             &mut instruction,
@@ -654,7 +659,7 @@ mod voice_config_tests {
         assert!(instruction.len() <= 48 * 1024);
         assert!(instruction.is_char_boundary(instruction.len()));
         let value: Value = serde_json::from_str(&payload).unwrap();
-        assert_eq!(value["setup"]["model"], "models/gemini-3.8-live");
+        assert_eq!(value["setup"]["model"], "models/gemini-live-1");
         assert_eq!(value["setup"]["systemInstruction"]["parts"][0]["text"].as_str(), Some(instruction.as_str()));
     }
 
@@ -1771,6 +1776,8 @@ mod live_provider_default_tests {
         assert_eq!(super::configured_live_model(Some(String::new())), "gemini-live-1");
         assert_eq!(super::configured_live_model(Some("  ".into())), "gemini-live-1");
         assert_eq!(super::configured_live_model(Some("models/gemini-live-1".into())), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some("gemini-4-live".into())), "gemini-live-1");
+        assert_eq!(super::configured_live_model(Some("gemini-3.8-live".into())), "gemini-live-1");
         assert_eq!(super::configured_live_model(Some("gemini-live-custom".into())), "gemini-live-custom");
     }
 
