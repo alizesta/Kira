@@ -54,3 +54,4 @@ pub mod voice_live;
 pub mod live_tool_port;
 pub mod voice_tts;
 pub mod vision_live;
+pub mod vision_runtime;
