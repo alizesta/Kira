@@ -22,11 +22,22 @@ pub const CHAT_FALLBACK_MODELS: [&str; 4] =
 
 /// Appends one route per fallback model after the planned routes, cloned from the first Google
 /// route. Without a Google route in the plan nothing is added: this never admits a new provider.
-pub fn with_model_fallbacks(mut plan: Vec<Route>) -> Vec<Route> {
+pub fn with_model_fallbacks(plan: Vec<Route>) -> Vec<Route> {
+    with_fallback_models(plan, &[])
+}
+
+/// Same, with the owner's ordered choice from the model catalogue; an empty choice keeps the
+/// built-in order.
+pub fn with_fallback_models(mut plan: Vec<Route>, chosen: &[String]) -> Vec<Route> {
     let Some(base) = plan.iter().find(|r| r.is_google).cloned() else {
         return plan;
     };
-    for model in CHAT_FALLBACK_MODELS {
+    let models: Vec<&str> = if chosen.is_empty() {
+        CHAT_FALLBACK_MODELS.to_vec()
+    } else {
+        chosen.iter().map(String::as_str).collect()
+    };
+    for model in models {
         if plan.iter().any(|r| r.is_google && r.model.eq_ignore_ascii_case(model)) {
             continue;
         }
@@ -68,6 +79,11 @@ mod fallback_tests {
         ids.dedup();
         assert_eq!(ids.len(), plan.len());
         assert!(with_model_fallbacks(Vec::new()).is_empty());
+
+        let chosen = vec!["gemini-helium".to_owned(), "gemini-3.8-flash".to_owned()];
+        let plan = with_fallback_models(vec![google("gemini-3.8-flash")], &chosen);
+        let models: Vec<&str> = plan.iter().map(|r| r.model.as_str()).collect();
+        assert_eq!(models, ["gemini-3.8-flash", "gemini-helium"]);
     }
 }
 

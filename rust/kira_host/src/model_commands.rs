@@ -139,6 +139,26 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
     })
 }
 
+/// Models the owner enabled for chat fallback, in priority order, across all projects. Empty when
+/// Check All never ran or nothing is enabled, so the built-in order applies.
+pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = load(data_dir);
+    let mut ranked: Vec<(u32, String)> = file
+        .projects
+        .values()
+        .flat_map(|catalog| catalog.fallback_candidates("generateContent"))
+        .map(|entry| (entry.priority.unwrap_or(u32::MAX), entry.model.id.clone()))
+        .collect();
+    ranked.sort();
+    let mut seen = std::collections::BTreeSet::new();
+    ranked
+        .into_iter()
+        .filter(|(_, id)| seen.insert(id.clone()))
+        .map(|(_, id)| id)
+        .collect()
+}
+
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
 pub fn install_key_project_resolver(data_dir: PathBuf) {
     kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move || {

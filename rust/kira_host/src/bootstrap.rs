@@ -624,6 +624,7 @@ fn build_gateway_and_planner(
         .with_route_limits(Arc::new(move |route_id| route_limits_registry.route_limits(route_id))),
     );
     let table_for_planner = table.clone();
+    let catalog_dir = cfg.data_dir.clone();
     let (override_policy, sh) = (cfg.network_policy.clone(), settings_handle.clone());
     let planner: Arc<Planner> = Arc::new(move |_character| {
         // read per turn so a changed setting applies to the next request; unknown = local_only
@@ -707,7 +708,10 @@ fn build_gateway_and_planner(
                 ordered
             } else {
                 // one configured route has nowhere to go on a 503 or quota error
-                kira_chat::route::with_model_fallbacks(ordered)
+                kira_chat::route::with_fallback_models(
+                    ordered,
+                    &crate::model_commands::chat_fallback_models(&catalog_dir),
+                )
             }
         }
     });
