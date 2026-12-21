@@ -52,6 +52,12 @@ where
             .map_err(|_| SettingsError::LockPoisoned)?
             .authorize(key, operation)
     }
+
+    fn grant_once(&self, key: &str) -> Result<(), SettingsError> {
+        self.lock()
+            .map_err(|_| SettingsError::LockPoisoned)?
+            .grant_once(key)
+    }
 }
 
 /// OS vault boundary. Secret bytes are provided only inside a provider-owned closure and are
