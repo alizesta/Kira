@@ -27,6 +27,7 @@ pub(super) fn migrate_settings(
             11 => migrate_v11_to_v12(settings),
             12 => {} // v12 -> v13 adds schema defaults; `merge_defaults` applies the new live input setting.
             13 => migrate_v13_to_v14(settings, warnings),
+            14 => migrate_v14_to_v15(settings, warnings),
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -287,9 +288,20 @@ pub(super) fn migrate_v13_to_v14(settings: &mut Value, warnings: &mut Vec<String
     }
 }
 
+/// Promote the former Gemini 4 Live default to Gemini Live 1, preserving
+/// any explicit owner-selected model. Gemini 3.8 Live remains the startup fallback.
+pub(super) fn migrate_v14_to_v15(settings: &mut Value, warnings: &mut Vec<String>) {
+    if settings.get("gemini_live_model").and_then(Value::as_str) == Some("gemini-4-live") {
+        if let Some(object) = settings.as_object_mut() {
+            object.insert("gemini_live_model".into(), Value::String("gemini-live-1".into()));
+            warnings.push("Gemini Live default migrated from Gemini 4 Live to Gemini Live 1; Gemini 3.8 Live remains the fallback.".into());
+        }
+    }
+}
+
 #[cfg(test)]
 mod gemini_live_model_migration_tests {
-    use super::{migrate_v13_to_v14, SettingsSchema};
+    use super::{migrate_v13_to_v14, migrate_v14_to_v15, SettingsSchema};
     use serde_json::json;
 
     #[test]
@@ -316,11 +328,34 @@ mod gemini_live_model_migration_tests {
     }
 
     #[test]
-    fn current_schema_defaults_to_gemini_4_live() {
+    fn v14_default_live_model_is_promoted_to_gemini_live_1() {
+        let mut settings = json!({"gemini_live_model": "gemini-4-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v14_to_v15(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "gemini-live-1");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("Gemini 3.8 Live remains the fallback"));
+    }
+
+    #[test]
+    fn v14_custom_live_model_is_preserved() {
+        let mut settings = json!({"gemini_live_model": "owner-custom-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v14_to_v15(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "owner-custom-live");
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn current_schema_defaults_to_gemini_live_1() {
         let schema = SettingsSchema::current().expect("compiled settings schema");
         assert_eq!(
             schema.defaults.get("gemini_live_model").and_then(serde_json::Value::as_str),
-            Some("gemini-4-live"),
+            Some("gemini-live-1"),
         );
     }
 }
