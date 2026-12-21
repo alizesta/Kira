@@ -447,6 +447,7 @@ export interface CommandPayloadMap {
   "vision.get_state": Record<string, never>;
   "vision.set_eye_enabled": {
     "enabled": boolean;
+    "user_confirmed": true;
   };
   "vision.set_profile": {
     "profile": "competitive_safe" | "story";
