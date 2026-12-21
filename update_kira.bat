@@ -114,7 +114,7 @@ if not defined REMOTE_REV (
 echo [2/6] Safely stashing local tracked and untracked changes, if any...
 set "STASH_CREATED="
 set "DIRTY_WORKTREE="
-set "NODE_MODULES_LINK_BACKUP=%TEMP%\\Kira-node_modules-%RANDOM%-%RANDOM%"
+set "NODE_MODULES_LINK_BACKUP=%TEMP%\Kira-node_modules-%RANDOM%-%RANDOM%"
 set "NODE_MODULES_LINK_MOVED="
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
@@ -122,24 +122,24 @@ if defined DIRTY_WORKTREE (
   rem stashing an untracked symlink created by another runtime (e.g. a build agent).
   rem Temporarily move only that link itself outside the checkout; never follow or
   rem delete its target, and restore it before checking the worktree.
-  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\\node_modules'; if (Test-Path -LiteralPath $p) { $i=Get-Item -Force -LiteralPath $p; if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 } }; exit 0"
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\node_modules'; if (Test-Path -LiteralPath $p) { $i=Get-Item -Force -LiteralPath $p; if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 } }; exit 0"
   if errorlevel 10 set "NODE_MODULES_LINK_MOVED=1"
   if errorlevel 1 if not defined NODE_MODULES_LINK_MOVED (
-    echo [ERROR] Could not safely inspect the ui\\node_modules reparse point. Update cancelled.
+    echo [ERROR] Could not safely inspect the ui\node_modules reparse point. Update cancelled.
     exit /b 1
   )
   git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
   set "STASH_EXIT=%ERRORLEVEL%"
   if defined NODE_MODULES_LINK_MOVED (
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Move-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Destination (Join-Path $env:KIRA_ROOT 'ui\\node_modules') -ErrorAction Stop"
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Move-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Destination (Join-Path $env:KIRA_ROOT 'ui\node_modules') -ErrorAction Stop"
     if errorlevel 1 (
-      echo [ERROR] Could not restore ui\\node_modules. The original link is preserved at:
+      echo [ERROR] Could not restore ui\node_modules. The original link is preserved at:
       echo %NODE_MODULES_LINK_BACKUP%
       exit /b 1
     )
     set "NODE_MODULES_LINK_MOVED="
   )
-  if not "%STASH_EXIT%"=="0" (
+  call if not "%%STASH_EXIT%%"=="0" (
     echo [ERROR] Git could not safely stash local changes. Update cancelled.
     exit /b 1
   )
