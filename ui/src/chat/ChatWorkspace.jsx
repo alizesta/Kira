@@ -1541,11 +1541,11 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       if (eyeEnabled) {
         try { await call("vision.stop_live", {}, id); } catch { /* not streaming */ }
         await stopLive();
-        await call("vision.set_eye_enabled", { enabled: false, user_confirmed: true }, id);
+        await call("vision.set_eye_enabled", { enabled: false }, id);
         setEyeEnabled(false);
         setCaptureAvailable(false);
       } else {
-        await call("vision.set_eye_enabled", { enabled: true, user_confirmed: true }, id);
+        await call("vision.set_eye_enabled", { enabled: true }, id);
         setEyeEnabled(true);
         if (!liveActive) await startLive(id);
         else await waitForLiveReady(id);
