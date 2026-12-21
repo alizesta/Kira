@@ -36,6 +36,32 @@ title Project Kira - Safe Update
 set "GIT_PAGER=cat"
 set "GIT_TERMINAL_PROMPT=0"
 
+rem Do not sync source or start a build while the desktop executable is running.
+rem Ask the user to close Kira; never terminate it automatically.
+echo [CHECK] Checking whether Kira is running...
+tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
+if errorlevel 1 goto :kira_closed
+
+echo.
+echo [ACTION] Kira is currently running.
+echo Close Kira (including its companion window), then press Y to continue.
+echo Press N to cancel the update.
+choice /C YN /N /M "Has Kira been closed? [Y/N] "
+if errorlevel 2 (
+  echo [CANCELLED] Update cancelled. Kira was left running.
+  exit /b 1
+)
+
+:wait_for_kira_exit
+tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
+if errorlevel 1 goto :kira_closed
+echo [WAIT] Kira is still running. Close it to continue...
+timeout /t 2 /nobreak >nul
+goto :wait_for_kira_exit
+
+:kira_closed
+echo [OK] Kira is closed. Continuing with the update.
+
 where git >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] Git is not installed or is not available in PATH.
