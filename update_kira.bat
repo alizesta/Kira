@@ -41,6 +41,7 @@ rem Ask the user to close Kira; never terminate it automatically.
 echo [CHECK] Checking whether Kira is running...
 tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
 if errorlevel 1 goto :kira_closed
+set "KIRA_WAS_RUNNING=1"
 
 echo.
 echo [ACTION] Kira is currently running.
@@ -343,7 +344,14 @@ set "BUILT_REV=%FINAL_REV%"
 :success
 if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
 echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
-echo Start Kira with start_kira.vbs.
+if not defined KIRA_WAS_RUNNING exit /b 0
+if not exist "%KIRA_ROOT%start_kira.vbs" (
+  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start Kira manually.
+  exit /b 0
+)
+echo [RESTART] Starting Kira with the newly built application...
+start "" "%SystemRoot%\System32\wscript.exe" "%KIRA_ROOT%start_kira.vbs"
+if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start Kira manually.
 exit /b 0
 
 :build_failed
