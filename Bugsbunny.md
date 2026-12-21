@@ -70,7 +70,7 @@
 - Secret Lifecycle Verification 50896930618: success روی 766686e؛ zeroization، Live consent revocation، Windows Credential Manager و slot backup/restore سبز.
 - UI checks 50899047756: success روی 7627244؛ شامل rollback وضعیت Eye در صورت شکست شروع Share.
 - Dependency Direction Gate 50899047757: در آخرین بررسی in progress.
-- Windows Desktop Installer 50899048545: cancelled before a job started؛ full Host/Product/Installer روی HEAD جدید تأیید نشده. Run قبلی 50896930609 روی 766686e در آخرین بررسی هنوز در مرحلهٔ Product Rust/Host tests در حال اجرا بود.
+- Windows Desktop Installer 50899803282 روی HEAD `c6ca768` در آخرین بررسی pending و بدون Job شروع‌شده است؛ full Host/Product/Installer هنوز تأیید نشده. Run 50899048545 قبل از شروع Job cancelled شد؛ Run قبلی 50896930609 روی 766686e هنوز در مرحلهٔ Product Rust/Host tests بود.
 - Windows Installer قبلی 50896893442 سه تست fixture قدیمی schema را fail کرد (371 passed / 3 failed)؛ اصلاح در 440fd89 و 766686e آمده و باید Run جدید آن را تأیید کند.
 - Eye Vision Runtime 50842079556: Job ویندوز success؛ Job Ubuntu به‌علت نبود ALSA development package شکست خورد. Workflow فعلی نصب pkg-config libasound2-dev را دارد، اما اجرای تازه پس از این تغییر هنوز دیده نشده است.
 
@@ -100,7 +100,7 @@
 - Desktop Pointer Regression 50896930506: success؛ تست‌های Settings schema/migration و Host desktop settings wiring اجرا شدند.
 - UI checks 50899047756: success روی commit 7627244.
 - Secret Lifecycle Verification 50896930618: success؛ شامل مالکیت Secret و revocation در Live startup.
-- Windows Desktop Installer 50899048545: cancelled before a job started؛ Full Host/Product tests هنوز تأیید نشده‌اند. Run قبلی 50896930609 روی 766686e هنوز در مرحلهٔ Product Rust/Host tests بود.
+- Windows Desktop Installer 50899803282 روی HEAD `c6ca768` pending و بدون Job شروع‌شده است؛ Full Host/Product tests هنوز تأیید نشده‌اند. Run قبلی 50899048545 قبل از شروع Job cancelled شد.
 - Windows Installer قبلی 50896893442 به‌علت سه fixture قدیمی schema شکست خورد؛ تست‌ها در 440fd89 و 766686e اصلاح شده‌اند و Run جدید باید نتیجه را ثابت کند.
 
 **معیار پذیرش باقی‌مانده**
