@@ -54,6 +54,23 @@ fn table(phrase: &str) -> Option<(&'static str, Value)> {
     }
 }
 
+/// Exact shortcut phrases -> key chord. They act on the focused window and still pass the normal
+/// approval gate. Vague ones such as "close this" are deliberately left to the model.
+fn shortcut(phrase: &str) -> Option<&'static str> {
+    Some(match phrase {
+        "copy" | "کپی" | "کپی کن" | "کپیش کن" => "ctrl+c",
+        "paste" | "پیست" | "پیست کن" | "پیستش کن" | "جایگذاری کن" => "ctrl+v",
+        "save" | "save it" | "ذخیره کن" | "سیو کن" | "سیوش کن" => "ctrl+s",
+        "undo" | "آندو" | "آندو کن" | "برگردون عقب" => "ctrl+z",
+        "close tab" | "close the tab" | "تب رو ببند" | "تب را ببند" | "ببند تب" | "تبو ببند" => "ctrl+w",
+        "new tab" | "تب جدید" | "تب جدید باز کن" | "تب جدید وا کن" => "ctrl+t",
+        "next tab" | "تب بعدی" | "برو تب بعدی" => "ctrl+tab",
+        "previous tab" | "تب قبلی" | "برو تب قبلی" => "ctrl+shift+tab",
+        "minimize" | "minimize window" | "مینیمایز کن" | "پنجره رو کوچیک کن" | "پنجره را کوچک کن" => "win+down",
+        _ => return None,
+    })
+}
+
 /// Words that join or sequence instructions. A phrase containing one is a task for the model,
 /// never a fast-path command, even if the rest looks like a known phrase (OPT-061).
 const TASK_WORDS: &[&str] = &[
@@ -141,6 +158,9 @@ fn app_launch_call(app: &str) -> Option<ToolCall> {
     let app = match fold(app).as_str() {
         // normalize() folds the dot in executable-style phrases to a space,
         // so "open mspaint.exe" reaches this matcher as "mspaint exe".
+        "کروم" | "کرومو" | "گوگل کروم" => "Google Chrome",
+        "نوت پد" | "نوت پدو" => "Notepad",
+        "ماشین حساب" | "ماشین حسابو" => "Calculator",
         "paint" | "paint exe" | "mspaint" | "mspaint.exe" | "mspaint exe"
         | "پینت" | "پینتو" | "مایکروسافت پینت" | "مایکروسافت پینتو" => "Paint",
         _ => app,
@@ -170,12 +190,13 @@ fn app_launch_target(phrase: &str) -> Option<ToolCall> {
     const PREFIXES: &[&str] = &[
         "open the app ", "launch the app ", "start the app ", "open app ", "launch app ",
         "start app ", "open ", "launch ", "start ", "run ",
-        "باز کن ", "اجرا کن ", "راه اندازی کن ",
+        "باز کن ", "وا کن ", "اجرا کن ", "راه اندازی کن ",
     ];
     const SUFFIXES: &[&str] = &[
         " رو راه اندازی کن", " را راه اندازی کن", " راه اندازی کن",
         " رو اجرا کن", " را اجرا کن", " اجرا کن",
         " رو باز کن", " را باز کن", " باز کن",
+        " رو وا کن", " را وا کن", " وا کن",
     ];
     let mut target = PREFIXES.iter().find_map(|prefix| phrase.strip_prefix(prefix));
     if target.is_none() {
@@ -249,6 +270,13 @@ pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
             id: format!("fast_{}", name),
             name: name.to_owned(),
             arguments,
+        });
+    }
+    if let Some(keys) = shortcut(&phrase) {
+        return Some(ToolCall {
+            id: "fast_desktop_key_combo".into(),
+            name: "desktop_key_combo".into(),
+            arguments: json!({"keys": keys}),
         });
     }
     app_launch_target(&phrase)
@@ -710,6 +738,20 @@ mod tests {
         for no in ["scroll down and click save", "open cmd", "open notepad then type hi", "اسکرول پایین و بعد کلیک کن", "scroll down 50"] {
             assert!(parse_fast_command(no).is_none(), "{no}");
         }
+    }
+
+    #[test]
+    fn shortcuts_and_colloquial_launches_match_only_exact_phrases() {
+        let keys = |s: &str| parse_fast_command(s).and_then(|c| c.arguments["keys"].as_str().map(str::to_owned));
+        assert_eq!(keys("لطفا کپی کن").as_deref(), Some("ctrl+c"));
+        assert_eq!(keys("Close tab").as_deref(), Some("ctrl+w"));
+        assert_eq!(keys("تب جدید وا کن").as_deref(), Some("ctrl+t"));
+        for no in ["اینو ببند", "کپی کن و پیست کن", "save the file as report", "close it"] {
+            assert!(parse_fast_command(no).is_none(), "{no}");
+        }
+        let app = |s: &str| parse_fast_command(s).and_then(|c| c.arguments["app"].as_str().map(str::to_owned));
+        assert_eq!(app("کروم رو وا کن").as_deref(), Some("Google Chrome"));
+        assert_eq!(app("کرومو باز کن").as_deref(), Some("Google Chrome"));
     }
 
     #[test]
