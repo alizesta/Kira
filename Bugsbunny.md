@@ -76,7 +76,7 @@
 
 ## CI blocker ثبت‌شده — Voice Live cancellation
 
-Windows Installer run `50896930609` روی commit `766686e` در تست‌های Host با یک failure متوقف شد: `voice_live::tests::startup_cancellation_is_forwarded_to_the_live_bridge`. ورودی تست cancellation از قبل true است؛ `start_transport` آن را با `VoiceError::NotReady` رد می‌کند، اما تست `VoiceError::LiveInitializationFailed` را انتظار دارد. این یک mismatch بین assertion و قرارداد فعلی cancellation است؛ پیش از نسبت‌دادن آن به defect Production، باید قرارداد مورد انتظار تعیین و تست همسو شود. Run جدید `50899803282` در آخرین بررسی pending و بدون Job است.
+Windows Installer run `50896930609` روی commit `766686e` در تست‌های Host با یک failure متوقف شد: `voice_live::tests::startup_cancellation_is_forwarded_to_the_live_bridge`. علت assertion قدیمی بود، نه رفتار Production: `start_transport` برای token از قبل لغوشده `VoiceError::NotReady` می‌دهد. Commit `b2152ca9` تست را همسو کرد. Windows Installer run `50901642619` روی HEAD `4d20acb` در آخرین بررسی pending و بدون Job است.
 
 ## موارد باز، ناقص یا نیازمند تأیید
 
