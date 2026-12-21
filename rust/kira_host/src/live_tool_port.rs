@@ -112,6 +112,8 @@ pub struct PortLiveExecutor {
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     frames_active: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     observed_at: Mutex<Option<Instant>>,
+    /// Focused window at the last look; a coordinate action is refused once it differs.
+    observed_focus: Mutex<Option<String>>,
 }
 
 /// A coordinate action must follow an observation at most this old.
@@ -128,6 +130,11 @@ fn invalidates_observation(name: &str) -> bool {
         "desktop_open_app" | "desktop_activate_window" | "desktop_close_window"
             | "desktop_close_process" | "desktop_key" | "desktop_key_combo"
     )
+}
+
+/// The `focus=hwnd:pid` field of a `desktop_screen` result.
+fn focus_of(text: &str) -> Option<String> {
+    text.split_whitespace().find_map(|part| part.strip_prefix("focus=")).map(str::to_owned)
 }
 
 /// Tools that act on screen coordinates: they must not run blind.
@@ -151,11 +158,27 @@ impl PortLiveExecutor {
         approve: Approver,
         active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
-        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None, observed_at: Mutex::new(None) }
+        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None, observed_at: Mutex::new(None), observed_focus: Mutex::new(None) }
     }
 
     fn kira_is_active(&self) -> bool {
         (self.active_character)().is_some_and(|id| id == KIRA)
+    }
+
+    /// `hwnd:pid` of the focused window, read through the read-only `desktop_screen` tool.
+    fn focus_now(&self) -> Option<String> {
+        let run_id = format!("live-focus-{}", RUN_SEQ.fetch_add(1, Ordering::Relaxed));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let port = self.factory.open(self.context(&run_id, Arc::clone(&cancel)), Arc::clone(&self.approve))?;
+        if !port.specs().iter().any(|spec| spec.name == "desktop_screen") {
+            return None;
+        }
+        let call = ToolCall { id: run_id, name: "desktop_screen".to_owned(), arguments: json!({}) };
+        let result = port.execute(&call, &cancel);
+        if result.is_error {
+            return None;
+        }
+        focus_of(&result.text)
     }
 
     fn context(&self, run_id: &str, cancel: Arc<AtomicBool>) -> ToolContext {
@@ -206,6 +229,10 @@ impl LiveToolExecutor for PortLiveExecutor {
             if !fresh {
                 return json!({"error": "no fresh look at the screen: call desktop_screen or desktop_scan first, pick the target from what it shows, then act"});
             }
+            let seen = self.observed_focus.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            if seen.is_some() && self.focus_now() != seen {
+                return json!({"error": "the focused window changed since you last looked: call desktop_screen or desktop_scan again, then act"});
+            }
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), Arc::clone(&cancel));
@@ -221,6 +248,10 @@ impl LiveToolExecutor for PortLiveExecutor {
         match result {
             None => json!({"error": "this tool is not available in live voice"}),
             Some(result) => {
+                if is_observation(name) && !result.is_error {
+                    let focus = if name == "desktop_screen" { focus_of(&result.text) } else { self.focus_now() };
+                    *self.observed_focus.lock().unwrap_or_else(|p| p.into_inner()) = focus;
+                }
                 {
                     // Any attempt at a focus-changing tool drops the observation, even a failed one.
                     let mut seen = self.observed_at.lock().unwrap_or_else(|p| p.into_inner());
@@ -377,6 +408,17 @@ mod tests {
         assert!(exec.call("e", "desktop_screen", &json!({}))["output"].is_string());
         exec.call("f", "desktop_key", &json!({}));
         assert!(exec.call("g", "desktop_click", &json!({"x": 1}))["error"].as_str().unwrap().contains("fresh look"));
+    }
+
+    #[test]
+    fn a_coordinate_action_is_refused_after_the_focused_window_changes() {
+        let (exec, seen) = executor("kira");
+        assert!(exec.call("a", "desktop_screen", &json!({}))["output"].is_string());
+        *exec.observed_focus.lock().unwrap() = Some("7:9".to_owned());
+        let blocked = exec.call("b", "desktop_click", &json!({"x": 1}));
+        assert!(blocked["error"].as_str().unwrap().contains("focused window changed"));
+        assert!(!seen.lock().unwrap().iter().any(|c| c.starts_with("desktop_click")));
+        assert_eq!(focus_of("screen left=0 cursor=1,2 focus=7:9").as_deref(), Some("7:9"));
     }
 
     #[test]

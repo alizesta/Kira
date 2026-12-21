@@ -39,6 +39,10 @@ pub trait ScreenBackend: Send + Sync {
     fn chord(&self, keys: &[String]) -> Result<(), BackendError>;
     /// Type Unicode text into the focused window.
     fn type_text(&self, text: &str) -> Result<(), BackendError>;
+    /// Handle and process id of the focused window, when the platform can tell.
+    fn focused_window(&self) -> Option<(u64, u32)> {
+        None
+    }
     /// True when the user moved the pointer away from where Kira last put it, or holds a button.
     fn user_took_control(&self) -> Result<bool, BackendError> {
         Ok(false)
@@ -244,8 +248,13 @@ impl RawInput {
     pub fn screen(&self) -> Result<String, DesktopError> {
         let b = self.backend.screen_bounds().map_err(convert)?;
         let (cursor_x, cursor_y) = self.backend.cursor_position().map_err(convert)?;
+        let focus = self
+            .backend
+            .focused_window()
+            .map(|(handle, pid)| format!(" focus={handle}:{pid}"))
+            .unwrap_or_default();
         Ok(format!(
-            "screen left={} top={} width={} height={} cursor={},{}",
+            "screen left={} top={} width={} height={} cursor={},{}{focus}",
             b.left,
             b.top,
             b.right - b.left,

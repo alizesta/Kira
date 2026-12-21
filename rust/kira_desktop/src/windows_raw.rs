@@ -244,6 +244,19 @@ fn chord_vk(token: &str) -> Option<u16> {
 }
 
 impl ScreenBackend for WindowsScreen {
+    fn focused_window(&self) -> Option<(u64, u32)> {
+        // SAFETY: the handle is checked for null and `pid` is valid for the duration of the call.
+        unsafe {
+            let window = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+            if window.0 == 0 {
+                return None;
+            }
+            let mut pid = 0u32;
+            windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(window, Some(&mut pid));
+            Some((window.0 as u64, pid))
+        }
+    }
+
     fn screen_bounds(&self) -> Result<Rect, BackendError> {
         // SAFETY: `GetSystemMetrics` takes a plain metric index and returns an integer.
         let (x, y, w, h) = unsafe {
