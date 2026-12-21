@@ -314,4 +314,13 @@ mod gemini_live_model_migration_tests {
         assert_eq!(settings["gemini_live_model"], "owner-custom-live");
         assert!(warnings.is_empty());
     }
+
+    #[test]
+    fn current_schema_defaults_to_gemini_4_live() {
+        let schema = SettingsSchema::current().expect("compiled settings schema");
+        assert_eq!(
+            read_path(&schema.defaults, "gemini_live_model").and_then(Value::as_str),
+            Some("gemini-4-live"),
+        );
+    }
 }
