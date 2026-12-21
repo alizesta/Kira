@@ -1,4 +1,5 @@
 //! Host adapter for the application-owned live Voice transport port.
+use kira_app::credentials::SecretLease;
 use kira_app::voice::{
     GeminiLiveConfig, LiveVoiceTransport, LiveVoiceTransportFactory, VoiceError,
 };
@@ -6,8 +7,8 @@ use kira_voice_live_bridge::GeminiLiveTransport;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 pub struct HostGeminiLiveTransportFactory;
 
@@ -185,6 +186,62 @@ impl HostGeminiLiveToolFactory {
 struct HostGeminiLiveTransport {
     transport: Arc<GeminiLiveTransport>,
     relay: Option<LiveToolRelay>,
+    pending_events: Mutex<Vec<String>>,
+}
+
+fn setup_payload_for_model(payload: &str, model: &str) -> Result<String, VoiceError> {
+    let mut setup: Value = serde_json::from_str(payload)
+        .map_err(|_| VoiceError::LiveInitializationFailed)?;
+    let object = setup.get_mut("setup").and_then(Value::as_object_mut)
+        .ok_or(VoiceError::LiveInitializationFailed)?;
+    object.insert(
+        "model".to_owned(),
+        json!(format!("models/{}", model.trim_start_matches("models/"))),
+    );
+    Ok(setup.to_string())
+}
+
+/// Wait until the first model handshake succeeds or fails. A failed initial handshake is
+/// returned to the key/model planner; established sessions keep their own reconnect policy.
+fn wait_for_live_ready(
+    transport: &GeminiLiveTransport,
+    cancel: &AtomicBool,
+) -> Result<Vec<String>, String> {
+    let deadline = Instant::now() + Duration::from_secs(35);
+    let mut pending = Vec::new();
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Gemini Live startup was cancelled".to_owned());
+        }
+        for event in transport.drain_events() {
+            let parsed = serde_json::from_str::<Value>(&event).ok();
+            match parsed.as_ref().and_then(|value| value.get("type")).and_then(Value::as_str) {
+                Some("connected") => {
+                    pending.push(event);
+                    return Ok(pending);
+                }
+                Some("startup_failed") | Some("fatal_error") => {
+                    let message = parsed.as_ref()
+                        .and_then(|value| value.get("details"))
+                        .and_then(|details| details.get("message"))
+                        .and_then(Value::as_str)
+                        .or_else(|| parsed.as_ref()
+                            .and_then(|value| value.get("message"))
+                            .and_then(Value::as_str))
+                        .unwrap_or("Gemini Live rejected the initial connection");
+                    return Err(message.to_owned());
+                }
+                _ => pending.push(event),
+            }
+        }
+        if transport.is_stopped() {
+            return Err("Gemini Live stopped before connecting".to_owned());
+        }
+        if Instant::now() >= deadline {
+            return Err("Gemini Live initial connection timed out".to_owned());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn start_transport(
@@ -192,10 +249,10 @@ fn start_transport(
     cancel: Arc<AtomicBool>,
     executor: Option<Arc<dyn LiveToolExecutor>>,
 ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
-    // Destructure the move-only config so the SecretLease is transferred directly to
-    // the bridge's zeroizing owner; no Default placeholder or plaintext clone is needed.
     let GeminiLiveConfig {
         api_key,
+        fallback_api_keys,
+        fallback_model,
         setup_payload,
         input_device,
         output_device,
@@ -207,24 +264,66 @@ fn start_transport(
             .map_err(|_| VoiceError::LiveInitializationFailed)?,
         None => setup_payload,
     };
-    let transport = Arc::new(
-        GeminiLiveTransport::start(
-            api_key,
-            setup_payload,
-            input_device,
-            output_device,
-            mic_gain,
-            output_gain,
-            Duration::from_secs(15),
-            cancel,
-            Arc::new(|event| kira_app::telemetry_runtime::record(event)),
-        )
-        .map_err(|_| VoiceError::LiveInitializationFailed)?,
-    );
-    let relay = executor.map(|executor| {
-        LiveToolRelay::new(executor, Arc::new(WeakTransportSink(Arc::downgrade(&transport))))
-    });
-    Ok(Box::new(HostGeminiLiveTransport { transport, relay }))
+
+    // Keep the zeroizing leases alive until both model passes are complete. Each attempt
+    // receives its own short-lived lease because the transport takes ownership of its key.
+    let mut keys = Vec::with_capacity(1 + fallback_api_keys.len());
+    keys.push(api_key);
+    keys.extend(fallback_api_keys);
+    let mut setup_payloads = vec![setup_payload.clone()];
+    if let Some(model) = fallback_model.as_deref().filter(|model| !model.trim().is_empty()) {
+        setup_payloads.push(setup_payload_for_model(&setup_payload, model)?);
+    }
+
+    let mut last_error = String::new();
+    for model_payload in setup_payloads {
+        for key in &keys {
+            if cancel.load(Ordering::Acquire) {
+                return Err(VoiceError::NotReady);
+            }
+            let attempt_key = SecretLease::new(key.as_bytes().to_vec())
+                .map_err(|_| VoiceError::LiveInitializationFailed)?;
+            let transport = match GeminiLiveTransport::start(
+                attempt_key,
+                model_payload.clone(),
+                input_device.clone(),
+                output_device.clone(),
+                mic_gain,
+                output_gain,
+                Duration::from_secs(15),
+                Arc::clone(&cancel),
+                Arc::new(|event| kira_app::telemetry_runtime::record(event)),
+            ) {
+                Ok(transport) => Arc::new(transport),
+                Err(error) => {
+                    last_error = error;
+                    continue;
+                }
+            };
+            let pending_events = match wait_for_live_ready(&transport, &cancel) {
+                Ok(events) => events,
+                Err(error) => {
+                    last_error = error;
+                    drop(transport);
+                    continue;
+                }
+            };
+            let relay = executor.as_ref().map(|executor| {
+                LiveToolRelay::new(
+                    Arc::clone(executor),
+                    Arc::new(WeakTransportSink(Arc::downgrade(&transport))),
+                )
+            });
+            return Ok(Box::new(HostGeminiLiveTransport {
+                transport,
+                relay,
+                pending_events: Mutex::new(pending_events),
+            }));
+        }
+    }
+
+    let _ = last_error;
+    Err(VoiceError::LiveInitializationFailed)
 }
 
 impl LiveVoiceTransport for HostGeminiLiveTransport {
@@ -237,7 +336,11 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
     }
 
     fn drain_events(&self) -> Vec<String> {
-        let events = self.transport.drain_events();
+        let mut events = match self.pending_events.lock() {
+            Ok(mut pending) => std::mem::take(&mut *pending),
+            Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+        };
+        events.extend(self.transport.drain_events());
         if let Some(relay) = &self.relay {
             for event in &events {
                 relay.handle_event(event);
