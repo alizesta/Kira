@@ -421,6 +421,16 @@ mod tests {
         json!({"type": "tool_call", "details": {"functionCalls": calls}}).to_string()
     }
 
+    #[test]
+    fn fallback_setup_payload_replaces_only_the_live_model() {
+        let payload = r#"{"setup":{"model":"models/gemini-4-live","responseModalities":["AUDIO"]}}"#;
+        let fallback = setup_payload_for_model(payload, "gemini-3.1-flash-live-preview")
+            .expect("valid setup payload");
+        let value: Value = serde_json::from_str(&fallback).expect("valid JSON");
+        assert_eq!(value["setup"]["model"], "models/gemini-3.1-flash-live-preview");
+        assert_eq!(value["setup"]["responseModalities"][0], "AUDIO");
+    }
+
     fn wait_for(sink: &Recorder, count: usize) -> Vec<Value> {
         for _ in 0..300 {
             if sink.0.lock().unwrap().len() >= count {
