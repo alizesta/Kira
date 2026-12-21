@@ -1543,7 +1543,8 @@ mod tests {
 
     #[test]
     fn every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data() {
-        for version in 0..CURRENT_SETTINGS_SCHEMA_VERSION {
+        let target = schema().version();
+        for version in 0..target {
             let mut settings = serde_json::json!({
                 "settings_version": version,
                 "custom_extension": {"preserve": true}
@@ -1551,16 +1552,13 @@ mod tests {
             let mut warnings = Vec::new();
             migrate_settings(&mut settings, version, &schema(), &mut warnings)
                 .expect("supported migration");
-            assert_eq!(
-                settings["settings_version"],
-                CURRENT_SETTINGS_SCHEMA_VERSION
-            );
+            assert_eq!(settings["settings_version"], target);
             assert_eq!(settings["custom_extension"]["preserve"], true);
         }
-        let mut future = serde_json::json!({"settings_version": 14});
+        let mut future = serde_json::json!({"settings_version": target + 1});
         assert_eq!(
-            migrate_settings(&mut future, 14, &schema(), &mut Vec::new()),
-            Err(SettingsError::FutureSchema(14))
+            migrate_settings(&mut future, target + 1, &schema(), &mut Vec::new()),
+            Err(SettingsError::FutureSchema(target + 1))
         );
     }
 
