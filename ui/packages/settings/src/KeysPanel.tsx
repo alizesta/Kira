@@ -12,6 +12,29 @@ type UsageModel = { model: string; requests_day: number; requests_month: number;
   rpd: number | null; monthly_cap: number | null; avg_is_estimate: boolean };
 type UsageSummary = { used: number; by_provider: Record<string, number>; by_key: Record<string, number>;
   monthly_cap: number | null; models: UsageModel[] };
+
+type ModelCapabilityView = {
+  model_id: string; workload: string; api_family: string;
+  api_methods: string[]; input_modalities: string[]; output_modalities: string[];
+  function_calling: boolean | null; thinking: boolean | null;
+  free_tier_context_caching: boolean | null; context_caching_scope: string;
+  max_session_seconds: number | null; session_resumption: boolean | null;
+  availability: string; source: string; verified: string;
+};
+type CatalogModelView = {
+  id: string; display_name: string; methods: string[];
+  input_token_limit: number | null; output_token_limit: number | null;
+  thinking: boolean | null; api_capability: ModelCapabilityView | null;
+  present: boolean; tier: string; tier_source: string; tier_verified: string;
+  enabled: boolean; priority: number | null; owner_allowed: boolean;
+};
+type CatalogProjectView = { project: string; keys: number[]; models: CatalogModelView[] };
+type ModelCatalogView = {
+  projects: CatalogProjectView[]; key_projects: Record<string, string>;
+  capability_catalog: ModelCapabilityView[];
+  refresh?: Array<{ project: string; keys_tried: number; models: number; ok: boolean; complete: boolean; partial: boolean; error?: string | null }>;
+};
+
 const USAGE_COLORS = ["#3b82f6", "#f97316", "#eab308", "#10b981", "#a855f7", "#ef4444"];
 const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
 
@@ -169,6 +192,120 @@ function RoutingStrategy({ client, fa }: { client: SettingsDomainClient; fa: boo
   </section>;
 }
 
+
+function ModelCatalogPanel({ catalog, fa, busy, onPreference }: {
+  catalog: ModelCatalogView;
+  fa: boolean;
+  busy: boolean;
+  onPreference: (project: string, model: string, patch: Record<string, unknown>) => void;
+}) {
+  const unknown = fa ? "نامشخص" : "Unknown";
+  const yesNo = (value: boolean | null | undefined) => value === true ? (fa ? "بله" : "Yes")
+    : value === false ? (fa ? "خیر" : "No") : unknown;
+  const token = (value: number | null) => value === null ? unknown : fmt(value);
+  const cell = { padding: "7px 8px", whiteSpace: "nowrap" as const, verticalAlign: "top" as const };
+  const head = { ...cell, textAlign: "left" as const, opacity: 0.7, fontWeight: 500 };
+  return <section className="kk-usage" aria-label={fa ? "کاتالوگ مدل‌ها" : "Model catalogue"}>
+    <header className="kk-usage-head">
+      <h2>{fa ? "کاتالوگ مدل‌ها به تفکیک پروژه" : "Discovered models by project"}</h2>
+      <span className="kk-usage-note">{fa
+        ? "فقط Check All فهرست رسمی را تازه می‌کند؛ مدل‌های تازه به‌صورت پیش‌فرض خاموش‌اند."
+        : "Only Check All refreshes ListModels; newly discovered models start disabled."}</span>
+    </header>
+    {catalog.projects.length === 0 ? <p className="kk-muted">{fa
+      ? "هنوز کشفی انجام نشده؛ Check All را اجرا کن."
+      : "No project catalogue yet. Run Check All to discover models."}</p> : catalog.projects.map(project =>
+      <div key={project.project} style={{ marginBottom: 18 }}>
+        <h3>{project.project} <span className="kk-muted">· {fa ? "کلیدها" : "keys"} #{project.keys.join(", #") || "—"}</span></h3>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+            <thead><tr>
+              <th style={head}>{fa ? "مدل" : "Model"}</th>
+              <th style={head}>{fa ? "روش‌های کشف‌شده" : "ListModels methods"}</th>
+              <th style={head}>{fa ? "خانواده API" : "API family"}</th>
+              <th style={head}>{fa ? "پلن و منبع" : "Tier & evidence"}</th>
+              <th style={head}>{fa ? "توکن‌ها" : "Tokens"}</th>
+              <th style={head}>{fa ? "فعال" : "Enabled"}</th>
+              <th style={head}>{fa ? "اولویت" : "Priority"}</th>
+              <th style={head}>{fa ? "اجازه مالک" : "Owner allow"}</th>
+            </tr></thead>
+            <tbody>{project.models.map(model => {
+              const capability = model.api_capability;
+              return <tr key={model.id} style={{ borderTop: "1px solid oklch(1 0 0 / 8%)" }}>
+                <td style={{ ...cell, whiteSpace: "normal", minWidth: 170 }}>
+                  <div>{model.display_name || model.id}</div><code className="kk-muted">{model.id}</code>
+                  {!model.present && <span className="kk-pill is-paused">{fa ? "حذف‌شده" : "Removed"}</span>}
+                </td>
+                <td style={{ ...cell, whiteSpace: "normal", minWidth: 130 }}>{model.methods?.join(", ") || unknown}</td>
+                <td style={{ ...cell, whiteSpace: "normal", minWidth: 190 }}>
+                  {capability?.api_family ?? unknown}
+                  {capability && <small className="kk-muted" style={{ display: "block" }}>
+                    {(capability.input_modalities ?? []).join("/") || unknown} → {(capability.output_modalities ?? []).join("/") || unknown}
+                  </small>}
+                </td>
+                <td style={{ ...cell, whiteSpace: "normal", minWidth: 180 }}>
+                  <b>{model.tier === "free" ? "Free" : model.tier === "paid" ? "Paid" : unknown}</b>
+                  <small className="kk-muted" style={{ display: "block" }}>
+                    {model.tier_source || unknown}{model.tier_verified ? " · " + model.tier_verified : ""}
+                  </small>
+                </td>
+                <td style={cell}>
+                  {token(model.input_token_limit)} / {token(model.output_token_limit)}
+                  <small className="kk-muted" style={{ display: "block" }}>Thinking: {yesNo(model.thinking)}</small>
+                </td>
+                <td style={cell}><input aria-label={model.id + " enabled"} type="checkbox" checked={model.enabled}
+                  disabled={busy || !model.present} onChange={event => onPreference(project.project, model.id, { enabled: event.target.checked })} /></td>
+                <td style={cell}><input aria-label={model.id + " priority"} type="number" min="0" step="1"
+                  defaultValue={model.priority ?? ""} disabled={busy || !model.present} style={{ width: 64 }}
+                  onBlur={event => {
+                    const value = event.currentTarget.value.trim();
+                    const priority = value === "" ? null : Number(value);
+                    if (priority === null || (Number.isSafeInteger(priority) && priority >= 0)) {
+                      onPreference(project.project, model.id, { priority });
+                    }
+                  }} /></td>
+                <td style={cell}><input aria-label={model.id + " owner allowed"} type="checkbox"
+                  checked={model.owner_allowed} disabled={busy || !model.present}
+                  onChange={event => onPreference(project.project, model.id, { owner_allowed: event.target.checked })} /></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </div>
+    )}
+    <details style={{ marginTop: 12 }}>
+      <summary style={{ cursor: "pointer" }}>{fa ? "اطلاعات مستند APIهای تخصصی و مدل‌های گزارش‌شده" : "Documented API capabilities and reported model IDs"}</summary>
+      <p className="kk-usage-note">{fa
+        ? "این فراداده از مستند رسمی یا یادداشت صریح مالک می‌آید؛ ListModels به‌تنهایی modality، function calling یا API family را گزارش نمی‌کند. مدل gemini-decision-1 تا زمان تأیید شناسه، قابل انتخاب نیست."
+        : "This metadata comes from official documentation or explicit owner evidence; ListModels alone does not report modalities, function calling or API family. gemini-decision-1 remains unverified and must not be selected."}</p>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+          <thead><tr>
+            <th style={head}>Model</th><th style={head}>Workload</th><th style={head}>API family</th>
+            <th style={head}>Input → output</th><th style={head}>Constraints</th><th style={head}>Availability / verified</th><th style={head}>Source</th>
+          </tr></thead>
+          <tbody>{catalog.capability_catalog.map(capability => <tr key={capability.model_id} style={{ borderTop: "1px solid oklch(1 0 0 / 8%)" }}>
+            <td style={{ ...cell, whiteSpace: "normal" }}><code>{capability.model_id}</code></td>
+            <td style={cell}>{capability.workload}</td>
+            <td style={{ ...cell, whiteSpace: "normal", minWidth: 180 }}>{capability.api_family}</td>
+            <td style={{ ...cell, whiteSpace: "normal" }}>{capability.input_modalities.join("/") || unknown} → {capability.output_modalities.join("/") || unknown}</td>
+            <td style={{ ...cell, whiteSpace: "normal" }}>
+              {capability.max_session_seconds === null ? "" : capability.max_session_seconds + "s"}
+              {capability.session_resumption ? " · resumable" : ""}
+              {capability.free_tier_context_caching === false ? " · " + capability.context_caching_scope + ": cache off" : ""}
+              {capability.function_calling === null ? "" : " · function calling " + yesNo(capability.function_calling)}
+              {capability.thinking === null ? "" : " · thinking " + yesNo(capability.thinking)}
+              {!capability.max_session_seconds && capability.free_tier_context_caching !== false && capability.function_calling === null && capability.thinking === null ? unknown : ""}
+            </td>
+            <td style={{ ...cell, whiteSpace: "normal" }}>{capability.availability}{capability.verified ? " · " + capability.verified : ""}</td>
+            <td style={{ ...cell, whiteSpace: "normal", maxWidth: 270, overflowWrap: "anywhere" }}>{capability.source || unknown}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>
+  </section>;
+}
+
 type KeyView = KeyEntry & { tone: "healthy" | "paused" | "issue" | "unknown" | "disabled"; message: string };
 
 const GOOGLE_KEYS_URL = "https://aistudio.google.com/app/apikey";
@@ -231,6 +368,28 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
   const [time, setTime] = useState("");
   const [status, setStatus] = useState("");
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [modelCatalog, setModelCatalog] = useState<ModelCatalogView>({ projects: [], key_projects: {}, capability_catalog: [] });
+  const [projectLabels, setProjectLabels] = useState<Record<number, string>>({});
+
+  const loadModelCatalog = useCallback(async () => {
+    const reply = (await client.call("providers.list_models", {})) as ModelCatalogView;
+    const normalized: ModelCatalogView = {
+      projects: Array.isArray(reply.projects) ? reply.projects : [],
+      key_projects: reply.key_projects ?? {},
+      capability_catalog: Array.isArray(reply.capability_catalog) ? reply.capability_catalog : [],
+      refresh: reply.refresh
+    };
+    setModelCatalog(normalized);
+    setProjectLabels(current => {
+      const next = { ...current };
+      for (const [index, project] of Object.entries(normalized.key_projects)) {
+        const parsed = Number(index);
+        if (Number.isSafeInteger(parsed) && parsed > 0) next[parsed] = project;
+      }
+      return next;
+    });
+    return normalized;
+  }, [client]);
 
   const loadUsage = useCallback(async () => {
     try {
@@ -265,12 +424,13 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
       };
       setKeys((reply.keys ?? []).map(toView));
       setTotal(Number(reply.total ?? 0));
+      await loadModelCatalog();
     } catch (error) {
       setStatus(failure(error));
     } finally {
       setBusy(false);
     }
-  }, [client, fa]);
+  }, [client, fa, loadModelCatalog]);
 
   useEffect(() => {
     void refresh();
@@ -301,6 +461,87 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
       }
       setAdding(null);
       await refresh();
+    } catch (error) {
+      setStatus(failure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkAll = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const discovered = (await client.call("providers.refresh_models", {})) as ModelCatalogView;
+      const normalized: ModelCatalogView = {
+        projects: Array.isArray(discovered.projects) ? discovered.projects : [],
+        key_projects: discovered.key_projects ?? {},
+        capability_catalog: Array.isArray(discovered.capability_catalog) ? discovered.capability_catalog : [],
+        refresh: discovered.refresh
+      };
+      setModelCatalog(normalized);
+      setProjectLabels(current => {
+        const next = { ...current };
+        for (const [index, project] of Object.entries(normalized.key_projects)) {
+          const parsed = Number(index);
+          if (Number.isSafeInteger(parsed) && parsed > 0) next[parsed] = project;
+        }
+        return next;
+      });
+      const keysReply = (await client.call("providers.list_google_keys", {})) as { keys?: KeyEntry[]; total?: number };
+      setKeys((keysReply.keys ?? []).map(toView));
+      setTotal(Number(keysReply.total ?? 0));
+      setTime(new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
+      const results = normalized.refresh ?? [];
+      if (results.length === 0) {
+        setStatus(fa ? "هیچ کلید فعال گوگلی برای کشف مدل پیدا نشد." : "No enabled Google keys were available for model discovery.");
+      } else {
+        const complete = results.filter(result => result.complete).length;
+        const partial = results.filter(result => result.partial).length;
+        const failed = results.length - complete - partial;
+        setStatus(fa
+          ? "کشف مدل: " + complete + " پروژه کامل، " + partial + " ناقص، " + failed + " ناموفق."
+          : "Model discovery: " + complete + " complete, " + partial + " partial, " + failed + " failed project(s).");
+      }
+    } catch (error) {
+      setStatus(failure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProjectLabel = async (index: number) => {
+    const project = (projectLabels[index] ?? "default").trim();
+    setBusy(true);
+    setStatus("");
+    try {
+      const reply = (await client.call("providers.set_key_project", { index, project })) as ModelCatalogView;
+      setModelCatalog({
+        projects: Array.isArray(reply.projects) ? reply.projects : [],
+        key_projects: reply.key_projects ?? {},
+        capability_catalog: Array.isArray(reply.capability_catalog) ? reply.capability_catalog : [],
+        refresh: reply.refresh
+      });
+      setProjectLabels(current => ({ ...current, [index]: project }));
+      setStatus(fa ? "کلید #" + index + " به پروژه «" + project + "» متصل شد." : "Key #" + index + " assigned to project \"" + project + "\".");
+    } catch (error) {
+      setStatus(failure(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateModelPreference = async (project: string, model: string, patch: Record<string, unknown>) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const reply = (await client.call("providers.set_model_pref", { project, model, ...patch })) as ModelCatalogView;
+      setModelCatalog({
+        projects: Array.isArray(reply.projects) ? reply.projects : [],
+        key_projects: reply.key_projects ?? {},
+        capability_catalog: Array.isArray(reply.capability_catalog) ? reply.capability_catalog : [],
+        refresh: reply.refresh
+      });
     } catch (error) {
       setStatus(failure(error));
     } finally {
@@ -375,6 +616,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     <div className="kk-page">
       <UsageChart usage={usage} fa={fa} />
       <FreeModels client={client} fa={fa} />
+      <ModelCatalogPanel catalog={modelCatalog} fa={fa} busy={busy} onPreference={updateModelPreference} />
       <RoutingStrategy client={client} fa={fa} />
       <header className="kk-head">
         <div className="kk-title">
@@ -382,7 +624,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
           <p>Provider credentials.</p>
         </div>
         <div className="kk-actions">
-          <button type="button" className="kk-btn" disabled={busy} onClick={() => void refresh()}>
+          <button type="button" className="kk-btn" disabled={busy} onClick={() => void checkAll()}>
             {busy ? "Checking…" : "Check all"}
           </button>
           <button type="button" className="kk-btn is-primary" onClick={addKeys}><Icon name="plus" />Add key</button>
@@ -397,7 +639,7 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
             menu && <div className="kk-menu" role="menu" onClick={event => event.stopPropagation()}>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); addKeys(); }}>
                 Add another API key<Icon name="key" size={14} /></button>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); void refresh(); }}>
+              <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenu(false); void checkAll(); }}>
                 Test models<Icon name="flask" size={14} /></button>
               <button type="button" role="menuitem" disabled title="Not available in Kira yet">
                 Add Custom Model<Icon name="sparkles" size={14} /></button>
@@ -427,6 +669,18 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
                 <button type="button" aria-label={`Remove key ${key.index}`} disabled={busy}
                   onClick={() => void removeKey(key.index)}><Icon name="trash" size={12} /></button>
               </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 8px 8px" }}>
+              <label htmlFor={"google-project-" + key.index} className="kk-muted">Project label</label>
+              <input id={"google-project-" + key.index} value={projectLabels[key.index] ?? modelCatalog.key_projects[String(key.index)] ?? "default"}
+                disabled={busy} maxLength={40} autoComplete="off" spellCheck={false}
+                onChange={event => setProjectLabels(current => ({ ...current, [key.index]: event.target.value }))}
+                style={{ width: 150, minWidth: 110 }} />
+              <button type="button" className="kk-link" disabled={busy}
+                onClick={() => void saveProjectLabel(key.index)}>Save project</button>
+              <small className="kk-muted">{fa
+                ? "شناسه پروژه از ListModels قابل کشف نیست؛ کلیدهای هم‌نام یک سهمیه مشترک دارند."
+                : "ListModels cannot reveal project identity; keys sharing a label share one quota pool."}</small>
             </div>
             {(key.tone === "issue" || key.tone === "paused") && <p className="kk-error" role="alert">
               <Icon name="alert" />{key.message}</p>}
