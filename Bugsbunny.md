@@ -187,7 +187,7 @@
 - فایل rust/kira-core/src/sqlite.rs در revision فعلی وجود ندارد؛ telemetry.rs همچنان Queue، File Sink، Redaction و Persistence را در Shared Kernel جا داده است.
 - معماری هدف، Core را برای Primitiveها و Contractهای خنثی نگه می‌دارد و File/DPAPI/OS را Adapter زیرساختی می‌داند.
 
-**بازممیزی سورس 2026-12-20:** rust/kira-core/src/sqlite.rs در درخت فعلی وجود ندارد و دیگر نباید به‌عنوان شکاف زنده شمرده شود؛ rust/kira-core/src/telemetry.rs هنوز در Core است. kira_app/src/settings.rs اکنون 5,048 خط است و File/DPAPI concrete implementation را نگه می‌دارد؛ character_profiles.rs با وجود ماژول‌های error/normalization/runtime هنوز Repository/Cleanup را در فایل اصلی دارد. باقی‌ماندهٔ BUG-029 روی Settings/Profile adapters و Telemetry متمرکز است.
+**بازممیزی سورس 2026-12-22:** فرض‌های قدیمی این Finding دیگر درست نیستند. Settings schema/service در kira_app باقی مانده، اما File/DPAPI concrete adapter به rust/kira_host/src/settings_runtime.rs منتقل شده است؛ character_profiles.rs فقط Domain/Registry و submoduleهای error/normalization/runtime را نگه می‌دارد و Repository/Cleanup concrete در آن یافت نشد. Telemetry نیز به سه مرز تقسیم شده: Event contract/redaction در kira-core، bounded queue/worker در kira_app::telemetry_runtime و JSONL sink در kira_host::telemetry_file.rs. بنابراین شکاف اصلیِ ثبت‌شده در نسخهٔ قبلی تا حد زیادی رفع شده است. باقی‌مانده: audit کامل dependency_rules، اثبات Fake Repository/SecretStore/ProfileDataCleaner در composition واقعی، و Regressionهای Queue/Sink/Shutdown روی HEAD جاری. برآورد سورس: 90%.
 **اثر**
 - Application/Core به جزئیات سیستم‌عامل، File/DPAPI و Telemetry نزدیک‌تر از حد لازم می‌شود.
 - تست Application با Fake Adapter، جایگزینی Persistence و اجرای Domainها در محیط‌های مستقل دشوارتر می‌شود.
