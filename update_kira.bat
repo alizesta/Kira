@@ -15,7 +15,7 @@ if errorlevel 1 (
 )
 call "%KIRA_UPDATER_COPY%"
 set "UPDATER_RESULT=%ERRORLEVEL%"
-del "%KIRA_UPDATER_COPY%" >nul 2>nul
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item -LiteralPath $env:KIRA_UPDATER_COPY -Force -ErrorAction SilentlyContinue"
 echo.
 if "%UPDATER_RESULT%"=="0" (
   echo [RESULT] Updater finished successfully.
