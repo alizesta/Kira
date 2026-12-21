@@ -404,6 +404,9 @@ async fn run_transport(
             }
         }
         let had_resume_handle = resume_handle.is_some();
+        // A failed first handshake must be returned to the Host so it can try the next
+        // credential/model. Reconnects after a session was established remain transport-owned.
+        let initial_handshake = first_session.as_ref().is_some_and(Result::is_err);
         let api_key_text = match api_key.as_str() {
             Ok(value) => value,
             Err(_) => {
@@ -428,10 +431,18 @@ async fn run_transport(
         match exit {
             SessionExit::Stopped => break,
             SessionExit::Fatal(message) => {
-                control.event("fatal_error", json!({"message": message}));
+                if initial_handshake {
+                    control.event("startup_failed", json!({"message": message}));
+                } else {
+                    control.event("fatal_error", json!({"message": message}));
+                }
                 break;
             }
             SessionExit::Reconnect(reason) => {
+                if initial_handshake {
+                    control.event("startup_failed", json!({"message": reason}));
+                    break;
+                }
                 if control.stopped.load(Ordering::Acquire) {
                     break;
                 }
