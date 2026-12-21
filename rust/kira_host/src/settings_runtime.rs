@@ -980,10 +980,7 @@ where
         character_id: Option<&str>,
     ) -> Result<SettingsWriteResult, SettingsError> {
         self.with_mutation(|service| {
-            {
-                let authorizer = service.authorizer.lock().map_err(|_| SettingsError::LockPoisoned)?;
-                authorizer.grant_once(key)?;
-            }
+            service.grant_once(key)?;
             service.set(key, value, character_id)
         })
     }
@@ -1027,10 +1024,7 @@ where
             if list.iter().any(|value| value.as_str() == Some(entry)) {
                 return Ok(Vec::new());
             }
-            {
-                let authorizer = service.authorizer.lock().map_err(|_| SettingsError::LockPoisoned)?;
-                authorizer.grant_once(key)?;
-            }
+            service.grant_once(key)?;
             list.push(Value::String(entry.to_owned()));
             service.set_many(
                 &BTreeMap::from([(key.to_owned(), Value::Array(list))]),
