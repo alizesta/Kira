@@ -226,7 +226,10 @@ fn setup_payloads_for_live_models(
     // local Sherpa → chat → local TTS path at the Voice route boundary.
 
     let mut payloads = vec![primary_payload.clone()];
-    if let Some(fallback) = fallback {
+    if let Some(fallback) = configured_fallback
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+    {
         let fallback = fallback.trim_start_matches("models/");
         if fallback != primary {
             payloads.push(setup_payload_for_model(&primary_payload, fallback)?);
