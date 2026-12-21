@@ -256,11 +256,19 @@ impl GeminiLiveTransport {
                             )),
                         }
                     };
-                    let (initial_session, session) = tokio::join!(
-                        connect,
-                        wait_for_activation(session_rx, warm_idle_timeout, &worker_stop),
-                    );
-                    let Some((audio, control)) = session else {
+                    // Do not wait for the audio activation timeout after a failed
+                    // initial handshake. The synchronous caller uses this failure to rotate
+                    // to the next key/model; successful handshakes still wait for activation.
+                    let initial_session = match connect.await {
+                        Ok(socket) => Ok(socket),
+                        Err(_) => {
+                            worker_stop.store(true, Ordering::Release);
+                            return None;
+                        }
+                    };
+                    let Some((audio, control)) = wait_for_activation(
+                        session_rx, warm_idle_timeout, &worker_stop,
+                    ).await else {
                         worker_stop.store(true, Ordering::Release);
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
