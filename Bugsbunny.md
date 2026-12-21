@@ -70,9 +70,13 @@
 - Secret Lifecycle Verification 50896930618: success روی 766686e؛ zeroization، Live consent revocation، Windows Credential Manager و slot backup/restore سبز.
 - UI checks 50899047756: success روی 7627244؛ شامل rollback وضعیت Eye در صورت شکست شروع Share.
 - Dependency Direction Gate 50899047757: در آخرین بررسی in progress.
-- Windows Desktop Installer 50899803282 روی HEAD `c6ca768` در آخرین بررسی pending و بدون Job شروع‌شده است؛ full Host/Product/Installer هنوز تأیید نشده. Run 50899048545 قبل از شروع Job cancelled شد؛ Run قبلی 50896930609 روی 766686e هنوز در مرحلهٔ Product Rust/Host tests بود.
+- Windows Desktop Installer 50899803282 روی کد فعلی pending و بدون Job شروع‌شده است؛ full Host/Product/Installer هنوز تأیید نشده. Run 50899048545 قبل از شروع Job cancelled شد. Run 50896930609 روی 766686e در مرحلهٔ Product Rust/Host tests شکست خورد: 293 passed, 1 failed, 1 ignored؛ تنها failure، `voice_live::tests::startup_cancellation_is_forwarded_to_the_live_bridge` بود. start_transport برای token از قبل لغوشده `VoiceError::NotReady` می‌دهد ولی assertion تست `LiveInitializationFailed` می‌خواهد؛ فعلاً آن را mismatch تست/قرارداد ثبت می‌کنیم، نه نقص قطعی رفتار Production.
 - Windows Installer قبلی 50896893442 سه تست fixture قدیمی schema را fail کرد (371 passed / 3 failed)؛ اصلاح در 440fd89 و 766686e آمده و باید Run جدید آن را تأیید کند.
 - Eye Vision Runtime 50842079556: Job ویندوز success؛ Job Ubuntu به‌علت نبود ALSA development package شکست خورد. Workflow فعلی نصب pkg-config libasound2-dev را دارد، اما اجرای تازه پس از این تغییر هنوز دیده نشده است.
+
+## CI blocker ثبت‌شده — Voice Live cancellation
+
+Windows Installer run `50896930609` روی commit `766686e` در تست‌های Host با یک failure متوقف شد: `voice_live::tests::startup_cancellation_is_forwarded_to_the_live_bridge`. ورودی تست cancellation از قبل true است؛ `start_transport` آن را با `VoiceError::NotReady` رد می‌کند، اما تست `VoiceError::LiveInitializationFailed` را انتظار دارد. این یک mismatch بین assertion و قرارداد فعلی cancellation است؛ پیش از نسبت‌دادن آن به defect Production، باید قرارداد مورد انتظار تعیین و تست همسو شود. Run جدید `50899803282` در آخرین بررسی pending و بدون Job است.
 
 ## موارد باز، ناقص یا نیازمند تأیید
 
