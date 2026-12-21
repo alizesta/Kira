@@ -20,6 +20,11 @@ where
     S: SecretStore,
     A: SettingsAuthorizer,
 {
+    /// Issues a narrowly scoped one-shot grant through the injected authorization owner.
+    pub fn grant_once(&self, key: &str) -> Result<(), SettingsError> {
+        self.authorizer.grant_once(key)
+    }
+
     pub fn open(
         mut repository: R,
         secret_store: S,
