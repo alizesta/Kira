@@ -42,6 +42,15 @@ pub struct Eligibility {
 /// Curated eligibility for one model id. Only models in the owner-confirmed free catalogue are
 /// `Free`; every other id, including a model ListModels just returned, is `Unknown`.
 pub fn eligibility_for(model_id: &str) -> Eligibility {
+    // Google's official Gemini Live API examples require a paid-tier API key for
+    // gemini-live-1, including its legacy BidiGenerateContent WebSocket path.
+    if model_id == "gemini-live-1" {
+        return Eligibility {
+            tier: Tier::Paid,
+            source: "Google Gemini Live API examples (paid-tier API key required)",
+            verified: "2026-12-21",
+        };
+    }
     if FREE_MODELS.iter().any(|model| model.id == model_id) {
         Eligibility { tier: Tier::Free, source: ELIGIBILITY_SOURCE, verified: ELIGIBILITY_VERIFIED }
     } else {
@@ -573,7 +582,7 @@ pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
     CapabilityEvidence {
         model_id: "gemini-live-1",
         workload: "live",
-        api_family: "Gemini Live API / Live Interactions API",
+        api_family: "Gemini Live API / Live Interactions API; legacy BidiGenerateContent WebSocket",
         api_methods: &["bidiGenerateContent"],
         input_modalities: &["audio", "video"],
         output_modalities: &["audio", "text"],
@@ -583,8 +592,8 @@ pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
         context_caching_scope: "",
         max_session_seconds: None,
         session_resumption: None,
-        availability: "Announced",
-        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-live-duplex-1/",
+        availability: "Available (paid-tier API key required)",
+        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-live-duplex-1/ ; https://github.com/google-gemini/gemini-live-api-examples",
         verified: CAPABILITY_VERIFIED,
     },
     CapabilityEvidence {
@@ -820,6 +829,16 @@ mod tests {
     }
 
     #[test]
+    fn gemini_live_1_requires_paid_tier_and_bidi_capability() {
+        let eligibility = eligibility_for("gemini-live-1");
+        assert_eq!(eligibility.tier, Tier::Paid);
+        assert!(eligibility.source.contains("paid-tier"));
+        let capability = capability_for("gemini-live-1").expect("Live 1 capability");
+        assert_eq!(capability.workload, "live");
+        assert!(capability.api_methods.contains(&"bidiGenerateContent"));
+    }
+
+    #[test]
     fn fallback_uses_only_enabled_compatible_free_or_owner_allowed_models() {
         let mut catalog = ProjectCatalog::new("proj-a");
         let found = Discovery {
@@ -828,6 +847,7 @@ mod tests {
                     model("gemini-helium", &["generateContent"]),
                     model("gemini-3.8-flash", &["generateContent"]),
                     model("gemini-4-live", &["bidiGenerateContent"]),
+                    model("gemini-live-1", &["bidiGenerateContent"]),
                     model("mystery-model", &["generateContent"]),
                     model("disabled-free", &["generateContent"]),
                 ]),
@@ -838,10 +858,13 @@ mod tests {
             ..Default::default()
         };
         catalog.merge(&found);
-        for id in ["gemini-helium", "gemini-3.8-flash", "gemini-4-live", "mystery-model"] {
+        for id in ["gemini-helium", "gemini-3.8-flash", "gemini-4-live", "gemini-live-1", "mystery-model"] {
             catalog.entries.get_mut(id).unwrap().enabled = true;
         }
         catalog.entries.get_mut("gemini-3.8-flash").unwrap().priority = Some(0);
+        catalog.entries.get_mut("gemini-live-1").unwrap().priority = Some(0);
+        catalog.entries.get_mut("gemini-4-live").unwrap().priority = Some(1);
+        catalog.entries.get_mut("gemini-live-1").unwrap().owner_allowed = true;
         fn ids(catalog: &ProjectCatalog, method: &str) -> Vec<String> {
             catalog.fallback_candidates(method).iter().map(|e| e.model.id.clone()).collect()
         }
@@ -850,7 +873,7 @@ mod tests {
         assert!(ids(&catalog, "bidiGenerateContent").is_empty(), "Live must not leak into chat fallback");
         assert_eq!(
             catalog.fallback_candidates_for("live", "bidiGenerateContent").iter().map(|e| e.model.id.as_str()).collect::<Vec<_>>(),
-            ["gemini-4-live"]
+            ["gemini-live-1", "gemini-4-live"]
         );
         catalog.entries.get_mut("mystery-model").unwrap().owner_allowed = true;
         assert_eq!(ids(&catalog, "generateContent"), ["gemini-3.8-flash", "gemini-helium", "mystery-model"]);
