@@ -7,6 +7,7 @@ use crate::capture::{CaptureError, CaptureHandle};
 use crate::settings_runtime::SettingsHandle;
 use kira_app::settings::SettingsAuthorizer;
 use kira_app::voice::{VoiceHandle, VoicePhase};
+use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_vision::consent::Purpose;
@@ -25,6 +26,31 @@ use std::time::{Duration, Instant};
 
 const CAPTURE_RATE_LIMIT: usize = 120;
 const CAPTURE_STOP_GRACE: Duration = Duration::from_secs(2);
+
+fn record_vision_live_event(
+    operation: &str,
+    status: &str,
+    details: Vec<(String, String)>,
+) {
+    kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
+        component: "vision".to_owned(),
+        operation: operation.to_owned(),
+        status: status.to_owned(),
+        duration_ms: None,
+        trace_id: None,
+        details,
+    });
+}
+
+fn voice_phase_name(phase: VoicePhase) -> &'static str {
+    match phase {
+        VoicePhase::Built => "built",
+        VoicePhase::Recovered => "recovered",
+        VoicePhase::Ready => "ready",
+        VoicePhase::Stopping => "stopping",
+        VoicePhase::Stopped => "stopped",
+    }
+}
 
 #[derive(Clone)]
 pub struct VisionLiveController {
@@ -90,10 +116,45 @@ impl VisionLiveController {
 
     fn start(&self, config: VisionLiveConfig) -> Result<(), String> {
         if !self.inner.capture.available() {
+            record_vision_live_event(
+                "live_start",
+                "error",
+                vec![("error_code".to_owned(), "screen_capture_unavailable".to_owned())],
+            );
             return Err("screen_capture_unavailable".into());
         }
-        let voice = self.inner.voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+        let voice = match self.inner.voice.status() {
+            Ok(status) => status,
+            Err(error) => {
+                record_vision_live_event(
+                    "live_start",
+                    "error",
+                    vec![
+                        ("error_code".to_owned(), error.code().to_owned()),
+                        ("reason".to_owned(), error.safe_message().to_owned()),
+                    ],
+                );
+                return Err("voice_status_unavailable".to_owned());
+            }
+        };
         if voice.phase != VoicePhase::Ready || voice.active_route != Some(VoiceRoute::GeminiLive) {
+            record_vision_live_event(
+                "live_start",
+                "rejected",
+                vec![
+                    ("reason".to_owned(), "gemini_live_voice_session_required".to_owned()),
+                    ("voice_phase".to_owned(), voice_phase_name(voice.phase).to_owned()),
+                    (
+                        "active_route".to_owned(),
+                        voice.active_route.map(VoiceRoute::as_str).unwrap_or("none").to_owned(),
+                    ),
+                    ("opening".to_owned(), voice.opening.to_string()),
+                    (
+                        "last_error_code".to_owned(),
+                        voice.last_error_code.unwrap_or("none").to_owned(),
+                    ),
+                ],
+            );
             return Err("gemini_live_voice_session_required".into());
         }
         if config.session_id.is_empty() || config.session_id.len() > 80 {
@@ -149,6 +210,14 @@ impl VisionLiveController {
         lifecycle.stop = Some(stop);
         lifecycle.worker = Some(worker);
         lifecycle.done = Some(done_rx);
+        record_vision_live_event(
+            "live_start",
+            "started",
+            vec![
+                ("voice_phase".to_owned(), "ready".to_owned()),
+                ("active_route".to_owned(), "gemini_live".to_owned()),
+            ],
+        );
         Ok(())
     }
 
@@ -224,16 +293,44 @@ fn run_live_worker(
     vision.set_mode(&config.session_id, Mode::Eye)?;
 
     let started = Instant::now();
+    let mut last_capture_error: Option<CaptureError> = None;
     let cadence = kira_vision::gate::policy_for(&config.cadence)
         .interval
         .max(config.min_interval);
     while !stop.load(Ordering::Acquire) {
-        let voice_status = voice.status().map_err(|_| "voice_status_unavailable".to_owned())?;
+        if !(config.eye_enabled)() {
+            break;
+        }
+        let voice_status = match voice.status() {
+            Ok(status) => status,
+            Err(error) => {
+                record_vision_live_event(
+                    "voice_status",
+                    "error",
+                    vec![
+                        ("error_code".to_owned(), error.code().to_owned()),
+                        ("reason".to_owned(), error.safe_message().to_owned()),
+                    ],
+                );
+                return Err("voice_status_unavailable".to_owned());
+            }
+        };
         if voice_status.phase != VoicePhase::Ready
             || voice_status.active_route != Some(VoiceRoute::GeminiLive)
-            || !(config.eye_enabled)()
         {
-            break;
+            record_vision_live_event(
+                "voice_session",
+                "lost",
+                vec![
+                    ("voice_phase".to_owned(), voice_phase_name(voice_status.phase).to_owned()),
+                    (
+                        "active_route".to_owned(),
+                        voice_status.active_route.map(VoiceRoute::as_str).unwrap_or("none").to_owned(),
+                    ),
+                    ("last_error_code".to_owned(), voice_status.last_error_code.unwrap_or("none").to_owned()),
+                ],
+            );
+            return Err("gemini_live_voice_session_lost".to_owned());
         }
 
         let frame = match capture.capture_frame(
@@ -245,15 +342,32 @@ fn run_live_worker(
             CAPTURE_RATE_LIMIT,
             Duration::ZERO,
         ) {
-            Ok(frame) => frame,
-            Err(CaptureError::Unavailable) if stop.load(Ordering::Acquire) => break,
-            Err(CaptureError::Unavailable) => return Err("screen_capture_unavailable".into()),
-            Err(CaptureError::PrivacyDenied) => {
-                wait_or_stop(stop, cadence);
-                continue;
+            Ok(frame) => {
+                if let Some(previous) = last_capture_error.take() {
+                    record_vision_live_event(
+                        "capture",
+                        "recovered",
+                        vec![("previous_error_code".to_owned(), previous.code().to_owned())],
+                    );
+                }
+                frame
             }
-            Err(CaptureError::Busy | CaptureError::Timeout | CaptureError::FrameBudget
-                | CaptureError::CaptureFailed | CaptureError::InvalidFrame) => {
+            Err(CaptureError::Unavailable) if stop.load(Ordering::Acquire) => break,
+            Err(error) => {
+                if last_capture_error != Some(error) {
+                    record_vision_live_event(
+                        "capture",
+                        "error",
+                        vec![
+                            ("error_code".to_owned(), error.code().to_owned()),
+                            ("reason".to_owned(), error.safe_message().to_owned()),
+                        ],
+                    );
+                }
+                last_capture_error = Some(error);
+                if error == CaptureError::Unavailable {
+                    return Err("screen_capture_unavailable".into());
+                }
                 wait_or_stop(stop, cadence);
                 continue;
             }
@@ -290,10 +404,32 @@ fn run_live_worker(
                     vision.finish(&job.context.frame_id);
                     break;
                 }
-                if !voice.send_live_video_frame(&job.payload)
-                    .map_err(|_| "gemini_live_video_send_failed".to_owned())?
-                {
+                let sent = match voice.send_live_video_frame(&job.payload) {
+                    Ok(sent) => sent,
+                    Err(error) => {
+                        vision.finish(&job.context.frame_id);
+                        record_vision_live_event(
+                            "live_video_send",
+                            "error",
+                            vec![
+                                ("error_code".to_owned(), error.code().to_owned()),
+                                ("reason".to_owned(), error.safe_message().to_owned()),
+                            ],
+                        );
+                        return Err(format!(
+                            "gemini_live_video_send_failed: {} ({})",
+                            error.safe_message(),
+                            error.code(),
+                        ));
+                    }
+                };
+                if !sent {
                     vision.finish(&job.context.frame_id);
+                    record_vision_live_event(
+                        "live_video_send",
+                        "rejected",
+                        vec![("reason".to_owned(), "transport_rejected_frame".to_owned())],
+                    );
                     return Err("gemini_live_video_rejected_frame".into());
                 }
                 vision.finish(&job.context.frame_id);
