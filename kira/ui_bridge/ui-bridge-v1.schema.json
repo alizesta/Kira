@@ -1985,14 +1985,19 @@
       "additionalProperties": false
     },
     "vision.set_eye_enabled": {
-      "description": "Explicitly enable or disable Eye Mode and its capture/audio policy.",
+      "description": "The Eye button click is the explicit owner confirmation to enable or disable Eye Mode.",
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "user_confirmed": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
-        "enabled"
+        "enabled",
+        "user_confirmed"
       ],
       "additionalProperties": false
     },
