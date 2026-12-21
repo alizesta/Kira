@@ -1537,6 +1537,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     if (liveBusy) return;
     setLiveBusy(true);
     const id = activeCharacterRef.current;
+    const turningOn = !eyeEnabled;
+    const startedLive = turningOn && !liveActive;
     try {
       if (eyeEnabled) {
         try { await call("vision.stop_live", {}, id); } catch { /* not streaming */ }
@@ -1553,7 +1555,16 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const vision = await call("vision.get_state", {}, id);
         setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
       }
-    } catch (error) { failStatus(error); } finally { setLiveBusy(false); void refreshLive(); }
+    } catch (error) {
+      if (turningOn) {
+        // never leave the Eye button lit when screen sharing did not start
+        if (startedLive) { try { await stopLive(); } catch { /* never started */ } }
+        try { await call("vision.set_eye_enabled", { enabled: false, user_confirmed: true }, id); } catch { /* keep the original error */ }
+        setEyeEnabled(false);
+        setCaptureAvailable(false);
+      }
+      failStatus(error);
+    } finally { setLiveBusy(false); void refreshLive(); }
   };
   const performMessageAction = async (action, message) => {
     if (action === "copy") {
