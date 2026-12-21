@@ -26,6 +26,7 @@ pub(super) fn migrate_settings(
             10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
             11 => migrate_v11_to_v12(settings),
             12 => {} // v12 -> v13 adds schema defaults; `merge_defaults` applies the new live input setting.
+            13 => migrate_v13_to_v14(settings, warnings),
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -271,5 +272,46 @@ pub(super) fn remove_keys(target: &mut Value, keys: &[&str]) {
         for key in keys {
             object.remove(*key);
         }
+    }
+}
+
+
+/// Promote the previous default Live model to Gemini 4 Live while preserving explicit
+/// non-default model choices. Gemini 3.8 Live is retained as the transport fallback.
+pub(super) fn migrate_v13_to_v14(settings: &mut Value, warnings: &mut Vec<String>) {
+    if settings.get("gemini_live_model").and_then(Value::as_str) == Some("gemini-3.8-live") {
+        if let Some(object) = settings.as_object_mut() {
+            object.insert("gemini_live_model".into(), Value::String("gemini-4-live".into()));
+            warnings.push("Gemini Live default migrated from Gemini 3.8 Live to Gemini 4 Live; Gemini 3.8 Live remains the fallback.".into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod gemini_live_model_migration_tests {
+    use super::migrate_v13_to_v14;
+    use serde_json::json;
+
+    #[test]
+    fn v13_default_live_model_is_promoted_to_gemini_4_live() {
+        let mut settings = json!({"gemini_live_model": "gemini-3.8-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v13_to_v14(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "gemini-4-live");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("Gemini 3.8 Live remains the fallback"));
+    }
+
+    #[test]
+    fn v13_custom_live_model_is_preserved() {
+        let mut settings = json!({"gemini_live_model": "owner-custom-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v13_to_v14(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "owner-custom-live");
+        assert!(warnings.is_empty());
     }
 }
