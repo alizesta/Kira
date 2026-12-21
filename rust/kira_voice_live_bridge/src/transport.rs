@@ -266,7 +266,6 @@ impl GeminiLiveTransport {
                     let Some((audio, control)) = wait_for_activation(
                         session_rx, warm_idle_timeout, &worker_stop,
                     ).await else {
-                        worker_stop.store(true, Ordering::Release);
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
                             let _ = send_message(&mut writer, Message::Close(None)).await;
@@ -308,7 +307,6 @@ impl GeminiLiveTransport {
         ) {
             Ok(runtime) => runtime,
             Err(error) => {
-                startup_stop.store(true, Ordering::Release);
                 drop(session_tx);
                 let _ = worker.join();
                 return Err(error.to_string());
@@ -323,7 +321,6 @@ impl GeminiLiveTransport {
             Arc::clone(&runtime.shared), Arc::clone(&startup_stop), startup_started,
         ));
         if let Err(error) = session_tx.send((runtime, Arc::clone(&control))) {
-            startup_stop.store(true, Ordering::Release);
             drop(error);
             let _ = worker.join();
             return Err("Gemini Live transport worker stopped during startup".to_owned());
