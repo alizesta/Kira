@@ -213,13 +213,11 @@ fn wait_for_live_ready(
         if cancel.load(Ordering::Acquire) {
             return Err("Gemini Live startup was cancelled".to_owned());
         }
+        let mut connected = false;
         for event in transport.drain_events() {
             let parsed = serde_json::from_str::<Value>(&event).ok();
             match parsed.as_ref().and_then(|value| value.get("type")).and_then(Value::as_str) {
-                Some("connected") => {
-                    pending.push(event);
-                    return Ok(pending);
-                }
+                Some("connected") => connected = true,
                 Some("startup_failed") | Some("fatal_error") => {
                     let message = parsed.as_ref()
                         .and_then(|value| value.get("details"))
@@ -231,8 +229,14 @@ fn wait_for_live_ready(
                         .unwrap_or("Gemini Live rejected the initial connection");
                     return Err(message.to_owned());
                 }
-                _ => pending.push(event),
+                _ => {}
             }
+            // Preserve every event in the drained batch, including tool calls that may
+            // arrive immediately after the connected event.
+            pending.push(event);
+        }
+        if connected {
+            return Ok(pending);
         }
         if transport.is_stopped() {
             return Err("Gemini Live stopped before connecting".to_owned());
