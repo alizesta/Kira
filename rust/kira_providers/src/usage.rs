@@ -109,7 +109,6 @@ pub const FREE_MODELS: &[CatalogModel] = &[
     model("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "text"),
     measured("gemini-4-live", "Gemini 4 Live", "live", RpmLimit::Unlimited, 65_000),
     measured("gemini-3.8-live", "Gemini 3.8 Live", "live", RpmLimit::Unlimited, 65_000),
-    measured("gemini-live-1", "Gemini Live 1", "live", RpmLimit::PerMinute(5), 65_000),
     model("gemini-embedding-2", "Gemini Embedding 2", "embedding"),
     model("gemini-embedding-001", "Gemini Embedding", "embedding"),
 ];
@@ -394,9 +393,6 @@ mod tests {
             assert_eq!(row["tpm"], 65_000, "{id}");
             assert_eq!(row["kind"], "live", "{id}");
         }
-        // Gemini Live 1 is capped at 5 requests per minute, unlike the other Live models.
-        let live1 = find("gemini-live-1");
-        assert_eq!((live1["rpm"].clone(), live1["tpm"].clone()), (serde_json::json!(5), serde_json::json!(65_000)));
     }
 
     #[test]
@@ -416,6 +412,6 @@ mod tests {
         assert_eq!(ids.len(), FREE_MODELS.len());
         assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-4-hydrogen"));
         assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-helium"));
-        assert!(FREE_MODELS.iter().any(|m| m.id == "gemini-live-1" && m.kind == "live"));
+        assert!(FREE_MODELS.iter().all(|m| m.id != "gemini-live-1"), "Gemini Live 1 requires a paid-tier API key");
     }
 }
