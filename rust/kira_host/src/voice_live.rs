@@ -213,11 +213,18 @@ fn setup_payloads_for_live_models(
         .map_err(|_| VoiceError::LiveInitializationFailed)?;
     let object = setup.get_mut("setup").and_then(Value::as_object_mut)
         .ok_or(VoiceError::LiveInitializationFailed)?;
-    let primary = object.get("model").and_then(Value::as_str)
+    let requested_primary = object.get("model").and_then(Value::as_str)
         .map(|model| model.trim().trim_start_matches("models/"))
         .filter(|model| !model.is_empty())
-        .unwrap_or(PRIMARY_GEMINI_LIVE_MODEL)
-        .to_owned();
+        .unwrap_or(PRIMARY_GEMINI_LIVE_MODEL);
+    let primary = if ["gemini-4-live", "gemini-3.8-live"]
+        .iter()
+        .any(|legacy| requested_primary.eq_ignore_ascii_case(legacy))
+    {
+        PRIMARY_GEMINI_LIVE_MODEL.to_owned()
+    } else {
+        requested_primary.to_owned()
+    };
     object.insert("model".to_owned(), json!(format!("models/{primary}")));
     let primary_payload = setup.to_string();
 
@@ -492,13 +499,13 @@ mod tests {
     }
 
     #[test]
-    fn explicit_non_gemini_live_1_primary_is_not_overridden_or_given_implicit_fallback() {
-        let payload = r#"{"setup":{"model":"models/gemini-3.8-live"}}"#;
+    fn explicit_non_gemini_live_1_primary_is_preserved_without_implicit_fallback() {
+        let payload = r#"{"setup":{"model":"models/gemini-live-duplex-1"}}"#;
         let payloads = setup_payloads_for_live_models(payload, None)
             .expect("valid model chain");
         assert_eq!(payloads.len(), 1);
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
-        assert_eq!(primary["setup"]["model"], "models/gemini-3.8-live");
+        assert_eq!(primary["setup"]["model"], "models/gemini-live-duplex-1");
     }
 
     fn wait_for(sink: &Recorder, count: usize) -> Vec<Value> {
