@@ -997,16 +997,27 @@ where
             }))
         }),
     )?;
-    let (hh, s) = (h.clone(), set);
+    let hh = h.clone();
     d.register(
         "vision.set_eye_enabled",
         Box::new(move |r| {
-            s(
-                &hh,
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "settings.confirmation_required",
+                    "Changing Eye Mode requires an explicit owner action.",
+                    false,
+                ));
+            }
+            let enabled = p(r, "enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| invalid("enabled must be a boolean"))?;
+            hh.set_with_owner_confirmation(
                 "desktop_vision_enabled",
-                p(r, "enabled").cloned().unwrap_or(json!(false)),
-            )?;
-            Ok(json!({"enabled": p(r, "enabled")}))
+                json!(enabled),
+                None,
+            )
+            .map_err(|error| IpcError::new(error.code(), error.safe_message(), false))?;
+            Ok(json!({"enabled": enabled}))
         }),
     )?;
     let (hh, s) = (h.clone(), set);
@@ -1133,6 +1144,13 @@ where
     d.register(
         "vision.allow_window",
         Box::new(move |r| {
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "settings.confirmation_required",
+                    "Changing Vision privacy rules requires an explicit owner action.",
+                    false,
+                ));
+            }
             let kind = p(r, "kind").and_then(Value::as_str).unwrap_or_default();
             let value = p(r, "value")
                 .and_then(Value::as_str)
@@ -1142,8 +1160,12 @@ where
                 return Err(invalid("invalid window rule"));
             }
             let entry = format!("{kind}:{value}");
-            hh.append_unique_string("desktop_vision_allowlist", &entry, None)
-                .map_err(|e| IpcError::new(e.code(), e.safe_message(), false))?;
+            hh.append_unique_string_with_owner_confirmation(
+                "desktop_vision_allowlist",
+                &entry,
+                None,
+            )
+            .map_err(|error| IpcError::new(error.code(), error.safe_message(), false))?;
             Ok(json!({"allowed": entry}))
         }),
     )?;
