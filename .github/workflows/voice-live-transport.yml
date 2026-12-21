@@ -85,6 +85,8 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib default_live_route_uses_only_gemini_live_1_without_legacy_fallback -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "A legacy Live model was selected as an automatic fallback." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib stored_gemini_4_and_38_live_models_are_normalized_to_live_1 -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "A saved legacy Live model was not normalized to Gemini Live 1." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib live_model_defaults_to_live_1_and_preserves_explicit_owner_selection -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "The Host Live model default is not Gemini Live 1." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib configured_live_fallback_is_respected_without_changing_primary -- --nocapture
