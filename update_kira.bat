@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 
 rem Run from a temporary copy so Git can replace this updater during the update.
 if defined KIRA_UPDATER_DETACHED goto :main
@@ -116,79 +116,30 @@ set "STASH_CREATED="
 set "DIRTY_WORKTREE="
 set "STASH_BEFORE="
 set "STASH_AFTER="
-set "NODE_MODULES_LINK_BACKUP=%TEMP%\Kira-node_modules-%RANDOM%-%RANDOM%"
-set "NODE_MODULES_LINK_MOVED="
-set "NODE_MODULES_LINK_TRACKED="
 for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_BEFORE=%%i"
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
-  rem Move only a reparse point, never its target. If it is tracked, the stash
-  rem restores the committed link; the fetched update will remove/replace it.
-  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\node_modules'; $i=Get-Item -Force -LiteralPath $p -ErrorAction SilentlyContinue; if ($null -ne $i -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 }; exit 0"
-  if errorlevel 10 set "NODE_MODULES_LINK_MOVED=1"
-  if errorlevel 1 if not defined NODE_MODULES_LINK_MOVED (
-    echo [ERROR] Could not safely inspect the ui\node_modules reparse point. Update cancelled.
+  git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
+  set "STASH_EXIT=!ERRORLEVEL!"
+  for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_AFTER=%%i"
+  if defined STASH_AFTER if not "!STASH_BEFORE!"=="!STASH_AFTER!" set "STASH_CREATED=1"
+  if not defined STASH_CREATED (
+    echo [ERROR] Git did not create a new recovery stash. Update cancelled; no local changes were discarded.
+    echo [DIAGNOSTIC] Stash exit code: !STASH_EXIT!
     exit /b 1
   )
-  git ls-files --error-unmatch ui/node_modules >nul 2>nul
-  if not errorlevel 1 set "NODE_MODULES_LINK_TRACKED=1"
-  git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
-  set "STASH_EXIT=%ERRORLEVEL%"
-  set "STASH_AFTER="
-  for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_AFTER=%%i"
-  call if defined STASH_AFTER if not "%%STASH_BEFORE%%"=="%%STASH_AFTER%%" set "STASH_CREATED=1"
-
-  if defined NODE_MODULES_LINK_MOVED (
-    if defined STASH_CREATED if defined NODE_MODULES_LINK_TRACKED (
-      rem The committed symlink is restored from HEAD; remove only the temporary
-      rem link object, never follow or delete its external target.
-      powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Force -ErrorAction Stop"
-      if errorlevel 1 (
-        echo [ERROR] Could not remove the temporary tracked node_modules link. It remains at:
-        echo %NODE_MODULES_LINK_BACKUP%
-        exit /b 1
-      )
-      set "NODE_MODULES_LINK_MOVED="
-    ) else (
-      powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Move-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Destination (Join-Path $env:KIRA_ROOT 'ui\node_modules') -ErrorAction Stop"
-      if errorlevel 1 (
-        echo [ERROR] Could not restore ui\node_modules. The original link is preserved at:
-        echo %NODE_MODULES_LINK_BACKUP%
-        exit /b 1
-      )
-      set "NODE_MODULES_LINK_MOVED="
-    )
-  )
-
-  if not defined STASH_CREATED (
-    call if not "%%STASH_EXIT%%"=="0" (
-      echo [ERROR] Git did not create a recovery stash. Update cancelled; no local changes were discarded.
-      exit /b 1
-    )
-  ) else (
-    rem A new stash ref proves Git saved a recovery snapshot. Restore tracked files
-    rem from HEAD only after that snapshot exists; this recovers partial-stash worktrees.
-    git restore --source=HEAD --staged --worktree -- .
-    if errorlevel 1 (
-      echo [ERROR] A recovery stash exists, but tracked worktree restoration failed. Update cancelled.
-      echo [ACTION] Your saved changes remain in git stash list.
-      exit /b 1
-    )
-    call if not "%%STASH_EXIT%%"=="0" echo [WARNING] Git returned a non-zero status after creating a stash; the saved snapshot was verified.
-  )
-
   set "DIRTY_AFTER_STASH="
   for /f "delims=" %%i in ('git status --porcelain --untracked-files^=all') do (
     set "DIRTY_AFTER_STASH=1"
     echo [DIAGNOSTIC] Remaining worktree entry: %%i
   )
   if defined DIRTY_AFTER_STASH (
-    echo [ERROR] The worktree is still dirty after the verified stash. Update cancelled.
-    echo [ACTION] No remaining changes were discarded. Inspect the entries above and git stash list.
+    echo [ERROR] Git created a recovery stash but did not clean the worktree. Update cancelled.
+    echo [ACTION] Your saved changes remain in git stash list; no remaining files were deleted.
     exit /b 1
   )
+  if not "!STASH_EXIT!"=="0" echo [WARNING] Git returned a non-zero status, but the new recovery stash was verified.
 )
-
 if "%OLD_REV%"=="%REMOTE_REV%" (
   echo [OK] Kira is already up to date.
   goto :after_sync
@@ -237,9 +188,7 @@ goto :after_sync
 
 :after_sync
 call :cleanup_old_debug
-if errorlevel 1 (
-  echo [WARNING] Old debug-file cleanup was incomplete; update will continue safely.
-)
+if errorlevel 1 echo [WARNING] Old debug-file cleanup was incomplete; update will continue safely.
 echo [4.5/6] Resetting legacy custom provider routes and credentials once...
 if exist "%KIRA_ROOT%scripts\reset-routes-once.ps1" (
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%KIRA_ROOT%scripts\reset-routes-once.ps1"
