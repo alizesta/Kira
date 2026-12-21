@@ -30,10 +30,13 @@ pub struct HostSettingsAuthorizer {
 }
 
 impl HostSettingsAuthorizer {
-    pub fn grant(&self, key: &str) {
-        if let Ok(mut g) = self.grants.lock() {
-            g.insert(key.into());
+    fn grant_once(&self, key: &str) -> Result<(), SettingsError> {
+        if !PROTECTED_KEYS.contains(&key) {
+            return Err(SettingsError::Unauthorized);
         }
+        let mut grants = self.grants.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        grants.insert(key.to_owned());
+        Ok(())
     }
 }
 
@@ -59,6 +62,10 @@ impl SettingsChangeSink for HostSettingsChangeSink {
 }
 
 impl SettingsAuthorizer for HostSettingsAuthorizer {
+    fn grant_once(&self, key: &str) -> Result<(), SettingsError> {
+        HostSettingsAuthorizer::grant_once(self, key)
+    }
+
     fn authorize(&self, key: &str, op: SettingsOperation) -> Result<(), SettingsError> {
         let top = key.split('.').next().unwrap_or(key);
         // a bulk import/reset can touch protected keys, so it needs the same approval
@@ -237,4 +244,34 @@ where
             }))
         }),
     )
+}
+
+
+#[cfg(test)]
+mod authorization_tests {
+    use super::*;
+
+    #[test]
+    fn protected_setting_requires_a_single_owner_grant() {
+        let authorizer = HostSettingsAuthorizer::default();
+        assert!(matches!(
+            authorizer.authorize("desktop_vision_enabled", SettingsOperation::Write),
+            Err(SettingsError::Unauthorized)
+        ));
+        assert!(authorizer.grant_once("desktop_vision_enabled").is_ok());
+        assert!(authorizer.authorize("desktop_vision_enabled", SettingsOperation::Write).is_ok());
+        assert!(matches!(
+            authorizer.authorize("desktop_vision_enabled", SettingsOperation::Write),
+            Err(SettingsError::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn one_shot_grant_cannot_be_created_for_an_unprotected_key() {
+        let authorizer = HostSettingsAuthorizer::default();
+        assert!(matches!(
+            authorizer.grant_once("eye_mode_profile"),
+            Err(SettingsError::Unauthorized)
+        ));
+    }
 }
