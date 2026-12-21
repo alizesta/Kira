@@ -202,7 +202,6 @@ fn setup_payload_for_model(payload: &str, model: &str) -> Result<String, VoiceEr
 }
 
 const PRIMARY_GEMINI_LIVE_MODEL: &str = "gemini-live-1";
-const FALLBACK_GEMINI_LIVE_MODEL: &str = "gemini-3.8-live";
 
 /// Resolve the model chain once, before opening a session. The active WebSocket and
 /// its automatic reconnects retain the same setup/model; model fallback is startup-only.
@@ -222,10 +221,9 @@ fn setup_payloads_for_live_models(
     object.insert("model".to_owned(), json!(format!("models/{primary}")));
     let primary_payload = setup.to_string();
 
-    let fallback = configured_fallback
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-        .or_else(|| (primary == PRIMARY_GEMINI_LIVE_MODEL).then_some(FALLBACK_GEMINI_LIVE_MODEL));
+    // Live 1 is the only implicit Live route. A different model is used only when
+    // explicitly configured by the owner; temporary Live outages fall back to the
+    // local Sherpa → chat → local TTS path at the Voice route boundary.
 
     let mut payloads = vec![primary_payload.clone()];
     if let Some(fallback) = fallback {
@@ -470,15 +468,13 @@ mod tests {
 
 
     #[test]
-    fn default_live_chain_uses_gemini_live_1_then_gemini_38() {
+    fn default_live_route_uses_only_gemini_live_1_without_legacy_fallback() {
         let payload = r#"{"setup":{"responseModalities":["AUDIO"]}}"#;
-        let payloads = setup_payloads_for_live_models(payload, None).expect("valid model chain");
+        let payloads = setup_payloads_for_live_models(payload, None).expect("valid model route");
+        assert_eq!(payloads.len(), 1, "legacy Live models must not be attempted automatically");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
-        let fallback: Value = serde_json::from_str(&payloads[1]).expect("fallback JSON");
         assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
-        assert_eq!(fallback["setup"]["model"], "models/gemini-3.8-live");
         assert_eq!(primary["setup"]["responseModalities"][0], "AUDIO");
-        assert_eq!(fallback["setup"]["responseModalities"][0], "AUDIO");
     }
 
     #[test]
