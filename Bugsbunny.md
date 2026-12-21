@@ -46,6 +46,40 @@
 **نتیجه:** مانع Build/Installer سراسری فعلاً وجود ندارد؛ گلوگاه واقعی کدنویسی Vision grounding/frame selection، Gemini project-aware routing/catalogue، cancellation مسیر Pointer و بدهی معماری است.
 ## موارد باز، ناقص یا نیازمند تأیید
 
+### BUG-109 — Vision toggle is permanently rejected by the protected-settings authorizer
+**شدت: Major | وضعیت: [~] GPT-6، 2026-12-21**
+
+**مکان**
+- `rust/kira_host/src/settings.rs`
+- `rust/kira_host/src/device.rs`
+- `rust/kira_host/src/settings_runtime.rs`
+- `ui/src/chat/ChatWorkspace.jsx`
+- `ui/packages/settings/src/domain-panels.tsx`
+
+**علت ریشه‌ای**
+- `desktop_vision_enabled` و `desktop_vision_allowlist` در `PROTECTED_KEYS` هستند.
+- `HostSettingsAuthorizer` فقط با grant یک‌بارمصرف اجازهٔ تغییر می‌دهد، اما هیچ مسیر Production برای صدور grant وجود ندارد؛ Bootstrap هم Authorizer را با حالت خالی می‌سازد.
+- فرمان‌های صریح UI یعنی `vision.set_eye_enabled` و `vision.allow_window` مستقیماً Settings را تغییر می‌دهند، بدون grant؛ در نتیجه با `SettingsError::Unauthorized` رد می‌شوند.
+- ChatWorkspace بعد از شکست Eye toggle، شروع/اتصال Vision را ادامه نمی‌دهد. حتی اگر Gemini Live Voice شروع شود، جریان تصویر آغاز نخواهد شد.
+
+**اثر**
+- کاربر پیام «The settings change is not authorized.» را می‌بیند.
+- Eye Mode فعال نمی‌شود و Vision Live به Gemini Live متصل نمی‌شود.
+- سیاست fail-closed فعلی درست است؛ رفع نباید protected settings را به‌طور عمومی آزاد کند.
+
+**تسک اصلاح**
+- فقط فرمان‌های اختصاصی Host که از UI با تأیید صریح مالک فراخوانی می‌شوند، مجاز به صدور grant یک‌بارمصرف برای همان کلید باشند.
+- صدور grant و mutation باید در یک writer transaction اتمیک باشند تا درخواست هم‌زمان نتواند grant را مصرف کند.
+- `settings.set` عمومی و مسیرهای مدل نباید grant بگیرند.
+- UI باید فیلد `user_confirmed` را فقط از تعامل مستقیم کاربر ارسال کند.
+
+**معیار پذیرش**
+- بدون `user_confirmed=true`، Eye و allowlist تغییر نکنند.
+- با تأیید صریح UI، هر mutation فقط یک‌بار مجاز باشد؛ تکرار یا تغییر کلید دیگر همچنان Unauthorized بماند.
+- کلیک Eye، Eye Mode را فعال کند، Gemini Live را آماده کند و سپس Vision Live را شروع کند؛ خاموش‌کردن Eye نیز جریان را متوقف کند.
+- تست‌های Host و UI و Windows CI سبز باشند.
+
+
 > فقط یافته‌های فعال، ناقص یا نیازمند تأیید در این سند نگهداری می‌شوند؛ برای موارد بسته‌شده فایل جداگانه نسازید.
 
 ## نقشهٔ ادغام و مالکیت واحد
