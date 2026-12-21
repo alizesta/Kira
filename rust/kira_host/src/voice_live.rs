@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn default_live_chain_uses_gemini_4_then_gemini_38() {
-        let payload = r#"{\"setup\":{\"responseModalities\":[\"AUDIO\"]}}"#;
+        let payload = r#"{"setup":{"responseModalities":["AUDIO"]}}"#;
         let payloads = setup_payloads_for_live_models(payload, None).expect("valid model chain");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
         let fallback: Value = serde_json::from_str(&payloads[1]).expect("fallback JSON");
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn configured_live_fallback_is_respected_without_changing_primary() {
-        let payload = r#"{\"setup\":{\"model\":\"models/gemini-4-live\"}}"#;
+        let payload = r#"{"setup":{"model":"models/gemini-4-live"}}"#;
         let payloads = setup_payloads_for_live_models(payload, Some("gemini-live-custom"))
             .expect("valid model chain");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn explicit_non_gemini4_primary_is_not_overridden_or_given_implicit_fallback() {
-        let payload = r#"{\"setup\":{\"model\":\"models/gemini-3.8-live\"}}"#;
+        let payload = r#"{"setup":{"model":"models/gemini-3.8-live"}}"#;
         let payloads = setup_payloads_for_live_models(payload, None)
             .expect("valid model chain");
         assert_eq!(payloads.len(), 1);
