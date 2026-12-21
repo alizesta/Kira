@@ -507,16 +507,15 @@ fn live_provider_or_default(configured: &str) -> String {
     }
 }
 
-/// The first switched-on Google key. Google keys live in independent Credential Manager slots;
-/// a slot whose text starts with `#` is switched off and is never used. The lease is kept as is,
-/// without copying its buffer.
-fn first_enabled_google_lease(leases: Vec<SecretLease>) -> Option<SecretLease> {
-    leases.into_iter().find(|lease| {
+/// All switched-on Google keys in Credential Manager slot order. Disabled, blank and
+/// invalid-UTF-8 slots are excluded; leases remain zeroizing and are not copied here.
+fn enabled_google_leases(leases: Vec<SecretLease>) -> Vec<SecretLease> {
+    leases.into_iter().filter(|lease| {
         lease.as_str().map(|text| {
             let text = text.trim();
             !text.is_empty() && !text.starts_with('#')
         }).unwrap_or(false)
-    })
+    }).collect()
 }
 
 /// Long-term memory source for Gemini Live sessions (OPT-085). The Host installs it once at
@@ -551,20 +550,30 @@ where
             .and_then(|state| state.ok())
             .and_then(usable_secret_lease)
     };
-    let api_key = if provider == DEFAULT_LIVE_PROVIDER {
-        settings
-            .read_google_key_leases()
-            .ok()
-            .and_then(first_enabled_google_lease)
-            .or_else(legacy_key)?
+    let (api_key, fallback_api_keys) = if provider == DEFAULT_LIVE_PROVIDER {
+        let mut keys = settings.read_google_key_leases()
+            .map(enabled_google_leases)
+            .unwrap_or_default()
+            .into_iter();
+        match keys.next() {
+            Some(first) => (first, keys.collect()),
+            None => (legacy_key()?, Vec::new()),
+        }
     } else {
-        legacy_key()?
+        (legacy_key()?, Vec::new())
     };
 
     let model = setting_string(settings, "gemini_live_model").ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "gemini-3.8-live".to_owned());
     let model = model.strip_prefix("models/").unwrap_or(&model);
+    // Gemini 4 Live is the preferred route. After exhausting every enabled Google key,
+    // retry the same key pool on Google's Gemini 3.1 Flash Live model.
+    let fallback_model = if model.eq_ignore_ascii_case("gemini-4-live") {
+        Some("gemini-3.1-flash-live-preview".to_owned())
+    } else {
+        None
+    };
     let voice_name = setting_string(settings, "gemini_voice").ok()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "Zephyr".to_owned());
@@ -597,6 +606,8 @@ where
 
     Some(GeminiLiveConfig {
         api_key,
+        fallback_api_keys,
+        fallback_model,
         setup_payload,
         input_device: setting_string(settings, "mic_device").ok()?,
         output_device: setting_string(settings, "output_device").ok()?,
@@ -1715,7 +1726,7 @@ mod secret_copy_tests {
 
 #[cfg(test)]
 mod live_provider_default_tests {
-    use super::{first_enabled_google_lease, live_provider_or_default, DEFAULT_LIVE_PROVIDER};
+    use super::{enabled_google_leases, live_provider_or_default, DEFAULT_LIVE_PROVIDER};
     use kira_app::credentials::SecretLease;
 
     #[test]
@@ -1732,7 +1743,7 @@ mod live_provider_default_tests {
     }
 
     #[test]
-    fn the_first_switched_on_google_key_is_used_and_switched_off_keys_are_skipped() {
+    fn all_switched_on_google_keys_are_kept_in_slot_order() {
         let leases = vec![
             SecretLease::new(b"#key-off".to_vec()).unwrap(),
             SecretLease::new(b"  \n".to_vec()).unwrap(),
@@ -1740,15 +1751,17 @@ mod live_provider_default_tests {
             SecretLease::new(b"key-on".to_vec()).unwrap(),
             SecretLease::new(b"key-later".to_vec()).unwrap(),
         ];
-        let chosen = first_enabled_google_lease(leases).expect("a switched-on key exists");
-        assert_eq!(chosen.as_str(), Ok("key-on"));
+        let chosen = enabled_google_leases(leases);
+        assert_eq!(chosen.len(), 2);
+        assert_eq!(chosen[0].as_str(), Ok("key-on"));
+        assert_eq!(chosen[1].as_str(), Ok("key-later"));
     }
 
     #[test]
     fn no_google_key_means_no_live_key() {
-        assert!(first_enabled_google_lease(Vec::new()).is_none());
+        assert!(enabled_google_leases(Vec::new()).is_empty());
         let only_off = vec![SecretLease::new(b"#key-off".to_vec()).unwrap()];
-        assert!(first_enabled_google_lease(only_off).is_none());
+        assert!(enabled_google_leases(only_off).is_empty());
     }
 }
 
