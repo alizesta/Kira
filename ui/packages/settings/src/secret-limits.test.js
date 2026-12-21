@@ -15,6 +15,6 @@ test("limit is measured in UTF-8 bytes, not characters", () => {
 test("IPC schema and Rust constant agree with the UI limit", async () => {
   const schema = JSON.parse(await readFile(new URL("../../../../kira/ui_bridge/ui-bridge-v1.schema.json", import.meta.url), "utf8"));
   assert.equal(schema["x-kira-commands"]["settings.set_secret"].properties.value.maxLength, MAX_SECRET_BYTES);
-  const rust = await readFile(new URL("../../../../rust/kira_app/src/settings.rs", import.meta.url), "utf8");
+  const rust = await readFile(new URL("../../../../rust/kira_app/src/settings/schema.rs", import.meta.url), "utf8");
   assert.match(rust, new RegExp(`MAX_SECRET_LEN: usize = ${MAX_SECRET_BYTES};`));
 });
