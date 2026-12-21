@@ -58,14 +58,12 @@ fn pacific_offset_secs(unix: i64) -> i64 {
 /// Time from `unix_now` (seconds, UTC) to the next midnight in US Pacific time, the daily
 /// quota reset for Gemini API projects.
 pub fn until_pacific_midnight(unix_now: i64) -> Duration {
-    let local = unix_now + pacific_offset_secs(unix_now);
-    let next_local_midnight = (local.div_euclid(86_400) + 1) * 86_400;
-    let mut wait = next_local_midnight - local;
-    // A DST change can sit between now and midnight only at 02:00, never at midnight, so the
-    // offset used for `unix_now` is the one in force at the reset.
-    if wait <= 0 {
-        wait += 86_400;
-    }
+    let offset_now = pacific_offset_secs(unix_now);
+    let next_local_midnight = ((unix_now + offset_now).div_euclid(86_400) + 1) * 86_400;
+    // A DST change can sit between now and that midnight, so use the offset in force at the
+    // reset, not the current one.
+    let offset_then = pacific_offset_secs(next_local_midnight - offset_now);
+    let wait = (next_local_midnight - offset_then - unix_now).max(1);
     Duration::from_secs(wait as u64)
 }
 
@@ -122,6 +120,15 @@ mod tests {
         assert_eq!(pacific_offset_secs(unix(2026, 3, 8, 10, 0)), -7 * 3_600);
         assert_eq!(pacific_offset_secs(unix(2026, 11, 1, 8, 59)), -7 * 3_600);
         assert_eq!(pacific_offset_secs(unix(2026, 11, 1, 9, 0)), -8 * 3_600);
+    }
+
+    #[test]
+    fn midnight_wait_is_real_time_across_dst_changes() {
+        let hours = |h: u64| Duration::from_secs(h * 3_600);
+        // 01:00 PST on 8 March 2026: the clock skips an hour before midnight.
+        assert_eq!(until_pacific_midnight(unix(2026, 3, 8, 9, 0)), hours(22));
+        // 00:30 PDT on 1 November 2026: one hour is repeated before midnight.
+        assert_eq!(until_pacific_midnight(unix(2026, 11, 1, 7, 30)), Duration::from_secs(24 * 3_600 + 1_800));
     }
 
     #[test]

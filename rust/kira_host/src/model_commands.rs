@@ -27,12 +27,26 @@ const PAGE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_KEYS_PER_PROJECT: usize = 3;
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
+/// A missing file is an empty catalogue; an unreadable or unknown one is an error.
+fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
+    let bytes = match std::fs::read(dir.join(FILE_NAME)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+        Err(_) => return Err("unreadable"),
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "not valid JSON")?;
+    if value["version"].as_u64() != Some(1) {
+        return Err("unknown version");
+    }
+    Ok(ModelCatalogFile::from_json(&value))
+}
+
+/// Falls back to the built-in order (empty catalogue) on error, and says so.
 fn load(dir: &Path) -> ModelCatalogFile {
-    std::fs::read(dir.join(FILE_NAME))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .map(|value| ModelCatalogFile::from_json(&value))
-        .unwrap_or_default()
+    try_load(dir).unwrap_or_else(|why| {
+        eprintln!("kira-models: {FILE_NAME} is {why}; using the built-in model order");
+        Default::default()
+    })
 }
 
 fn save(dir: &Path, file: &ModelCatalogFile) -> Result<(), IpcError> {
@@ -46,6 +60,10 @@ fn save(dir: &Path, file: &ModelCatalogFile) -> Result<(), IpcError> {
     let bytes = serde_json::to_vec_pretty(&file.to_json()).map_err(|_| failed())?;
     let tmp = dir.join(format!("{FILE_NAME}.tmp"));
     std::fs::write(&tmp, bytes).map_err(|_| failed())?;
+    // Keep a copy of a catalogue we could not read before replacing the owner's choices.
+    if try_load(dir).is_err() {
+        std::fs::copy(dir.join(FILE_NAME), dir.join(format!("{FILE_NAME}.bad"))).map_err(|_| failed())?;
+    }
     std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(|_| failed())
 }
 
@@ -367,4 +385,25 @@ where
         }),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+
+    #[test]
+    fn broken_catalogue_is_an_error_and_is_kept_before_overwrite() {
+        let dir = std::env::temp_dir().join(format!("kira-catalog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_file(dir.join(FILE_NAME));
+        assert!(try_load(&dir).is_ok());
+        for bad in ["{", r#"{"version":9}"#] {
+            std::fs::write(dir.join(FILE_NAME), bad).unwrap();
+            assert!(try_load(&dir).is_err());
+            save(&dir, &ModelCatalogFile::default()).unwrap();
+            assert_eq!(std::fs::read_to_string(dir.join(format!("{FILE_NAME}.bad"))).unwrap(), bad);
+            assert!(try_load(&dir).is_ok());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
