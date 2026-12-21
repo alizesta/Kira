@@ -291,10 +291,15 @@ pub(super) fn migrate_v13_to_v14(settings: &mut Value, warnings: &mut Vec<String
 /// Promote the former Gemini 4 Live default to Gemini Live 1, preserving
 /// any explicit owner-selected model. Gemini 3.8 Live remains the startup fallback.
 pub(super) fn migrate_v14_to_v15(settings: &mut Value, warnings: &mut Vec<String>) {
-    if settings.get("gemini_live_model").and_then(Value::as_str) == Some("gemini-4-live") {
+    let legacy_live_model = settings
+        .get("gemini_live_model")
+        .and_then(Value::as_str)
+        .map(|model| matches!(model, "gemini-4-live" | "gemini-3.8-live"))
+        .unwrap_or(false);
+    if legacy_live_model {
         if let Some(object) = settings.as_object_mut() {
             object.insert("gemini_live_model".into(), Value::String("gemini-live-1".into()));
-            warnings.push("Gemini Live default migrated from Gemini 4 Live to Gemini Live 1; Gemini 3.8 Live remains the fallback.".into());
+            warnings.push("Legacy Gemini Live model migrated to Gemini Live 1.".into());
         }
     }
 }
@@ -305,15 +310,18 @@ mod gemini_live_model_migration_tests {
     use serde_json::json;
 
     #[test]
-    fn v13_default_live_model_is_promoted_to_gemini_4_live() {
+    fn v13_legacy_live_default_is_promoted_then_migrated_to_live_1() {
         let mut settings = json!({"gemini_live_model": "gemini-3.8-live"});
         let mut warnings = Vec::new();
 
         migrate_v13_to_v14(&mut settings, &mut warnings);
-
         assert_eq!(settings["gemini_live_model"], "gemini-4-live");
-        assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("Gemini 3.8 Live remains the fallback"));
+
+        migrate_v14_to_v15(&mut settings, &mut warnings);
+        assert_eq!(settings["gemini_live_model"], "gemini-live-1");
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("Gemini 3.8 Live default migrated"));
+        assert!(warnings[1].contains("Legacy Gemini Live model migrated"));
     }
 
     #[test]
@@ -336,7 +344,19 @@ mod gemini_live_model_migration_tests {
 
         assert_eq!(settings["gemini_live_model"], "gemini-live-1");
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("Gemini 3.8 Live remains the fallback"));
+        assert!(warnings[0].contains("Legacy Gemini Live model migrated"));
+    }
+
+    #[test]
+    fn v14_legacy_gemini_38_live_model_is_promoted_to_live_1() {
+        let mut settings = json!({"gemini_live_model": "gemini-3.8-live"});
+        let mut warnings = Vec::new();
+
+        migrate_v14_to_v15(&mut settings, &mut warnings);
+
+        assert_eq!(settings["gemini_live_model"], "gemini-live-1");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("Legacy Gemini Live model migrated"));
     }
 
     #[test]
