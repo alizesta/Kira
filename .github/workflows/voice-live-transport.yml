@@ -8,6 +8,8 @@ on:
       - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_app/src/settings/migration.rs"
       - "rust/kira_app/settings_schema_v15.json"
+      - "rust/kira_app/settings_schema_v16.json"
+      - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_host/src/voice_live.rs"
       - "rust/kira_host/src/device.rs"
       - "rust/kira_providers/src/model_catalog.rs"
@@ -22,12 +24,16 @@ on:
       - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_app/src/settings/migration.rs"
       - "rust/kira_app/settings_schema_v15.json"
+      - "rust/kira_app/settings_schema_v16.json"
+      - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_host/src/voice_live.rs"
       - "rust/kira_providers/src/model_catalog.rs"
       - "rust/kira_providers/src/usage.rs"
       - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_app/src/settings/migration.rs"
       - "rust/kira_app/settings_schema_v15.json"
+      - "rust/kira_app/settings_schema_v16.json"
+      - "rust/kira_app/src/settings/schema.rs"
       - "rust/kira_host/src/voice_live.rs"
       - "rust/kira_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
@@ -107,6 +113,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Legacy Gemini 3.8 Live settings were not migrated to Live 1." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v14_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model v14 migration regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v15_legacy_gemini_4_and_38_live_models_are_promoted_to_live_1 -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Existing v15 settings did not migrate legacy Live models to Live 1." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v15_custom_live_model_is_preserved -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Custom Live model v15 migration regression." }
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib current_schema_defaults_to_gemini_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Compiled settings schema does not default to Gemini Live 1." }
 
