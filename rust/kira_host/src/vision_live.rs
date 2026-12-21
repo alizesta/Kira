@@ -64,6 +64,7 @@ struct Inner {
     last_error: Mutex<Option<String>>,
     frames_sent: AtomicU64,
     last_frame_sent_unix_ms: AtomicU64,
+    expected_frame_interval_ms: AtomicU64,
     lifecycle: Mutex<Lifecycle>,
 }
 
@@ -95,6 +96,8 @@ pub struct VisionLiveStatus {
     pub frames_sent: u64,
     /// Unix timestamp (milliseconds) of the most recently accepted frame.
     pub last_frame_sent_unix_ms: Option<u64>,
+    /// Expected upper-bound interval between accepted heartbeat frames, in milliseconds.
+    pub expected_frame_interval_ms: u64,
 }
 
 impl VisionLiveController {
@@ -107,6 +110,7 @@ impl VisionLiveController {
                 last_error: Mutex::new(None),
                 frames_sent: AtomicU64::new(0),
                 last_frame_sent_unix_ms: AtomicU64::new(0),
+                expected_frame_interval_ms: AtomicU64::new(0),
                 lifecycle: Mutex::new(Lifecycle::default()),
             }),
         }
@@ -122,6 +126,7 @@ impl VisionLiveController {
             last_error,
             frames_sent: self.inner.frames_sent.load(Ordering::Acquire),
             last_frame_sent_unix_ms: (last_frame_sent_unix_ms != 0).then_some(last_frame_sent_unix_ms),
+            expected_frame_interval_ms: self.inner.expected_frame_interval_ms.load(Ordering::Acquire),
         }
     }
 
@@ -192,6 +197,12 @@ impl VisionLiveController {
 
         self.inner.frames_sent.store(0, Ordering::Release);
         self.inner.last_frame_sent_unix_ms.store(0, Ordering::Release);
+        let policy = kira_vision::gate::policy_for(&config.cadence);
+        let expected_interval = policy.heartbeat.max(policy.interval.max(config.min_interval));
+        self.inner.expected_frame_interval_ms.store(
+            expected_interval.as_millis().min(u128::from(u64::MAX)) as u64,
+            Ordering::Release,
+        );
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
         let worker_inner = Arc::clone(&self.inner);
@@ -534,6 +545,7 @@ fn register<A: SettingsAuthorizer + 'static>(
             "last_error": status.last_error,
             "frames_sent": status.frames_sent,
             "last_frame_sent_unix_ms": status.last_frame_sent_unix_ms,
+            "expected_frame_interval_ms": status.expected_frame_interval_ms,
         }))
     }))?;
 
