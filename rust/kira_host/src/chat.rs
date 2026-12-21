@@ -312,34 +312,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Start a detached worker, or run the same task inline if the OS refuses thread creation.
-/// The shared slot preserves ownership of the task across the failed spawn attempt.
-fn spawn_or_run_inline(
-    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
-    task: Box<dyn FnOnce() + Send>,
-) -> bool {
-    let pending = Arc::new(Mutex::new(Some(task)));
-    let worker_pending = Arc::clone(&pending);
-    let worker: Box<dyn FnOnce() + Send> = Box::new(move || {
-        if let Some(task) = lock(&worker_pending).take() {
-            task();
-        }
-    });
-    match spawn(worker) {
-        Ok(handle) => {
-            drop(handle);
-            true
-        }
-        Err(_) => {
-            if let Some(task) = lock(&pending).take() {
-                task();
-            }
-            false
-        }
-    }
-}
-
-
 /// Spawn a background worker while retaining its JoinHandle for deterministic Host shutdown.
 fn spawn_or_run_tracked(
     spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>>,
