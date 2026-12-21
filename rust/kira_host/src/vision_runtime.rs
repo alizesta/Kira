@@ -41,11 +41,13 @@ impl VisionRuntimeGuidance {
         let vision = self.vision.status();
         let voice = self.voice.status();
 
+        let now_ms = unix_now_ms();
         let state = classify_state(
             eye_mode.as_ref().ok().copied(),
             capture_available,
             voice.as_ref().ok(),
             &vision,
+            now_ms,
         );
         let voice_json = match &voice {
             Ok(status) => json!({
@@ -62,7 +64,7 @@ impl VisionRuntimeGuidance {
         };
         let eye_error = eye_mode.as_ref().err().map(String::as_str);
         let last_frame_age_ms = vision.last_frame_sent_unix_ms.map(|sent_at| {
-            unix_now_ms().saturating_sub(sent_at)
+            now_ms.saturating_sub(sent_at)
         });
 
         json!({
@@ -76,6 +78,7 @@ impl VisionRuntimeGuidance {
                 "frames_sent_this_run": vision.frames_sent,
                 "last_frame_sent_unix_ms": vision.last_frame_sent_unix_ms,
                 "last_frame_age_ms": last_frame_age_ms,
+                "expected_frame_interval_ms": vision.expected_frame_interval_ms,
                 "last_error": vision.last_error,
             },
         })
@@ -96,7 +99,7 @@ impl ToolFactory for VisionRuntimeGuidance {
 
         let snapshot = self.snapshot();
         Some(format!(
-            "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n             Mandatory interpretation: use this snapshot, not assumptions about your model identity,              to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim              that Vision or a real-time channel is absent or unsupported when this runtime reports it              enabled or running. State 'active' only when the snapshot state is 'active': Eye Mode is              enabled, capture is available, Gemini Live Voice is ready, the Vision worker is running,              and at least one frame has been accepted by the Live transport in this run. 'starting_no_frame_yet'              means the worker has started but no frame has yet been accepted. Report disabled, unavailable,              waiting, not-started, and error states distinctly; if a source is unknown, say its status              could not be read instead of guessing. This metadata proves runtime/transport state only;              do not describe screen contents unless visual pixels are actually present in the current              model input. The stream is routed to the Gemini Live Voice session and is not necessarily              attached as pixels to a separate text-chat request. An HTTP 503 is a provider/transport              failure, not proof that Eye Mode is disabled or that Vision is unsupported."
+            "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n             Mandatory interpretation: use this snapshot, not assumptions about your model identity,              to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim              that Vision or a real-time channel is absent or unsupported when this runtime reports it              enabled or running. State 'active' only when the snapshot state is 'active': Eye Mode is              enabled, capture is available, Gemini Live Voice is ready, the Vision worker is running,              and at least one frame has been accepted by the Live transport in this run within two times the reported expected_frame_interval_ms. A 'stalled' state means the last accepted frame is older than that freshness budget; never call a stalled stream active. 'starting_no_frame_yet'              means the worker has started but no frame has yet been accepted. Report disabled, unavailable,              waiting, not-started, and error states distinctly; if a source is unknown, say its status              could not be read instead of guessing. This metadata proves runtime/transport state only;              do not describe screen contents unless visual pixels are actually present in the current              model input. The stream is routed to the Gemini Live Voice session and is not necessarily              attached as pixels to a separate text-chat request. An HTTP 503 is a provider/transport              failure, not proof that Eye Mode is disabled or that Vision is unsupported."
         ))
     }
 }
@@ -106,6 +109,7 @@ fn classify_state(
     capture_available: bool,
     voice: Option<&VoiceRuntimeStatus>,
     vision: &VisionLiveStatus,
+    now_ms: u64,
 ) -> &'static str {
     match eye_mode_enabled {
         None => return "status_unknown",
@@ -135,6 +139,16 @@ fn classify_state(
     }
     if vision.frames_sent == 0 {
         return "starting_no_frame_yet";
+    }
+    let Some(last_frame_sent) = vision.last_frame_sent_unix_ms else {
+        return "status_unknown";
+    };
+    let expected_interval = vision.expected_frame_interval_ms;
+    if expected_interval == 0 {
+        return "status_unknown";
+    }
+    if now_ms.saturating_sub(last_frame_sent) > expected_interval.saturating_mul(2) {
+        return "stalled";
     }
     "active"
 }
@@ -177,43 +191,53 @@ mod tests {
             last_error: None,
             frames_sent: 3,
             last_frame_sent_unix_ms: Some(1_800_000_000_000),
+            expected_frame_interval_ms: 10_000,
         }
     }
 
     #[test]
     fn only_reports_active_after_live_transport_accepts_a_frame() {
         assert_eq!(
-            classify_state(Some(true), true, Some(&live_voice()), &active_vision()),
+            classify_state(Some(true), true, Some(&live_voice()), &active_vision(), 1_800_000_000_500),
             "active"
         );
         let mut starting = active_vision();
         starting.frames_sent = 0;
         starting.last_frame_sent_unix_ms = None;
         assert_eq!(
-            classify_state(Some(true), true, Some(&live_voice()), &starting),
+            classify_state(Some(true), true, Some(&live_voice()), &starting, 1_800_000_000_500),
             "starting_no_frame_yet"
+        );
+    }
+
+    #[test]
+    fn stale_frame_delivery_is_not_reported_as_active() {
+        let vision = active_vision();
+        assert_eq!(
+            classify_state(Some(true), true, Some(&live_voice()), &vision, 1_800_000_021_000),
+            "stalled"
         );
     }
 
     #[test]
     fn distinguishes_disabled_unavailable_waiting_and_failed_states() {
         let vision = active_vision();
-        assert_eq!(classify_state(Some(false), true, Some(&live_voice()), &vision), "disabled");
-        assert_eq!(classify_state(Some(true), false, Some(&live_voice()), &vision), "capture_unavailable");
-        assert_eq!(classify_state(Some(true), true, None, &vision), "voice_status_unavailable");
+        assert_eq!(classify_state(Some(false), true, Some(&live_voice()), &vision, 1_800_000_000_500), "disabled");
+        assert_eq!(classify_state(Some(true), false, Some(&live_voice()), &vision, 1_800_000_000_500), "capture_unavailable");
+        assert_eq!(classify_state(Some(true), true, None, &vision, 1_800_000_000_500), "voice_status_unavailable");
 
         let mut opening = live_voice();
         opening.opening = true;
-        assert_eq!(classify_state(Some(true), true, Some(&opening), &vision), "connecting");
+        assert_eq!(classify_state(Some(true), true, Some(&opening), &vision, 1_800_000_000_500), "connecting");
 
         let mut failed = active_vision();
         failed.last_error = Some("gemini_live_video_rejected_frame".to_owned());
-        assert_eq!(classify_state(Some(true), true, Some(&live_voice()), &failed), "error");
+        assert_eq!(classify_state(Some(true), true, Some(&live_voice()), &failed, 1_800_000_000_500), "error");
     }
 
     #[test]
     fn unknown_settings_never_become_a_false_disabled_or_unsupported_claim() {
-        assert_eq!(classify_state(None, true, Some(&live_voice()), &active_vision()), "status_unknown");
+        assert_eq!(classify_state(None, true, Some(&live_voice()), &active_vision(), 1_800_000_000_500), "status_unknown");
     }
 
     #[test]
