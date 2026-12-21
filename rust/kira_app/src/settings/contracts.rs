@@ -35,6 +35,12 @@ pub enum SettingsOperation {
 /// Delegates sensitive/protected mutation decisions to the one KRP-019 capability authority.
 pub trait SettingsAuthorizer: Send + Sync {
     fn authorize(&self, key: &str, operation: SettingsOperation) -> Result<(), SettingsError>;
+
+    /// Issues a one-shot grant for a specific protected setting after an explicit owner action.
+    /// Implementations deny this by default; only the Host's protected-settings authority may opt in.
+    fn grant_once(&self, _key: &str) -> Result<(), SettingsError> {
+        Err(SettingsError::Unauthorized)
+    }
 }
 
 impl<A> SettingsAuthorizer for Arc<Mutex<A>>
