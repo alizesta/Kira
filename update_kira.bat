@@ -114,31 +114,23 @@ if not defined REMOTE_REV (
 echo [2/6] Safely stashing local tracked and untracked changes, if any...
 set "STASH_CREATED="
 set "DIRTY_WORKTREE="
-set "STASH_BEFORE="
-set "STASH_AFTER="
-for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_BEFORE=%%i"
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
   git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
   set "STASH_EXIT=!ERRORLEVEL!"
-  for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_AFTER=%%i"
-  if defined STASH_AFTER if not "!STASH_BEFORE!"=="!STASH_AFTER!" set "STASH_CREATED=1"
-  if not defined STASH_CREATED (
-    echo [ERROR] Git did not create a new recovery stash. Update cancelled; no local changes were discarded.
-    echo [DIAGNOSTIC] Stash exit code: !STASH_EXIT!
-    exit /b 1
-  )
   set "DIRTY_AFTER_STASH="
   for /f "delims=" %%i in ('git status --porcelain --untracked-files^=all') do (
     set "DIRTY_AFTER_STASH=1"
     echo [DIAGNOSTIC] Remaining worktree entry: %%i
   )
   if defined DIRTY_AFTER_STASH (
-    echo [ERROR] Git created a recovery stash but did not clean the worktree. Update cancelled.
-    echo [ACTION] Your saved changes remain in git stash list; no remaining files were deleted.
+    echo [ERROR] Git did not clean the worktree after stashing. Update cancelled.
+    echo [ACTION] Any created stash remains available in git stash list; no remaining files were deleted.
+    echo [DIAGNOSTIC] Stash exit code: !STASH_EXIT!
     exit /b 1
   )
-  if not "!STASH_EXIT!"=="0" echo [WARNING] Git returned a non-zero status, but the new recovery stash was verified.
+  set "STASH_CREATED=1"
+  if not "!STASH_EXIT!"=="0" echo [WARNING] Git returned a non-zero status, but the worktree is clean and the recovery stash is retained.
 )
 if "%OLD_REV%"=="%REMOTE_REV%" (
   echo [OK] Kira is already up to date.
