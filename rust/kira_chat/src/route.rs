@@ -15,6 +15,62 @@ const HEAVY_MODELS: [&str; 3] = ["gemini-helium", "gemini-4-hydrogen", "gemini-3
 pub const VISION_MODELS: [&str; 4] =
     ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"];
 
+/// Models tried after the configured Google model when it fails (503 overload, quota, ...). All are
+/// multimodal and on the free tier, so a screenshot survives the switch.
+pub const CHAT_FALLBACK_MODELS: [&str; 4] =
+    ["gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+
+/// Appends one route per fallback model after the planned routes, cloned from the first Google
+/// route. Without a Google route in the plan nothing is added: this never admits a new provider.
+pub fn with_model_fallbacks(mut plan: Vec<Route>) -> Vec<Route> {
+    let Some(base) = plan.iter().find(|r| r.is_google).cloned() else {
+        return plan;
+    };
+    for model in CHAT_FALLBACK_MODELS {
+        if plan.iter().any(|r| r.is_google && r.model.eq_ignore_ascii_case(model)) {
+            continue;
+        }
+        let mut route = base.clone();
+        route.id = format!("{}-fallback-{model}", base.id);
+        route.model = model.to_owned();
+        plan.push(route);
+    }
+    plan
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    fn google(model: &str) -> Route {
+        Route {
+            minimal_thinking: false,
+            id: "gemini".into(),
+            provider: "google".into(),
+            model: model.into(),
+            kind: Kind::Cloud,
+            is_google: true,
+            supports_vision: true,
+            vision_enabled: true,
+        }
+    }
+
+    #[test]
+    fn fallbacks_follow_the_configured_model_without_duplicates() {
+        let plan = with_model_fallbacks(vec![google("gemini-3.8-flash")]);
+        let models: Vec<&str> = plan.iter().map(|r| r.model.as_str()).collect();
+        assert_eq!(
+            models,
+            ["gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+        );
+        let mut ids: Vec<&str> = plan.iter().map(|r| r.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), plan.len());
+        assert!(with_model_fallbacks(Vec::new()).is_empty());
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Local,

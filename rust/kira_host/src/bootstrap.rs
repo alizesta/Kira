@@ -678,7 +678,13 @@ fn build_gateway_and_planner(
                 speed: weight("speed", 25.0),
                 intelligence: weight("intelligence", 25.0),
             };
-            kira_chat::strategy::order(routed, &pick("routing_strategy"), custom)
+            let ordered = kira_chat::strategy::order(routed, &pick("routing_strategy"), custom);
+            if failover == Some(false) {
+                ordered
+            } else {
+                // one configured route has nowhere to go on a 503 or quota error
+                kira_chat::route::with_model_fallbacks(ordered)
+            }
         }
     });
     (gateway, planner)
