@@ -139,7 +139,9 @@ fn app_launch_call(app: &str) -> Option<ToolCall> {
     // display name before the trusted Windows discovery query. Keep this an exact,
     // bounded alias map; never turn arbitrary Persian labels into executable names.
     let app = match fold(app).as_str() {
-        "paint" | "mspaint" | "mspaint.exe"
+        // normalize() folds the dot in executable-style phrases to a space,
+        // so "open mspaint.exe" reaches this matcher as "mspaint exe".
+        "paint" | "paint exe" | "mspaint" | "mspaint.exe" | "mspaint exe"
         | "پینت" | "پینتو" | "مایکروسافت پینت" | "مایکروسافت پینتو" => "Paint",
         _ => app,
     };
