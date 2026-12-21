@@ -817,6 +817,8 @@ fn create_tool_setup(
     emotion: kira_app::memory_emotion::EmotionHandle,
     settings_handle: SettingsHandleArc,
     capture: crate::capture::CaptureHandle,
+    voice: kira_app::voice::VoiceHandle,
+    vision_live: crate::vision_live::VisionLiveController,
 ) -> ToolSetup {
     let console = Arc::new(crate::device::ConsoleLog::default());
     let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
@@ -830,6 +832,19 @@ fn create_tool_setup(
         diagnostics.clone(),
         diagnostics_files.clone(),
     ).with_emotion(emotion.clone())));
+    let status_settings = settings_handle.clone();
+    let eye_mode_enabled: crate::vision_runtime::EyeModeEnabledReader = Arc::new(move || {
+        let value = status_settings
+            .get("desktop_vision_enabled", None)
+            .map_err(|_| "eye_mode_settings_unavailable".to_owned())?;
+        value.as_bool().ok_or_else(|| "eye_mode_setting_invalid".to_owned())
+    });
+    tool_factories.push(Arc::new(crate::vision_runtime::VisionRuntimeGuidance::new(
+        voice,
+        vision_live,
+        capture.clone(),
+        eye_mode_enabled,
+    )));
     {
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
@@ -1181,6 +1196,8 @@ impl Host {
             emotion.clone(),
             settings_handle.clone(),
             capture.clone(),
+            voice.clone(),
+            vision_live.clone(),
         );
         attach_chat_runtime(
             chat.clone(),
