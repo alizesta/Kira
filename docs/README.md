@@ -13,6 +13,7 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 - [KSE Engineering](KSE_ENGINEERING_REFERENCE.md) · [KSE Operations](KSE_OPERATIONS_REFERENCE.md)
 - [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [Platform Migration History](PLATFORM_MIGRATION_HISTORY.md)
+- [Host Startup Phases](BOOTSTRAP_PHASES.md) — named composition phases, ordering invariants and startup timing evidence.
 - [Engineering Verification History](ENGINEERING_VERIFICATION_HISTORY.md)
 - [Rust workspace](../rust/README.md)
 
