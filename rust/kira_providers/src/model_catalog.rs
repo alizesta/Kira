@@ -382,17 +382,30 @@ impl ProjectCatalog {
         catalog
     }
 
-    /// Models fallback may use for `method` (`generateContent` or `bidiGenerateContent`): present,
-    /// owner-enabled, compatible, and either curated Free or explicitly owner-allowed. Ordered by
-    /// owner priority, then id. Unknown or Paid models never qualify on their own.
+    /// General chat fallback excludes models whose documented API is specialised (TTS, ASR,
+    /// Live, embeddings, or Decisions). Unknown models remain eligible only when explicitly
+    /// owner-allowed and ListModels confirms the requested method.
     pub fn fallback_candidates(&self, method: &str) -> Vec<&ModelEntry> {
+        self.fallback_candidates_for("chat", method)
+    }
+
+    /// Selects candidates for a workload using both the discovered method and curated API family.
+    /// Specialised capabilities never leak into ordinary chat just because an API happens to
+    /// expose a GenerateContent method.
+    pub fn fallback_candidates_for(&self, workload: &str, method: &str) -> Vec<&ModelEntry> {
         let mut out: Vec<&ModelEntry> = self
             .entries
             .values()
             .filter(|entry| {
+                let workload_matches = match capability_for(&entry.model.id) {
+                    Some(capability) => capability.workload == workload
+                        && capability.api_methods.iter().any(|candidate| *candidate == method),
+                    None => workload == "chat",
+                };
                 entry.presence == Presence::Present
                     && entry.enabled
                     && entry.model.supports_method(method)
+                    && workload_matches
                     && (eligibility_for(&entry.model.id).tier == Tier::Free || entry.owner_allowed)
             })
             .collect();
@@ -404,6 +417,306 @@ impl ProjectCatalog {
         });
         out
     }
+}
+
+
+/// Curated API capability evidence kept separate from ListModels discovery. ListModels does not
+/// report modalities, tool/function support, API-family routing or session limits; these fields
+/// therefore come only from the versioned official-documentation/owner-evidence table below.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CapabilityEvidence {
+    pub model_id: &'static str,
+    /// Kira workload key used to prevent specialised endpoints from entering ordinary chat fallback.
+    pub workload: &'static str,
+    pub api_family: &'static str,
+    pub api_methods: &'static [&'static str],
+    pub input_modalities: &'static [&'static str],
+    pub output_modalities: &'static [&'static str],
+    pub function_calling: Option<bool>,
+    pub thinking: Option<bool>,
+    /// AI Studio Free-tier policy; this is project/tier scoped, not a model-wide platform limit.
+    pub free_tier_context_caching: Option<bool>,
+    pub context_caching_scope: &'static str,
+    pub max_session_seconds: Option<u64>,
+    pub session_resumption: Option<bool>,
+    pub availability: &'static str,
+    pub source: &'static str,
+    pub verified: &'static str,
+}
+
+pub const CAPABILITY_VERIFIED: &str = "2026-12-21";
+
+/// Source-backed entries for specialised APIs and selected general models. Unknown model IDs are
+/// deliberately absent; the caller must not infer their modality or API family from the name.
+pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
+    CapabilityEvidence {
+        model_id: "gemini-3.8-flash",
+        workload: "chat",
+        api_family: "GenerateContent API",
+        api_methods: &["generateContent"],
+        input_modalities: &["text", "image", "audio", "video"],
+        output_modalities: &["text"],
+        function_calling: Some(true),
+        thinking: Some(true),
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-3.5-flash-lite",
+        workload: "chat",
+        api_family: "GenerateContent API",
+        api_methods: &["generateContent"],
+        input_modalities: &["text", "image", "audio", "video"],
+        output_modalities: &["text"],
+        function_calling: Some(true),
+        thinking: Some(true),
+        // This restriction is the owner's AI Studio Free-project observation. Cloud Platform's
+        // general model page reports caching support, so keep the narrower scope explicit.
+        free_tier_context_caching: Some(false),
+        context_caching_scope: "AI Studio Free tier; owner-confirmed project policy",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash-lite ; AI Studio Free-tier owner confirmation",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-3.8-flash-tts",
+        workload: "tts",
+        api_family: "Gemini TTS / GenerateContent API",
+        api_methods: &["generateContent"],
+        input_modalities: &["text"],
+        output_modalities: &["audio"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash-tts",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-transcribe-1",
+        workload: "recorded_transcription",
+        api_family: "GenerateContent API; Interactions API for long-form/background jobs",
+        api_methods: &["generateContent", "Interactions API"],
+        input_modalities: &["audio"],
+        output_modalities: &["text"],
+        function_calling: None,
+        thinking: Some(false),
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-transcribe-live-1",
+        workload: "streaming_transcription",
+        api_family: "Gemini Live API / WebSocket",
+        api_methods: &["bidiGenerateContent"],
+        input_modalities: &["audio"],
+        output_modalities: &["text"],
+        function_calling: None,
+        thinking: Some(false),
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: Some(600),
+        session_resumption: Some(true),
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-3.8-live",
+        workload: "live",
+        api_family: "Gemini Live API / WebSocket",
+        api_methods: &["bidiGenerateContent"],
+        input_modalities: &["audio", "video"],
+        output_modalities: &["audio", "text"],
+        function_calling: Some(true),
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/live-api",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-4-live",
+        workload: "live",
+        api_family: "Gemini Live API / WebSocket",
+        api_methods: &["bidiGenerateContent"],
+        input_modalities: &["audio", "video"],
+        output_modalities: &["audio", "text"],
+        function_calling: Some(true),
+        thinking: Some(true),
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Rollout",
+        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/ ; https://github.com/google-gemini/gemini-live-api-examples",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-live-1",
+        workload: "live",
+        api_family: "Gemini Live API / Live Interactions API",
+        api_methods: &["bidiGenerateContent"],
+        input_modalities: &["audio", "video"],
+        output_modalities: &["audio", "text"],
+        function_calling: Some(true),
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Announced",
+        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-live-duplex-1/",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-live-duplex-1",
+        workload: "live",
+        api_family: "Live Interactions API",
+        api_methods: &["Live Interactions API"],
+        input_modalities: &["audio", "video"],
+        output_modalities: &["audio", "text"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Announced",
+        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-live-duplex-1/",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-4-live-translate",
+        workload: "live_translation",
+        api_family: "Gemini Live API / WebSocket",
+        api_methods: &["bidiGenerateContent"],
+        input_modalities: &["audio"],
+        output_modalities: &["audio"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Rollout",
+        source: "https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-embedding-001",
+        workload: "embedding",
+        api_family: "Gemini Embeddings API",
+        api_methods: &["embedContent", "batchEmbedContents"],
+        input_modalities: &["text"],
+        output_modalities: &["embedding"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/google-models",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-embedding-2",
+        workload: "embedding",
+        api_family: "Gemini Embeddings API",
+        api_methods: &["embedContent", "batchEmbedContents"],
+        input_modalities: &["text", "image", "audio", "video"],
+        output_modalities: &["embedding"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA",
+        source: "https://docs.cloud.google.com/gemini/platform/models/google-models",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-decision-2",
+        workload: "decisions",
+        api_family: "Decisions API only",
+        api_methods: &["decisions"],
+        input_modalities: &["text", "image", "audio", "video", "pdf"],
+        output_modalities: &["typed_decision", "probabilities"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Preview",
+        source: "https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
+        model_id: "gemini-decision-1",
+        workload: "unverified",
+        api_family: "Unknown — do not call until the model ID is confirmed",
+        api_methods: &[],
+        input_modalities: &[],
+        output_modalities: &[],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "Owner-reported ID; not found in current official documentation",
+        source: "Owner-provided model inventory only",
+        verified: "",
+    },
+];
+
+pub fn capability_for(model_id: &str) -> Option<&'static CapabilityEvidence> {
+    MODEL_CAPABILITIES.iter().find(|capability| capability.model_id == model_id)
+}
+
+pub fn capability_catalog_json() -> Value {
+    Value::Array(
+        MODEL_CAPABILITIES.iter().map(|capability| {
+            serde_json::json!({
+                "model_id": capability.model_id,
+                "workload": capability.workload,
+                "api_family": capability.api_family,
+                "api_methods": capability.api_methods,
+                "input_modalities": capability.input_modalities,
+                "output_modalities": capability.output_modalities,
+                "function_calling": capability.function_calling,
+                "thinking": capability.thinking,
+                "free_tier_context_caching": capability.free_tier_context_caching,
+                "context_caching_scope": capability.context_caching_scope,
+                "max_session_seconds": capability.max_session_seconds,
+                "session_resumption": capability.session_resumption,
+                "availability": capability.availability,
+                "source": capability.source,
+                "verified": capability.verified,
+            })
+        }).collect(),
+    )
 }
 
 #[cfg(test)]
@@ -534,7 +847,11 @@ mod tests {
         }
         // mystery-model is Unknown and not owner-allowed; Live model is not a generateContent model.
         assert_eq!(ids(&catalog, "generateContent"), ["gemini-3.8-flash", "gemini-helium"]);
-        assert_eq!(ids(&catalog, "bidiGenerateContent"), ["gemini-4-live"]);
+        assert!(ids(&catalog, "bidiGenerateContent").is_empty(), "Live must not leak into chat fallback");
+        assert_eq!(
+            catalog.fallback_candidates_for("live", "bidiGenerateContent").iter().map(|e| e.model.id.as_str()).collect::<Vec<_>>(),
+            ["gemini-4-live"]
+        );
         catalog.entries.get_mut("mystery-model").unwrap().owner_allowed = true;
         assert_eq!(ids(&catalog, "generateContent"), ["gemini-3.8-flash", "gemini-helium", "mystery-model"]);
         // A removed model is never a candidate.
@@ -608,4 +925,58 @@ mod tests {
         let blocked = fetch_models_page("https://127.0.0.1/v1beta/models", "k", None, Duration::from_secs(1), false, true);
         assert_eq!(blocked, Err("unreachable".to_owned()));
     }
+
+    #[test]
+    fn specialised_model_capabilities_are_separate_from_list_models_and_chat_fallback() {
+        let transcribe = capability_for("gemini-transcribe-live-1").unwrap();
+        assert_eq!(transcribe.workload, "streaming_transcription");
+        assert_eq!(transcribe.max_session_seconds, Some(600));
+        assert_eq!(transcribe.session_resumption, Some(true));
+        assert_eq!(transcribe.input_modalities, ["audio"]);
+        assert_eq!(transcribe.output_modalities, ["text"]);
+
+        let decision = capability_for("gemini-decision-2").unwrap();
+        assert_eq!(decision.api_family, "Decisions API only");
+        assert_eq!(decision.api_methods, ["decisions"]);
+        assert_eq!(decision.availability, "Preview");
+
+        let reported_old_id = capability_for("gemini-decision-1").unwrap();
+        assert_eq!(reported_old_id.workload, "unverified");
+        assert!(reported_old_id.api_methods.is_empty());
+        assert_eq!(eligibility_for("gemini-decision-1").tier, Tier::Unknown);
+
+        let tts = capability_for("gemini-3.8-flash-tts").unwrap();
+        assert_eq!(tts.workload, "tts");
+        assert_eq!(tts.api_methods, ["generateContent"]);
+        assert_eq!(tts.output_modalities, ["audio"]);
+
+        let cache = capability_for("gemini-3.5-flash-lite").unwrap();
+        assert_eq!(cache.free_tier_context_caching, Some(false));
+        assert!(cache.context_caching_scope.contains("AI Studio Free"));
+    }
+
+    #[test]
+    fn specialised_models_do_not_enter_chat_fallback_even_when_generate_content_is_present() {
+        let mut catalog = ProjectCatalog::new("project");
+        let found = Discovery {
+            models: parse_list_models_page(&page(json!([
+                model("gemini-3.8-flash", &["generateContent"]),
+                model("gemini-3.8-flash-tts", &["generateContent"]),
+                model("gemini-transcribe-1", &["generateContent"]),
+            ]), None)).0,
+            pages: 1,
+            ..Default::default()
+        };
+        catalog.merge(&found);
+        for id in ["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-transcribe-1"] {
+            let entry = catalog.entries.get_mut(id).unwrap();
+            entry.enabled = true;
+        }
+        let ids = |workload: &str| catalog.fallback_candidates_for(workload, "generateContent")
+            .iter().map(|entry| entry.model.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids("chat"), ["gemini-3.8-flash"]);
+        assert_eq!(ids("tts"), ["gemini-3.8-flash-tts"]);
+        assert_eq!(ids("recorded_transcription"), ["gemini-transcribe-1"]);
+    }
+
 }

@@ -12,8 +12,8 @@ use kira_app::settings::SettingsAuthorizer;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use kira_providers::model_catalog::{
-    discover_all, eligibility_for, fetch_models_page, valid_project_label, ModelCatalogFile,
-    Presence,
+    capability_catalog_json, capability_for, discover_all, eligibility_for, fetch_models_page,
+    valid_project_label, ModelCatalogFile, Presence,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -91,6 +91,23 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
                         "methods": entry.model.methods,
                         "input_token_limit": entry.model.input_token_limit,
                         "output_token_limit": entry.model.output_token_limit,
+                        "thinking": entry.model.thinking,
+                        "api_capability": capability_for(&entry.model.id).map(|capability| json!({
+                            "workload": capability.workload,
+                            "api_family": capability.api_family,
+                            "api_methods": capability.api_methods,
+                            "input_modalities": capability.input_modalities,
+                            "output_modalities": capability.output_modalities,
+                            "function_calling": capability.function_calling,
+                            "thinking": capability.thinking,
+                            "free_tier_context_caching": capability.free_tier_context_caching,
+                            "context_caching_scope": capability.context_caching_scope,
+                            "max_session_seconds": capability.max_session_seconds,
+                            "session_resumption": capability.session_resumption,
+                            "availability": capability.availability,
+                            "source": capability.source,
+                            "verified": capability.verified,
+                        })),
                         "present": entry.presence == Presence::Present,
                         "tier": eligibility.tier.code(),
                         "tier_source": eligibility.source,
@@ -115,7 +132,11 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
         .iter()
         .map(|(index, label)| (index.to_string(), Value::String(label.clone())))
         .collect();
-    json!({"projects": projects, "key_projects": key_projects})
+    json!({
+        "projects": projects,
+        "key_projects": key_projects,
+        "capability_catalog": capability_catalog_json()
+    })
 }
 
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
@@ -236,40 +257,88 @@ where
         "providers.refresh_models",
         Box::new(move |_| {
             let lines = stored_google_lines(&settings)?;
-            let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let mut file = load(&dir);
-            // Enabled keys grouped by owner-assigned project (unlabelled keys share "default").
-            let mut groups: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
-            for (position, line) in lines.iter().enumerate() {
-                if !is_disabled(line.as_str()) && !key_text(line.as_str()).trim().is_empty() {
-                    groups
-                        .entry(file.project_for(position as u32 + 1).to_owned())
-                        .or_default()
-                        .push(position);
+            // Snapshot key-to-project assignments briefly. Network I/O must not hold FILE_LOCK:
+            // the resolver and preference writes remain available while ListModels paginates.
+            let groups: std::collections::BTreeMap<String, Vec<(usize, u32)>> = {
+                let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let file = load(&dir);
+                let mut groups: std::collections::BTreeMap<String, Vec<(usize, u32)>> = Default::default();
+                for (position, line) in lines.iter().enumerate() {
+                    if !is_disabled(line.as_str()) && !key_text(line.as_str()).trim().is_empty() {
+                        let index = position as u32 + 1;
+                        groups.entry(file.project_for(index).to_owned()).or_default().push((position, index));
+                    }
                 }
-            }
+                groups
+            };
+
+            let mut discovered = Vec::new();
             let mut summary = Vec::new();
             for (project, positions) in groups {
-                let mut outcome = json!({"project": project, "keys_tried": 0, "ok": false});
-                for (tried, position) in positions.iter().take(MAX_KEYS_PER_PROJECT).enumerate() {
+                let mut outcome = json!({
+                    "project": project,
+                    "keys_tried": 0,
+                    "models": 0,
+                    "ok": false,
+                    "complete": false,
+                    "partial": false,
+                    "error": null
+                });
+                let mut aggregate = kira_providers::model_catalog::Discovery::default();
+                let mut completed = false;
+                let mut key_indices = Vec::new();
+                for (tried, (position, index)) in positions.iter().take(MAX_KEYS_PER_PROJECT).enumerate() {
+                    key_indices.push(*index);
                     let key = key_text(lines[*position].as_str()).trim();
                     let found = discover_all(|token| {
                         fetch_models_page(GOOGLE_MODELS_URL, key, token, PAGE_TIMEOUT, false, true)
                     });
                     outcome["keys_tried"] = json!(tried + 1);
-                    let usable = !found.models.is_empty();
-                    if usable {
-                        file.catalog_mut(&project).merge(&found);
-                    }
-                    outcome["models"] = json!(found.models.len());
-                    outcome["complete"] = json!(found.error.is_none() && !found.truncated);
-                    outcome["error"] = json!(found.error);
-                    if usable {
-                        outcome["ok"] = json!(true);
+                    let is_complete = found.error.is_none() && !found.truncated;
+                    if is_complete {
+                        // A complete read is authoritative; do not keep stale models from an
+                        // earlier partial key response.
+                        aggregate = found;
+                        completed = true;
                         break;
                     }
+
+                    // Keep partial records, but never let a partial response mark old entries
+                    // removed. Try another credential in the same configured project only to
+                    // recover a failed ListModels read; this is metadata discovery, not generation.
+                    for model in found.models {
+                        if let Some(existing) = aggregate.models.iter_mut().find(|known| known.id == model.id) {
+                            *existing = model;
+                        } else {
+                            aggregate.models.push(model);
+                        }
+                    }
+                    aggregate.pages += found.pages;
+                    aggregate.truncated |= found.truncated;
+                    aggregate.error = found.error;
                 }
+
+                outcome["models"] = json!(aggregate.models.len());
+                outcome["complete"] = json!(completed);
+                outcome["ok"] = json!(completed);
+                outcome["partial"] = json!(!completed && !aggregate.models.is_empty());
+                outcome["error"] = json!(aggregate.error);
+                discovered.push((project.clone(), key_indices, aggregate));
                 summary.push(outcome);
+            }
+
+            // Reload under lock so owner preference changes made during discovery survive.
+            // A key whose label/index changed mid-refresh is not merged into its old project.
+            let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut file = load(&dir);
+            for (project, key_indices, discovery) in discovered {
+                let assignment_still_matches = key_indices.iter().any(|index| file.project_for(*index) == project);
+                if assignment_still_matches {
+                    file.catalog_mut(&project).merge(&discovery);
+                } else if let Some(result) = summary.iter_mut().find(|result| result["project"] == project) {
+                    result["error"] = json!("project_assignment_changed_during_refresh");
+                    result["ok"] = json!(false);
+                }
             }
             save(&dir, &file)?;
             let mut reply = catalog_reply(&file);
