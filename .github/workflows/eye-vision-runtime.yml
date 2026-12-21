@@ -1,0 +1,66 @@
+name: Eye Vision Runtime Verification
+
+on:
+  push:
+    branches: [new-main]
+    paths:
+      - "rust/kira_host/src/vision_live.rs"
+      - "rust/kira_host/src/vision_runtime.rs"
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/lib.rs"
+      - "rust/kira_host/src/capture.rs"
+      - "rust/kira_app/src/voice.rs"
+      - "rust/kira_vision/src/gate.rs"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/eye-vision-runtime.yml"
+  pull_request:
+    paths:
+      - "rust/kira_host/src/vision_live.rs"
+      - "rust/kira_host/src/vision_runtime.rs"
+      - "rust/kira_host/src/bootstrap.rs"
+      - "rust/kira_host/src/lib.rs"
+      - "rust/kira_host/src/capture.rs"
+      - "rust/kira_app/src/voice.rs"
+      - "rust/kira_vision/src/gate.rs"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/eye-vision-runtime.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eye-vision-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Eye Vision runtime truth
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+
+      - name: Compile the Host
+        run: cargo check --manifest-path rust/Cargo.toml --locked -p kira-host
+
+      - name: Run Eye Vision runtime state regressions
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib vision_runtime::tests -- --test-threads=1 --nocapture
