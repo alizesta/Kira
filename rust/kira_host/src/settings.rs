@@ -275,3 +275,60 @@ mod authorization_tests {
         ));
     }
 }
+
+
+#[cfg(test)]
+mod owner_confirmed_settings_tests {
+    use super::*;
+
+    #[test]
+    fn vision_setting_and_allowlist_writes_need_one_shot_owner_confirmation() {
+        let directory = tempfile::tempdir().expect("settings directory");
+        let path = directory.path().join("settings.json");
+        let service = crate::settings_runtime::SettingsRuntimeService::new(
+            &path,
+            HostSettingsAuthorizer::default(),
+        );
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new()
+            .register(service)
+            .build()
+            .expect("settings runtime");
+        runtime.start().expect("settings runtime starts");
+
+        assert!(matches!(
+            handle.set("desktop_vision_enabled", serde_json::json!(true), None),
+            Err(SettingsError::Unauthorized)
+        ));
+        handle
+            .set_with_owner_confirmation("desktop_vision_enabled", serde_json::json!(true), None)
+            .expect("explicit owner action authorizes exactly one Eye setting write");
+        assert_eq!(
+            handle.get("desktop_vision_enabled", None).expect("read Eye setting"),
+            serde_json::json!(true)
+        );
+        assert!(matches!(
+            handle.set("desktop_vision_enabled", serde_json::json!(false), None),
+            Err(SettingsError::Unauthorized)
+        ));
+        handle
+            .set_with_owner_confirmation("desktop_vision_enabled", serde_json::json!(false), None)
+            .expect("a second explicit action is required");
+
+        assert!(matches!(
+            handle.append_unique_string("desktop_vision_allowlist", "exe:game.exe", None),
+            Err(SettingsError::Unauthorized)
+        ));
+        handle
+            .append_unique_string_with_owner_confirmation(
+                "desktop_vision_allowlist",
+                "exe:game.exe",
+                None,
+            )
+            .expect("explicit owner action authorizes one privacy-rule write");
+        assert_eq!(
+            handle.get("desktop_vision_allowlist", None).expect("read Vision allowlist"),
+            serde_json::json!(["exe:game.exe"])
+        );
+    }
+}
