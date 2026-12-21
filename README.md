@@ -40,7 +40,7 @@ See [Provider and Route Manager](docs/ROUTE_MANAGER_GUIDE.md), [Character and In
 - **MCP:** configured stdio or Streamable HTTP servers; tool calls pass through the shared Capability Broker and owner-approval path.
 - **Kira Code:** bounded project workspace, explicit approvals and supported validation commands.
 
-Vision capture is permission-gated and bounded. The current documented product path is one-shot capture attached to an explicit request; do not assume continuous screen recording or a background Eye stream. General Desktop Automation and File Agent guides from the retired Python path are no longer maintained as current product capabilities.
+Vision has two distinct, permission-gated paths: one-shot capture attached to an explicit request, and an opt-in continuous Eye stream routed through the Host-owned VisionLiveController into the active Gemini Live session. The continuous path requires explicit owner consent, an enabled Eye setting, available capture and a ready Gemini Live route; it is not a background recorder and is dormant by default. Kira's Live desktop tools reuse the existing ToolPort, Capability Authorizer and per-action approval path. The source wiring and focused Windows Eye runtime tests exist, but full Windows Installer CI and owner-machine live capture acceptance remain separate gates; do not assume the stream is active just because the Eye button was pressed. General Desktop Automation and File Agent guides from the retired Python path are no longer maintained as current product capabilities.
 
 See [Runtime Reference](docs/RUNTIME_REFERENCE.md), [Web Research](docs/WEB_RESEARCH.md), [MCP Server Integration](docs/MCP_AGENTS.md) and [KSE Operations](docs/KSE_OPERATIONS_REFERENCE.md).
 
