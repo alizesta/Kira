@@ -234,6 +234,7 @@ impl GeminiLiveTransport {
         let worker_stop = Arc::clone(&startup_stop);
         let worker_telemetry = Arc::clone(&telemetry);
         let (session_tx, session_rx) = tokio::sync::oneshot::channel();
+        let (startup_result_tx, startup_result_rx) = std::sync::mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("kira-gemini-live-transport".to_owned())
             .spawn(move || {
@@ -260,8 +261,18 @@ impl GeminiLiveTransport {
                     // initial handshake. The synchronous caller uses this failure to rotate
                     // to the next key/model; successful handshakes still wait for activation.
                     let initial_session = match connect.await {
-                        Ok(socket) => Ok(socket),
-                        Err(_) => return None,
+                        Ok(socket) => {
+                            let _ = startup_result_tx.send(Ok(()));
+                            Ok(socket)
+                        }
+                        Err(exit) => {
+                            let message = match exit {
+                                SessionExit::Reconnect(message) | SessionExit::Fatal(message) => message,
+                                SessionExit::Stopped => "Gemini Live startup was cancelled".to_owned(),
+                            };
+                            let _ = startup_result_tx.send(Err(message));
+                            return None;
+                        }
                     };
                     let Some((audio, control)) = wait_for_activation(
                         session_rx, warm_idle_timeout, &worker_stop,
@@ -298,6 +309,19 @@ impl GeminiLiveTransport {
             drop(session_tx);
             let _ = worker.join();
             return Err("Gemini Live startup was cancelled".to_owned());
+        }
+        match startup_result_rx.recv_timeout(CONNECT_TIMEOUT + SETUP_TIMEOUT + Duration::from_secs(5)) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                drop(session_tx);
+                let _ = worker.join();
+                return Err(error);
+            }
+            Err(_) => {
+                drop(session_tx);
+                let _ = worker.join();
+                return Err("Gemini Live initial handshake did not complete".to_owned());
+            }
         }
 
         // Opening the audio devices is the consent boundary: this function is reached only
