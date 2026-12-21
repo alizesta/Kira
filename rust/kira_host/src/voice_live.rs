@@ -202,6 +202,8 @@ fn setup_payload_for_model(payload: &str, model: &str) -> Result<String, VoiceEr
 }
 
 const PRIMARY_GEMINI_LIVE_MODEL: &str = "gemini-live-1";
+/// Owner-chosen startup order after Live 1: tried only when the one before it cannot connect.
+const LIVE_FALLBACK_MODELS: [&str; 2] = ["gemini-4-live", "gemini-3.8-live"];
 
 /// Resolve the model chain once, before opening a session. The active WebSocket and
 /// its automatic reconnects retain the same setup/model; model fallback is startup-only.
@@ -228,17 +230,22 @@ fn setup_payloads_for_live_models(
     object.insert("model".to_owned(), json!(format!("models/{primary}")));
     let primary_payload = setup.to_string();
 
-    // Live 1 is the only implicit Live route. A different model is used only when
-    // explicitly configured by the owner; temporary Live outages fall back to the
-    // local Sherpa → chat → local TTS path at the Voice route boundary.
-
+    // Startup-only chain: Live 1, then 4 Live, then 3.8 Live, each tried with every key. An
+    // explicitly chosen other model (e.g. duplex) is used alone.
     let mut payloads = vec![primary_payload.clone()];
+    if primary == PRIMARY_GEMINI_LIVE_MODEL {
+        for model in LIVE_FALLBACK_MODELS {
+            payloads.push(setup_payload_for_model(&primary_payload, model)?);
+        }
+    }
     if let Some(fallback) = configured_fallback
         .map(str::trim)
         .filter(|model| !model.is_empty())
     {
         let fallback = fallback.trim_start_matches("models/");
-        if fallback != primary {
+        let listed = fallback == primary
+            || (primary == PRIMARY_GEMINI_LIVE_MODEL && LIVE_FALLBACK_MODELS.contains(&fallback));
+        if !listed {
             payloads.push(setup_payload_for_model(&primary_payload, fallback)?);
         }
     }
@@ -477,25 +484,36 @@ mod tests {
     }
 
 
-    #[test]
-    fn default_live_route_uses_only_gemini_live_1_without_legacy_fallback() {
-        let payload = r#"{"setup":{"responseModalities":["AUDIO"]}}"#;
-        let payloads = setup_payloads_for_live_models(payload, None).expect("valid model route");
-        assert_eq!(payloads.len(), 1, "legacy Live models must not be attempted automatically");
-        let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
-        assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
-        assert_eq!(primary["setup"]["responseModalities"][0], "AUDIO");
+    fn models(payloads: &[String]) -> Vec<String> {
+        payloads
+            .iter()
+            .map(|p| {
+                let value: Value = serde_json::from_str(p).expect("setup JSON");
+                value["setup"]["model"].as_str().expect("model").to_owned()
+            })
+            .collect()
     }
 
     #[test]
-    fn stored_gemini_4_and_38_live_models_are_normalized_to_live_1() {
+    fn default_live_route_tries_live_1_then_4_then_38() {
+        let payload = r#"{"setup":{"responseModalities":["AUDIO"]}}"#;
+        let payloads = setup_payloads_for_live_models(payload, None).expect("valid model route");
+        assert_eq!(
+            models(&payloads),
+            ["models/gemini-live-1", "models/gemini-4-live", "models/gemini-3.8-live"]
+        );
+    }
+
+    #[test]
+    fn stored_gemini_4_and_38_live_models_still_start_at_live_1() {
         for legacy in ["gemini-4-live", "gemini-3.8-live"] {
             let payload = format!(r#"{{"setup":{{"model":"models/{legacy}"}}}}"#);
-            let payloads = setup_payloads_for_live_models(&payload, None)
+            let payloads = setup_payloads_for_live_models(&payload, Some("gemini-4-live"))
                 .expect("legacy setup payload should normalize");
-            assert_eq!(payloads.len(), 1, "legacy model {legacy} must not remain a fallback");
-            let primary: Value = serde_json::from_str(&payloads[0]).expect("normalized setup JSON");
-            assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
+            assert_eq!(
+                models(&payloads),
+                ["models/gemini-live-1", "models/gemini-4-live", "models/gemini-3.8-live"]
+            );
         }
     }
 
@@ -505,7 +523,7 @@ mod tests {
         let payloads = setup_payloads_for_live_models(payload, Some("gemini-live-custom"))
             .expect("valid model chain");
         let primary: Value = serde_json::from_str(&payloads[0]).expect("primary JSON");
-        let fallback: Value = serde_json::from_str(&payloads[1]).expect("fallback JSON");
+        let fallback: Value = serde_json::from_str(payloads.last().unwrap()).expect("fallback JSON");
         assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
         assert_eq!(fallback["setup"]["model"], "models/gemini-live-custom");
     }
