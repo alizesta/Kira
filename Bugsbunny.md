@@ -113,12 +113,13 @@
 6. متن‌های راهنمای Chat را طوری اصلاح کنید که مدل هرگز ادعا نکند اسکرین‌شات تنها مسیر دید است، مگر آن‌که Runtime واقعاً همین محدودیت را گزارش کرده باشد.
 
 **پیاده‌سازی ثبت‌شده — GPT-6، 2026-12-21**
-- `rust/kira_host/src/vision_live.rs`: منبع اصلی وضعیت اکنون تعداد فریم‌های پذیرفته‌شده توسط Gemini Live و زمان آخرین فریم پذیرفته‌شده را نگه می‌دارد؛ فرمان `vision.live_status` نیز این فیلدها را برمی‌گرداند.
+- `rust/kira_host/src/vision_live.rs`: منبع اصلی وضعیت اکنون تعداد فریم‌های پذیرفته‌شده توسط Gemini Live، زمان آخرین فریم و cadence/heartbeat موردانتظار را نگه می‌دارد؛ فرمان `vision.live_status` نیز این فیلدها را برمی‌گرداند.
 - `rust/kira_host/src/vision_runtime.rs`: Factory مستقلِ فقط‌خواندنی، Snapshot فعلی Eye Mode، Capture availability، Voice phase/route، وضعیت Worker و شمارندهٔ فریم را از Handleهای موجود می‌خواند و راهنمای Runtime را در هر Turn کیرا تزریق می‌کند؛ این مسیر به طبقه‌بندی Keyword وابسته نیست و Runtime/Worker/Store موازی نمی‌سازد.
-- راهنمای مدل Stateهای `active`، `starting_no_frame_yet`، `not_started`، `connecting`، `disabled`، `capture_unavailable`، `error` و `status_unknown` را از هم جدا می‌کند. مدل حق ندارد از روی هویت خودش نبود Vision را نتیجه بگیرد یا بدون دریافت پیکسل، محتوای صفحه را حدس بزند؛ 503 نیز از وضعیت Eye جدا شده است.
+- راهنمای مدل Stateهای `active`، `starting_no_frame_yet`، `stalled`، `not_started`، `connecting`، `disabled`، `capture_unavailable`، `error` و `status_unknown` را از هم جدا می‌کند. فعال‌بودن تنها وقتی گزارش می‌شود که آخرین فریم پذیرفته‌شده حداکثر در دو برابر بازهٔ heartbeat موردانتظار باشد؛ فریم کهنه دیگر به‌عنوان جریان فعال معرفی نمی‌شود. مدل حق ندارد از روی هویت خودش نبود Vision را نتیجه بگیرد یا بدون دریافت پیکسل، محتوای صفحه را حدس بزند؛ 503 نیز از وضعیت Eye جدا شده است.
 - `rust/kira_host/src/bootstrap.rs` و `lib.rs`: Factory جدید به Composition Root و Host crate متصل شده است.
-- Regressionهای جدید در `vision_runtime.rs` پاسخ فعال را به پذیرش حداقل یک فریم در همان Run وابسته می‌کنند، وضعیت‌های disabled/unavailable/connecting/error/unknown را تفکیک می‌کنند، تزریق Snapshot برای سؤال فارسی بدون Keyword Gate را پوشش می‌دهند و عدم افشای این راهنمای Kira به Ren را بررسی می‌کنند.
-- **هنوز اجرا نشده:** تست‌های جدید Rust و Windows CI؛ اجرای Windows Desktop Installer با شناسهٔ `50840960929` در زمان ثبت این یادداشت در انتظار/اجراست.
+- Regressionهای جدید در `vision_runtime.rs` پاسخ فعال را به پذیرش فریم در همان Run و تازگی آن وابسته می‌کنند، وضعیت‌های disabled/unavailable/connecting/error/unknown/stalled را تفکیک می‌کنند، تزریق Snapshot برای سؤال فارسی بدون Keyword Gate را پوشش می‌دهند و عدم افشای این راهنمای Kira به Ren را بررسی می‌کنند.
+- `.github/workflows/eye-vision-runtime.yml`: Workflow دائمی هدفمند روی Runnerهای Windows و Ubuntu اضافه شده تا `cargo check -p kira-host` و تست‌های `vision_runtime::tests` را اجرا کند.
+- **وضعیت تأیید:** هنوز هیچ نتیجهٔ موفقی برای تست‌های جدید ثبت نشده است. Windows Desktop Installer با Run `50841694566` و اجرای بعدی `50842364465` قبل از شروع Job لغو شدند؛ Workflow هدفمند تازه فعال است اما GitHub هنوز Run قابل گزارش برای آن ایجاد نکرده است. اجرای محلی نیز به‌دلیل نبود checkout و Cargo/Rust toolchain در محیط اجرا انجام نشده است.
 
 **معیار پذیرش**
 - با Eye خاموش، مدل وضعیت خاموش را از Runtime گزارش کند؛ با Eye روشن و Vision Live آماده، فعال‌بودن را تأیید کند.
