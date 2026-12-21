@@ -119,7 +119,7 @@
 - `rust/kira_host/src/bootstrap.rs` و `lib.rs`: Factory جدید به Composition Root و Host crate متصل شده است.
 - Regressionهای جدید در `vision_runtime.rs` پاسخ فعال را به پذیرش فریم در همان Run و تازگی آن وابسته می‌کنند، وضعیت‌های disabled/unavailable/connecting/error/unknown/stalled را تفکیک می‌کنند، تزریق Snapshot برای سؤال فارسی بدون Keyword Gate را پوشش می‌دهند و عدم افشای این راهنمای Kira به Ren را بررسی می‌کنند.
 - `.github/workflows/eye-vision-runtime.yml`: Workflow دائمی هدفمند روی Runnerهای Windows و Ubuntu اضافه شده تا `cargo check -p kira-host` و تست‌های `vision_runtime::tests` را اجرا کند.
-- **وضعیت تأیید:** هنوز هیچ نتیجهٔ موفقی برای تست‌های جدید ثبت نشده است. Windows Desktop Installer با Run `50841694566` و اجرای بعدی `50842364465` قبل از شروع Job لغو شدند؛ Workflow هدفمند تازه فعال است اما GitHub هنوز Run قابل گزارش برای آن ایجاد نکرده است. اجرای محلی نیز به‌دلیل نبود checkout و Cargo/Rust toolchain در محیط اجرا انجام نشده است.
+- **وضعیت تأیید:** هنوز هیچ نتیجهٔ موفقی برای تست‌های جدید ثبت نشده است. Windows Desktop Installer با Runهای `50841694566` و `50842364465` پیش از شروع Job لغو شدند. Desktop Pointer Regression روی commit هم‌زمان `6509962` در مرحلهٔ Settings migration شکست خورد: تست قدیمی انتظار schema version برابر ۱۳ داشت، درحالی‌که همان revision هم‌زمان به نسخهٔ ۱۵ رسیده بود؛ مرحلهٔ Host compile/test در نتیجه اجرا نشد. Workflow هدفمند تازه فعال است اما GitHub هنوز Run قابل گزارش برای آن ایجاد نکرده است. اجرای محلی نیز به‌دلیل نبود checkout و Cargo/Rust toolchain در محیط اجرا انجام نشده است.
 
 **معیار پذیرش**
 - با Eye خاموش، مدل وضعیت خاموش را از Runtime گزارش کند؛ با Eye روشن و Vision Live آماده، فعال‌بودن را تأیید کند.
