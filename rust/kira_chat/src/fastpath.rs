@@ -135,6 +135,14 @@ fn normalize(text: &str) -> Option<String> {
 /// installed-app targets; this parser never accepts paths, shell commands or action chains.
 fn app_launch_call(app: &str) -> Option<ToolCall> {
     let app = app.trim();
+    // Persian object-marker colloquialisms ("پینتو") must resolve to the installed
+    // display name before the trusted Windows discovery query. Keep this an exact,
+    // bounded alias map; never turn arbitrary Persian labels into executable names.
+    let app = match fold(app).as_str() {
+        "paint" | "mspaint" | "mspaint.exe"
+        | "پینت" | "پینتو" | "مایکروسافت پینت" | "مایکروسافت پینتو" => "Paint",
+        _ => app,
+    };
     if app.is_empty()
         || app.chars().count() > 96
         || app.contains('/') || app.contains(char::from(92)) || app.contains(':')
@@ -736,6 +744,11 @@ mod tests {
             ("استیم رو باز کن", "استیم"),
             ("باز کن استیم", "استیم"),
             ("لطفا برنامه steam را اجرا کن", "steam"),
+            ("پینتو باز کن", "Paint"),
+            ("کیرا پینتو باز کن", "Paint"),
+            ("پینت رو باز کن", "Paint"),
+            ("مایکروسافت پینتو را اجرا کن", "Paint"),
+            ("open mspaint.exe", "Paint"),
         ] {
             let call = parse_fast_command(input).unwrap_or_else(|| panic!("{input}"));
             assert_eq!(call.name, "desktop_open_app");
