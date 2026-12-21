@@ -122,7 +122,7 @@ if defined DIRTY_WORKTREE (
   rem stashing an untracked symlink created by another runtime (e.g. a build agent).
   rem Temporarily move only that link itself outside the checkout; never follow or
   rem delete its target, and restore it before checking the worktree.
-  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\node_modules'; if (Test-Path -LiteralPath $p) { $i=Get-Item -Force -LiteralPath $p; if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 } }; exit 0"
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\node_modules'; $i=Get-Item -Force -LiteralPath $p -ErrorAction SilentlyContinue; if ($null -ne $i -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 }; exit 0"
   if errorlevel 10 set "NODE_MODULES_LINK_MOVED=1"
   if errorlevel 1 if not defined NODE_MODULES_LINK_MOVED (
     echo [ERROR] Could not safely inspect the ui\node_modules reparse point. Update cancelled.
