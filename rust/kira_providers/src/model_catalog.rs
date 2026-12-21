@@ -512,6 +512,23 @@ pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
         verified: CAPABILITY_VERIFIED,
     },
     CapabilityEvidence {
+        model_id: "gemini-3.8-flash-lite-tts",
+        workload: "tts",
+        api_family: "Gemini TTS / Agent Platform GenerateContent API",
+        api_methods: &["generateContent", "streamGenerateContent"],
+        input_modalities: &["text"],
+        output_modalities: &["audio"],
+        function_calling: None,
+        thinking: None,
+        free_tier_context_caching: None,
+        context_caching_scope: "",
+        max_session_seconds: None,
+        session_resumption: None,
+        availability: "GA (Agent Platform; streaming supported)",
+        source: "https://ai.google.dev/gemini-api/docs/speech-generation",
+        verified: CAPABILITY_VERIFIED,
+    },
+    CapabilityEvidence {
         model_id: "gemini-transcribe-1",
         workload: "recorded_transcription",
         api_family: "GenerateContent API; Interactions API for long-form/background jobs",
@@ -547,7 +564,7 @@ pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
     },
     CapabilityEvidence {
         model_id: "gemini-3.8-live",
-        workload: "live",
+        workload: "legacy_live",
         api_family: "Gemini Live API / WebSocket",
         api_methods: &["bidiGenerateContent"],
         input_modalities: &["audio", "video"],
@@ -564,7 +581,7 @@ pub const MODEL_CAPABILITIES: &[CapabilityEvidence] = &[
     },
     CapabilityEvidence {
         model_id: "gemini-4-live",
-        workload: "live",
+        workload: "legacy_live",
         api_family: "Gemini Live API / WebSocket",
         api_methods: &["bidiGenerateContent"],
         input_modalities: &["audio", "video"],
@@ -829,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_live_1_requires_paid_tier_and_bidi_capability() {
+    fn gemini_live_1_requires_paid_tier_and_supports_legacy_bidi_transport() {
         let eligibility = eligibility_for("gemini-live-1");
         assert_eq!(eligibility.tier, Tier::Paid);
         assert!(eligibility.source.contains("paid-tier"));
@@ -847,6 +864,7 @@ mod tests {
                     model("gemini-helium", &["generateContent"]),
                     model("gemini-3.8-flash", &["generateContent"]),
                     model("gemini-4-live", &["bidiGenerateContent"]),
+                    model("gemini-3.8-live", &["bidiGenerateContent"]),
                     model("gemini-live-1", &["bidiGenerateContent"]),
                     model("mystery-model", &["generateContent"]),
                     model("disabled-free", &["generateContent"]),
@@ -858,12 +876,13 @@ mod tests {
             ..Default::default()
         };
         catalog.merge(&found);
-        for id in ["gemini-helium", "gemini-3.8-flash", "gemini-4-live", "gemini-live-1", "mystery-model"] {
+        for id in ["gemini-helium", "gemini-3.8-flash", "gemini-4-live", "gemini-3.8-live", "gemini-live-1", "mystery-model"] {
             catalog.entries.get_mut(id).unwrap().enabled = true;
         }
         catalog.entries.get_mut("gemini-3.8-flash").unwrap().priority = Some(0);
         catalog.entries.get_mut("gemini-live-1").unwrap().priority = Some(0);
         catalog.entries.get_mut("gemini-4-live").unwrap().priority = Some(1);
+        catalog.entries.get_mut("gemini-3.8-live").unwrap().priority = Some(2);
         catalog.entries.get_mut("gemini-live-1").unwrap().owner_allowed = true;
         fn ids(catalog: &ProjectCatalog, method: &str) -> Vec<String> {
             catalog.fallback_candidates(method).iter().map(|e| e.model.id.clone()).collect()
@@ -873,7 +892,7 @@ mod tests {
         assert!(ids(&catalog, "bidiGenerateContent").is_empty(), "Live must not leak into chat fallback");
         assert_eq!(
             catalog.fallback_candidates_for("live", "bidiGenerateContent").iter().map(|e| e.model.id.as_str()).collect::<Vec<_>>(),
-            ["gemini-live-1", "gemini-4-live"]
+            ["gemini-live-1"]
         );
         catalog.entries.get_mut("mystery-model").unwrap().owner_allowed = true;
         assert_eq!(ids(&catalog, "generateContent"), ["gemini-3.8-flash", "gemini-helium", "mystery-model"]);
@@ -973,6 +992,12 @@ mod tests {
         assert_eq!(tts.api_methods, ["generateContent"]);
         assert_eq!(tts.output_modalities, ["audio"]);
 
+        let lite_tts = capability_for("gemini-3.8-flash-lite-tts").unwrap();
+        assert_eq!(lite_tts.workload, "tts");
+        assert!(lite_tts.api_methods.contains(&"streamGenerateContent"));
+        assert_eq!(lite_tts.output_modalities, ["audio"]);
+        assert!(lite_tts.api_family.contains("Agent Platform"));
+
         let cache = capability_for("gemini-3.5-flash-lite").unwrap();
         assert_eq!(cache.free_tier_context_caching, Some(false));
         assert!(cache.context_caching_scope.contains("AI Studio Free"));
@@ -985,20 +1010,21 @@ mod tests {
             models: parse_list_models_page(&page(json!([
                 model("gemini-3.8-flash", &["generateContent"]),
                 model("gemini-3.8-flash-tts", &["generateContent"]),
+                model("gemini-3.8-flash-lite-tts", &["generateContent", "streamGenerateContent"]),
                 model("gemini-transcribe-1", &["generateContent"]),
             ]), None)).0,
             pages: 1,
             ..Default::default()
         };
         catalog.merge(&found);
-        for id in ["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-transcribe-1"] {
+        for id in ["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-transcribe-1"] {
             let entry = catalog.entries.get_mut(id).unwrap();
             entry.enabled = true;
         }
         let ids = |workload: &str| catalog.fallback_candidates_for(workload, "generateContent")
             .iter().map(|entry| entry.model.id.as_str()).collect::<Vec<_>>();
         assert_eq!(ids("chat"), ["gemini-3.8-flash"]);
-        assert_eq!(ids("tts"), ["gemini-3.8-flash-tts"]);
+        assert_eq!(ids("tts"), ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]);
         assert_eq!(ids("recorded_transcription"), ["gemini-transcribe-1"]);
     }
 
