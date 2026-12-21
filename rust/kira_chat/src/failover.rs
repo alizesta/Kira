@@ -7,6 +7,15 @@
 //! model the plan advances to the next model. A fatal error stops the plan. The caller must stop
 //! asking for attempts once any user-visible output or tool side effect exists.
 use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
+
+/// `(model, project)`: may a key of this project run this model? Installed once by the Host.
+pub type ModelGate = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+static MODEL_GATE: OnceLock<ModelGate> = OnceLock::new();
+
+pub fn set_model_gate(gate: ModelGate) {
+    let _ = MODEL_GATE.set(gate);
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeySlot {
@@ -48,6 +57,10 @@ impl FailoverPlan {
     /// `chain` is the already capability-filtered, owner-ordered model list for the workload;
     /// `keys` are the enabled keys in owner order.
     pub fn new(chain: Vec<String>, keys: Vec<KeySlot>) -> Self {
+        let keys = match (MODEL_GATE.get(), chain.as_slice()) {
+            (Some(gate), [model]) => permitted(keys, |project| gate(model, project)),
+            _ => keys,
+        };
         Self {
             chain,
             keys,
@@ -114,6 +127,17 @@ impl FailoverPlan {
     }
 }
 
+/// Keys whose project allows the model. When none does, all are kept: the gate narrows a choice,
+/// it never leaves the configured model without a key.
+fn permitted(keys: Vec<KeySlot>, allows: impl Fn(&str) -> bool) -> Vec<KeySlot> {
+    let allowed: Vec<KeySlot> = keys.iter().filter(|key| allows(&key.project)).cloned().collect();
+    if allowed.is_empty() {
+        keys
+    } else {
+        allowed
+    }
+}
+
 /// The one user-facing notice text for a failover sequence.
 pub const RECOVERY_NOTICE: &str = "یه ثانیه، دارم مدل در دسترس رو پیدا می‌کنم...";
 /// The one truthful failure shown when every candidate is exhausted.
@@ -165,6 +189,13 @@ mod tests {
         let (seen, ok) = run(&mut p, |m, _| if m == "a" { Some(Failure::Transient) } else { None });
         assert!(ok);
         assert_eq!(seen, pairs(&[("a", 1), ("a", 2), ("b", 1)]));
+    }
+
+    #[test]
+    fn only_permitted_projects_are_used_unless_none_is() {
+        let keys = || vec![key(1, "p1"), key(2, "p2")];
+        assert_eq!(permitted(keys(), |p| p == "p2"), vec![key(2, "p2")]);
+        assert_eq!(permitted(keys(), |_| false), keys());
     }
 
     #[test]

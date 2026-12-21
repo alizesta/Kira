@@ -26,10 +26,19 @@ const PAGE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Keys tried per project before giving up on that project.
 const MAX_KEYS_PER_PROJECT: usize = 3;
 static FILE_LOCK: Mutex<()> = Mutex::new(());
+/// Last good read, keyed by path, modification time and length.
+static CACHE: Mutex<Option<(PathBuf, std::time::SystemTime, u64, ModelCatalogFile)>> = Mutex::new(None);
 
 /// A missing file is an empty catalogue; an unreadable or unknown one is an error.
 fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
-    let bytes = match std::fs::read(dir.join(FILE_NAME)) {
+    let path = dir.join(FILE_NAME);
+    let stamp = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+    if let (Some((time, len)), Some(cached)) = (stamp, CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()) {
+        if cached.0 == path && cached.1 == time && cached.2 == len {
+            return Ok(cached.3.clone());
+        }
+    }
+    let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
         Err(_) => return Err("unreadable"),
@@ -38,7 +47,11 @@ fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
     if value["version"].as_u64() != Some(1) {
         return Err("unknown version");
     }
-    Ok(ModelCatalogFile::from_json(&value))
+    let file = ModelCatalogFile::from_json(&value);
+    if let Some((time, len)) = stamp {
+        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, time, len, file.clone()));
+    }
+    Ok(file)
 }
 
 /// Falls back to the built-in order (empty catalogue) on error, and says so.
@@ -64,7 +77,9 @@ fn save(dir: &Path, file: &ModelCatalogFile) -> Result<(), IpcError> {
     if try_load(dir).is_err() {
         std::fs::copy(dir.join(FILE_NAME), dir.join(format!("{FILE_NAME}.bad"))).map_err(|_| failed())?;
     }
-    std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(|_| failed())
+    let renamed = std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(|_| failed());
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    renamed
 }
 
 /// A key was removed: keep project labels attached to the keys that remain. Best effort.
@@ -177,8 +192,25 @@ pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// False only when the project has enabled models of its own and this one, though known to it, is
+/// not among its chat candidates. Unconfigured projects and unknown models are not restricted.
+fn project_allows(file: &ModelCatalogFile, model: &str, project: &str) -> bool {
+    let Some(catalog) = file.projects.get(project) else {
+        return true;
+    };
+    if !catalog.entries.values().any(|entry| entry.enabled) || !catalog.entries.contains_key(model) {
+        return true;
+    }
+    catalog.fallback_candidates("generateContent").iter().any(|entry| entry.model.id == model)
+}
+
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
 pub fn install_key_project_resolver(data_dir: PathBuf) {
+    let gate_dir = data_dir.clone();
+    kira_chat::failover::set_model_gate(std::sync::Arc::new(move |model, project| {
+        let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        project_allows(&load(&gate_dir), model, project)
+    }));
     kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move || {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let file = load(&data_dir);
@@ -404,6 +436,46 @@ mod load_tests {
             assert_eq!(std::fs::read_to_string(dir.join(format!("{FILE_NAME}.bad"))).unwrap(), bad);
             assert!(try_load(&dir).is_ok());
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_owner_allowed_models_reach_the_planner_and_their_own_project() {
+        use kira_providers::model_catalog::{DiscoveredModel, Discovery};
+        let model = |id: &str, method: &str| DiscoveredModel {
+            id: id.into(),
+            display_name: id.into(),
+            methods: vec![method.into()],
+            input_token_limit: None,
+            output_token_limit: None,
+            thinking: None,
+        };
+        let found = |models: Vec<DiscoveredModel>| Discovery { models, ..Default::default() };
+        let all = vec![
+            model("on", "generateContent"),
+            model("off", "generateContent"),
+            model("gone", "generateContent"),
+            model("nomethod", "embedContent"),
+        ];
+        let mut file = ModelCatalogFile::default();
+        let catalog = file.catalog_mut("a");
+        catalog.merge(&found(all.clone()));
+        for id in ["on", "gone", "nomethod"] {
+            catalog.set_enabled(id, true);
+            catalog.set_owner_allowed(id, true);
+        }
+        catalog.merge(&found(all.iter().filter(|m| m.id != "gone").cloned().collect()));
+        file.catalog_mut("b").merge(&found(all));
+        file.catalog_mut("b").set_enabled("off", true);
+
+        let dir = std::env::temp_dir().join(format!("kira-planner-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        save(&dir, &file).unwrap();
+        let planned = chat_fallback_models(&dir);
+        assert!(planned.contains(&"on".to_owned()));
+        assert!(!planned.contains(&"gone".to_owned()) && !planned.contains(&"nomethod".to_owned()));
+        assert!(project_allows(&file, "on", "a") && !project_allows(&file, "on", "b"));
+        assert!(project_allows(&file, "on", "unconfigured") && project_allows(&file, "unknown", "b"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
