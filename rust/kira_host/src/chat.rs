@@ -1165,11 +1165,11 @@ mod worker_spawn_tests {
         let handle = spawn_or_run_tracked(
             |task| std::thread::Builder::new().spawn(task),
             Box::new(move || { let _ = tx.send(()); }),
-        )
-        .expect("worker thread should be spawned");
+        );
+        assert!(handle.is_some());
         rx.recv_timeout(std::time::Duration::from_secs(2))
             .expect("spawned worker should execute");
-        handle.join().expect("tracked worker should finish");
+        handle.unwrap().join().unwrap();
     }
 }
 
