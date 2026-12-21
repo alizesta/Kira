@@ -140,6 +140,30 @@ pub struct Host {
     chat: Arc<ChatService>,
     research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
+    startup_timings: StartupTimings,
+}
+
+/// Duration in milliseconds of each startup phase, in execution order (OPT-076).
+type StartupTimings = Vec<(&'static str, f64)>;
+
+/// Record the time since `mark` under `phase` and restart the clock.
+fn lap(timings: &mut StartupTimings, mark: &mut std::time::Instant, phase: &'static str) {
+    timings.push((phase, mark.elapsed().as_secs_f64() * 1_000.0));
+    *mark = std::time::Instant::now();
+}
+
+/// Telemetry drops events until a sink is installed, so phase timings are sent afterwards.
+fn record_startup_timings(timings: &StartupTimings) {
+    for (phase, duration_ms) in timings {
+        kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
+            component: "host".to_owned(),
+            operation: "startup_phase".to_owned(),
+            status: "success".to_owned(),
+            duration_ms: Some(*duration_ms),
+            trace_id: None,
+            details: vec![("phase".to_owned(), (*phase).to_owned())],
+        });
+    }
 }
 
 // ---- Startup phases (OPT-077) ----------------------------------------------------------------
@@ -1145,19 +1169,29 @@ impl Host {
         sink: Arc<dyn CrashEvidenceSink>,
     ) -> Result<(Self, Runtime), String> {
         // Phase order is load-bearing (see the phase notes above); each call below owns one phase.
+        // OPT-076: per-phase durations, emitted once the telemetry sink exists (names only).
+        let mut startup_timings = Vec::with_capacity(23);
+        let mut mark = std::time::Instant::now();
         let credential_vault = open_credential_vault(&cfg)?;
+        lap(&mut startup_timings, &mut mark, "open_credential_vault");
         let research = open_research_store(&cfg);
+        lap(&mut startup_timings, &mut mark, "open_research_store");
         let SafetyServices { hub, registry, startup_health_service, startup_health, crash_service, crash_evidence } =
             create_safety_services(sink);
+        lap(&mut startup_timings, &mut mark, "create_safety_services");
         let ProfileServices { pservice, profiles, sservice, sessions, diagnostics_service, diagnostics } =
             create_profile_session_diagnostics(&cfg, registry.clone(), crash_evidence.clone())?;
+        lap(&mut startup_timings, &mut mark, "create_profile_session_diagnostics");
         let (setsvc, settings_handle) =
             create_settings_service(&cfg, hub.clone(), credential_vault.clone());
+        lap(&mut startup_timings, &mut mark, "create_settings_service");
         let MediaServices {
             voice_service, voice, live_tools, device_inventory_service, device_inventory,
             capture_service, capture, vision_live, brain_service, brain_handle,
         } = create_media_services(&cfg, settings_handle.clone(), crash_evidence.clone());
+        lap(&mut startup_timings, &mut mark, "create_media_services");
         let domain = create_memory_emotion_domain(&cfg, profiles.clone(), crash_evidence.clone())?;
+        lap(&mut startup_timings, &mut mark, "create_memory_emotion_domain");
         let (runtime, emotion, memory) = build_and_start_runtime(
             domain,
             startup_health_service,
@@ -1171,17 +1205,26 @@ impl Host {
             capture_service,
             brain_service,
         )?;
+        lap(&mut startup_timings, &mut mark, "build_and_start_runtime");
         recover_settings_secrets(settings_handle.clone(), credential_vault.clone());
+        lap(&mut startup_timings, &mut mark, "recover_settings_secrets");
         let store = open_chat_store(&cfg)?;
+        lap(&mut startup_timings, &mut mark, "open_chat_store");
         let events = hub.subscribe();
         let (table, route_registry) = load_provider_routing(&cfg, settings_handle.clone());
+        lap(&mut startup_timings, &mut mark, "load_provider_routing");
         let (gateway, planner) =
             build_gateway_and_planner(&cfg, settings_handle.clone(), table, route_registry.clone());
+        lap(&mut startup_timings, &mut mark, "build_gateway_and_planner");
         let (presence, prompt, news) =
             create_presence_prompt_news(&cfg, gateway.clone(), planner.clone(), profiles.clone())?;
+        lap(&mut startup_timings, &mut mark, "create_presence_prompt_news");
         let kode = open_kode(&cfg, gateway.clone(), planner.clone(), crash_evidence.clone())?;
+        lap(&mut startup_timings, &mut mark, "open_kode");
         install_live_memory_provider(memory.clone());
+        lap(&mut startup_timings, &mut mark, "install_live_memory_provider");
         let projects = open_projects(&cfg)?;
+        lap(&mut startup_timings, &mut mark, "open_projects");
         let chat = create_chat_service(
             sessions.clone(),
             registry.clone(),
@@ -1195,6 +1238,7 @@ impl Host {
             crash_evidence.clone(),
             kode.clone(),
         )?;
+        lap(&mut startup_timings, &mut mark, "create_chat_service");
         let ToolSetup { console, diagnostics_files, mut tool_factories, desktop_kill } = create_tool_setup(
             kode.clone(),
             projects.clone(),
@@ -1205,6 +1249,7 @@ impl Host {
             voice.clone(),
             vision_live.clone(),
         );
+        lap(&mut startup_timings, &mut mark, "create_tool_setup");
         attach_chat_runtime(
             chat.clone(),
             &cfg,
@@ -1214,6 +1259,7 @@ impl Host {
             emotion.clone(),
             voice.clone(),
         )?;
+        lap(&mut startup_timings, &mut mark, "attach_chat_runtime");
         let sessions_for_live = sessions.clone();
         let (mut dispatcher, voice_tasks) = register_host_ipc(
             &cfg,
@@ -1240,7 +1286,9 @@ impl Host {
             memory,
             store,
         )?;
+        lap(&mut startup_timings, &mut mark, "register_host_ipc");
         register_skills_and_mcp(&mut dispatcher, &cfg, &mut tool_factories)?;
+        lap(&mut startup_timings, &mut mark, "register_skills_and_mcp");
         install_composite_tools(
             tool_factories,
             chat.clone(),
@@ -1250,7 +1298,9 @@ impl Host {
             vision_live.clone(),
             live_tools,
         );
+        lap(&mut startup_timings, &mut mark, "install_composite_tools");
         register_settings_and_brain_ipc(&mut dispatcher, settings_handle, profiles, brain_handle)?;
+        lap(&mut startup_timings, &mut mark, "register_settings_and_brain_ipc");
         Ok((
             Self {
                 dispatcher,
@@ -1268,6 +1318,7 @@ impl Host {
                 chat,
                 research,
                 credential_vault,
+                startup_timings,
             },
             runtime,
         ))
@@ -1303,6 +1354,7 @@ impl Host {
             runtime.shutdown();
             return Err(error);
         }
+        record_startup_timings(&host.startup_timings);
         Ok((host, runtime))
     }
 
@@ -1321,6 +1373,11 @@ impl Host {
             self.console.observe(command, &out);
         }
         out
+    }
+
+    /// Names of the timed startup phases in the order they ran (OPT-076/077).
+    pub fn startup_phases(&self) -> Vec<&'static str> {
+        self.startup_timings.iter().map(|(phase, _)| *phase).collect()
     }
 
     pub fn unimplemented(&self) -> Vec<String> {
