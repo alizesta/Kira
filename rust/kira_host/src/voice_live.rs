@@ -488,6 +488,18 @@ mod tests {
     }
 
     #[test]
+    fn stored_gemini_4_and_38_live_models_are_normalized_to_live_1() {
+        for legacy in ["gemini-4-live", "gemini-3.8-live"] {
+            let payload = format!(r#"{{"setup":{{"model":"models/{legacy}"}}}}"#);
+            let payloads = setup_payloads_for_live_models(&payload, None)
+                .expect("legacy setup payload should normalize");
+            assert_eq!(payloads.len(), 1, "legacy model {legacy} must not remain a fallback");
+            let primary: Value = serde_json::from_str(&payloads[0]).expect("normalized setup JSON");
+            assert_eq!(primary["setup"]["model"], "models/gemini-live-1");
+        }
+    }
+
+    #[test]
     fn configured_live_fallback_is_respected_without_changing_primary() {
         let payload = r#"{"setup":{"model":"models/gemini-live-1"}}"#;
         let payloads = setup_payloads_for_live_models(payload, Some("gemini-live-custom"))
