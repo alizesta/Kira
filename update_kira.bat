@@ -114,43 +114,76 @@ if not defined REMOTE_REV (
 echo [2/6] Safely stashing local tracked and untracked changes, if any...
 set "STASH_CREATED="
 set "DIRTY_WORKTREE="
+set "STASH_BEFORE="
+set "STASH_AFTER="
 set "NODE_MODULES_LINK_BACKUP=%TEMP%\Kira-node_modules-%RANDOM%-%RANDOM%"
 set "NODE_MODULES_LINK_MOVED="
+set "NODE_MODULES_LINK_TRACKED="
+for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_BEFORE=%%i"
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
-  rem Git for Windows can leave a reparse-point node_modules entry behind when
-  rem stashing an untracked symlink created by another runtime (e.g. a build agent).
-  rem Temporarily move only that link itself outside the checkout; never follow or
-  rem delete its target, and restore it before checking the worktree.
+  rem Move only a reparse point, never its target. If it is tracked, the stash
+  rem restores the committed link; the fetched update will remove/replace it.
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:KIRA_ROOT 'ui\node_modules'; $i=Get-Item -Force -LiteralPath $p -ErrorAction SilentlyContinue; if ($null -ne $i -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { Move-Item -LiteralPath $p -Destination $env:NODE_MODULES_LINK_BACKUP -ErrorAction Stop; exit 10 }; exit 0"
   if errorlevel 10 set "NODE_MODULES_LINK_MOVED=1"
   if errorlevel 1 if not defined NODE_MODULES_LINK_MOVED (
     echo [ERROR] Could not safely inspect the ui\node_modules reparse point. Update cancelled.
     exit /b 1
   )
+  git ls-files --error-unmatch ui/node_modules >nul 2>nul
+  if not errorlevel 1 set "NODE_MODULES_LINK_TRACKED=1"
   git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
   set "STASH_EXIT=%ERRORLEVEL%"
+  set "STASH_AFTER="
+  for /f %%i in ('git rev-parse -q --verify refs/stash 2^>nul') do set "STASH_AFTER=%%i"
+  if defined STASH_AFTER if not "%STASH_BEFORE%"=="%STASH_AFTER%" set "STASH_CREATED=1"
+
   if defined NODE_MODULES_LINK_MOVED (
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Move-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Destination (Join-Path $env:KIRA_ROOT 'ui\node_modules') -ErrorAction Stop"
-    if errorlevel 1 (
-      echo [ERROR] Could not restore ui\node_modules. The original link is preserved at:
-      echo %NODE_MODULES_LINK_BACKUP%
+    if defined STASH_CREATED if defined NODE_MODULES_LINK_TRACKED (
+      rem The committed symlink has been captured in the stash/HEAD; discard only
+      rem the temporary link object, never follow or delete its external target.
+      powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Force -ErrorAction Stop"
+      if errorlevel 1 (
+        echo [ERROR] Could not remove the temporary tracked node_modules link. It remains at:
+        echo %NODE_MODULES_LINK_BACKUP%
+        exit /b 1
+      )
+      set "NODE_MODULES_LINK_MOVED="
+    ) else (
+      powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "Move-Item -LiteralPath $env:NODE_MODULES_LINK_BACKUP -Destination (Join-Path $env:KIRA_ROOT 'ui\node_modules') -ErrorAction Stop"
+      if errorlevel 1 (
+        echo [ERROR] Could not restore ui\node_modules. The original link is preserved at:
+        echo %NODE_MODULES_LINK_BACKUP%
+        exit /b 1
+      )
+      set "NODE_MODULES_LINK_MOVED="
+    )
+  )
+
+  if not defined STASH_CREATED (
+    if not "%STASH_EXIT%"=="0" (
+      echo [ERROR] Git did not create a recovery stash. Update cancelled; no local changes were discarded.
       exit /b 1
     )
-    set "NODE_MODULES_LINK_MOVED="
+  ) else (
+    rem A stash ref change proves Git saved a recovery snapshot. Restore tracked files
+    rem from HEAD only after that snapshot exists; this recovers partial-stash worktrees.
+    git restore --source=HEAD --staged --worktree -- .
+    if errorlevel 1 (
+      echo [ERROR] A recovery stash exists, but tracked worktree restoration failed. Update cancelled.
+      echo [ACTION] Your saved changes remain in git stash list.
+      exit /b 1
+    )
+    if not "%STASH_EXIT%"=="0" echo [WARNING] Git returned a non-zero status after creating a stash; the saved snapshot was verified.
   )
-  call if not "%%STASH_EXIT%%"=="0" (
-    echo [ERROR] Git could not safely stash local changes. Update cancelled.
-    exit /b 1
-  )
-  set "STASH_CREATED=1"
+
   set "DIRTY_AFTER_STASH="
   for /f "delims=" %%i in ('git status --porcelain --untracked-files^=all') do (
     set "DIRTY_AFTER_STASH=1"
     echo [DIAGNOSTIC] Remaining worktree entry: %%i
   )
   if defined DIRTY_AFTER_STASH (
-    echo [ERROR] The worktree is still dirty after stashing. Update cancelled.
+    echo [ERROR] The worktree is still dirty after the verified stash. Update cancelled.
     echo [ACTION] No remaining changes were discarded. Inspect the entries above and git stash list.
     exit /b 1
   )
@@ -203,6 +236,10 @@ if not exist backup_prev mkdir backup_prev
 goto :after_sync
 
 :after_sync
+call :cleanup_old_debug
+if errorlevel 1 (
+  echo [WARNING] Old debug-file cleanup was incomplete; update will continue safely.
+)
 echo [4.5/6] Resetting legacy custom provider routes and credentials once...
 if exist "%KIRA_ROOT%scripts\reset-routes-once.ps1" (
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%KIRA_ROOT%scripts\reset-routes-once.ps1"
@@ -344,7 +381,134 @@ if defined CAN_SKIP_BY_DIFF (
 
 echo [6/6] Building Kira (%BUILD_REASON%; Cargo and Vite reuse unchanged artifacts)...
 call build_kira.bat
+if errorlevel 1 goto  
+:cleanup_old_debug
+echo [CLEANUP] Removing stale Kira debug logs and crash dumps older than 14 days...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$cutoff=(Get-Date).AddDays(-14); $roots=New-Object System.Collections.Generic.List[string]; if ($env:KIRA_DATA_DIR) { $roots.Add($env:KIRA_DATA_DIR) }; if ($env:LOCALAPPDATA) { $pointer=Join-Path $env:LOCALAPPDATA 'ProjectKira\install_path.txt'; if (Test-Path -LiteralPath $pointer -PathType Leaf) { $value=(Get-Content -LiteralPath $pointer -ErrorAction SilentlyContinue | Select-Object -First 1).Trim(); if ($value) { $roots.Add($value) } }; $roots.Add((Join-Path $env:LOCALAPPDATA 'Kira')) }; $roots.Add('A:\Project KIRA\Kira Attachments'); $freed=[int64]0; $removed=0; foreach($root in ($roots | Select-Object -Unique)) { $diag=Join-Path $root 'diagnostics'; if (Test-Path -LiteralPath $diag -PathType Container) { $files=Get-ChildItem -LiteralPath $diag -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff -and ($_.Name -match '\.(log|dmp|mdmp|etl|trace|tmp|old|bak)if not exist "rust\target\release\kira-desktop.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
+  goto :build_failed
+)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira_voice_asr_host.exe.
+  goto :build_failed
+)
+if not exist "ui\dist\index.html" (
+  echo [ERROR] Build finished without producing ui\dist\index.html.
+  goto :build_failed
+)
+
+rem Record the revision only after the complete build and its outputs succeeded.
+if not exist "rust\target" mkdir "rust\target"
+> "%BUILT_REVISION_TMP%" echo %FINAL_REV%
 if errorlevel 1 goto :build_failed
+move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
+if errorlevel 1 goto :build_failed
+set "BUILT_REV=%FINAL_REV%"
+
+:success
+if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
+echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
+if not defined KIRA_WAS_RUNNING exit /b 0
+if not exist "%KIRA_ROOT%start_kira.vbs" (
+  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start Kira manually.
+  exit /b 0
+)
+echo [RESTART] Starting Kira with the newly built application...
+start "" "%SystemRoot%\System32\wscript.exe" "%KIRA_ROOT%start_kira.vbs"
+if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start Kira manually.
+exit /b 0
+
+:build_failed
+rem BUG-063: never update built_revision.txt on failure; the old binary is stale and must be reported as pending.
+echo [ERROR] Build failed. The source update remains applied.
+echo [WARNING] source updated / build pending. The existing compiled application was NOT rebuilt for revision %FINAL_REV%.
+echo [ACTION] Review the build output and run update_kira.bat again to retry the build. rollback.bat can create a safe revert commit if needed.
+exit /b 1
+ -or $_.Name -match '\.(log|jsonl)\.\d+if not exist "rust\target\release\kira-desktop.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
+  goto :build_failed
+)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira_voice_asr_host.exe.
+  goto :build_failed
+)
+if not exist "ui\dist\index.html" (
+  echo [ERROR] Build finished without producing ui\dist\index.html.
+  goto :build_failed
+)
+
+rem Record the revision only after the complete build and its outputs succeeded.
+if not exist "rust\target" mkdir "rust\target"
+> "%BUILT_REVISION_TMP%" echo %FINAL_REV%
+if errorlevel 1 goto :build_failed
+move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
+if errorlevel 1 goto :build_failed
+set "BUILT_REV=%FINAL_REV%"
+
+:success
+if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
+echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
+if not defined KIRA_WAS_RUNNING exit /b 0
+if not exist "%KIRA_ROOT%start_kira.vbs" (
+  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start Kira manually.
+  exit /b 0
+)
+echo [RESTART] Starting Kira with the newly built application...
+start "" "%SystemRoot%\System32\wscript.exe" "%KIRA_ROOT%start_kira.vbs"
+if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start Kira manually.
+exit /b 0
+
+:build_failed
+rem BUG-063: never update built_revision.txt on failure; the old binary is stale and must be reported as pending.
+echo [ERROR] Build failed. The source update remains applied.
+echo [WARNING] source updated / build pending. The existing compiled application was NOT rebuilt for revision %FINAL_REV%.
+echo [ACTION] Review the build output and run update_kira.bat again to retry the build. rollback.bat can create a safe revert commit if needed.
+exit /b 1
+) }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } } }; if ($env:LOCALAPPDATA) { $crash=Join-Path $env:LOCALAPPDATA 'CrashDumps'; if (Test-Path -LiteralPath $crash -PathType Container) { $files=Get-ChildItem -LiteralPath $crash -File -Filter 'kira*.dmp' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } } }; if ($env:TEMP -and (Test-Path -LiteralPath $env:TEMP -PathType Container)) { $files=Get-ChildItem -LiteralPath $env:TEMP -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^kira-[^\\]+\.(log|jsonl|dmp|mdmp|trace)if not exist "rust\target\release\kira-desktop.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
+  goto :build_failed
+)
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+  echo [ERROR] Build finished without producing rust\target\release\kira_voice_asr_host.exe.
+  goto :build_failed
+)
+if not exist "ui\dist\index.html" (
+  echo [ERROR] Build finished without producing ui\dist\index.html.
+  goto :build_failed
+)
+
+rem Record the revision only after the complete build and its outputs succeeded.
+if not exist "rust\target" mkdir "rust\target"
+> "%BUILT_REVISION_TMP%" echo %FINAL_REV%
+if errorlevel 1 goto :build_failed
+move /y "%BUILT_REVISION_TMP%" "%BUILT_REVISION_FILE%" >nul
+if errorlevel 1 goto :build_failed
+set "BUILT_REV=%FINAL_REV%"
+
+:success
+if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
+echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
+if not defined KIRA_WAS_RUNNING exit /b 0
+if not exist "%KIRA_ROOT%start_kira.vbs" (
+  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start Kira manually.
+  exit /b 0
+)
+echo [RESTART] Starting Kira with the newly built application...
+start "" "%SystemRoot%\System32\wscript.exe" "%KIRA_ROOT%start_kira.vbs"
+if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start Kira manually.
+exit /b 0
+
+:build_failed
+rem BUG-063: never update built_revision.txt on failure; the old binary is stale and must be reported as pending.
+echo [ERROR] Build failed. The source update remains applied.
+echo [WARNING] source updated / build pending. The existing compiled application was NOT rebuilt for revision %FINAL_REV%.
+echo [ACTION] Review the build output and run update_kira.bat again to retry the build. rollback.bat can create a safe revert commit if needed.
+exit /b 1
+ -and $_.LastWriteTime -lt $cutoff }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } }; Write-Host ('[CLEANUP] Removed ' + $removed + ' stale files; reclaimed ' + [math]::Round($freed/1MB,2) + ' MB. Active telemetry.jsonl and crash-evidence.jsonl were preserved.')"
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:build_failed
 if not exist "rust\target\release\kira-desktop.exe" (
   echo [ERROR] Build finished without producing rust\target\release\kira-desktop.exe.
   goto :build_failed
