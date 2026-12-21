@@ -5,6 +5,9 @@ on:
     branches: [new-main]
     paths:
       - "rust/kira_app/src/voice.rs"
+      - "rust/kira_app/src/settings/schema.rs"
+      - "rust/kira_app/src/settings/migration.rs"
+      - "rust/kira_app/settings_schema_v14.json"
       - "rust/kira_host/src/voice_live.rs"
       - "rust/kira_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
@@ -64,6 +67,24 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib bridge_initialization_failure_is_mapped_to_the_safe_voice_error -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live adapter regression." }
+
+      - name: Verify Gemini 4 Live primary and 3.8 startup fallback
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib default_live_chain_uses_gemini_4_then_gemini_38 -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Gemini 4 Live primary / Gemini 3.8 Live fallback regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib configured_live_fallback_is_respected_without_changing_primary -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Configured Live fallback regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib explicit_non_gemini4_primary_is_not_overridden_or_given_implicit_fallback -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Explicit Live model selection regression." }
+
+      - name: Verify existing settings migrate to Gemini 4 Live
+        shell: pwsh
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_default_live_model_is_promoted_to_gemini_4_live -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Default Gemini Live model migration regression." }
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_custom_live_model_is_preserved -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Custom Live model migration regression." }
 
       - name: Verify bridge idle expiry, cancellation and session lifecycle
         shell: pwsh
