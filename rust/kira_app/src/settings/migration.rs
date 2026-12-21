@@ -289,7 +289,7 @@ pub(super) fn migrate_v13_to_v14(settings: &mut Value, warnings: &mut Vec<String
 
 #[cfg(test)]
 mod gemini_live_model_migration_tests {
-    use super::migrate_v13_to_v14;
+    use super::{migrate_v13_to_v14, SettingsSchema};
     use serde_json::json;
 
     #[test]
@@ -319,7 +319,7 @@ mod gemini_live_model_migration_tests {
     fn current_schema_defaults_to_gemini_4_live() {
         let schema = SettingsSchema::current().expect("compiled settings schema");
         assert_eq!(
-            read_path(&schema.defaults, "gemini_live_model").and_then(Value::as_str),
+            schema.defaults.get("gemini_live_model").and_then(serde_json::Value::as_str),
             Some("gemini-4-live"),
         );
     }
