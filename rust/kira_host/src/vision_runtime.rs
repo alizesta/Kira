@@ -99,7 +99,25 @@ impl ToolFactory for VisionRuntimeGuidance {
 
         let snapshot = self.snapshot();
         Some(format!(
-            "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n             Mandatory interpretation: use this snapshot, not assumptions about your model identity,              to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim              that Vision or a real-time channel is absent or unsupported when this runtime reports it              enabled or running. State 'active' only when the snapshot state is 'active': Eye Mode is              enabled, capture is available, Gemini Live Voice is ready, the Vision worker is running,              and at least one frame has been accepted by the Live transport in this run within two times the reported expected_frame_interval_ms. A 'stalled' state means the last accepted frame is older than that freshness budget; never call a stalled stream active. 'starting_no_frame_yet'              means the worker has started but no frame has yet been accepted. Report disabled, unavailable,              waiting, not-started, and error states distinctly; if a source is unknown, say its status              could not be read instead of guessing. This metadata proves runtime/transport state only;              do not describe screen contents unless visual pixels are actually present in the current              model input. The stream is routed to the Gemini Live Voice session and is not necessarily              attached as pixels to a separate text-chat request. An HTTP 503 is a provider/transport              failure, not proof that Eye Mode is disabled or that Vision is unsupported."
+            concat!(
+                "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\\n{snapshot}\\n\\n",
+                "Mandatory interpretation: Use this snapshot, not assumptions about your model identity, ",
+                "to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim ",
+                "that Vision or a real-time channel is absent or unsupported when this runtime reports it ",
+                "enabled or running. State 'active' only when the snapshot state is 'active': Eye Mode is ",
+                "enabled, capture is available, Gemini Live Voice is ready, the Vision worker is running, ",
+                "and at least one frame has been accepted by the Live transport in this run within two times ",
+                "the reported expected_frame_interval_ms. A 'stalled' state means the last accepted frame ",
+                "is older than that freshness budget; never call a stalled stream active. ",
+                "'starting_no_frame_yet' means the worker has started but no frame has yet been accepted. ",
+                "Report disabled, unavailable, waiting, not-started, and error states distinctly; if a ",
+                "source is unknown, say its status could not be read instead of guessing. This metadata ",
+                "proves runtime/transport state only; do not describe screen contents unless visual pixels ",
+                "are actually present in the current model input. The stream is routed to the Gemini Live ",
+                "Voice session and is not necessarily attached as pixels to a separate text-chat request. ",
+                "An HTTP 503 is a provider/transport failure, not proof that Eye Mode is disabled or ",
+                "that Vision is unsupported."
+            )
         ))
     }
 }
