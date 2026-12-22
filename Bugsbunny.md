@@ -81,7 +81,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 ## موارد باز، ناقص یا نیازمند تأیید
 
 ### BUG-109 — Vision toggle authorization و ترتیب شروع Eye/Gemini Live
-**شدت: Major | وضعیت: [~] GPT-6 — تکمیل مسیر Eye/Live و ساده‌سازی Voice UI، 2026-12-22؛ تأیید Full Windows CI و Runtime مالک باقی است**
+**شدت: Major | وضعیت: [~] GPT-6 — اصلاح ترتیب/زمان‌بندی شروع Live و مسیر Eye/Voice؛ CI اختصاصی Live سبز؛ Full Windows Installer و Runtime مالک باقی است**
 
 **علت ریشه‌ای تأییدشده**
 - desktop_vision_enabled و desktop_vision_allowlist protected keys بودند.
@@ -118,7 +118,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - Helper مشترک `ui/packages/settings/src/gemini-live-session.js` وضعیت را فقط با `phase=ready`، `active_route=gemini_live` و `opening=false` Ready می‌شناسد؛ نشست آماده را reuse می‌کند، نشست درحال‌راه‌اندازی را دوباره Start نمی‌کند، نشست Local را بی‌اجازه قطع/جایگزین نمی‌کند و پیام واقعی `voice.status` را در خطاها نشان می‌دهد.
 - `ui/packages/settings/src/domain-panels.tsx`: Eye panel پیش از `vision.start_live`، نشست Gemini Live را از همان Voice Host lifecycle شروع/منتظر می‌ماند؛ رضایت UI صریحاً شامل میکروفن و فریم‌های صفحه است. اگر شروع Capture شکست بخورد، نشست Voice که همین عملیات ساخته بود rollback می‌شود و Voice/Vision state دوباره از Host خوانده می‌شود. نشست Live موجودِ کاربر در rollback بسته نمی‌شود.
 - صفحهٔ اصلی Voice اکنون از `ui/src/pages/VoiceControlPage.jsx` استفاده می‌کند: وضعیت واقعی Live، Start/Stop و انتخاب میکروفن/بلندگو. صفحهٔ پیشین `VoicePage.jsx` دست‌نخورده و فقط در بخش Advanced، بسته و on-demand mount می‌شود؛ بنابراین Local ASR/TTS، WAV، پروفایل‌ها و Diagnostics حذف فیزیکی نشده‌اند و از صفحهٔ روزمره کنار رفته‌اند. `ui/src/App.jsx` مسیر را به صفحهٔ ساده‌شده وصل می‌کند.
-- `ui/packages/settings/src/gemini-live-session.test.js`: هفت Regression برای readiness، reuse، startup، already-opening، Local-active refusal، propagation خطای واقعی و timeout افزوده شد.
+- `ui/packages/settings/src/gemini-live-session.test.js`: هشت Regression برای readiness، reuse، startup، already-opening، Local-active refusal، propagation خطای واقعی و timeout، و عبور از startup طولانی افزوده شد.
 - **UI CI روی آخرین کد commit `e94cddbe` — run 50986665257: success.** Bridge contracts check موفق، TypeScript و JavaScript typecheck موفق (JS typecheck: صفر خطای جدید)، تست‌های UI: **204 passed / 0 failed** و production Vite build موفق؛ شامل helper تست‌شده و import عمومی از `@kira/settings`.
 - **هنوز باز و تأییدنشده:** Windows Desktop Installer run `50986665209` و Dependency Direction Gate run `50986665211` روی commit `e94cddbe` pending هستند و در آخرین بررسی هنوز Job نداشتند. راه‌اندازی واقعی میکروفن، provider handshake، دریافت فریم و نمایش نتیجه روی Windows مالک نیز باید انجام شود. این تغییر را به‌عنوان رفع‌شده یا Windows-verified علامت نزنید.
  
@@ -130,6 +130,14 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - Regressionهای جدید: Host detail redaction/bounds/model identity؛ App runtime status propagation؛ UI detail precedence.
 - UI checks روی HEAD 2779b0b — run 50988440176: success؛ قراردادها، TypeScript/JavaScript، 204 تست و production build موفق.
 - **هنوز در انتظار:** Voice Live Transport Verification run 50988435373 روی commit cca4874 و Windows Desktop Installer run 50988440251 روی commit 2779b0b در حال اجرا هستند. این اصلاح فقط diagnostic visibility را تضمین می‌کند؛ تأیید اتصال واقعی Gemini و Eye/Audio روی Windows همچنان لازم است.
+
+**Shared Gemini Live startup deadline — GPT-6، 2026-12-22**
+- علت ناهماهنگی تازه: UI فقط 36 ثانیه برای Ready شدن منتظر می‌ماند، درحالی‌که Host برای هر مدل/کلید تلاش مستقل با مهلت‌های اتصال و Setup جداگانه انجام می‌داد؛ بنابراین UI می‌توانست پیش از پایان تلاش‌های واقعی Host شکست کاذب اعلام کند و زنجیرهٔ مدل/کلید نیز سقف زمانی کل نداشت.
+- اصلاح Host: بودجهٔ واحد 75 ثانیه‌ای برای تمام زنجیرهٔ مورد تأیید مالک `gemini-live-1 → gemini-4-live → gemini-3.8-live`؛ زمان باقی‌مانده به هر تلاش داده می‌شود و WebSocket connect، Setup، audio activation و انتظار پاسخ شروع همگی از همان deadline تبعیت می‌کنند. با پایان بودجه، تلاش‌های باقی‌مانده صریحاً متوقف و علت اتمام deadline به خطای امن افزوده می‌شود.
+- reconnect نشست فعال همچنان timeout مستقل و قبلی خود را دارد؛ محدودیت جدید فقط برای startup اولیه است و مدل وسط Session تغییر نمی‌کند.
+- UI helper مشترک Voice و Eye از 36 به 90 ثانیه افزایش یافت تا Host بتواند deadline و زمان cleanup خود را کامل کند؛ تست جدید تأیید می‌کند نشست در ثانیهٔ 80 هم پیش از timeout UI به Ready می‌رسد.
+- تست‌های Host برای زنجیرهٔ مدل و محاسبهٔ بودجه، تست Bridge برای محدودسازی هر فاز به deadline مشترک، تست‌های consent/cancellation و تست مهاجرت تنظیمات موفق شدند. **Voice Live Transport Verification run 51006547584 روی commit `76a974e`: success؛ هر دو Job ویندوز و Ubuntu سبز.** UI checks run 51005349240 و Secret Lifecycle run 51005349174 روی commit کد `c2a82d6`: success.
+- **باقی‌مانده:** Windows Desktop Installer run 51005829044 روی commit `ef32751` در آخرین بررسی همچنان در تست‌های Bootstrap بود؛ مراحل preflight، Host compile/test و Host IPC تا آن مرحله موفق شده‌اند. اتصال واقعی Kira نصب‌شده با کلید/پروژهٔ فعلی Google و سخت‌افزار صوتی روی دستگاه مالک هنوز قابل‌دسترسی یا تأیید نشده است؛ این باگ را به‌عنوان Live/Windows runtime verified نبندید.
 
 **One-shot desktop screenshot vs continuous Eye Live — GPT-6، 2026-12-22**
 - علت دقیق پیام «Eye Vision is off» در مسیر ابزار `desktop_screenshot`: منبع Capture در `rust/kira_host/src/bootstrap.rs` پیش از `capture_frame`، تنظیم `desktop_vision_enabled` را بررسی می‌کرد و یک Snapshot صریح را به اشتباه به مجوز Continuous Eye گره زده بود. مسیر `vision.capture_attachment` نیز همین اشتباه را با `require_eye_mode_enabled` تکرار می‌کرد؛ درحالی‌که `capture.rs` برای هر درخواست Snapshot مجوز یک‌بارمصرف `Purpose::Snapshot` را صادر و سپس revoke می‌کند.
