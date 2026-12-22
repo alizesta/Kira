@@ -177,7 +177,7 @@ The `desktop_screenshot` attempt visibly minimized Kira and restored it again, t
 - On the owner's Windows install, request one screenshot with Eye off; verify that Kira remains visible, the screen is not scrolled or switched, the PNG renders in Chat and Library, no Eye/Live/microphone state is enabled, and genuinely sensitive-window capture remains denied.
   
 ### BUG-112 — Updater cannot gracefully close Kira before updating
-**Severity: Major | Status: [~] owner-marked graceful shutdown path committed; Windows CI and owner reproduction pending | 2026-12-22**
+**Severity: Major | Status: [~] GPT-6, 2026-12-22 — graceful shutdown + owner-approved force-close fallback committed; Windows CI and owner reproduction pending**
 
 **Observed behavior**
 The updater detected `kira-desktop.exe` but only asked the owner to close Kira manually, then waited in an unbounded loop. Closing the main window could also hide Kira to the tray instead of exiting the process.
@@ -185,18 +185,19 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 **Confirmed root causes**
 - `update_kira.bat` had no close request; `tasklist` was used only to detect the process and a manual wait loop followed.
 - The Tauri main-window close handler honors `close_to_tray`; the Companion close handler hides itself. Neither behavior guarantees process exit for an updater.
-- The updater must not force-kill Kira because that can interrupt active writes and leave local state inconsistent.
+- A force-close may interrupt active writes and lose unsaved work, so it must never run automatically; the owner must explicitly approve it after the graceful timeout.
 
 **Fix committed**
 - Added `scripts/request-kira-shutdown.ps1`: it writes an owner-local marker and sends `WM_CLOSE` to top-level windows owned by each Kira process.
 - The Tauri main-window close handler recognizes only the exact marker and exits the app even when `close_to_tray` is enabled. Normal user close behavior is unchanged.
-- `update_kira.bat` waits up to 15 seconds for the process to exit, removes the marker on success or timeout, and never force-terminates Kira. On timeout it gives a clear manual tray-quit instruction instead of waiting forever.
+- `update_kira.bat` waits up to 15 seconds for graceful exit and removes the marker before offering a force-close. It warns that unsaved work may be lost and asks for an explicit Y/N decision. N cancels the update and leaves Kira running; Y runs `taskkill /IM kira-desktop.exe /T /F`, then verifies process exit for up to five seconds. The force-close is never automatic.
 - Added a regression test for exact marker matching.
 
 **Verification still required**
 - Windows Desktop Installer and Tauri Host tests must pass on the commit containing this change.
-- Run the updater on the owner's Windows installation with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close, the process exits, and the updater proceeds without a force kill.
-- Verify the failure path times out and leaves Kira running if it cannot process the graceful request.
+- Windows CI must validate the helper, exact owner marker, timeout, approval-before-force ordering, and decline branch.
+- Run the updater on the owner's Windows installation with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close gracefully and the updater proceeds.
+- Simulate an unresponsive/older build: decline force-close and verify Kira remains running and the update is cancelled; separately approve force-close and verify the process tree exits before update continues.
 
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
