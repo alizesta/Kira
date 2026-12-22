@@ -114,7 +114,7 @@ export default function VoiceControlPage() {
   const t = WORDS[fa ? "fa" : "en"];
   const [status, setStatus] = useState(null);
   const [devices, setDevices] = useState([]);
-  const [settings, setSettings] = useState({});
+  const [settings, setSettings] = useState<Record<string, unknown>>({});
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
