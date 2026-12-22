@@ -2,7 +2,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 17;
+pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 16;
 pub const MAX_SETTING_KEY_LEN: usize = 256;
 pub const MAX_SECRET_LEN: usize = 2560;
 
@@ -304,9 +304,9 @@ impl SettingsSchema {
 
     /// Loads the build-generated projection of kira/settings_schema.py and settings_catalog.py.
     /// The generator is developer tooling; the installed application does not execute Python.
-    /// The schema compiled into this build (v17).
+    /// The schema compiled into this build (v16).
     pub fn current() -> Result<Self, SettingsError> {
-        Self::from_json(include_str!("../../settings_schema_v17.json"))
+        Self::from_json(include_str!("../../settings_schema_v16.json"))
     }
 
     pub fn from_json(input: &str) -> Result<Self, SettingsError> {

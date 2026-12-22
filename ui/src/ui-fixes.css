@@ -104,6 +104,7 @@
   scrollbar-width: thin;
 }
 
+/* The right information rail owns its scroll; inner news cards do not. */
 .kira-app .kira-chat-side-rail {
   min-height: 0;
   overflow-x: hidden;
@@ -111,6 +112,12 @@
   overscroll-behavior: contain;
 }
 
+.kira-app .kira-chat-side-rail .kira-news-card {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+  scrollbar-width: auto;
+}
 
 /* 9. Horizontal scrolling is not part of the UI: clip horizontal overflow at
    the viewport and at every independent vertical scroll surface. Keep vertical
@@ -132,6 +139,7 @@ body,
 .kira-app .kira-voice-page,
 .kira-app .kira-voice-transcript,
 .kira-app .kira-home-page,
+.kira-app .kira-aiwu-page,
 .kira-app .kira-gallery-page,
 .kira-app .kira-memories-page,
 .kira-app .kira-dialog,

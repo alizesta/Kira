@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/update_plan.schema.json",
+  "title": "KSE Update Plan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "plan_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "current_revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "target_revision": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "disposition": { "enum": ["PLAN_ONLY", "OWNER_APPROVAL_REQUIRED", "BLOCKED"] },
+    "required_approvals": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 16,
+      "items": { "enum": ["APPLICATION_RELEASE", "DEPENDENCY_CHANGE", "MODEL_DOWNLOAD", "EXTERNAL_ACCOUNT_OR_PERMISSION_CHANGE"] }
+    },
+    "blocked_reasons": { "type": "array", "uniqueItems": true, "maxItems": 128, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+    "risk_summary": { "type": "array", "uniqueItems": true, "maxItems": 128, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+    "required_disk_bytes": { "type": "integer", "minimum": 0 },
+    "available_disk_bytes": { "type": "integer", "minimum": 0 },
+    "disk_safety_margin_bytes": { "type": "integer", "minimum": 0 },
+    "migrations": { "type": "array", "uniqueItems": true, "maxItems": 128, "items": { "$ref": "common.schema.json#/$defs/Identifier" } },
+    "rollback_route": { "type": "string", "minLength": 1, "maxLength": 2048 },
+    "changelog": { "type": "string", "maxLength": 100000 },
+    "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+    "plan_sha256": { "$ref": "common.schema.json#/$defs/Sha256" },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+          "update_class": { "enum": ["APPLICATION", "PYTHON_DEPENDENCY", "MODEL", "SYSTEM_COMPONENT"] },
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "current_version": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "target_version": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "source": { "type": "string", "minLength": 1, "maxLength": 2048 },
+          "target_sha256": { "anyOf": [{ "$ref": "common.schema.json#/$defs/Sha256" }, { "type": "null" }] },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "affected_files": { "type": "array", "uniqueItems": true, "maxItems": 4096, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+          "migration_ids": { "type": "array", "uniqueItems": true, "maxItems": 128, "items": { "$ref": "common.schema.json#/$defs/Identifier" } },
+          "changelog": { "type": "string", "maxLength": 100000 },
+          "license_status": { "type": "string", "maxLength": 64 },
+          "security_status": { "type": "string", "maxLength": 64 },
+          "provenance_verified": { "type": "boolean" },
+          "allowlisted": { "type": "boolean" },
+          "external_account_or_permission_change": { "type": "boolean" }
+        },
+        "required": ["artifact_id", "update_class", "name", "current_version", "target_version", "source", "target_sha256", "size_bytes", "affected_files", "migration_ids", "changelog", "license_status", "security_status", "provenance_verified", "allowlisted", "external_account_or_permission_change"]
+      }
+    }
+  },
+  "required": ["schema_version", "plan_id", "current_revision", "target_revision", "disposition", "required_approvals", "blocked_reasons", "risk_summary", "required_disk_bytes", "available_disk_bytes", "disk_safety_margin_bytes", "migrations", "rollback_route", "changelog", "created_at", "plan_sha256", "artifacts"]
+}

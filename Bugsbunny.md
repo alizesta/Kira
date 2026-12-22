@@ -7,7 +7,7 @@
 - شاخه بررسی‌شده: `new-main`
 - مبنای ممیزی کد: `7627244e01ed864a2effb5182dd7f5b77f02de01` روی `new-main`؛ commitهای بعدی این دور فقط اسناد/ترکر را تغییر داده‌اند و کد Production از این مبنا جلوتر نرفته است. این کد مبنا 164 commit از baseline قبلی `01de728f` جلوتر است و شامل تغییرات واقعی Production است.
 - تاریخ مبنا: 2026-12-22
-- دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Memory، IPC و UI
+- دامنه: Rust Core، Host، Session/Identity، Settings، MCP، Research/Web Fetch، Memory، IPC و UI
 - روش: ممیزی read-only سورس و مستندات، تطبیق وضعیت تسک‌ها با کد و شواهد workflowهای موجود روی new-main؛ در این به‌روزرسانی کد production تغییر نکرده و Build/Test محلی اجرا نشده است.
 - درجه‌بندی: **Major** یعنی احتمال خرابی رفتار یا نقض جدی قرارداد/حریم خصوصی؛ **Moderate** یعنی خطای قابل‌توجه یا ریسک عملیاتی؛ **Minor** یعنی اشکال محدود یا بدهی فنی.
 
@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۱۹ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۰ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 5 | █████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112 |
-| Moderate | 11 | ███████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043 |
+| Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **19** | **19** | |
+| **جمع یافته‌های فعال** | **20** | **20** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 16 (۱۵ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 17 (۱۶ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 2 |
-| **جمع موارد طبقه‌بندی‌شده** | **18** |
+| **جمع موارد طبقه‌بندی‌شده** | **19** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -41,7 +41,7 @@
 3. **BUG-108 / OPT-075 — رفع‌شده در سورس و CI:** کامیت `4902e8f` Cancellation را تا حلقهٔ اجرای Path منتقل می‌کند و Regressionهای لغو میانهٔ مسیر و شکست Backend را اضافه می‌کند. Windows Desktop Pointer Regression `50661350535` و Windows Desktop Installer `50661350498` هر دو روی همان کامیت با نتیجهٔ success تمام شدند. BUG-108 از یافته‌های فعال حذف شد؛ پذیرش واقعی Paint/freehand برای OPT-075 همچنان مالکانه است. توجه: CI این دو Workflow روی `4902e8f` اجرا شده، نه روی HEAD بعدی `01de728f`.
 4. **Vision / Desktop grounding:** FrameGate فقط sample/signature و heartbeat دارد و capture در cadence ثابت انجام می‌شود. نکتهٔ اصلاح‌شده: VisionService.submit، live_ready=true و cloud=true می‌گیرد و Gate را با force=false اجرا می‌کند؛ ادعای قبلیِ force=true نادرست بود. FrameTransform و metadata فریم تا حدی پیاده شده‌اند؛ diff خاکستری، crop ناحیهٔ تغییر، DPI/layer کامل، bind شدن action به frame تازه و post-condition واقعی هنوز باقی‌اند. OPT-062 و OPT-084 یک workstream هستند؛ OPT-074 زیر OPT-066/067/073 ادغام شد.
 5. **Gemini routing/catalogue:** parsing مربوط به RetryInfo.retryDelay و Retry-After، reset روزانهٔ Pacific و cooldown gateway پیاده شده‌اند. تست gateway، 429 دقیقه‌ای با wait=20s را در 21s آزاد می‌کند؛ تست روزانه فقط block ماندن پس از 20s را می‌سنجد، نه >301s. project-pool grouping، زنجیرهٔ مستقل Live، capability filtering و Host/UI integration کاتالوگ هنوز ناقص‌اند. OPT-092 هنوز اجرا نشده است.
-6. **Architecture backlog:** BUG-029/031/032..043 زیر Claim فعال Claude 6 هستند. Polling ثابت BUG-031 با Condvar جایگزین شده، اما Global Event Channel باقی است. ماژول‌های جدا برای Diagnostics، Brain و Harness در سورس دیده می‌شوند؛ Settings، Memory/Emotion، Chat، Voice، Device و VAD هنوز فایل‌های بزرگ دارند. BUG-042 یک انتقال مستقل نیست و با Telemetry باقی‌ماندهٔ BUG-029 هم‌پوشانی دارد.
+6. **Architecture backlog:** BUG-029/031/032..043 زیر Claim فعال Claude 6 هستند. Polling ثابت BUG-031 با Condvar جایگزین شده، اما Global Event Channel باقی است. ماژول‌های جدا برای Diagnostics، Research، Brain و Harness در سورس دیده می‌شوند؛ Settings، Memory/Emotion، Chat، Voice، Device و VAD هنوز فایل‌های بزرگ دارند. BUG-042 یک انتقال مستقل نیست و با Telemetry باقی‌ماندهٔ BUG-029 هم‌پوشانی دارد.
 
 **نتیجه:** مانع Build/Installer سراسری فعلاً وجود ندارد؛ گلوگاه واقعی کدنویسی Vision grounding/frame selection، Gemini project-aware routing/catalogue، cancellation مسیر Pointer و بدهی معماری است.
 ## ممیزی پیشرفت سورس — 2026-12-22
@@ -58,6 +58,7 @@
 | BUG-035 | 20% | Live transport در Host و برخی قراردادهای Voice جدا هستند | voice.rs حدود 1,809 خط، device.rs حدود 1,889 خط و VoicePage.jsx حدود 1,242 خط است؛ تفکیک Local/Live/Device/Diagnostics باقی است |
 | BUG-036 | 10% | برخی قراردادها و تست‌های DSP موجودند | devices.rs و vad.rs هنوز مسئولیت‌های چندگانه دارند؛ استخراج داخلی با حفظ RT safety و اندازه‌گیری callback latency باقی است |
 | BUG-037 | 90% | Diagnostics به faults/handle/probe_worker/service و Crash Evidence به queue/sanitizer/worker تقسیم شده | Regressionهای timeout/panic/queue/shutdown/redaction و CI نهایی روی HEAD جاری |
+| BUG-038 | 90% | Research به content/netguard/session/store تقسیم شده؛ State/Cache/Evidence در مرزهای جدا قرار دارند | اجرای تست‌های budget/freshness/resume و تطبیق کامل Host SQLite adapter |
 | BUG-039 | 90% | Chat به attachments/commands/desktop_alias/memory/worker و SQLite به conversations/messages/schema تقسیم شده | تست‌های اتمیک Replace/Append، cancel/approval و full Host suite روی HEAD جاری |
 | BUG-040 | 85% | Profile به error/normalization/runtime تقسیم شده؛ File repository و Cleaner در App دیده نمی‌شوند | CRUD/cleanup/backup/restore با Fake و خطاهای نیمه‌تمام؛ تأیید Windows |
 | BUG-041 | 90% | Brain به classification/prompt/reflection/reply_review تقسیم شده | Regressionهای مستقل و parity رفتار در CI جاری |
@@ -402,7 +403,7 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 
 **تسک اصلاح**
 - ADR-004 را با یک Component به‌ازای هر مسئولیت اجرا کنید؛ مالکیت Chat State واحد باقی بماند.
-- domain-panels.tsx را به Panelهای جدا برای Character، Provider/Route، Vision، Voice و سایر Domainهای موجود تقسیم کنید.
+- domain-panels.tsx را به Panelهای جدا برای Character، Provider/Route، Vision، Voice، News و سایر Domainهای موجود تقسیم کنید.
 - Hookهای ارتباط با API و Validation هر Panel در ماژول همان Domain قرار گیرند؛ SettingsDomainClient همچنان تنها Client قرارداد IPC باشد.
 - برای Chat، React Profiler قبل از تغییر و پس از آن گرفته شود؛ Buffer کردن Chunkها و Flush حداکثر در هر Animation Frame فقط در صورت حفظ قرارداد و نتیجه Profiling انجام شود.
 
@@ -476,6 +477,30 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 - Probe timeout، Worker panic، Queue Full، Shutdown و Redaction تست شوند.
 - Recordها و Eventهای حساس یا Prompt/Path/Secret افشا نکنند.
 - APIهای DiagnosticsHandle و CrashEvidenceHandle سازگار بمانند.
+
+### BUG-038 — تفکیک Research Session Policy از مدل Evidence و Cache
+**شدت: Moderate | اطمینان: بالا**
+
+**مکان و اندازه**
+- rust/kira_app/src/research.rs — **1,464 خط، حدود 54.7 KB**
+- مرتبط با BUG-028 و rust/kira_host/src/research_store.rs
+
+**مسئولیت‌های قابل تفکیک**
+- Research Scope و Limits
+- Session State Machine و Expiry/Pause
+- Search/Page Cache و Freshness
+- Evidence، Citation و Finding Validation
+- Repository Contract و Serialization/Recovery
+
+**تسک اصلاح**
+- فایل را به Submoduleهای Model/Limit، Session Lifecycle، Cache/Evidence و Validation تقسیم کنید.
+- Host SQLite Adapter را خارج از Domain نگه دارید.
+- پیوند Safe Fetch/SSRF فقط از مسیر صاحب مشخص در BUG-028 انجام شود؛ Research Session/Store دوم ساخته نشود.
+
+**معیار پذیرش**
+- State Machine و Budgetها بدون Network/SQLite قابل تست باشند.
+- Repository با Fake و SQLite Adapter تست یکسانی را اجرا کنند.
+- Persistence و Resume برای Character/Session حفظ شوند.
 
 ### BUG-039 — تفکیک Chat Host Orchestration از Attachment، Approval و SQLite Schema
 **شدت: Moderate | اطمینان: بالا**

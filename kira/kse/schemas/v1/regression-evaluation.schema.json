@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/regression-evaluation.schema.json",
+  "title": "KSE Before/After Regression Evaluation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "evaluation_id": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "baseline_revision": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "candidate_revision": { "$ref": "common.schema.json#/$defs/Identifier" },
+    "environment": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": true
+    },
+    "status": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+    "reason_codes": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 160 },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "regression_tolerance_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+    "metrics": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "metric_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "temperature": { "enum": ["COLD", "WARM"] },
+          "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "p50_before": { "type": "number", "minimum": 0 },
+          "p50_after": { "type": "number", "minimum": 0 },
+          "p50_change_percent": { "type": "number" },
+          "p95_before": { "type": "number", "minimum": 0 },
+          "p95_after": { "type": "number", "minimum": 0 },
+          "p95_change_percent": { "type": "number" },
+          "p99_before": { "type": "number", "minimum": 0 },
+          "p99_after": { "type": "number", "minimum": 0 },
+          "p99_change_percent": { "type": "number" },
+          "sample_count_before": { "type": "integer", "minimum": 2 },
+          "sample_count_after": { "type": "integer", "minimum": 2 },
+          "regressed": { "type": "boolean" }
+        },
+        "required": [
+          "metric_id", "temperature", "unit",
+          "p50_before", "p50_after", "p50_change_percent",
+          "p95_before", "p95_after", "p95_change_percent",
+          "p99_before", "p99_after", "p99_change_percent",
+          "sample_count_before", "sample_count_after", "regressed"
+        ]
+      }
+    },
+    "guardrails": {
+      "type": "object",
+      "properties": {
+        "correctness": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+        "reliability": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+        "accessibility": { "enum": ["PASS", "FAIL", "BLOCKED"] },
+        "character_isolation": { "enum": ["PASS", "FAIL", "BLOCKED"] }
+      },
+      "required": ["correctness", "reliability", "accessibility", "character_isolation"],
+      "additionalProperties": false
+    },
+    "validation_status": { "type": "string", "minLength": 1, "maxLength": 32 },
+    "evaluation_sha256": { "$ref": "common.schema.json#/$defs/Sha256" }
+  },
+  "required": [
+    "evaluation_id", "baseline_revision", "candidate_revision", "environment",
+    "status", "reason_codes", "regression_tolerance_percent", "metrics",
+    "guardrails", "validation_status", "evaluation_sha256"
+  ]
+}

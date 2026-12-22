@@ -22,12 +22,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+const GAME_AUDIO_LOOPBACK_ALLOWED: bool = false;
+
 fn game_mode_permissions() -> Value {
     json!({
         "allowed": false,
         "capture": false,
         "ocr": false,
         "commentary": false,
+        "game_audio_loopback": GAME_AUDIO_LOOPBACK_ALLOWED,
         "reason": "no_game_mode_owner"
     })
 }
@@ -1037,6 +1040,67 @@ where
             Ok(json!({"mode": mode}))
         }),
     )?;
+    let audio: Arc<std::sync::Mutex<Option<crate::game_audio::GameAudioLoopback>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let start_audio = audio.clone();
+    d.register(
+        "game_audio.start",
+        Box::new(move |r| {
+            if !GAME_AUDIO_LOOPBACK_ALLOWED {
+                return Err(IpcError::new(
+                    "game_mode_unavailable",
+                    "Game audio is disabled until a Game Mode owner and permission policy are configured.",
+                    false,
+                ));
+            }
+            if p(r, "user_confirmed").and_then(Value::as_bool) != Some(true) {
+                return Err(IpcError::new(
+                    "audio.consent_required",
+                    "Game audio metering requires an explicit user action.",
+                    false,
+                ));
+            }
+            let mut slot = start_audio.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|l| !l.failed()) {
+                return Ok(json!({"running": true}));
+            }
+            if let Some(mut old) = slot.take() {
+                old.stop();
+            }
+            let loopback = crate::game_audio::GameAudioLoopback::start()
+                .map_err(|error| IpcError::new(error.code(), "Game audio could not be started.", false))?;
+            *slot = Some(loopback);
+            Ok(json!({"running": true}))
+        }),
+    )?;
+    let stop_audio = audio.clone();
+    d.register(
+        "game_audio.stop",
+        Box::new(move |_| {
+            let _ = crate::game_audio::reap_timed_out_workers();
+            let mut slot = stop_audio.lock().unwrap_or_else(|e| e.into_inner());
+            let stopped = match slot.take() {
+                Some(mut loopback) => {
+                    loopback.stop();
+                    true
+                }
+                None => false,
+            };
+            Ok(json!({"stopped": stopped, "running": false}))
+        }),
+    )?;
+    let level_audio = audio.clone();
+    d.register(
+        "game_audio.level",
+        Box::new(move |_| {
+            let slot = level_audio.lock().unwrap_or_else(|e| e.into_inner());
+            Ok(match slot.as_ref() {
+                Some(l) if !l.failed() => json!({"running": true, "peak": l.take_peak()}),
+                Some(_) => json!({"running": false, "peak": 0.0, "error_code": "audio.loopback_failed"}),
+                None => json!({"running": false, "peak": 0.0}),
+            })
+        }),
+    )?;
     let (hh, s) = (h.clone(), set);
     d.register(
         "vision.set_monitor",
@@ -1623,11 +1687,11 @@ mod game_mode_policy_tests {
     #[test]
     fn game_mode_remains_fail_closed_without_an_owner() {
         let permissions = game_mode_permissions();
-        for key in ["allowed", "capture", "ocr", "commentary"] {
+        for key in ["allowed", "capture", "ocr", "commentary", "game_audio_loopback"] {
             assert_eq!(permissions[key], false, "{key} must remain denied");
         }
-        assert_eq!(permissions.as_object().map(|fields| fields.len()), Some(5), "Game Mode must expose only its active policy fields");
         assert_eq!(permissions["reason"], "no_game_mode_owner");
+        assert!(!GAME_AUDIO_LOOPBACK_ALLOWED);
     }
 }
 

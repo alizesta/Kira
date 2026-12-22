@@ -10,7 +10,7 @@ React/TypeScript UI → Tauri 2 desktop host → Rust Host → Rust Application 
 - **Tauri host:** window lifecycle, WebView2, native integration and packaging.
 - **Rust Host:** production composition root, IPC dispatch, concrete OS/storage/provider/device adapters and event delivery.
 - **Application Runtime:** use cases, lifecycle coordination, typed ports, Settings and domain orchestration.
-- **Domain crates:** Chat, Providers, Voice, Memory, Emotion and Coding.
+- **Domain crates:** Chat, Providers, Voice, Memory, Emotion, News and Coding. Research Safe Fetch remains an opt-in prototype pending production Host use-case integration.
 
 The production desktop package is ui/src-tauri/Cargo.toml; the UI workspace is ui/. The versioned UI/Core schema is kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript is ui/src/bridge/contracts.ts. Qt/WebShell and the former Python application runtime are not the production entry point.
 
@@ -53,6 +53,7 @@ The App Runtime lifecycle coordinator (`kira_app::RuntimeBuilder`) validates and
 | OS credential storage | Secrets stay out of WebView state, Settings exports and logs. Missing, unreadable, vault-unavailable and provider-rejected states remain distinct. |
 | Typed mood contract | Core owns mood state and publishes a fixed versioned DTO; UI does not infer object shapes or intensity. |
 | Chat workspace separation | Split responsibilities only when profiling proves a bottleneck; preserve buffered streaming and request/session identity. |
+| Research and KSE ownership | KSE has explicit lifecycle and registration. Research Safe Fetch remains opt-in until a production Host use case consumes its policy and provenance path; neither may create a parallel Runtime. |
 
 ## 4. Cross-domain invariants
 
@@ -72,6 +73,7 @@ One-shot desktop screenshots and continuous Eye Vision are separate capabilities
 
 - [Chat lifecycle and persistence](CHAT_ARCHITECTURE_REFERENCE.md)
 - [Runtime capabilities](RUNTIME_REFERENCE.md)
+- [KSE engineering](KSE_ENGINEERING_REFERENCE.md) and [KSE operations](KSE_OPERATIONS_REFERENCE.md)
 - [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [UI architecture and performance](UI_REFERENCE.md)
 - [Platform and migration history](PLATFORM_MIGRATION_HISTORY.md)
@@ -85,4 +87,4 @@ One-shot desktop screenshots and continuous Eye Vision are separate capabilities
 
 ## 7. Historical status warning
 
-Older platform reviews recorded gaps in synchronous Host dispatch, event polling, shared-core persistence utilities and Windows credential migration. Those are dated observations, not live defects. Check current source and the root tracker before reopening or closing any item.
+Older platform reviews recorded gaps in synchronous Host dispatch, event polling, Research registration, shared-core persistence utilities and Windows credential migration. Those are dated observations, not live defects. Check current source and the root tracker before reopening or closing any item.

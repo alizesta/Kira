@@ -10,6 +10,7 @@
 - [مرجع Runtime](RUNTIME_REFERENCE.md) — صوت، Voice، Emotion، Vision و ابزارها.
 - [مرجع UI](UI_REFERENCE.md)
 - [هوشمندی و شخصیت‌ها](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [مهندسی KSE](KSE_ENGINEERING_REFERENCE.md) · [عملیات KSE](KSE_OPERATIONS_REFERENCE.md)
 - [معماری Settings و Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [تاریخچهٔ مهاجرت پلتفرم](PLATFORM_MIGRATION_HISTORY.md)
 - [تاریخچهٔ ممیزی و راستی‌آزمایی](ENGINEERING_VERIFICATION_HISTORY.md)
@@ -18,7 +19,7 @@
 ## سایر مراجع نگه‌داری‌شده
 
 - [یکپارچه‌سازی MCP](MCP_AGENTS.md)
-- [Provider و Route Manager](ROUTE_MANAGER_GUIDE.md)
+- [Provider و Route Manager](ROUTE_MANAGER_GUIDE.md) · [تحقیق وب](WEB_RESEARCH.md)
 - [Shared Skills](SHARED_SKILLS.md)
 
 ## قواعد شواهد و تاریخچه

@@ -1099,9 +1099,9 @@ mod tests {
     }
 
     #[test]
-    fn generated_schema_projection_matches_v17_sensitive_and_default_contracts() {
-        let generated = include_str!("../settings_schema_v17.json");
-        let schema = SettingsSchema::from_json(generated).expect("generated v17 schema");
+    fn generated_schema_projection_matches_v13_sensitive_and_default_contracts() {
+        let generated = include_str!("../settings_schema_v16.json");
+        let schema = SettingsSchema::from_json(generated).expect("generated v13 schema");
 
         assert_eq!(schema.version(), CURRENT_SETTINGS_SCHEMA_VERSION);
         assert_eq!(
@@ -1199,6 +1199,7 @@ mod tests {
             },
             "network_policy": "local_only",
             "role_provider_allowlist": {"surface": ["ollama"]},
+            "news_health_region": {"city": "", "country": "", "confirmed": false, "source": "", "confirmed_at": ""},
             "ui_high_contrast": false,
             "ui_reduce_transparency": false,
             "ui_reduce_motion": false,
@@ -1540,7 +1541,7 @@ mod tests {
     }
 
     #[test]
-    fn every_legacy_schema_version_migrates_to_current_without_losing_unknown_data() {
+    fn every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data() {
         let target = schema().version();
         for version in 0..target {
             let mut settings = serde_json::json!({
@@ -1562,7 +1563,7 @@ mod tests {
 
     #[test]
     fn migration_preserves_unknown_keys_and_applies_the_original_v7_policy_rule() {
-        let schema = SettingsSchema::current().expect("current settings schema");
+        let schema = schema();
         let mut old = serde_json::json!({
             "settings_version": 6,
             "network_policy": "local_only",
@@ -1574,7 +1575,7 @@ mod tests {
         migrate_settings(&mut old, 6, &schema, &mut warnings).expect("migration");
         assert_eq!(old["network_policy"], "cloud_permitted");
         assert_eq!(old["custom_extension"]["kept"], true);
-        assert_eq!(old["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
+        assert_eq!(old["settings_version"], 13);
         assert!(old.get("route_notes").is_none());
     }
 

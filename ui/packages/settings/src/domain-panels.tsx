@@ -345,6 +345,82 @@ function SkillsPanel({
   </GlassPanel>;
 }
 
+function NewsPanel({
+  client, characterId, fa
+}: Pick<DomainPanelProps, "client" | "characterId" | "fa">) {
+  const [posts, setPosts] = useState<Dict[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const currentCharacter = characterId || "kira";
+  const loadGate = useRef(createLatestLoad()).current;
+
+  const load = useCallback(async () => {
+    const isCurrent = loadGate.begin();
+    if (!["kira", "ren", "mika"].includes(currentCharacter)) {
+      setPosts([]);
+      setStatus(fa
+        ? "فید خبر فعلاً فقط برای کیرا، رن و میکا فعال است."
+        : "News feeds are currently available only for Kira, Ren and Mika.");
+      return;
+    }
+    const payload = await client.call("news.list", { character_id: currentCharacter, limit: 30 });
+    if (!isCurrent()) return;
+    const source = Array.isArray(payload) ? payload
+      : Array.isArray(asRecord(payload).posts) ? asRecord(payload).posts as unknown[]
+      : Array.isArray(asRecord(payload).items) ? asRecord(payload).items as unknown[] : [];
+    setPosts(source.map(asRecord));
+  }, [client, currentCharacter, loadGate]);
+
+  useEffect(() => {
+    let active = true;
+    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
+    return () => { active = false; loadGate.cancel(); };
+  }, [load, fa]);
+
+  const refresh = async () => {
+    if (!["kira", "ren", "mika"].includes(currentCharacter)) {
+      setStatus(fa
+        ? "برای این پروفایل، فید خبری تعریف نشده است."
+        : "No news feed is configured for this profile.");
+      return;
+    }
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.call("news.refresh", { character_id: currentCharacter });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "درخواست به‌روزرسانی خبرها رد شد." : "Core rejected the news refresh request.");
+      await load();
+      setStatus(fa ? "درخواست به‌روزرسانی خبرها ارسال شد." : "News refresh was requested.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setBusy(false); }
+  };
+
+  return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <div>
+        <h3>{fa ? "فید خبری شخصیت" : "Character news feed"}</h3>
+        <p>{fa ? "نمایش خبرهای ذخیره‌شده و به‌روزرسانی فقط با درخواست صریح انجام می‌شود." : "Displays saved feed items. Refresh is always an explicit user action."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "به‌روزرسانی خبرها" : "Refresh news"}</GlassButton>
+    </div>
+    <div className="kira-domain-news-list">
+      {posts.map((post, index) => {
+        const title = text(post.title, text(post.headline, text(post.name, fa ? "بدون عنوان" : "Untitled")));
+        const summary = text(post.summary, text(post.caption, text(post.description, text(post.content))));
+        const source = text(post.source, text(post.publisher));
+        const date = text(post.published_at, text(post.created_at));
+        return <article className="kira-domain-news" key={text(post.id, title + "-" + index)}>
+          <strong>{title}</strong>
+          {summary && <p>{summary}</p>}
+          <small>{[source, date].filter(Boolean).join(" · ")}</small>
+        </article>;
+      })}
+      {posts.length === 0 && <p>{fa ? "هنوز خبری برای این شخصیت ثبت نشده است." : "No saved news items for this character."}</p>}
+    </div>
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
+}
+
 function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [state, setState] = useState<Dict | null>(null);
   const [busy, setBusy] = useState(false);
@@ -353,14 +429,47 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [framesDraft, setFramesDraft] = useState("6");
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
+  const [consent, setConsent] = useState(false);
   const [liveConsent, setLiveConsent] = useState(false);
+  const [audio, setAudio] = useState<Dict>({ running: false, peak: 0 });
+  const audioPollInFlight = useRef(false);
   const livePollInFlight = useRef(false);
+
+  // Poll only while loopback runs. A slow IPC response must never overlap
+  // the next tick, and a response after deactivation must not mutate view state.
+  useEffect(() => {
+    if (audio.running !== true) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      if (audioPollInFlight.current) return;
+      audioPollInFlight.current = true;
+      void Promise.resolve()
+        .then(() => client.call("game_audio.level"))
+        .then(level => { if (active) setAudio(asRecord(level)); })
+        .catch(() => { if (active) setAudio({ running: false, peak: 0 }); })
+        .finally(() => { audioPollInFlight.current = false; });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [client, audio.running]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setStatus("");
     try { await action(); } catch (error) { setStatus(errorMessage(error, fa)); } finally { setBusy(false); }
   };
+  const startAudio = () => run(async () => {
+    await client.call("game_audio.start", { user_confirmed: true });
+    setAudio({ running: true, peak: 0 });
+    setStatus(fa ? "اندازه‌گیری صدای بازی شروع شد." : "Game audio metering started.");
+  });
+  const stopAudio = () => run(async () => {
+    await client.call("game_audio.stop");
+    setAudio({ running: false, peak: 0 });
+    setStatus(fa ? "اندازه‌گیری صدای بازی متوقف شد." : "Game audio metering stopped.");
+  });
   const refresh = useCallback(async () => {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
@@ -586,6 +695,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         <strong>{permissions.vision_capture === true ? (fa ? "مجاز" : "Allowed") : permissions.vision_capture === false ? (fa ? "محدود" : "Restricted") : (fa ? "نامشخص" : "Unavailable")}</strong>
       </div>
       <div className="kira-domain-stat">
+        <small>{fa ? "Game Audio" : "Game Audio"}</small>
+        <strong>{state.game_audio_active === true ? (fa ? "در حال اجرا" : "Running") : permissions.game_audio_loopback === true ? (fa ? "مجاز، غیرفعال" : "Allowed, idle") : permissions.game_audio_loopback === false ? (fa ? "غیرفعال طبق سیاست Game Mode" : "Disabled by Game Mode policy") : (fa ? "نامشخص" : "Unavailable")}</strong>
+      </div>
+      <div className="kira-domain-stat">
         <small>{fa ? "سرویس دریافت تصویر" : "Capture service"}</small>
         <strong>{state.capture_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
       </div>
@@ -656,11 +769,21 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     </div>
     <div className="kira-domain-form">
       <h4>Game Mode</h4>
-      <p className="kira-domain-hint">{fa ? "Game Mode فعلاً فقط وضعیت را نمایش می‌دهد. تا زمانی که مالک و سیاست مجوز مستقل تعریف نشده، دریافت تصویر، OCR و توضیح زنده مسدود است." : "Game Mode is status-only for now. Capture, OCR and live commentary stay blocked until a dedicated owner and permission policy are defined."}</p>
+      <p className="kira-domain-hint">{fa ? "Game Mode فعلاً فقط وضعیت را نمایش می‌دهد. تا زمانی که مالک و سیاست مجوز مستقل تعریف نشده، دریافت تصویر، OCR، توضیح زنده و Loopback صدا مسدود است." : "Game Mode is status-only for now. Capture, OCR, live commentary and audio loopback stay blocked until a dedicated owner and permission policy are defined."}</p>
       <div className="kira-domain-two-col">
         <div className="kira-domain-stat"><small>{fa ? "وضعیت Game Mode" : "Game Mode status"}</small>
           <strong>{permissions.allowed === true ? (fa ? "مجاز" : "Allowed") : (fa ? "غیرفعال" : "Disabled")}</strong></div>
+        <div className="kira-domain-stat"><small>{fa ? "سطح صدای بازی" : "Game audio level"}</small>
+          <strong>{audio.running === true ? Math.round(Number(audio.peak || 0) * 100) + "%" : (fa ? "غیرفعال" : "Disabled")}</strong></div>
       </div>
+      {permissions.game_audio_loopback === true ? <>
+        <GlassSwitch checked={consent} disabled={busy} label={fa ? "تأیید می‌کنم؛ اندازه‌گیری صدای بازی مجاز است" : "I confirm: allow game audio metering"}
+          onChange={setConsent} />
+        <div className="kira-domain-actions">
+          <GlassButton disabled={busy || !consent || audio.running === true} onClick={() => void startAudio()}>{fa ? "شروع اندازه‌گیری صدای بازی" : "Start game audio meter"}</GlassButton>
+          <GlassButton disabled={busy || audio.running !== true} onClick={() => void stopAudio()}>{fa ? "توقف اندازه‌گیری صدا" : "Stop game audio meter"}</GlassButton>
+        </div>
+      </> : <p className="kira-domain-hint">{fa ? "اندازه‌گیری صدای بازی تا فعال‌شدن مجوز Game Mode در دسترس نیست." : "Game audio metering is unavailable while Game Mode permissions are denied."}</p>}
     </div>
     <div className="kira-domain-actions">
       <GlassButton disabled={busy} onClick={saveBudget}>{fa ? "ذخیره Frame Budget" : "Save frame budget"}</GlassButton>
@@ -1005,6 +1128,8 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
       return <KeysPanel client={props.client} fa={props.fa} />;
     case "eye":
       return <VisionPanel client={props.client} fa={props.fa} />;
+    case "news":
+      return <NewsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "skills":
       return <>
         <SkillsPanel client={props.client} characterId={props.characterId} fa={props.fa} />

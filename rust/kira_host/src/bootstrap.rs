@@ -28,6 +28,8 @@ use kira_app::diagnostics::{
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
+use kira_app::research::ResearchStore;
+use crate::research_store::SqliteResearchRepository;
 use kira_app::settings::{SettingsChangeSink};
 use crate::settings_runtime::{SettingsRuntimeService};
 use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
@@ -47,6 +49,18 @@ use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+fn profile_extra_projection(
+    profile: &kira_app::character_profiles::CharacterProfile,
+    keys: &[&str],
+    limit: usize,
+) -> String {
+    keys.iter()
+        .find_map(|key| profile.extra.get(*key))
+        .and_then(|value| serde_json::to_string(value).ok())
+        .map(|value| value.chars().take(limit).collect::<String>())
+        .unwrap_or_default()
+}
 
 /// Deterministic empty inventory used by headless Host tests; never touches OS audio/COM.
 struct HeadlessDeviceEnumerator;
@@ -82,6 +96,8 @@ pub struct HostConfig {
     /// Test/CLI override; normally the `network_policy` setting decides (fail-closed parser).
     pub network_policy: Option<String>,
     pub max_pending: usize,
+    /// Never download news feeds (tests); posts can still be written from stored evidence.
+    pub news_offline: bool,
     /// Test override for the microphone-test audio backend (fake devices); `None` uses CPAL.
     pub mic_test_factory: Option<crate::mic_test::MicFactoryHandle>,
     /// Test/headless override for the OS credential vault; `None` uses the platform vault.
@@ -100,6 +116,7 @@ impl HostConfig {
             gemini_model: "gemini-flash-lite-latest".into(),
             network_policy: None,
             max_pending: 4,
+            news_offline: false,
             mic_test_factory: None,
             credential_vault: None,
             device_inventory_enabled: true,
@@ -121,6 +138,7 @@ pub struct Host {
     event_lag_markers: std::sync::atomic::AtomicU64,
     vision_live: crate::vision_live::VisionLiveController,
     chat: Arc<ChatService>,
+    research: Option<Arc<ResearchStore>>,
     credential_vault: Arc<dyn kira_app::credentials::CredentialVault>,
     startup_timings: StartupTimings,
 }
@@ -211,7 +229,20 @@ fn open_credential_vault(cfg: &HostConfig) -> Result<VaultArc, String> {
     Ok(credential_vault)
 }
 
-/// Phase 2 (construction): event hub, request registry, startup health and crash evidence.
+/// Phase 2 (persistence): optional Research store; failure disables only Research.
+fn open_research_store(cfg: &HostConfig) -> Option<Arc<ResearchStore>> {
+    // Research persistence is Host-owned; failure disables only the optional Research store.
+    let research = SqliteResearchRepository::open(cfg.data_dir.join("research.sqlite3"))
+        .ok()
+        .map(|repository| Arc::new(ResearchStore::new(
+            Arc::new(repository),
+            Arc::new(SystemClock),
+            Arc::new(SystemMonotonic::new()),
+        )));
+    research
+}
+
+/// Phase 3 (construction): event hub, request registry, startup health and crash evidence.
 fn create_safety_services(sink: Arc<dyn CrashEvidenceSink>) -> SafetyServices {
     // Settings recovery publishes into the same event authority consumed by the shell.
     let hub = Arc::new(EventHub::new(2048));
@@ -223,7 +254,7 @@ fn create_safety_services(sink: Arc<dyn CrashEvidenceSink>) -> SafetyServices {
     SafetyServices { hub, registry, startup_health_service, startup_health, crash_service, crash_evidence }
 }
 
-/// Phase 3 (construction): character profiles, sessions and diagnostics with the profile probe.
+/// Phase 4 (construction): character profiles, sessions and diagnostics with the profile probe.
 fn create_profile_session_diagnostics(
     cfg: &HostConfig,
     registry: Arc<RequestRegistry>,
@@ -285,7 +316,7 @@ fn create_profile_session_diagnostics(
     Ok(ProfileServices { pservice, profiles, sservice, sessions, diagnostics_service, diagnostics })
 }
 
-/// Phase 4 (construction): Settings service with the vault and the event sink.
+/// Phase 5 (construction): Settings service with the vault and the event sink.
 fn create_settings_service(
     cfg: &HostConfig,
     hub: Arc<EventHub<HostEvent>>,
@@ -303,7 +334,7 @@ fn create_settings_service(
     (setsvc, settings_handle)
 }
 
-/// Phase 5 (construction): voice, device inventory, capture, vision-live and brain services.
+/// Phase 6 (construction): voice, device inventory, capture, vision-live and brain services.
 fn create_media_services(
     cfg: &HostConfig,
     settings_handle: SettingsHandleArc,
@@ -345,7 +376,7 @@ fn create_media_services(
     MediaServices { voice_service, voice, live_tools, device_inventory_service, device_inventory, capture_service, capture, vision_live, brain_service, brain_handle }
 }
 
-/// Phase 6 (persistence): Memory and Emotion domain services with legacy sidecar files.
+/// Phase 7 (persistence): Memory and Emotion domain services with legacy sidecar files.
 fn create_memory_emotion_domain(
     cfg: &HostConfig,
     profiles: ProfileHandle,
@@ -455,7 +486,7 @@ fn create_memory_emotion_domain(
     Ok(domain)
 }
 
-/// Phase 7 (wiring): register every runtime service in the fixed order, build and start the Runtime.
+/// Phase 8 (wiring): register every runtime service in the fixed order, build and start the Runtime.
 #[allow(clippy::too_many_arguments)]
 fn build_and_start_runtime(
     domain: MemoryEmotionServices,
@@ -489,7 +520,7 @@ fn build_and_start_runtime(
     Ok((runtime, emotion, memory))
 }
 
-/// Phase 8 (recovery): Settings recovery, then the legacy-credential journal (SEC-003/SEC-014).
+/// Phase 9 (recovery): Settings recovery, then the legacy-credential journal (SEC-003/SEC-014).
 fn recover_settings_secrets(settings_handle: SettingsHandleArc, credential_vault: VaultArc) {
     // SEC-003 / SEC-014: Settings must be recovered before the legacy-credential journal runs.
     // Legacy ciphertext is preserved and marked for re-entry, never decrypted; failures
@@ -500,7 +531,7 @@ fn recover_settings_secrets(settings_handle: SettingsHandleArc, credential_vault
 
 }
 
-/// Phase 9 (persistence): chat transcript database.
+/// Phase 10 (persistence): chat transcript database.
 fn open_chat_store(cfg: &HostConfig) -> Result<Arc<SqliteChatStore>, String> {
     // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
     let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);
@@ -511,7 +542,7 @@ fn open_chat_store(cfg: &HostConfig) -> Result<Arc<SqliteChatStore>, String> {
     Ok(store)
 }
 
-/// Phase 10 (persistence): provider route table, registry, reconciliation and orphan cleanup.
+/// Phase 11 (persistence): provider route table, registry, reconciliation and orphan cleanup.
 fn load_provider_routing(
     cfg: &HostConfig,
     settings_handle: SettingsHandleArc,
@@ -551,7 +582,7 @@ fn load_provider_routing(
     (table, route_registry)
 }
 
-/// Phase 11 (wiring): model gateway and per-turn route planner.
+/// Phase 12 (wiring): model gateway and per-turn route planner.
 fn build_gateway_and_planner(
     cfg: &HostConfig,
     settings_handle: SettingsHandleArc,
@@ -687,23 +718,65 @@ fn build_gateway_and_planner(
     (gateway, planner)
 }
 
-/// Phase 12 (persistence): Presence and shared prompt.
-fn create_presence_prompt(
+/// Phase 13 (persistence): Presence, shared prompt and News (including its scheduler).
+fn create_presence_prompt_news(
     cfg: &HostConfig,
     gateway: Arc<ModelGateway>,
     planner: Arc<Planner>,
     profiles: ProfileHandle,
-) -> Result<(Arc<crate::presence::PresenceService>, Arc<SharedPrompt>), String> {
+) -> Result<(Arc<crate::presence::PresenceService>, Arc<SharedPrompt>, Arc<kira_news::service::NewsService>), String> {
     let presence = crate::presence::PresenceService::open(
         &cfg.data_dir,
-        gateway,
-        planner,
+        gateway.clone(),
+        planner.clone(),
     );
-    let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles));
-    Ok((presence, prompt))
+    let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles.clone()));
+    let news = crate::news::open_service(
+        &cfg.data_dir,
+        gateway.clone(),
+        planner.clone(),
+        if cfg.news_offline {
+            kira_news::fetch::Guard::offline()
+        } else {
+            kira_news::fetch::Guard::strict()
+        },
+    )?;
+    // News authorship reads only the canonical profile owner. The projection is
+    // character-scoped and passed as untrusted style context, never as news evidence.
+    let news_profiles = profiles.clone();
+    news.set_profile_style_provider(Arc::new(move |character| {
+        let profile = news_profiles
+            .with(|store| Ok(store.get(character)))
+            .map_err(|_| "character profile store unavailable".to_owned())?
+            .ok_or_else(|| "character profile not found".to_owned())?;
+        let traits = profile
+            .traits
+            .iter()
+            .take(16)
+            .map(|(name, value)| format!("{name}: {:.2}", value.clamp(0.0, 1.0)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Ok(format!(
+            "Name: {}\nDescription: {}\nEditorial notes: {}\nCharacter prompt: {}\nPersonality traits: {}\nEditorial preferences: {}\nPreferred vocabulary: {}\nTone boundaries: {}\nSubject exclusions: {}",
+            profile.name.chars().take(100).collect::<String>(),
+            profile.description.chars().take(500).collect::<String>(),
+            profile.notes.chars().take(500).collect::<String>(),
+            profile.system_prompt.chars().take(700).collect::<String>(),
+            traits,
+            profile_extra_projection(&profile, &["editorial_preferences", "editorialPreferences", "news_editorial_preferences"], 400),
+            profile_extra_projection(&profile, &["preferred_vocabulary", "vocabulary"], 300),
+            profile_extra_projection(&profile, &["tone_boundaries", "toneBoundaries"], 300),
+            profile_extra_projection(&profile, &["subject_exclusions", "excluded_topics", "subjectExclusions"], 400),
+        ))
+    }))?;
+    if !cfg.news_offline {
+        // legacy default: refresh each character every 6 hours
+        news.spawn_scheduler(6.0 * 3600.0, std::time::Duration::from_secs(60));
+    }
+    Ok((presence, prompt, news))
 }
 
-/// Phase 13 (persistence): Kode service.
+/// Phase 14 (persistence): Kode service.
 fn open_kode(
     cfg: &HostConfig,
     gateway: Arc<ModelGateway>,
@@ -720,7 +793,7 @@ fn open_kode(
     Ok(kode)
 }
 
-/// Phase 14 (wiring): Gemini Live sessions get the same bounded memory block as text chat (OPT-085).
+/// Phase 15 (wiring): Gemini Live sessions get the same bounded memory block as text chat (OPT-085).
 fn install_live_memory_provider(memory: kira_app::memory_emotion::MemoryHandle) {
     {
         // OPT-085: Gemini Live sessions get the same bounded memory block as text chat.
@@ -734,12 +807,12 @@ fn install_live_memory_provider(memory: kira_app::memory_emotion::MemoryHandle) 
     }
 }
 
-/// Phase 15 (persistence): project store.
+/// Phase 16 (persistence): project store.
 fn open_projects(cfg: &HostConfig) -> Result<Arc<crate::project::ProjectStore>, String> {
     crate::project::ProjectStore::open(&cfg.data_dir)
 }
 
-/// Phase 16 (wiring): chat service with Memory, crash evidence and Kode approvals attached.
+/// Phase 17 (wiring): chat service with Memory, crash evidence and Kode approvals attached.
 #[allow(clippy::too_many_arguments)]
 fn create_chat_service(
     sessions: kira_app::session::SessionHandle,
@@ -770,7 +843,7 @@ fn create_chat_service(
     Ok(chat)
 }
 
-/// Phase 17 (wiring): Chat tool factories (Kode, diagnostics, screenshot, desktop).
+/// Phase 18 (wiring): Chat tool factories (Kode, diagnostics, screenshot, desktop).
 fn create_tool_setup(
     kode: Arc<crate::kode::KodeService>,
     projects: Arc<crate::project::ProjectStore>,
@@ -930,7 +1003,7 @@ fn create_tool_setup(
     ToolSetup { console, diagnostics_files, tool_factories, desktop_kill }
 }
 
-/// Phase 18 (wiring): attachment file, Brain, Emotion and the voice turn clock on the chat service.
+/// Phase 19 (wiring): attachment file, Brain, Emotion and the voice turn clock on the chat service.
 fn attach_chat_runtime(
     chat: Arc<ChatService>,
     cfg: &HostConfig,
@@ -991,7 +1064,7 @@ fn attach_chat_runtime(
     Ok(())
 }
 
-/// Phase 19 (IPC registration): the Host command dispatcher and its handlers.
+/// Phase 20 (IPC registration): the Host command dispatcher and its handlers.
 #[allow(clippy::too_many_arguments)]
 fn register_host_ipc(
     cfg: &HostConfig,
@@ -1010,6 +1083,7 @@ fn register_host_ipc(
     capture: crate::capture::CaptureHandle,
     crash_evidence: CrashEvidenceHandle,
     vision_live: crate::vision_live::VisionLiveController,
+    news: Arc<kira_news::service::NewsService>,
     presence: Arc<crate::presence::PresenceService>,
     route_registry: Arc<crate::providers::RouteRegistry>,
     diagnostics: DiagnosticsHandle,
@@ -1052,19 +1126,21 @@ fn register_host_ipc(
         cfg.data_dir.clone(),
     )?;
     crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
+    crate::news::register(&mut dispatcher, news)?;
     crate::presence::register(&mut dispatcher, presence)?;
     crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone(), cfg.data_dir.clone())?;
     crate::model_commands::install_key_project_resolver(cfg.data_dir.clone(), settings_handle.clone());
     crate::model_commands::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
     crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
     crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
+    // KSE is in product scope again (owner decision): expose the supervisor health status.
     crate::emotion::register(&mut dispatcher, emotion)?;
     crate::memory::register(&mut dispatcher, memory, store.clone())?;
     crate::history::register(&mut dispatcher, store)?;
     Ok((dispatcher, voice_tasks))
 }
 
-/// Phase 20 (IPC registration): Skills and MCP; the MCP tool factory joins the Chat tool set.
+/// Phase 21 (IPC registration): Skills and MCP; the MCP tool factory joins the Chat tool set.
 fn register_skills_and_mcp(
     dispatcher: &mut Dispatcher,
     cfg: &HostConfig,
@@ -1080,7 +1156,7 @@ fn register_skills_and_mcp(
     Ok(())
 }
 
-/// Phase 21 (wiring): composite Chat tools and the Live voice tool executor (OPT-081).
+/// Phase 22 (wiring): composite Chat tools and the Live voice tool executor (OPT-081).
 fn install_composite_tools(
     tool_factories: ToolFactories,
     chat: Arc<ChatService>,
@@ -1124,7 +1200,7 @@ fn install_composite_tools(
     })));
 }
 
-/// Phase 22 (IPC registration): Settings and Brain-reflection commands.
+/// Phase 23 (IPC registration): Settings and Brain-reflection commands.
 fn register_settings_and_brain_ipc(
     dispatcher: &mut Dispatcher,
     settings_handle: SettingsHandleArc,
@@ -1158,10 +1234,12 @@ impl Host {
     ) -> Result<(Self, Runtime), String> {
         // Phase order is load-bearing (see the phase notes above); each call below owns one phase.
         // OPT-076: per-phase durations, emitted once the telemetry sink exists (names only).
-        let mut startup_timings = Vec::with_capacity(22);
+        let mut startup_timings = Vec::with_capacity(23);
         let mut mark = std::time::Instant::now();
         let credential_vault = open_credential_vault(&cfg)?;
         lap(&mut startup_timings, &mut mark, "open_credential_vault");
+        let research = open_research_store(&cfg);
+        lap(&mut startup_timings, &mut mark, "open_research_store");
         let SafetyServices { hub, registry, startup_health_service, startup_health, crash_service, crash_evidence } =
             create_safety_services(sink);
         lap(&mut startup_timings, &mut mark, "create_safety_services");
@@ -1202,9 +1280,9 @@ impl Host {
         let (gateway, planner) =
             build_gateway_and_planner(&cfg, settings_handle.clone(), table, route_registry.clone());
         lap(&mut startup_timings, &mut mark, "build_gateway_and_planner");
-        let (presence, prompt) =
-            create_presence_prompt(&cfg, gateway.clone(), planner.clone(), profiles.clone())?;
-        lap(&mut startup_timings, &mut mark, "create_presence_prompt");
+        let (presence, prompt, news) =
+            create_presence_prompt_news(&cfg, gateway.clone(), planner.clone(), profiles.clone())?;
+        lap(&mut startup_timings, &mut mark, "create_presence_prompt_news");
         let kode = open_kode(&cfg, gateway.clone(), planner.clone(), crash_evidence.clone())?;
         lap(&mut startup_timings, &mut mark, "open_kode");
         install_live_memory_provider(memory.clone());
@@ -1265,6 +1343,7 @@ impl Host {
             capture.clone(),
             crash_evidence.clone(),
             vision_live.clone(),
+            news,
             presence,
             route_registry,
             diagnostics.clone(),
@@ -1302,6 +1381,7 @@ impl Host {
                 event_lag_markers: std::sync::atomic::AtomicU64::new(0),
                 vision_live,
                 chat,
+                research,
                 credential_vault,
                 startup_timings,
             },
@@ -1470,6 +1550,11 @@ impl Host {
         self.kode.clone()
     }
 
+    /// Host-owned durable Research state, unavailable when its optional SQLite store failed to open.
+    pub fn research_store(&self) -> Option<&Arc<ResearchStore>> {
+        self.research.as_ref()
+    }
+
     /// Clone the target-aware OS vault for migration/recovery services. It is never exposed over IPC.
     pub fn credential_vault(&self) -> Arc<dyn kira_app::credentials::CredentialVault> {
         Arc::clone(&self.credential_vault)
@@ -1490,6 +1575,7 @@ impl Host {
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
         self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
+        let _ = crate::game_audio::reap_timed_out_workers();
         // Drain cancelled Kode workers and their process trees within a bounded grace.
         let report = self
             .kode
@@ -1536,6 +1622,55 @@ pub fn parse_value(s: &str) -> Option<Value> {
     serde_json::from_str(s).ok()
 }
 
+
+#[cfg(test)]
+mod news_profile_projection_tests {
+    use super::*;
+    use kira_app::character_profiles::CharacterProfile;
+
+    #[test]
+    fn projects_only_allowlisted_editorial_profile_fields_with_bounds() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([
+                ("subject_exclusions".to_owned(), serde_json::json!(["politics", "war"])),
+                ("unrelated_secret".to_owned(), serde_json::json!("must not be projected")),
+                ("preferred_vocabulary".to_owned(), serde_json::json!("friendly")),
+            ]),
+            ..CharacterProfile::default()
+        };
+
+        assert_eq!(
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            r#"["politics","war"]"#
+        );
+        assert_eq!(
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+            r#""friendly""#
+        );
+        assert!(profile_extra_projection(&profile, &["unlisted_field"], 400).is_empty());
+        let projected = format!(
+            "{} {}",
+            profile_extra_projection(&profile, &["subject_exclusions"], 400),
+            profile_extra_projection(&profile, &["preferred_vocabulary"], 400),
+        );
+        assert!(!projected.contains("must not be projected"));
+    }
+
+    #[test]
+    fn bounds_serialized_editorial_profile_metadata() {
+        let profile = CharacterProfile {
+            extra: BTreeMap::from([(
+                "editorial_preferences".to_owned(),
+                serde_json::json!("x".repeat(1_000)),
+            )]),
+            ..CharacterProfile::default()
+        };
+        assert_eq!(
+            profile_extra_projection(&profile, &["editorial_preferences"], 24).chars().count(),
+            24
+        );
+    }
+}
 
 /// BUG-053: the user's manual route and failover switch reach the planner every turn.
 /// A missing/invalid failover value keeps the safe default (failover on).
