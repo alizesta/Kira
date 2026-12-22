@@ -13,8 +13,26 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const SYSTEM_ENV: [&str; 20] = [
-    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA",
-    "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "SYSTEMDRIVE", "LANG", "LC_ALL", "USERNAME",
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USERPROFILE",
+    "HOME",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "SYSTEMDRIVE",
+    "LANG",
+    "LC_ALL",
+    "USERNAME",
 ];
 const MAX_ERROR_CHARS: usize = 300;
 const STDERR_KEEP: usize = 2000;
@@ -30,7 +48,6 @@ fn short(value: &str) -> String {
     value.chars().take(MAX_ERROR_CHARS).collect()
 }
 
-
 // ---------------------------------------------------------------- stdio transport
 
 /// The child receives the system allow-list and explicitly mapped values resolved from
@@ -45,7 +62,9 @@ pub fn child_env(
         .collect();
     for (key, source_name) in config_env {
         let value = lookup(source_name).ok_or_else(|| {
-            McpError(format!("required environment variable '{source_name}' is not set"))
+            McpError(format!(
+                "required environment variable '{source_name}' is not set"
+            ))
         })?;
         env.retain(|(have, _)| have != key);
         env.push((key.clone(), value));
@@ -61,7 +80,9 @@ pub fn resolve_command(command: &str, path_env: &str, pathext: &str) -> PathBuf 
     }
     let sep = if cfg!(windows) { ';' } else { ':' };
     let exts: Vec<&str> = if cfg!(windows) {
-        std::iter::once("").chain(pathext.split(';').filter(|e| !e.is_empty())).collect()
+        std::iter::once("")
+            .chain(pathext.split(';').filter(|e| !e.is_empty()))
+            .collect()
     } else {
         vec![""]
     };
@@ -80,17 +101,25 @@ type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
 type Stdin = Arc<Mutex<Option<ChildStdin>>>;
 
 fn send(stdin: &Stdin, msg: &Value) -> Result<(), McpError> {
-    let mut line = serde_json::to_string(msg).map_err(|_| McpError("could not encode the request".into()))?;
+    let mut line =
+        serde_json::to_string(msg).map_err(|_| McpError("could not encode the request".into()))?;
     line.push('\n');
     let mut guard = stdin.lock().unwrap_or_else(|p| p.into_inner());
-    let pipe = guard.as_mut().ok_or_else(|| McpError("server process is not reachable".into()))?;
-    pipe.write_all(line.as_bytes()).and_then(|()| pipe.flush()).map_err(|_| McpError("server process is not reachable".into()))
+    let pipe = guard
+        .as_mut()
+        .ok_or_else(|| McpError("server process is not reachable".into()))?;
+    pipe.write_all(line.as_bytes())
+        .and_then(|()| pipe.flush())
+        .map_err(|_| McpError("server process is not reachable".into()))
 }
 
 /// Read one line of at most `MAX_LINE` bytes. An oversized line is drained and reported as `Ok(None)` (ignored).
 fn read_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<Option<Option<()>>> {
     buf.clear();
-    let n = reader.by_ref().take(MAX_LINE as u64 + 1).read_until(b'\n', buf)?;
+    let n = reader
+        .by_ref()
+        .take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', buf)?;
     if n == 0 {
         return Ok(None); // EOF
     }
@@ -98,7 +127,10 @@ fn read_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<Op
         let mut sink = Vec::new();
         loop {
             sink.clear();
-            let m = reader.by_ref().take(64 * 1024).read_until(b'\n', &mut sink)?;
+            let m = reader
+                .by_ref()
+                .take(64 * 1024)
+                .read_until(b'\n', &mut sink)?;
             if m == 0 || sink.last() == Some(&b'\n') {
                 break;
             }
@@ -110,7 +142,15 @@ fn read_line(reader: &mut impl BufRead, buf: &mut Vec<u8>) -> std::io::Result<Op
 
 fn on_message(msg: &Map<String, Value>, pending: &Pending, stdin: &Stdin) {
     let id = msg.get("id");
-    let slot = || id.and_then(Value::as_u64).and_then(|n| pending.lock().unwrap_or_else(|p| p.into_inner()).get(&n).cloned());
+    let slot = || {
+        id.and_then(Value::as_u64).and_then(|n| {
+            pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(&n)
+                .cloned()
+        })
+    };
     if msg.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         if let Some(tx) = slot() {
             let _ = tx.send(Err("invalid JSON-RPC version".into()));
@@ -134,7 +174,9 @@ fn on_message(msg: &Map<String, Value>, pending: &Pending, stdin: &Stdin) {
     };
     let outcome = match (msg.get("error"), msg.get("result")) {
         (Some(_), Some(_)) | (None, None) => Err("malformed JSON-RPC response".to_owned()),
-        (Some(Value::Object(e)), None) => Err(short(e.get("message").and_then(Value::as_str).unwrap_or("error"))),
+        (Some(Value::Object(e)), None) => Err(short(
+            e.get("message").and_then(Value::as_str).unwrap_or("error"),
+        )),
         (Some(other), None) => Err(short(&other.to_string())),
         (None, Some(result)) => Ok(result.clone()),
     };
@@ -155,16 +197,32 @@ pub struct StdioTransport {
 
 impl StdioTransport {
     /// Spawn the configured server. `lookup` reads the host environment (injectable for tests).
-    pub fn spawn(cfg: &ServerConfig, lookup: impl Fn(&str) -> Option<String>) -> Result<Self, McpError> {
+    pub fn spawn(
+        cfg: &ServerConfig,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, McpError> {
         if cfg.command.is_empty() {
             return fail("this server is not a stdio server");
         }
         let env = child_env(&cfg.env, &lookup)?;
-        let path = env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str()).unwrap_or("");
-        let pathext = env.iter().find(|(k, _)| k == "PATHEXT").map(|(_, v)| v.as_str()).unwrap_or("");
+        let path = env
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
+        let pathext = env
+            .iter()
+            .find(|(k, _)| k == "PATHEXT")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
         let exe = resolve_command(&cfg.command, path, pathext);
         let mut cmd = Command::new(&exe);
-        cmd.args(&cfg.args).env_clear().envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(&cfg.args)
+            .env_clear()
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         if !cfg.cwd.is_empty() {
             if !Path::new(&cfg.cwd).is_dir() {
                 return fail("cwd does not exist");
@@ -181,14 +239,21 @@ impl StdioTransport {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        let mut child = cmd.spawn().map_err(|e| McpError(format!("cannot start '{}': {}", cfg.command, short(&e.kind().to_string()))))?;
+        let mut child = cmd.spawn().map_err(|e| {
+            McpError(format!(
+                "cannot start '{}': {}",
+                cfg.command,
+                short(&e.kind().to_string())
+            ))
+        })?;
         let stdin: Stdin = Arc::new(Mutex::new(child.stdin.take()));
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let stderr = Arc::new(Mutex::new(String::new()));
         let ended = Arc::new(AtomicBool::new(false));
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            let (pending, stdin, ended) = (Arc::clone(&pending), Arc::clone(&stdin), Arc::clone(&ended));
+            let (pending, stdin, ended) =
+                (Arc::clone(&pending), Arc::clone(&stdin), Arc::clone(&ended));
             let spawned = thread::Builder::new()
                 .name(format!("mcp-out-{}", cfg.name))
                 .spawn(move || {
@@ -220,20 +285,30 @@ impl StdioTransport {
         }
         if let Some(err) = child.stderr.take() {
             let keep = Arc::clone(&stderr);
-            let spawned = thread::Builder::new().name(format!("mcp-err-{}", cfg.name)).spawn(move || {
-                let mut reader = BufReader::new(err);
-                let mut buf = Vec::new();
-                while reader.by_ref().take(64 * 1024).read_until(b'\n', &mut buf).map(|n| n > 0).unwrap_or(false) {
-                    let mut s = keep.lock().unwrap_or_else(|p| p.into_inner());
-                    s.push_str(&String::from_utf8_lossy(&buf));
-                    if s.len() > STDERR_KEEP {
-                        let cut = s.len() - STDERR_KEEP;
-                        let cut = (cut..s.len()).find(|i| s.is_char_boundary(*i)).unwrap_or(s.len());
-                        s.drain(..cut);
+            let spawned = thread::Builder::new()
+                .name(format!("mcp-err-{}", cfg.name))
+                .spawn(move || {
+                    let mut reader = BufReader::new(err);
+                    let mut buf = Vec::new();
+                    while reader
+                        .by_ref()
+                        .take(64 * 1024)
+                        .read_until(b'\n', &mut buf)
+                        .map(|n| n > 0)
+                        .unwrap_or(false)
+                    {
+                        let mut s = keep.lock().unwrap_or_else(|p| p.into_inner());
+                        s.push_str(&String::from_utf8_lossy(&buf));
+                        if s.len() > STDERR_KEEP {
+                            let cut = s.len() - STDERR_KEEP;
+                            let cut = (cut..s.len())
+                                .find(|i| s.is_char_boundary(*i))
+                                .unwrap_or(s.len());
+                            s.drain(..cut);
+                        }
+                        buf.clear();
                     }
-                    buf.clear();
-                }
-            });
+                });
             match spawned {
                 Ok(reader) => readers.push(reader),
                 Err(_) => {
@@ -246,7 +321,17 @@ impl StdioTransport {
                 }
             }
         }
-        Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone(), readers, detached_readers: 0 })
+        Ok(Self {
+            child: Some(child),
+            stdin,
+            pending,
+            next_id: 0,
+            stderr,
+            ended,
+            name: cfg.name.clone(),
+            readers,
+            detached_readers: 0,
+        })
     }
 
     fn request_inner(
@@ -259,21 +344,33 @@ impl StdioTransport {
         self.next_id += 1;
         let id = self.next_id;
         let (tx, rx): (Sender<_>, Receiver<_>) = mpsc::channel();
-        self.pending.lock().unwrap_or_else(|p| p.into_inner()).insert(id, tx);
+        self.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id, tx);
         let outcome = (|| {
             if self.ended.load(Ordering::SeqCst) {
                 return fail("server process ended");
             }
-            send(&self.stdin, &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+            send(
+                &self.stdin,
+                &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+            )?;
             let deadline = Instant::now() + timeout;
             loop {
                 if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
-                    let _ = send(&self.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "cancelled"}}));
+                    let _ = send(
+                        &self.stdin,
+                        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "cancelled"}}),
+                    );
                     return fail("request cancelled");
                 }
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
-                    let _ = send(&self.stdin, &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "timeout"}}));
+                    let _ = send(
+                        &self.stdin,
+                        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id, "reason": "timeout"}}),
+                    );
                     return fail(format!("no answer within {} s", timeout.as_secs()));
                 }
                 match rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
@@ -284,7 +381,10 @@ impl StdioTransport {
                 }
             }
         })();
-        self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+        self.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&id);
         outcome
     }
 
@@ -294,7 +394,12 @@ impl StdioTransport {
 }
 
 impl Transport for StdioTransport {
-    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, McpError> {
+    fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, McpError> {
         self.request_inner(method, params, timeout, None)
     }
 
@@ -309,20 +414,27 @@ impl Transport for StdioTransport {
     }
 
     fn notify(&mut self, method: &str, params: Value, required: bool) -> Result<(), McpError> {
-        match send(&self.stdin, &json!({"jsonrpc": "2.0", "method": method, "params": params})) {
+        match send(
+            &self.stdin,
+            &json!({"jsonrpc": "2.0", "method": method, "params": params}),
+        ) {
             Err(e) if required => Err(e),
             _ => Ok(()),
         }
     }
 
     fn alive(&mut self) -> bool {
-        self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+        self.child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
 
     fn stderr_tail(&self) -> String {
         let s = self.stderr.lock().unwrap_or_else(|p| p.into_inner());
         let start = s.len().saturating_sub(600);
-        let start = (start..s.len()).find(|i| s.is_char_boundary(*i)).unwrap_or(s.len());
+        let start = (start..s.len())
+            .find(|i| s.is_char_boundary(*i))
+            .unwrap_or(s.len());
         s[start..].to_owned()
     }
 
@@ -356,7 +468,6 @@ impl Transport for StdioTransport {
         }
     }
 }
-
 
 /// Terminates the configured server and any descendants while keeping shutdown bounded.
 fn kill_tree(child: &mut Child) {
@@ -404,9 +515,6 @@ impl Drop for StdioTransport {
     }
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use super::{child_env, StdioTransport, Transport};
@@ -442,8 +550,14 @@ mod tests {
     #[test]
     fn child_environment_resolves_only_explicit_variable_references() {
         let config = BTreeMap::from([
-            ("OPENAI_API_KEY".to_owned(), "KIRA_MCP_OPENAI_KEY".to_owned()),
-            ("CUSTOM_MCP_TOKEN".to_owned(), "KIRA_MCP_CUSTOM_TOKEN".to_owned()),
+            (
+                "OPENAI_API_KEY".to_owned(),
+                "KIRA_MCP_OPENAI_KEY".to_owned(),
+            ),
+            (
+                "CUSTOM_MCP_TOKEN".to_owned(),
+                "KIRA_MCP_CUSTOM_TOKEN".to_owned(),
+            ),
         ]);
         let environment = child_env(&config, |key| match key {
             "PATH" => Some("C:/Windows/System32".to_owned()),
@@ -452,10 +566,14 @@ mod tests {
             "KIRA_MCP_OPENAI_KEY" => Some("server-scoped-key".to_owned()),
             "KIRA_MCP_CUSTOM_TOKEN" => Some("explicit-token".to_owned()),
             _ => None,
-        }).unwrap();
-        let value = |key: &str| environment.iter()
-            .find(|(name, _)| name.as_str() == key)
-            .map(|(_, value)| value.as_str());
+        })
+        .unwrap();
+        let value = |key: &str| {
+            environment
+                .iter()
+                .find(|(name, _)| name.as_str() == key)
+                .map(|(_, value)| value.as_str())
+        };
         assert_eq!(value("PATH"), Some("C:/Windows/System32"));
         assert_eq!(value("OPENAI_API_KEY"), Some("server-scoped-key"));
         assert_eq!(value("CUSTOM_MCP_TOKEN"), Some("explicit-token"));
@@ -464,9 +582,7 @@ mod tests {
 
     #[test]
     fn child_environment_fails_closed_when_a_configured_secret_reference_is_missing() {
-        let config = BTreeMap::from([
-            ("API_KEY".to_owned(), "KIRA_MCP_MISSING_KEY".to_owned()),
-        ]);
+        let config = BTreeMap::from([("API_KEY".to_owned(), "KIRA_MCP_MISSING_KEY".to_owned())]);
         assert!(child_env(&config, |_| None).is_err());
     }
 
@@ -494,8 +610,14 @@ mod tests {
 
         let started = Instant::now();
         transport.close();
-        assert!(started.elapsed() < Duration::from_secs(5), "tree shutdown was unbounded");
-        assert_eq!(transport.detached_readers, 0, "readers should reach EOF after tree termination");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "tree shutdown was unbounded"
+        );
+        assert_eq!(
+            transport.detached_readers, 0,
+            "readers should reach EOF after tree termination"
+        );
 
         let mut gone = false;
         for _ in 0..100 {
@@ -507,7 +629,10 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(gone, "the grandchild must be terminated with the process group");
+        assert!(
+            gone,
+            "the grandchild must be terminated with the process group"
+        );
     }
 
     #[cfg(windows)]
@@ -522,7 +647,9 @@ mod tests {
                 .args(["/FI", &filter, "/FO", "CSV", "/NH"])
                 .creation_flags(0x0800_0000)
                 .output()
-                .map(|output| String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\",")))
+                .map(|output| {
+                    String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\","))
+                })
                 .unwrap_or(true)
         }
 
@@ -533,7 +660,11 @@ mod tests {
             &script,
             "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 300 127.0.0.1 >NUL\r\n",
         ).expect("write child fixture");
-        let args = vec!["/D".to_owned(), "/C".to_owned(), script.to_string_lossy().into_owned()];
+        let args = vec![
+            "/D".to_owned(),
+            "/C".to_owned(),
+            script.to_string_lossy().into_owned(),
+        ];
         let mut transport = start("cmd.exe", args);
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut grandchild: Option<u32> = None;
@@ -546,7 +677,9 @@ mod tests {
                 let text = String::from_utf8_lossy(&output.stdout).into_owned();
                 for line in text.lines() {
                     let fields: Vec<&str> = line.split(',').collect();
-                    if fields.len() >= 2 && fields[0].trim_matches('"').eq_ignore_ascii_case("ping.exe") {
+                    if fields.len() >= 2
+                        && fields[0].trim_matches('"').eq_ignore_ascii_case("ping.exe")
+                    {
                         if let Ok(pid) = fields[1].trim_matches('"').parse::<u32>() {
                             grandchild = Some(pid);
                             break;
@@ -561,9 +694,18 @@ mod tests {
         let grandchild = grandchild.expect("grandchild ping.exe did not start");
         let started = Instant::now();
         transport.close();
-        assert!(started.elapsed() < Duration::from_secs(7), "tree shutdown was unbounded");
-        assert_eq!(transport.detached_readers, 0, "readers should reach EOF after tree termination");
-        assert!(!process_exists(grandchild), "taskkill /T must terminate the descendant");
+        assert!(
+            started.elapsed() < Duration::from_secs(7),
+            "tree shutdown was unbounded"
+        );
+        assert_eq!(
+            transport.detached_readers, 0,
+            "readers should reach EOF after tree termination"
+        );
+        assert!(
+            !process_exists(grandchild),
+            "taskkill /T must terminate the descendant"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -582,7 +724,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn close_is_bounded_and_idempotent_after_abnormal_child_exit() {
-        let mut transport = start("cmd.exe", vec!["/D".to_owned(), "/C".to_owned(), "exit 17".to_owned()]);
+        let mut transport = start(
+            "cmd.exe",
+            vec!["/D".to_owned(), "/C".to_owned(), "exit 17".to_owned()],
+        );
         thread::sleep(Duration::from_millis(100));
         let started = Instant::now();
         transport.close();
