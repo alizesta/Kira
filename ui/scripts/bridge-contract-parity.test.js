@@ -116,3 +116,14 @@ test("Vision, Game Mode, Game Audio, News and MCP contracts retain safety bounds
   assert.deepEqual(commands["mcp.list"].properties, {});
   assert.equal(commands["mcp.list"].additionalProperties, false);
 });
+
+test("one-shot screenshot attachment event is registered in the canonical Bridge contract", async () => {
+  const { schema, generated } = await loadContracts();
+  const event = "chat.screenshot_attachment";
+  assert.ok(schema["x-kira-events"].includes(event), "Host-published screenshot event must be registered");
+  assert.ok(generated.includes(JSON.stringify(event)), "generated BridgeEventType must include screenshot delivery");
+  const workspace = await readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8");
+  const hostWorker = await readFile(path.resolve(here, "../../rust/kira_host/src/chat/worker.rs"), "utf8");
+  assert.ok(workspace.includes('type === "chat.screenshot_attachment"'), "Chat must consume the registered event");
+  assert.ok(hostWorker.includes('"chat.screenshot_attachment"'), "Host must publish the same event name");
+});
