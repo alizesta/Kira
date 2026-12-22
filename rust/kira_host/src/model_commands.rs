@@ -228,42 +228,50 @@ fn project_allows(file: &ModelCatalogFile, model: &str, project: &str) -> bool {
     catalog.fallback_candidates("generateContent").iter().any(|entry| entry.model.id == model)
 }
 
+fn migrate_legacy_key_projects(file: &mut ModelCatalogFile, lines: &[crate::provider_test::ProtectedKeyLine]) -> bool {
+    if file.key_identity_version != 0 {
+        return false;
+    }
+    for (position, line) in lines.iter().enumerate() {
+        let key = key_text(line.as_str());
+        if key.is_empty() {
+            continue;
+        }
+        let fingerprint = credential_fingerprint(key);
+        let project = file.project_for(position as u32 + 1).to_owned();
+        if project != kira_providers::model_catalog::DEFAULT_PROJECT {
+            file.set_key_fingerprint(&fingerprint, &project);
+        }
+    }
+    file.key_identity_version = 1;
+    true
+}
+
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
-pub fn install_key_project_resolver(data_dir: PathBuf) {
+pub fn install_key_project_resolver<A>(data_dir: PathBuf, settings: SettingsHandle<A>)
+where
+    A: SettingsAuthorizer + 'static,
+{
     let gate_dir = data_dir.clone();
     kira_chat::failover::set_model_gate(std::sync::Arc::new(move |model, project| {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         project_allows(&load(&gate_dir), model, project)
     }));
     kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move |keys| {
+        // Read the complete credential list before taking FILE_LOCK. This also migrates
+        // assignments for disabled keys that are absent from the provider's active-key slice.
+        let lines = stored_google_lines(&settings).ok();
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = load(&data_dir);
-        let migrate_legacy = file.key_identity_version == 0;
-        let mut migrated = false;
-        let projects = keys.iter().map(|(position, key)| {
-            let fingerprint = credential_fingerprint(key);
-            if let Some(project) = file.project_for_fingerprint(&fingerprint) {
-                return project.to_owned();
-            }
-            let project = if migrate_legacy {
-                file.project_for(*position as u32).to_owned()
-            } else {
-                kira_providers::model_catalog::DEFAULT_PROJECT.to_owned()
-            };
-            if project != kira_providers::model_catalog::DEFAULT_PROJECT
-                && file.set_key_fingerprint(&fingerprint, &project) {
-                migrated = true;
-            }
-            project
-        }).collect();
-        if migrate_legacy {
-            file.key_identity_version = 1;
-            migrated = true;
-        }
-        if migrated {
+        if lines.as_ref().is_some_and(|lines| migrate_legacy_key_projects(&mut file, lines)) {
             let _ = save(&data_dir, &file);
         }
-        projects
+        keys.iter().map(|(_, key)| {
+            let fingerprint = credential_fingerprint(key);
+            file.project_for_fingerprint(&fingerprint)
+                .unwrap_or(kira_providers::model_catalog::DEFAULT_PROJECT)
+                .to_owned()
+        }).collect()
     }));
 }
 
@@ -384,28 +392,19 @@ where
             let groups: std::collections::BTreeMap<String, Vec<(usize, u32, String)>> = {
                 let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = load(&dir);
-                let migrate_legacy = file.key_identity_version == 0;
+                if migrate_legacy_key_projects(&mut file, &lines) {
+                    save(&dir, &file)?;
+                }
                 let mut groups: std::collections::BTreeMap<String, Vec<(usize, u32, String)>> = Default::default();
                 for (position, line) in lines.iter().enumerate() {
                     let key = key_text(line.as_str()).trim();
                     if !is_disabled(line.as_str()) && !key.is_empty() {
                         let index = position as u32 + 1;
                         let fingerprint = credential_fingerprint(key);
-                        let project = file.project_for_fingerprint(&fingerprint).map(str::to_owned)
-                            .unwrap_or_else(|| if migrate_legacy {
-                                file.project_for(index).to_owned()
-                            } else {
-                                kira_providers::model_catalog::DEFAULT_PROJECT.to_owned()
-                            });
-                        if migrate_legacy && project != kira_providers::model_catalog::DEFAULT_PROJECT {
-                            file.set_key_fingerprint(&fingerprint, &project);
-                        }
+                        let project = file.project_for_fingerprint(&fingerprint)
+                            .unwrap_or(kira_providers::model_catalog::DEFAULT_PROJECT).to_owned();
                         groups.entry(project).or_default().push((position, index, fingerprint));
                     }
-                }
-                if migrate_legacy {
-                    file.key_identity_version = 1;
-                    save(&dir, &file)?;
                 }
                 groups
             };
