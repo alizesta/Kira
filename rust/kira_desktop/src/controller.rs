@@ -502,6 +502,30 @@ impl Controller {
         Ok(format!("scrolled {direction} {notches}; observe the result before the next action"))
     }
 
+    /// Wait until the focused window's title names `app`, seen twice in a row. Used before typing
+    /// into a just-launched application; anything else is refused so text never lands elsewhere.
+    pub fn wait_for_app_foreground(&self, app: &str, timeout: Duration, cancel: &AtomicBool) -> Result<(), DesktopError> {
+        let needle = normalize_installed_app_alias(app.trim()).to_lowercase();
+        let started = Instant::now();
+        let mut seen = None;
+        loop {
+            if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+                return Err(DesktopError::Interrupted);
+            }
+            let now = self.backend.foreground().ok()
+                .filter(|w| !needle.is_empty() && w.title.to_lowercase().contains(&needle))
+                .map(|w| (w.handle, w.pid));
+            if now.is_some() && now == seen {
+                return Ok(());
+            }
+            seen = now;
+            if started.elapsed() >= timeout {
+                return Err(DesktopError::Stale("the opened application did not come to the front; nothing was typed"));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
     /// Unified application launcher: discover the requested installed app, reject ambiguity,
     /// then launch the single trusted target. The capability boundary obtains owner approval
     /// before this method runs; the legacy fixed launcher remains a fallback for its six entries.
