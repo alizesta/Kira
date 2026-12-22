@@ -747,8 +747,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       <div className="kira-domain-stat">
         <small>{fa ? "نشست Gemini Live" : "Gemini Live session"}</small>
         <strong>{voiceStatusLabel}</strong>
-        {typeof voiceStatus.last_error_message === "string" && voiceStatus.last_error_message.length > 0 && !isGeminiLiveReady(voiceStatus) &&
-          <small>{String(voiceStatus.last_error_message)}</small>}
+        {typeof (voiceStatus.last_error_detail || voiceStatus.last_error_message) === "string" &&
+          String(voiceStatus.last_error_detail || voiceStatus.last_error_message).length > 0 &&
+          !isGeminiLiveReady(voiceStatus) &&
+          <small>{String(voiceStatus.last_error_detail || voiceStatus.last_error_message)}</small>}
       </div>
       <div className="kira-domain-stat">
         <small>Game Mode</small>
