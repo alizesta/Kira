@@ -1,8 +1,8 @@
 //! Host-owned HTTP transport for MCP Streamable HTTP (JSON and SSE responses).
 //!
-//! The endpoint is validated through the Research SSRF policy and ureq is given only the pinned
-//! validated addresses. Redirects, environment proxies, local/private destinations, credential-like
-//! URL parameters, oversized responses and unapproved headers are rejected.
+//! The endpoint is validated through the shared outbound SSRF policy and ureq is given only the
+//! pinned validated addresses. Redirects, environment proxies, local/private destinations,
+//! credential-like URL parameters, oversized responses and unapproved headers are rejected.
 
 use kira_app::mcp_client::{McpError, Transport, PROTOCOL};
 use kira_app::mcp_config::ServerConfig;
