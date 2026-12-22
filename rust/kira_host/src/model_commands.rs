@@ -190,7 +190,8 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
 /// Models the owner enabled for chat fallback, in priority order, across all projects. Empty when
 /// Check All never ran or nothing is enabled, so the built-in order applies.
 pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
-    let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // The versioned metadata cache is internally synchronized; planner reads must not queue
+    // behind catalogue refreshes or preference writes.
     let file = load(data_dir);
     let mut ranked: Vec<(u32, String)> = file
         .projects
