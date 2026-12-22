@@ -1,4 +1,4 @@
-//! Outbound web policy for Research/Search/News/MCP (KRP-024). Ports the PURE policy half of
+//! Shared outbound URL validation and privacy policy for Web Search and MCP (KRP-024). Ports the PURE policy half of
 //! `kira/webintel/netguard.py`: address cleaning, SSRF host rules and the outbound privacy filters.
 //! It never opens a socket: the HTTP/DNS adapter calls `check_static` before connecting, resolves the
 //! name itself, then calls `check_resolved` on the DNS answer (and again on the real peer address and on
