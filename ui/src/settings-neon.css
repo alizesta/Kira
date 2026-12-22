@@ -18,3 +18,35 @@
 .kira-app .kira-domain-heading p,.kira-app .kira-domain-hint,.kira-app .kira-settings__panel>p{display:none}
 .kira-app .kira-domain-two-col:has(.kira-domain-stat){display:none}
 @media(max-width:760px){.kira-app .kira-settings__list{grid-template-columns:minmax(0,1fr)}}
+
+/* --- settings polish: side navigation + one grouped list (the familiar system-settings pattern) --- */
+.kira-app .kira-settings{display:grid;grid-template-columns:12.5rem minmax(0,1fr);grid-auto-rows:max-content;align-items:start;gap:1rem 1.25rem;width:100%;max-width:62rem;margin-inline:auto}
+.kira-app .kira-settings>*{grid-column:2;min-width:0}
+.kira-app .kira-settings>.kira-settings__header{grid-column:1/-1}
+.kira-app .kira-settings>.kira-glass-tabs{grid-column:1;grid-row:2/span 20;position:sticky;top:0;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:0;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
+.kira-app .kira-settings>.kira-glass-tabs button{width:100%;padding:.6rem .85rem;border-radius:.6rem;text-align:start;justify-content:flex-start;font-size:.88rem}
+.kira-app .kira-settings>.kira-glass-tabs button:hover{background:color-mix(in srgb,var(--kira-accent) 12%,transparent);color:var(--kira-text)}
+.kira-app .kira-settings>.kira-glass-tabs button[aria-selected="true"]{background:color-mix(in srgb,var(--kira-accent) 20%,transparent);color:var(--kira-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kira-accent) 55%,transparent),0 0 18px var(--kira-glow)}
+
+.kira-app .kira-settings .kira-settings__panel{padding:1rem 1.1rem}
+.kira-app .kira-settings .kira-settings__section-heading{margin-bottom:.75rem}
+.kira-app .kira-settings .kira-settings__section-heading h2{font-size:1.15rem}
+.kira-app .kira-settings .kira-settings__list{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--kira-border);border-radius:.85rem;background:rgba(10,5,26,.55);overflow:hidden}
+.kira-app .kira-settings__list:empty{display:none}
+.kira-app .kira-settings .kira-setting-row{grid-column:auto;grid-template-columns:minmax(0,1fr) auto;min-height:3.4rem;padding:.7rem 1rem;border:0;border-radius:0;background:none}
+.kira-app .kira-settings .kira-setting-row+.kira-setting-row{border-top:1px solid var(--kira-border)}
+.kira-app .kira-settings .kira-setting-row:hover{background:color-mix(in srgb,var(--kira-accent) 6%,transparent)}
+.kira-app .kira-settings .kira-setting-row>:only-child,.kira-app .kira-settings .kira-setting-row>:has(+small:last-child):first-child,.kira-app .kira-settings .kira-setting-row--stacked>*{grid-column:1/-1}
+/* label on one side, control on the other */
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label){display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%}
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field){width:min(18rem,55%);flex:none}
+.kira-app .kira-settings .kira-setting-row .kira-glass-slider input{width:min(18rem,55%);accent-color:var(--kira-accent)}
+.kira-app .kira-settings .kira-setting-row__label>strong,.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider)>span{font-size:.88rem;font-weight:500}
+.kira-app .kira-settings .kira-setting-row__heading>strong{font-size:.88rem;font-weight:500}
+
+@media(max-width:860px){
+.kira-app .kira-settings{grid-template-columns:minmax(0,1fr)}
+.kira-app .kira-settings>*{grid-column:1}
+.kira-app .kira-settings>.kira-glass-tabs{grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap}
+.kira-app .kira-settings>.kira-glass-tabs button{width:auto}
+}
