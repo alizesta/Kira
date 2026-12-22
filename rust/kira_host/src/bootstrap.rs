@@ -882,6 +882,7 @@ fn create_tool_setup(
     {
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
+        let last_shot = cfg.data_dir.join("last_screenshot.png");
         tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move || {
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
@@ -901,6 +902,7 @@ fn create_tool_setup(
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
+            let _aside = crate::capture::StepAside::own_window();
             shot_capture
                 .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
                 .and_then(|frame| {
@@ -909,6 +911,8 @@ fn create_tool_setup(
                     if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
                         return Err(crate::capture::CaptureError::PrivacyDenied);
                     }
+                    // the owner can see exactly what was sent; one file, overwritten every time
+                    let _ = std::fs::write(&last_shot, &frame.image);
                     Ok((frame.image, frame.width, frame.height, crate::screenshot_tool::ScreenshotObservation {
                         frame_id: frame.observation_id,
                         hwnd: window.hwnd,

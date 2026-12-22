@@ -582,6 +582,61 @@ impl Service for CaptureWorkerService {
     }
 }
 
+/// The owner approves a one-shot screenshot inside Kira, so Kira itself is the foreground window
+/// at that moment and would be the only thing captured. While this guard lives, Kira's window is
+/// minimized so the window the owner was actually using is in front; dropping it brings Kira back.
+/// Nothing happens when another program is already in front.
+#[derive(Default)]
+pub struct StepAside {
+    #[cfg(windows)]
+    hwnd: Option<usize>,
+}
+
+impl StepAside {
+    #[cfg(windows)]
+    pub fn own_window() -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId, ShowWindow, SW_MINIMIZE,
+        };
+        // SAFETY: the handle is checked for null; `pid` is a valid out pointer for the call.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            let mut pid = 0u32;
+            if hwnd.is_null()
+                || GetWindowThreadProcessId(hwnd, &mut pid) == 0
+                || pid != std::process::id()
+            {
+                return Self::default();
+            }
+            ShowWindow(hwnd, SW_MINIMIZE);
+            // let Windows activate the next window and finish the minimize animation
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            Self { hwnd: Some(hwnd as usize) }
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn own_window() -> Self {
+        Self::default()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StepAside {
+    fn drop(&mut self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetForegroundWindow, ShowWindow, SW_RESTORE,
+        };
+        if let Some(hwnd) = self.hwnd {
+            // SAFETY: both calls accept a stale handle and simply fail for one.
+            unsafe {
+                ShowWindow(hwnd as _, SW_RESTORE);
+                SetForegroundWindow(hwnd as _);
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 fn capture_approved_foreground_window(
     profile: &str,
