@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-22 (source-audited)
 
-**Code baseline:** `new-main` source HEAD `7627244e01ed864a2effb5182dd7f5b77f02de01`; commits after this code baseline in this documentation pass change only docs/tracker files. The code baseline is 164 commits beyond prior BUG audit baseline `01de728fcd0473f6184367d559c0d8d0560821c1`; the intervening commits include substantial production-code changes, not documentation-only updates. Current source includes Settings, Memory/Emotion, Chat/SQLite, Research, Brain, Diagnostics/Crash and Telemetry module extraction; Host Vision runtime guidance; model catalogue/Keys UI commands; key/project-aware Gemini failover; Live startup-chain changes; and an Eye UI rollback when Live sharing fails to start.
+**Code baseline:** `new-main` source HEAD `7627244e01ed864a2effb5182dd7f5b77f02de01`; commits after this code baseline in this documentation pass change only docs/tracker files. The code baseline is 164 commits beyond prior BUG audit baseline `01de728fcd0473f6184367d559c0d8d0560821c1`; the intervening commits include substantial production-code changes, not documentation-only updates. Current source includes Settings, Memory/Emotion, Chat/SQLite, Brain, Diagnostics/Crash and Telemetry module extraction; Host Vision runtime guidance; model catalogue/Keys UI commands; key/project-aware Gemini failover; Live startup-chain changes; and an Eye UI rollback when Live sharing fails to start.
 
 | وضعیت بر اساس سورس فعلی | تعداد / تخمین |
 |---|---:|
@@ -32,7 +32,7 @@
 | OPT-091 | 75% | ListModels، Host commands، project labels و Keys UI موجود؛ planner هنوز از `ProjectCatalog::fallback_candidates` استفاده نمی‌کند |
 | OPT-092 | 85% | Host در bootstrap از `chat_fallback_models()` و `ProjectCatalog::fallback_candidates("generateContent")` برای ساخت routeهای fallback استفاده می‌کند؛ owner priority/enablement به Chat Gateway وصل شده. باقی‌مانده: نمایش recovery/exhausted notice در UI، یک منبع واحد score و تکمیل آزمون‌های end-to-end/Windows |
 
-**وضعیت Refactorهای Bugsbunny:** Settings دارای submoduleهای contracts/migration/schema/secret/validation و Adapterهای فایل/DPAPI در Host است؛ Memory/Emotion، Research، Brain، Diagnostics/Crash و Chat/SQLite نیز submoduleهای مسئولیت‌محور دارند. Profile repository/cleanup از App خارج شده و Telemetry به قرارداد خنثی در Core، Queue در App و File sink در Host تفکیک شده است. با این حال BUG-029/031 و BUG-034/035/036/043 هنوز شکاف واقعی دارند؛ جزئیات و درصد هر BUG در Bugsbunny ثبت شده است.
+**وضعیت Refactorهای Bugsbunny:** Settings دارای submoduleهای contracts/migration/schema/secret/validation و Adapterهای فایل/DPAPI در Host است؛ Memory/Emotion، Brain، Diagnostics/Crash و Chat/SQLite نیز submoduleهای مسئولیت‌محور دارند. Profile repository/cleanup از App خارج شده و Telemetry به قرارداد خنثی در Core، Queue در App و File sink در Host تفکیک شده است. با این حال BUG-029/031 و BUG-034/035/036/043 هنوز شکاف واقعی دارند؛ جزئیات و درصد هر BUG در Bugsbunny ثبت شده است.
 
 **Live policy — تأیید مالک، 2026-12-22:** زنجیرهٔ `gemini-live-1 → gemini-4-live → gemini-3.8-live` همان ترتیب مورد تأیید مالک است؛ fallback فقط هنگام ایجاد/re-establish کردن Session بررسی می‌شود، نه وسط WebSocket فعال. این مورد اختلاف سیاست نیست و نیازی به تغییر زنجیره ندارد. تست startup cancellation در commit `b2152ca9` نیز همسو شد: pre-cancelled start باید `VoiceError::NotReady` بدهد؛ نتیجهٔ CI روی HEAD جدید هنوز در انتظار است.
 
