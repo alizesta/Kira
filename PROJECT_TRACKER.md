@@ -22,6 +22,8 @@
 - UI and focused subsystem successes from older SHAs are historical evidence only; do not present them as current-HEAD green checks.
 - Owner-machine acceptance (real microphone/audio, Eye capture reaching Gemini Live, Desktop UIA/input, app launch and process/window operations) remains separate and cannot be inferred from CI.
 
+**Active claim — GPT-6, 2026-12-22:** current-HEAD CI blocker repair (generated Settings schema v17 regression + IPC test Map import). One bounded workstream; do not mark complete until both affected workflows rerun successfully.
+
 **Immediate CI blockers to track and resolve:**
 1. Restore/fix the generated v13 schema projection contract so the Emotion Persistence test passes on both Windows and Ubuntu; first establish whether the fixture/assertion is stale or the schema projection regressed.
 2. Fix the missing `Map` test import/type in `rust/kira_ipc/src/schema.rs` (or use the correct existing JSON map type), then rerun the Windows Desktop Installer workflow.
