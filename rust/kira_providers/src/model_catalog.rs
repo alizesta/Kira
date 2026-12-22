@@ -1032,6 +1032,22 @@ mod tests {
     }
 
     #[test]
+    fn stable_key_project_identity_survives_position_changes_and_roundtrips() {
+        let fingerprint = "ab".repeat(32);
+        let mut file = ModelCatalogFile::default();
+        assert!(file.set_key_project(2, "project-b"));
+        assert!(file.set_key_fingerprint(&fingerprint, "project-b"));
+        file.key_identity_version = 1;
+
+        let encoded = file.to_json();
+        let mut restored = ModelCatalogFile::from_json(&encoded);
+        restored.forget_key(1);
+
+        assert_eq!(restored.project_for_fingerprint(&fingerprint), Some("project-b"));
+        assert_eq!(restored.key_identity_version, 1);
+    }
+
+    #[test]
     fn specialised_models_do_not_enter_chat_fallback_even_when_generate_content_is_present() {
         let mut catalog = ProjectCatalog::new("project");
         let found = Discovery {
