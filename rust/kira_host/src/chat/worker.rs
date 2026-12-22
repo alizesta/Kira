@@ -7,6 +7,7 @@ const MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS: usize = 4 * 1024 * 1024;
 fn screenshot_attachment_payload(
     call: &ToolCall,
     result: &ToolResult,
+    image_payload: Option<&str>,
     run_id: &str,
 ) -> Option<Value> {
     if result.is_error || run_id.trim().is_empty()
@@ -14,7 +15,7 @@ fn screenshot_attachment_payload(
     {
         return None;
     }
-    let (_, image) = kira_chat::tools::split_image(&result.text);
+    let (_, image) = kira_chat::tools::split_image(image_payload?);
     let (mime, b64) = image?;
     if mime != "image/png" || b64.is_empty() || b64.len() > MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS {
         return None;
@@ -430,6 +431,15 @@ impl ChatService {
                 );
             }
             fn call_finished(&mut self, call: &ToolCall, result: &ToolResult) {
+                self.call_finished_with_attachment(call, result, None);
+            }
+
+            fn call_finished_with_attachment(
+                &mut self,
+                call: &ToolCall,
+                result: &ToolResult,
+                image_payload: Option<&str>,
+            ) {
                 self.clocks.borrow_mut().action_finished(std::time::Instant::now());
                 let kind = if result.is_error { "tool_error" } else { "tool_result" };
                 self.svc.emit(
@@ -437,7 +447,7 @@ impl ChatService {
                     self.job,
                     json!({"run_id": self.rid, "kind": kind, "text": call.name}),
                 );
-                if let Some(payload) = screenshot_attachment_payload(call, result, self.rid) {
+                if let Some(payload) = screenshot_attachment_payload(call, result, image_payload, self.rid) {
                     self.svc.emit("chat.screenshot_attachment", self.job, payload);
                 }
             }
@@ -838,10 +848,11 @@ mod screenshot_delivery_tests {
     #[test]
     fn successful_screenshot_is_forwarded_as_a_bounded_chat_image_attachment() {
         let result = ToolResult {
-            text: with_image("Screenshot attached.", "image/png", "AQID"),
+            text: "Screenshot attached.".to_owned(),
             is_error: false,
         };
-        let payload = screenshot_attachment_payload(&screenshot_call(), &result, "run-1")
+        let image = with_image("", "image/png", "AQID");
+        let payload = screenshot_attachment_payload(&screenshot_call(), &result, Some(&image), "run-1")
             .expect("successful screenshot should reach the visible chat");
         assert_eq!(payload["run_id"], "run-1");
         assert_eq!(payload["name"], "screen-capture.png");
@@ -852,29 +863,25 @@ mod screenshot_delivery_tests {
     #[test]
     fn screenshot_delivery_rejects_errors_other_tools_invalid_mime_and_oversized_images() {
         let screenshot = screenshot_call();
+        let image = with_image("", "image/png", "AQID");
         let failed = ToolResult { text: "blocked".to_owned(), is_error: true };
-        assert!(screenshot_attachment_payload(&screenshot, &failed, "run-1").is_none());
+        assert!(screenshot_attachment_payload(&screenshot, &failed, Some(&image), "run-1").is_none());
 
         let mut other = screenshot_call();
         other.name = "desktop_snapshot".to_owned();
         let successful = ToolResult {
-            text: with_image("snapshot", "image/png", "AQID"),
+            text: "snapshot".to_owned(),
             is_error: false,
         };
-        assert!(screenshot_attachment_payload(&other, &successful, "run-1").is_none());
+        assert!(screenshot_attachment_payload(&other, &successful, Some(&image), "run-1").is_none());
 
-        let wrong_mime = ToolResult {
-            text: with_image("screenshot", "image/jpeg", "AQID"),
-            is_error: false,
-        };
-        assert!(screenshot_attachment_payload(&screenshot, &wrong_mime, "run-1").is_none());
+        let wrong_mime = with_image("", "image/jpeg", "AQID");
+        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&wrong_mime), "run-1").is_none());
 
         let oversized = "A".repeat(MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS + 1);
-        let oversized_result = ToolResult {
-            text: with_image("screenshot", "image/png", &oversized),
-            is_error: false,
-        };
-        assert!(screenshot_attachment_payload(&screenshot, &oversized_result, "run-1").is_none());
-        assert!(screenshot_attachment_payload(&screenshot, &successful, "").is_none());
+        let oversized_image = with_image("", "image/png", &oversized);
+        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&oversized_image), "run-1").is_none());
+        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&image), "").is_none());
+        assert!(screenshot_attachment_payload(&screenshot, &successful, None, "run-1").is_none());
     }
 }
