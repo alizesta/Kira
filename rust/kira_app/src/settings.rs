@@ -1562,7 +1562,7 @@ mod tests {
 
     #[test]
     fn migration_preserves_unknown_keys_and_applies_the_original_v7_policy_rule() {
-        let schema = schema();
+        let schema = SettingsSchema::current().expect("current settings schema");
         let mut old = serde_json::json!({
             "settings_version": 6,
             "network_policy": "local_only",
