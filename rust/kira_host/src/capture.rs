@@ -797,11 +797,30 @@ fn other_windows_on_monitor(front: windows_sys::Win32::Foundation::HWND) -> Vec<
             hwnd != front
                 && IsWindowVisible(hwnd) != 0
                 && IsIconic(hwnd) == 0
+                && !is_cloaked(hwnd)
                 && MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) == monitor
         })
         .filter_map(|hwnd| window_info(hwnd).ok())
         .filter(|window| !window.title.is_empty())
         .collect()
+}
+
+/// Windows keeps suspended Store apps (Settings, for one) and other virtual desktops' windows
+/// "visible" but cloaked: they are not on screen, so they cannot leak into a screenshot.
+#[cfg(windows)]
+fn is_cloaked(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    let mut cloaked = 0u32;
+    // SAFETY: `cloaked` is a valid u32 buffer of the size passed; a failed query leaves it 0.
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    result == 0 && cloaked != 0
 }
 
 #[cfg(windows)]
