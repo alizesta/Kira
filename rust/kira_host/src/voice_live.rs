@@ -357,8 +357,8 @@ fn start_transport(
     let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
 
     let mut last_error = String::new();
-    for model_payload in &setup_payloads {
-        let model_label = live_model_label(model_payload);
+    for model_payload in setup_payloads {
+        let model_label = live_model_label(&model_payload);
         for (key_index, key) in keys.iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
                 return Err(VoiceError::NotReady);
