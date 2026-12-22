@@ -1478,6 +1478,56 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     const detail = String(latest?.last_error_message || latest?.last_error_code || "").trim();
     throw new Error(detail || "Gemini Live did not become ready within 36 seconds.");
   };
+  const captureScreen = async () => {
+    if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
+    setAttachmentBusy(true);
+    setError("");
+    try {
+      if (attachments.length >= MAX_ATTACHMENT_COUNT) throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
+      const visionState = await call("vision.get_state", {}, activeCharacterRef.current);
+      const captureReady = visionState?.capture_available === true;
+      setCaptureAvailable(captureReady);
+      if (!captureReady) throw new Error(text.captureUnavailable);
+      // No window hiding: the shortcut is pressed while the screen already shows what matters.
+      const captured = await call("vision.capture_attachment", { user_confirmed: true }, activeCharacterRef.current);
+      const b64 = String(captured?.b64 || "");
+      const size = Number(captured?.size || 0);
+      const total = attachments.reduce((sum, item) => sum + item.size, 0);
+      if (!b64 || !size || size > MAX_IMAGE_ATTACHMENT_BYTES || total + size > MAX_ATTACHMENT_TOTAL_BYTES
+        || new TextEncoder().encode(JSON.stringify([...attachments, { kind: "image", b64 }])).byteLength > MAX_ATTACHMENT_WIRE_BYTES) {
+        throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
+      }
+      setAttachments(current => [...current, {
+        id: nextLocalId("capture"),
+        name: String(captured.name || "screen-capture.png"),
+        kind: "image",
+        b64,
+        size,
+        mime: String(captured.mime || "image/png")
+      }]);
+      setStatusMessage(text.captureScreenDone);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      const localized = fa ? ({
+        "The foreground window is blocked by the privacy policy.": "پنجره فعال طبق سیاست حریم خصوصی مجاز به تصویربرداری نیست.",
+        "Screen capture rate limit reached; wait before capturing another frame.": "به محدودیت دفعات تصویربرداری رسیدی؛ کمی صبر کن و دوباره تلاش کن.",
+        "Screen capture did not finish in time.": "تصویربرداری در زمان مجاز کامل نشد.",
+        "Screen capture is unavailable on this platform.": "قابلیت تصویربرداری در این محیط در دسترس نیست.",
+        "The approved foreground window could not be captured.": "گرفتن تصویر از پنجره فعال ممکن نشد.",
+        "A screen capture is already in progress.": "یک تصویربرداری دیگر در حال انجام است."
+      })[message] || message : message;
+      setError(localized);
+    } finally {
+      setAttachmentBusy(false);
+    }
+  };
+  const captureScreenRef = useRef(captureScreen);
+  captureScreenRef.current = captureScreen;
+  useEffect(() => {
+    const onCapture = () => { void captureScreenRef.current(); };
+    window.addEventListener("kira:capture-screen", onCapture);
+    return () => window.removeEventListener("kira:capture-screen", onCapture);
+  }, []);
   const startLive = async (characterId = activeCharacterRef.current) => {
     await call("voice.update_settings", { values: { voice_engine: "gemini_live" } }, characterId);
     await call("voice.command", { operation: "start", route: "gemini_live" }, characterId);

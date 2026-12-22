@@ -1,4 +1,5 @@
 const SHORTCUTS = "CommandOrControl+Shift+K";
+const CAPTURE_SHORTCUT = "Alt+S";
 const PAGE_SHORTCUTS = ["chat", "memories", "gallery", "settings", "voice"];
 import { readBooleanSetting } from "./native-settings.js";
 import { isEditableKeyboardTarget } from "./native-keyboard.js";
@@ -298,6 +299,11 @@ export function installNativePlatform() {
         // The native window may be tearing down.
       }
     })).catch(() => {});
+    // Registered separately so a key already taken by another app cannot drop the other one.
+    Promise.resolve(globalShortcut.register(CAPTURE_SHORTCUT, event => {
+      if (event?.state !== "Pressed") return;
+      window.dispatchEvent(new CustomEvent("kira:capture-screen"));
+    })).catch(() => {});
   }
 
   const existingShell = window.kiraShell && typeof window.kiraShell === "object" ? window.kiraShell : {};
@@ -335,6 +341,7 @@ export function installNativePlatform() {
     }
     if (typeof globalShortcut?.unregister === "function") {
       void Promise.resolve(globalShortcut.unregister(SHORTCUTS)).catch(() => {});
+      void Promise.resolve(globalShortcut.unregister(CAPTURE_SHORTCUT)).catch(() => {});
     }
   };
 }
