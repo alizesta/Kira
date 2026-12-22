@@ -399,10 +399,23 @@ mod tests {
         }
     }
 
-    struct Watcher(Vec<String>);
+    struct Watcher {
+        text: Vec<String>,
+        attachments: Vec<Option<String>>,
+    }
     impl ToolObserver for Watcher {
         fn call_finished(&mut self, _call: &ToolCall, result: &ToolResult) {
-            self.0.push(result.text.clone());
+            self.text.push(result.text.clone());
+        }
+
+        fn call_finished_with_attachment(
+            &mut self,
+            _call: &ToolCall,
+            result: &ToolResult,
+            attachment: Option<&str>,
+        ) {
+            self.text.push(result.text.clone());
+            self.attachments.push(attachment.map(str::to_owned));
         }
     }
 
@@ -438,7 +451,13 @@ mod tests {
         }
     }
 
-    fn run_shot(is_google: bool) -> (Vec<ToolExchange>, Vec<String>, Vec<String>, Vec<String>) {
+    fn run_shot(is_google: bool) -> (
+        Vec<ToolExchange>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<Option<String>>,
+    ) {
         let provider = Arc::new(Recorder {
             turns: Mutex::new(VecDeque::from([
                 TurnOutput { text: String::new(), calls: vec![call("shot-1")] },
@@ -462,7 +481,7 @@ mod tests {
         };
         let mut plan = route();
         plan.is_google = is_google;
-        let mut watcher = Watcher(Vec::new());
+        let mut watcher = Watcher { text: Vec::new(), attachments: Vec::new() };
         let mut emit = |_: &str| {};
         let (_, exchanges) = run_tool_loop(
             &gateway,
@@ -476,25 +495,31 @@ mod tests {
         );
         let seen = provider.seen.lock().unwrap().clone();
         let images = provider.images.lock().unwrap().clone();
-        (exchanges, watcher.0, seen, images)
+        (exchanges, watcher.text, seen, images, watcher.attachments)
     }
 
     #[test]
-    fn screenshot_rides_with_the_exchange_but_never_reaches_observers_or_clipping() {
-        let (exchanges, observed, seen, images) = run_shot(true);
+    fn screenshot_rides_with_the_exchange_and_uses_a_separate_bounded_observer_attachment() {
+        let (exchanges, observed, seen, images, attachments) = run_shot(true);
         let (text, image) = split_image(&exchanges[0].result);
         assert!(text.ends_with("[truncated]"), "text is clipped, the image is not");
         assert_eq!(image, Some(("image/png", "QUJD")));
-        assert!(observed.iter().all(|t| !t.contains(IMAGE_MARKER)), "UI/telemetry never see pixels");
+        assert!(observed.iter().all(|text| !text.contains(IMAGE_MARKER) && !text.contains("QUJD")), "ordinary observer text never contains pixels");
+        assert_eq!(
+            attachments,
+            [Some(with_image("", "image/png", "QUJD"))],
+            "the observer gets the validated image only through the separate attachment channel"
+        );
         assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")), "pixels never travel as text");
         assert_eq!(images, ["data:image/png;base64,QUJD"], "a Google route gets the image on the user message");
     }
 
     #[test]
-    fn non_google_routes_get_a_text_note_instead_of_the_image() {
-        let (_, _, seen, images) = run_shot(false);
+    fn non_google_routes_get_a_text_note_but_keep_the_separate_owner_attachment() {
+        let (_, _, seen, images, attachments) = run_shot(false);
         assert!(!seen.is_empty() && images.is_empty());
         assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")));
         assert!(seen.iter().any(|r| r.contains("cannot see images")));
+        assert_eq!(attachments, [Some(with_image("", "image/png", "QUJD"))]);
     }
 }
