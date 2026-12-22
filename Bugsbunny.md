@@ -149,6 +149,29 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - **Desktop Pointer Regression:** run `50990868805` روی commit `6e04062`: success.
 - **Installer:** Windows Desktop Installer run `50991272275` هنوز pending و بدون Job شروع‌شده است؛ یک Installer قدیمی‌تر در run `50990731774` هنوز روی commit قبلی در حال اجرا بود. Compile و تست‌های هدفمند Windows سبز شده‌اند، اما نصب/اجرای واقعی Kira روی دستگاه مالک هنوز تأیید نشده است.
 - **Owner acceptance باقی‌مانده:** پس از دریافت build نصب‌شده، یک بار درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش اجرا و نمایش واقعی PNG در Chat را بررسی کن؛ پنجرهٔ حساس باید همچنان طبق Privacy رد شود و Eye/Live نباید خودکار روشن شود.
+### BUG-111 — Screenshot attachment event is not registered in the canonical UI Bridge
+**Severity: Major | Status: [x] source fix + regression added; CI and owner Windows reproduction pending | 2026-12-22**
+
+**Observed behavior**
+The `desktop_screenshot` tool completed capture, but the resulting PNG did not appear correctly in Chat. The owner also reported unexpected page movement before the capture; that movement must be correlated with the actual tool-call trace separately and must not be assumed to be caused by the screenshot source.
+
+**Confirmed root cause**
+- `rust/kira_host/src/chat/worker.rs` publishes `chat.screenshot_attachment` after a successful screenshot tool result.
+- `ui/src/chat/ChatWorkspace.jsx` listens for that exact event and validates its Kira/request/session scope.
+- The canonical event registry, `kira/ui_bridge/ui-bridge-v1.schema.json` (`x-kira-events`), did not contain `chat.screenshot_attachment`. The generated `ui/src/bridge/contracts.ts` event union was consequently missing it too. Producer and consumer agreeing on a string is insufficient when the event is absent from the versioned Bridge contract.
+
+**Fix committed**
+- Added `chat.screenshot_attachment` to the canonical `x-kira-events` registry.
+- Updated the generated `BridgeEventType` union to match the schema.
+- Added a contract regression that asserts schema registration, generated type presence, Host publication and Chat consumption.
+- Documented the registration invariant in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
+
+**Verification still required**
+- Run `npm run contracts:check`, `npm test`, TypeScript/JavaScript typecheck and production build on the updated HEAD.
+- Run the Host/Windows screenshot delivery workflow.
+- On the owner's Windows install, request one screenshot with Eye off; verify that the actual PNG renders in Chat, no Eye/Live/microphone state is enabled, and sensitive-window capture remains denied.
+- Investigate the reported page scroll using the matching `desktop_scroll` / `desktop_screenshot` tool-call trace; do not add automatic scrolling to the screenshot implementation.
+  
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
