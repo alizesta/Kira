@@ -33,7 +33,7 @@ export function screenshotMessageFromEvent(payload, context = {}) {
       kind: "image",
       mime: "image/png",
       b64,
-      size: Math.floor((b64.length * 3) / 4)
+      size: Math.max(0, Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0))
     }]
   };
 }
