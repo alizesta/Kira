@@ -81,7 +81,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 ## موارد باز، ناقص یا نیازمند تأیید
 
 ### BUG-109 — Vision toggle authorization و ترتیب شروع Eye/Gemini Live
-**شدت: Major | وضعیت: [~] اصلاح سورس ثبت شده؛ تأیید Full Windows CI و Runtime مالک باقی است | 2026-12-22**
+**شدت: Major | وضعیت: [~] GPT-6 — تکمیل مسیر Eye/Live و ساده‌سازی Voice UI، 2026-12-22؛ تأیید Full Windows CI و Runtime مالک باقی است**
 
 **علت ریشه‌ای تأییدشده**
 - desktop_vision_enabled و desktop_vision_allowlist protected keys بودند.
