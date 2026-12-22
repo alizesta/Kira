@@ -677,15 +677,31 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
           ? "اشتراک زندهٔ صفحه با Gemini Live فعال شد."
           : "Live screen sharing to Gemini Live is active.");
       } catch (error) {
+        let rollbackError = "";
         if (session.started) {
           try {
             await client.call("voice.command", { operation: "stop_primary" });
           } catch (stopError) {
-            const detail = stopError instanceof Error ? stopError.message : String(stopError);
-            throw new Error((error instanceof Error ? error.message : String(error)) + " · " + (fa
-              ? "توقف نشست صوتیِ تازه‌شروع‌شده ناموفق بود: " + detail
-              : "Could not stop the newly started Voice session: " + detail));
+            rollbackError = stopError instanceof Error ? stopError.message : String(stopError);
           }
+        }
+        try {
+          const [voiceValue, liveValue] = await Promise.all([
+            client.call("voice.status"),
+            client.call("vision.live_status")
+          ]);
+          const live = asRecord(liveValue);
+          setState(current => ({
+            ...(current || {}),
+            voice_status: asRecord(voiceValue),
+            live_streaming: live.running === true,
+            live_error: typeof live.last_error === "string" ? live.last_error : ""
+          }));
+        } catch { /* Preserve the original startup/capture error. */ }
+        if (rollbackError) {
+          throw new Error((error instanceof Error ? error.message : String(error)) + " · " + (fa
+            ? "توقف نشست صوتیِ تازه‌شروع‌شده ناموفق بود: " + rollbackError
+            : "Could not stop the newly started Voice session: " + rollbackError));
         }
         throw error;
       }
