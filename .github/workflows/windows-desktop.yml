@@ -61,7 +61,13 @@ jobs:
           if ($updater -notmatch "(?im)force-close may discard unsaved work" -or $updater -notmatch "(?im)Kira was left running and the update was not started") {
             throw "Updater must warn about unsaved work and preserve Kira when force-close is declined."
           }
-          if (($updater | Select-String -Pattern "(?im)^\\s*taskkill\\b" -AllMatches).Matches.Count -ne 1) {
+          $forceKillLines = @($updater -split "\r?\n" | Where-Object {
+            $_.TrimStart().StartsWith("taskkill ", [System.StringComparison]::OrdinalIgnoreCase)
+          })
+          if ($forceKillLines.Count -ne 1 -or -not $forceKillLines[0].Trim().StartsWith(
+              "taskkill /IM kira-desktop.exe /T /F",
+              [System.StringComparison]::OrdinalIgnoreCase
+          )) {
             throw "Updater should have exactly one force-close command, behind the explicit approval branch."
           }
 
