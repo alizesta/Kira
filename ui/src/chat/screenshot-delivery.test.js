@@ -35,6 +35,15 @@ test("a current Kira one-shot screenshot becomes a visible assistant image messa
   }]);
 });
 
+test("padded base64 reports its exact decoded byte length", () => {
+  const message = screenshotMessageFromEvent({
+    run_id: "run-1",
+    mime: "image/png",
+    b64: "AQI="
+  }, context);
+  assert.equal(message.attachments[0].size, 2);
+});
+
 test("screenshot attachments are scoped to the active Kira request and session", () => {
   assert.equal(screenshotMessageFromEvent({
     run_id: "other-run", mime: "image/png", b64: "AQID"
