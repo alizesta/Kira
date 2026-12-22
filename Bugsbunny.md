@@ -167,8 +167,9 @@ The `desktop_screenshot` tool completed capture, but the resulting PNG did not a
 - Documented both invariants in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
 
 **Verification still required**
-- Run `npm run contracts:check`, `npm test`, TypeScript/JavaScript typecheck and production build on the updated HEAD.
-- Run the Host/Windows screenshot delivery workflow.
+- UI checks run `50996862530` on commit `1914139`: success; Bridge contract generation check, TypeScript/JavaScript typecheck, all 209 UI tests (including the new screenshot event-registration regression) and production build passed. JS typecheck reported 0 new errors and 86 pre-existing known-debt errors.
+- Eye Vision Runtime Verification run `50997012162` on commit `0101f3d` includes the added no-scroll guidance regression and is pending; Windows Installer run `50997035169` on commit `f2080a5` is also pending.
+- Run the Host/Windows screenshot delivery workflow and verify on the owner's Windows installation.
 - On the owner's Windows install, request one screenshot with Eye off; verify that the actual PNG renders in Chat, no Eye/Live/microphone state is enabled, and sensitive-window capture remains denied.
 - Investigate the reported page scroll using the matching `desktop_scroll` / `desktop_screenshot` tool-call trace; do not add automatic scrolling to the screenshot implementation.
   
