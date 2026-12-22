@@ -5,7 +5,7 @@ const record = value => value && typeof value === "object" && !Array.isArray(val
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function startupError(status, fallback) {
-  const detail = String(status.last_error_message || status.last_error_code || "").trim();
+  const detail = String(status.last_error_detail || status.last_error_message || status.last_error_code || "").trim();
   return new Error(detail || fallback);
 }
 
