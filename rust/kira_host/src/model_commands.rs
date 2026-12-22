@@ -274,9 +274,13 @@ where
         project_allows(&load(&gate_dir), model, project)
     }));
     kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move |keys| {
-        // Read the complete credential list before taking FILE_LOCK. This also migrates
-        // assignments for disabled keys that are absent from the provider's active-key slice.
-        let lines = stored_google_lines(&settings).ok();
+        // Read the vault only for the one-time migration, never on every chat turn.
+        // Read before FILE_LOCK to avoid reversing the settings/catalogue lock order.
+        let needs_migration = {
+            let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            load(&data_dir).key_identity_version == 0
+        };
+        let lines = needs_migration.then(|| stored_google_lines(&settings).ok()).flatten();
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = load(&data_dir);
         if lines.as_ref().is_some_and(|lines| migrate_legacy_key_projects(&mut file, lines)) {
