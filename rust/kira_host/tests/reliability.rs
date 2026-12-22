@@ -279,7 +279,6 @@ fn host_streaming_latency_and_long_session_soak_stay_bounded() {
     config.gemini_url = fake_server.url.clone();
     config.credential_vault = Some(fake_server.credential_vault.clone());
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     let startup_started = Instant::now();
     let (host, mut runtime) = Host::start(config).expect("Host starts");
     let startup = startup_started.elapsed();
@@ -388,7 +387,6 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     config.gemini_url = fake_server.url.clone();
     config.credential_vault = Some(fake_server.credential_vault.clone());
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     config.max_pending = 1;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
     let (session_id, conversation_id) = create_active_session(&host, "mika");
@@ -463,7 +461,6 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     config.gemini_url = fake_server.url.clone();
     config.credential_vault = Some(fake_server.credential_vault.clone());
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     config.max_pending = 2;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
     let (session_id, conversation_id) = create_active_session(&host, "ren");

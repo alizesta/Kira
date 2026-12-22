@@ -80,7 +80,6 @@ fn presence_line_is_written_once_by_the_model_stored_and_not_rewritten_within_a_
     cfg.gemini_url = model_url;
     cfg.credential_vault = Some(vault);
     cfg.device_inventory_enabled = false;
-    cfg.news_offline = true;
     let (h, mut rt) = Host::start(cfg).unwrap();
 
     let bad = call(&h, "presence.current", json!({"character_id": "nobody"}));
