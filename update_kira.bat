@@ -37,31 +37,43 @@ set "GIT_PAGER=cat"
 set "GIT_TERMINAL_PROMPT=0"
 
 rem Do not sync source or start a build while the desktop executable is running.
-rem Ask the user to close Kira; never terminate it automatically.
+rem Ask Kira to exit through its owner-local updater marker and normal WM_CLOSE path.
 echo [CHECK] Checking whether Kira is running...
 tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
 if errorlevel 1 goto :kira_closed
 set "KIRA_WAS_RUNNING=1"
+set "KIRA_SHUTDOWN_BASE=%LOCALAPPDATA%"
+if not defined KIRA_SHUTDOWN_BASE set "KIRA_SHUTDOWN_BASE=%TEMP%"
+set "KIRA_SHUTDOWN_MARKER=%KIRA_SHUTDOWN_BASE%\ProjectKira\updater-shutdown.request"
 
 echo.
-echo [ACTION] Kira is currently running.
-echo Close Kira (including its companion window), then press Y to continue.
-echo Press N to cancel the update.
-choice /C YN /N /M "Has Kira been closed? [Y/N] "
-if errorlevel 2 (
-  echo [CANCELLED] Update cancelled. Kira was left running.
+echo [ACTION] Requesting Kira to close gracefully...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%KIRA_ROOT%scripts\request-kira-shutdown.ps1"
+if errorlevel 1 (
+  echo [ERROR] Kira did not accept the graceful shutdown request.
+  echo [ACTION] Quit Kira from its tray menu, then run the updater again.
   exit /b 1
 )
 
+set /a KIRA_CLOSE_WAIT_SECONDS=0
 :wait_for_kira_exit
 tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
 if errorlevel 1 goto :kira_closed
-echo [WAIT] Kira is still running. Close it to continue...
-timeout /t 2 /nobreak >nul
+if !KIRA_CLOSE_WAIT_SECONDS! GEQ 15 goto :kira_close_timeout
+echo [WAIT] Waiting for Kira to finish shutting down (!KIRA_CLOSE_WAIT_SECONDS!/15 seconds)...
+timeout /t 1 /nobreak >nul
+set /a KIRA_CLOSE_WAIT_SECONDS+=1
 goto :wait_for_kira_exit
 
+:kira_close_timeout
+if exist "%KIRA_SHUTDOWN_MARKER%" del /f /q "%KIRA_SHUTDOWN_MARKER%" >nul 2>nul
+echo [ERROR] Kira did not exit within 15 seconds. No process was force-killed.
+echo [ACTION] Quit Kira from its tray menu and run the updater again.
+exit /b 1
+
 :kira_closed
-echo [OK] Kira is closed. Continuing with the update.
+if defined KIRA_SHUTDOWN_MARKER if exist "%KIRA_SHUTDOWN_MARKER%" del /f /q "%KIRA_SHUTDOWN_MARKER%" >nul 2>nul
+echo [OK] Kira is fully closed. Continuing with the update.
 
 where git >nul 2>nul
 if errorlevel 1 (
