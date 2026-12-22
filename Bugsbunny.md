@@ -32,7 +32,7 @@
 |---|---:|
 | یافته‌های دارای دامنهٔ کدنویسی/معماری | 16 (۱۵ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **18** |
+| **جمع موارد طبقه‌بندی‌شده** | **19** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -201,7 +201,7 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 - `update_kira.bat` waits up to 15 seconds for graceful exit and removes the marker before offering a force-close. It warns that unsaved work may be lost and asks for an explicit Y/N decision. N cancels the update and leaves Kira running; Y runs `taskkill /IM kira-desktop.exe /T /F`, then verifies process exit for up to five seconds. The force-close is never automatic.
 - Added a regression test for exact marker matching.
 
-**Verification still required**
+**Owner Windows acceptance remaining (implementation and agent-runnable checks are complete)**
 - Windows updater helper smoke run `51005829044` (commit `ef32751`) passed: PowerShell parser, C# Win32 helper compile, no-running-Kira path, timeout, explicit Y/N approval order, decline route and exactly one force-close command.
 - Windows Tauri/IPC verification run `51004083143` succeeded; its Windows job passed `updater_shutdown_tests::updater_shutdown_requires_the_exact_owner_marker` with 26 tests passed, 0 failed.
 - Windows Tauri marker regression passed in Installer run `51184470515` on source HEAD `de82dfaf`: `updater_shutdown_requires_the_exact_owner_marker`, 26 passed / 0 failed. The same full Windows Installer run completed successfully.
