@@ -102,3 +102,11 @@
 .kira-app .kira-settings:has(>.kira-settings__header[hidden])>.kira-glass-tabs{grid-row:1/span 20}
 .kira-app .kira-settings .kkeys{--kk-bg:transparent;--kk-card:rgba(35,16,76,.66);--kk-fg:#ece6ff;--kk-muted:#b0a4d6;--kk-line:rgba(160,110,255,.3);--kk-primary:#7c3aed;--kk-on-primary:#fff;min-height:0;font-family:KiraVazir,"Geist Variable",sans-serif}
 .kira-app .kira-settings .kkeys .kk-page{max-width:none;padding:0}
+/* Keys tab order: keys and "Add key" first, then models, routing, usage, catalogue. Nothing is hidden. */
+.kira-app .kira-settings .kkeys .kk-page{display:flex;flex-direction:column;gap:.75rem}
+.kira-app .kira-settings .kkeys .kk-page>*{margin:0;order:5}
+.kira-app .kira-settings .kkeys .kk-page>.kk-head{order:1;align-items:center;gap:.75rem;padding:0;border:0}
+.kira-app .kira-settings .kkeys .kk-page>.kk-head+div{order:2;padding:.8rem 1rem .1rem;border:1px solid var(--kk-line);border-radius:1rem;background:var(--kk-card)}
+.kira-app .kira-settings .kkeys .kk-page>[aria-label="مدل‌های رایگان گوگل"],.kira-app .kira-settings .kkeys .kk-page>[aria-label*="Google"]{order:3}
+.kira-app .kira-settings .kkeys .kk-page>.kk-routing{order:4}
+.kira-app .kira-settings .kkeys .kk-title h1{font-size:1.15rem}
