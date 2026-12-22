@@ -11,6 +11,7 @@ on:
       - "rust/kira_dev_checks/**"
       - "ui/**"
       - "update_kira.bat"
+      - "scripts/request-kira-shutdown.ps1"
       - "build_kira.bat"
       - ".github/workflows/dependency-direction.yml"
   pull_request:
