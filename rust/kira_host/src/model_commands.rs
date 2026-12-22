@@ -17,7 +17,7 @@ use kira_providers::model_catalog::{
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 use sha2::{Digest, Sha256};
 
@@ -28,13 +28,13 @@ const PAGE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_KEYS_PER_PROJECT: usize = 3;
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 /// Last good read, keyed by path, modification time and length.
-static CACHE: Mutex<Option<(PathBuf, std::time::SystemTime, u64, ModelCatalogFile)>> = Mutex::new(None);
+static CACHE: RwLock<Option<(PathBuf, std::time::SystemTime, u64, ModelCatalogFile)>> = RwLock::new(None);
 
 /// A missing file is an empty catalogue; an unreadable or unknown one is an error.
 fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
     let path = dir.join(FILE_NAME);
     let stamp = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-    if let (Some((time, len)), Some(cached)) = (stamp, CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()) {
+    if let (Some((time, len)), Some(cached)) = (stamp, CACHE.read().unwrap_or_else(|e| e.into_inner()).as_ref()) {
         if cached.0 == path && cached.1 == time && cached.2 == len {
             return Ok(cached.3.clone());
         }
@@ -50,7 +50,7 @@ fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
     }
     let file = ModelCatalogFile::from_json(&value);
     if let Some((time, len)) = stamp {
-        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, time, len, file.clone()));
+        *CACHE.write().unwrap_or_else(|e| e.into_inner()) = Some((path, time, len, file.clone()));
     }
     Ok(file)
 }
@@ -87,7 +87,7 @@ fn save(dir: &Path, file: &ModelCatalogFile) -> Result<(), IpcError> {
         std::fs::copy(dir.join(FILE_NAME), dir.join(format!("{FILE_NAME}.bad"))).map_err(|_| failed())?;
     }
     let renamed = std::fs::rename(&tmp, dir.join(FILE_NAME)).map_err(|_| failed());
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *CACHE.write().unwrap_or_else(|e| e.into_inner()) = None;
     renamed
 }
 
