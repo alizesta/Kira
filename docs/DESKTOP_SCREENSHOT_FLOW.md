@@ -23,6 +23,7 @@ After a successful screenshot tool call:
 1. The tool result carries the image payload separately from ordinary tool text.
 2. `ToolObserver::call_finished_with_attachment` transports the optional attachment independently, so Base64 image data is not copied into progress text or ordinary tool telemetry.
 3. The Host validates the payload and emits a `chat.screenshot_attachment` event scoped to the active Kira character, request and session.
+   The event name must also be present in the canonical `x-kira-events` list in `kira/ui_bridge/ui-bridge-v1.schema.json`; `ui/src/bridge/contracts.ts` is generated from that list. A Host event name that is absent from the registry is not a valid Bridge event, even if the producer and UI listener use the same string.
 4. The UI validates the active run, character, session, PNG MIME type, Base64 encoding and payload bound before appending a temporary assistant image message.
 5. Chat renders the PNG inline. This delivery is ephemeral and is not written to the persistent transcript.
 
