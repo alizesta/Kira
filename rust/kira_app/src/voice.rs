@@ -29,13 +29,14 @@ pub enum VoicePhase {
     Stopped,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VoiceRuntimeStatus {
     pub phase: VoicePhase,
     pub opening: bool,
     pub active_route: Option<VoiceRoute>,
     pub last_error_code: Option<&'static str>,
     pub last_error_message: Option<&'static str>,
+    pub last_error_detail: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -322,6 +323,7 @@ pub enum VoiceError {
     LockPoisoned,
     OpenPanicked,
     LiveInitializationFailed,
+    LiveInitializationFailedWithDetail(String),
     LiveOperationFailed,
     Backend(AudioError),
     Settings(SettingsError),
@@ -340,7 +342,7 @@ impl std::fmt::Display for VoiceError {
             Self::InvalidConfiguration => f.write_str("Voice configuration is invalid"),
             Self::LockPoisoned => f.write_str("Voice service state is unavailable"),
             Self::OpenPanicked => f.write_str("Local Voice initialization failed unexpectedly"),
-            Self::LiveInitializationFailed => f.write_str("Gemini Live could not be initialized"),
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => f.write_str("Gemini Live could not be initialized"),
             Self::LiveOperationFailed => f.write_str("The Gemini Live operation failed"),
             Self::Backend(error) => write!(f, "{error}"),
             Self::Settings(error) => write!(f, "Voice settings are unavailable: {error}"),
@@ -363,7 +365,7 @@ impl IntoEnvelope for VoiceError {
             Self::InvalidConfiguration => "voice.invalid_configuration",
             Self::LockPoisoned => "voice.state_unavailable",
             Self::OpenPanicked => "voice.initialization_failed",
-            Self::LiveInitializationFailed => "voice.live_initialization_failed",
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => "voice.live_initialization_failed",
             Self::LiveOperationFailed => "voice.live_operation_failed",
             Self::Backend(_) => "voice.backend",
             Self::Settings(_) => "voice.settings",
@@ -382,11 +384,18 @@ impl IntoEnvelope for VoiceError {
             Self::InvalidConfiguration => "Voice configuration is invalid.",
             Self::LockPoisoned => "Voice is temporarily unavailable.",
             Self::OpenPanicked => "Voice could not be initialized.",
-            Self::LiveInitializationFailed => "Gemini Live could not be initialized.",
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => "Gemini Live could not be initialized.",
             Self::LiveOperationFailed => "The Voice operation could not be completed.",
             Self::Backend(_) | Self::Settings(_) => "The Voice operation could not be completed.",
             Self::ProfileUnavailable => "Per-character Voice settings are not available.",
             Self::UnsupportedTtsEngine(_) => "The selected voice engine is not supported by this Local runtime.",
+        }
+    }
+
+    pub fn diagnostic_detail(&self) -> Option<&str> {
+        match self {
+            Self::LiveInitializationFailedWithDetail(detail) => Some(detail.as_str()),
+            _ => None,
         }
     }
 }
@@ -412,6 +421,7 @@ struct VoiceState {
     open_cancel: Option<Arc<AtomicBool>>,
     last_error_code: Option<&'static str>,
     last_error_message: Option<&'static str>,
+    last_error_detail: Option<String>,
     session: Option<ActiveVoiceSession>,
 }
 
@@ -503,6 +513,7 @@ impl VoiceHandle {
         state.open_cancel = Some(Arc::clone(&cancel));
         state.last_error_code = None;
         state.last_error_message = None;
+        state.last_error_detail = None;
         Ok(cancel)
     }
 
@@ -510,6 +521,7 @@ impl VoiceHandle {
         if let Ok(mut state) = self.shared.state.lock() {
             state.last_error_code = Some(error.code());
             state.last_error_message = Some(error.safe_message());
+            state.last_error_detail = error.diagnostic_detail().map(str::to_owned);
             self.shared.changed.notify_all();
         }
         enqueue_voice_event(&self.events, json!({
@@ -544,6 +556,7 @@ impl VoiceHandle {
                 state.cancel_requested = false;
                 state.last_error_code = None;
                 state.last_error_message = None;
+                state.last_error_detail = None;
                 Ok(())
             }
             Ok(session) => {
@@ -552,6 +565,7 @@ impl VoiceHandle {
                 state.phase = if cancelled { VoicePhase::Ready } else { VoicePhase::Stopped };
                 state.last_error_code = Some("voice.not_ready");
                 state.last_error_message = Some("Voice start was cancelled.");
+                state.last_error_detail = None;
                 enqueue_voice_event(&self.events, json!({
                     "kind": "cancelled",
                     "code": "voice.not_ready",
@@ -567,6 +581,7 @@ impl VoiceHandle {
                 state.phase = VoicePhase::Ready;
                 state.last_error_code = Some("voice.not_ready");
                 state.last_error_message = Some("Voice start was cancelled.");
+                state.last_error_detail = None;
                 enqueue_voice_event(&self.events, json!({
                     "kind": "cancelled",
                     "code": "voice.not_ready",
@@ -577,6 +592,7 @@ impl VoiceHandle {
             Err(error) => {
                 state.last_error_code = Some(error.code());
                 state.last_error_message = Some(error.safe_message());
+                state.last_error_detail = error.diagnostic_detail().map(str::to_owned);
                 enqueue_voice_event(&self.events, json!({
                     "kind": "error",
                     "code": error.code(),
@@ -620,6 +636,7 @@ impl VoiceHandle {
             active_route: state.session.as_ref().map(ActiveVoiceSession::route),
             last_error_code: state.last_error_code,
             last_error_message: state.last_error_message,
+            last_error_detail: state.last_error_detail.clone(),
         })
     }
 
@@ -1005,6 +1022,7 @@ impl VoiceRuntimeService {
                     open_cancel: None,
                     last_error_code: None,
                     last_error_message: None,
+                    last_error_detail: None,
                     session: None,
                 }),
                 changed: Condvar::new(),
