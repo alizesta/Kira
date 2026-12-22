@@ -580,6 +580,8 @@ mod screenshot_library_tests {
         let items = listed["items"].as_array().expect("items array");
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["id"], second);
+        assert!(!valid_library_screenshot_id("../escape.png"));
+        assert!(!valid_library_screenshot_id("screenshot-1000-frame.txt"));
         let loaded = read_library_screenshot(temp.path(), first).expect("load screenshot");
         assert_eq!(loaded["mime"], "image/png");
         assert!(loaded["b64"].as_str().is_some());
