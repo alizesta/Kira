@@ -3,8 +3,8 @@
 //! Only ready, allow-listed tools with supported bounded schemas are exposed to Chat. Calls use the shared
 //! Capability Authorizer/ExecutionBroker and the same owner-approval event handled by `coding.approve`.
 //! The client keeps the security rules of `kira_app::mcp_client` (scrubbed stdio child environment, no shell,
-//! server requests refused, bounded waits and cooperative cancellation). HTTP endpoints are DNS-pinned through
-//! the Research SSRF policy; redirects, private destinations and environment proxies are disabled.
+//! server requests refused, bounded waits and cooperative cancellation). HTTP endpoints use the shared
+//! outbound SSRF policy and DNS pinning; redirects, private destinations and environment proxies are disabled.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_app::mcp_client::{McpClient, Transport};
 use crate::mcp_http::HttpTransport;
