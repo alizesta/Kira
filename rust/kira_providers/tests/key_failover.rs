@@ -89,7 +89,12 @@ static SERIAL: Mutex<()> = Mutex::new(());
 fn install_labels(labels: &[&str]) {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        set_key_project_resolver(Arc::new(|_| LABELS.lock().unwrap().clone()));
+        set_key_project_resolver(Arc::new(|keys| {
+            let labels = LABELS.lock().unwrap();
+            keys.iter().map(|(position, _)| {
+                labels.get(*position as usize - 1).cloned().unwrap_or_else(|| "default".to_owned())
+            }).collect()
+        }));
     });
     *LABELS.lock().unwrap() = labels.iter().map(|label| label.to_string()).collect();
 }
