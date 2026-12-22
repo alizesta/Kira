@@ -1950,7 +1950,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     , document.body) : null; })()}
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
-      {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
+      {(!bridgeReady || loading) && error && <div className="kira-chat-error" role="alert"><span>{error}</span></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <GlassSurface className="kira-chat-card" onScrollCapture={event => {
@@ -2002,6 +2002,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               })}
             </div>
           </div>}
+          {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><small>{fa ? "در تنظیمات ← خطاها ثبت شد" : "Saved in Settings → Errors"}</small><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
           {isBusy && <p className="kira-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">

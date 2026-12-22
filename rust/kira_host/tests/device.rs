@@ -212,6 +212,18 @@ fn vision_settings_are_real_but_protected_keys_need_a_grant() {
 }
 
 #[test]
+fn errors_shown_on_screen_are_recorded_without_keys() {
+    let (_d, h, mut rt) = host();
+    let sent = call(&h, "console.report", json!({"message": "Live failed key=AIzaSECRET"}));
+    assert_eq!(sent["ok"], true, "{sent}");
+    let entries = call(&h, "console.snapshot", json!({"level": "error"}))["payload"]["entries"].to_string();
+    assert!(entries.contains("screen: Live failed [redacted]"), "{entries}");
+    assert!(!entries.contains("AIza"));
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
 fn console_records_failures_filters_and_clears() {
     let (_d, h, mut rt) = host();
     call(

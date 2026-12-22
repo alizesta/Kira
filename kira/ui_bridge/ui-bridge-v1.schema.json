@@ -2107,6 +2107,27 @@
       ],
       "additionalProperties": false
     },
+    "console.report": {
+      "description": "Record an error that the UI showed on screen, so the Errors tab and Kira can read it.",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "warning",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "additionalProperties": false
+    },
     "console.clear": {
       "description": "Clear only the visible console view without deleting persisted logs or issue history.",
       "properties": {},

@@ -36,7 +36,7 @@ function toRows(snapshot: Dict): Row[] {
     }
     const row = record(entry);
     return {
-      time: String(row.timestamp ?? ""),
+      time: row.ts_ms ? new Date(Number(row.ts_ms)).toLocaleString() : String(row.timestamp ?? ""),
       level: String(row.level ?? "").toLowerCase(),
       text: String(row.message || row.text || row.event || JSON.stringify(entry))
     };

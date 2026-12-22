@@ -929,7 +929,10 @@ impl ObservationPlan {
             "log", "logs", "log file", "console logs", "error", "errors",
             "لاگ", "لاگت", "فایل لاگ", "خطا", "خطاهات",
         ]);
-        let explicit_console = contains(&["console log", "console logs", "لاگ کنسول"]);
+        let explicit_console = contains(&[
+            "console log", "console logs", "error log", "errors tab", "error tab",
+            "لاگ کنسول", "لاگ خطا", "لاگ خطاها", "تب خطا", "تب خطاها",
+        ]);
         let explicit_telemetry = contains(&[
             "telemetry", "metrics", "metric", "متریک", "متریک‌ها", "آمار عملکرد",
         ]);
@@ -1368,6 +1371,10 @@ impl Adapter for RuntimeDiagnosticsAdapter {
 }
 
 impl ToolFactory for RuntimeDiagnosticsTools {
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        is_kira_character(&ctx.character).then(|| "Settings has an Errors tab; kira_console_logs returns the same list, and entries starting with 'screen:' were shown to the owner on screen. When asked about an error, read it and quote what it says; never guess.".to_owned())
+    }
+
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
         // Self-observation belongs to Kira. Ordinary turns and the other characters do not
         // receive diagnostic tools, extra system guidance, or a runtime read.

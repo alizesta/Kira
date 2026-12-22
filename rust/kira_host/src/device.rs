@@ -708,6 +708,18 @@ mod voice_config_tests {
 }
 
 
+/// Screen text is free-form, so drop anything that looks like a key and bound its length.
+fn safe_report(message: &str) -> String {
+    let words: Vec<&str> = message
+        .split_whitespace()
+        .map(|word| {
+            let secret = ["AIza", "sk-", "key=", "Bearer"].iter().any(|mark| word.contains(mark));
+            if secret { "[redacted]" } else { word }
+        })
+        .collect();
+    words.join(" ").chars().take(500).collect()
+}
+
 /// Bounded in-memory console of Host command failures (code + command only, never payloads).
 #[derive(Default)]
 pub struct ConsoleLog {
@@ -1563,6 +1575,19 @@ where
             let (running, last) = catalog_install.status();
             Ok(json!({"available": true, "installable": true, "models": models,
                 "install": {"running": running, "last": last}}))
+        }),
+    )?;
+    let c = console.clone();
+    d.register(
+        "console.report",
+        Box::new(move |r| {
+            let message = p(r, "message").and_then(Value::as_str).unwrap_or_default();
+            let level = match p(r, "level").and_then(Value::as_str) {
+                Some("warning") => "warning",
+                _ => "error",
+            };
+            c.record(level, &format!("screen: {}", safe_report(message)));
+            Ok(json!({"recorded": true}))
         }),
     )?;
     let c = console.clone();
