@@ -277,12 +277,6 @@
     ],
     "native_exceptions": [
       {
-        "path": "ui/src/chat/ChatWorkspace.jsx",
-        "token": "__TAURI__",
-        "reason": "Chat workspace reads the native window handle directly; to move into the platform adapter.",
-        "task": "OPT-011"
-      },
-      {
         "path": "ui/packages/settings/src/domain-panels.tsx",
         "token": "__TAURI__",
         "reason": "Settings export reaches the native dialog/fs API directly; to move behind the native-settings adapter.",
