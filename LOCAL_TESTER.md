@@ -41,13 +41,11 @@
 **بستن:** همهٔ سناریوها روی پروفایل واقعی Windows مالک موفق شوند؛ CI به‌تنهایی کافی نیست.
 
 ### BUG-096 — Chat session compaction UI acceptance
-**وضعیت رسمی:** [a] — سورس و CI قرارداد/dispatch روی Linux و Windows سبز؛ فقط پذیرش UI روی Kira نصب‌شدهٔ Windows باقی است.
-**CI:** [IPC Dispatch Verification 50583914844](https://github.com/alizesta/Kira/actions/runs/50583914844) — هر دو Job موفق؛ Windows Event Viewer، manual compaction/checkpoint، ASR host build و Tauri Host dispatch pool همگی سبز. [Emotion Persistence 50584060631](https://github.com/alizesta/Kira/actions/runs/50584060631) نیز روی هر دو سیستم‌عامل و با lockfile reproducibility موفق شد.
-- [ ] پس از سبزشدن دروازهٔ سراسری BUG-107، Kira نصب‌شده را به build تأییدشده به‌روزرسانی کن و commit/version را ثبت کن.
-- [ ] در یک Session معتبر `/compact` را اجرا کن؛ وضعیت busy/start باید فقط برای همان Session نمایش داده شود.
-- [ ] پایان موفق و شکست باید state را ببندند و UI در حالت busy باقی نماند.
-- [ ] پس از Restart، checkpoint فشرده‌شده باقی باشد و transcript اصلی ناخواسته بازنویسی نشده باشد.
-**بستن:** اجرای واقعی UI و checkpoint پایدار تأیید شود؛ صرف عبور تست قرارداد کافی نیست.
+- Kira را از build متناظر با آخرین Windows Installer موفق نصب کن و نسخه/commit را ثبت کن.
+- در یک Session معتبر `/compact` را اجرا کن؛ وضعیت busy/start باید فقط برای همان Session نمایش داده شود.
+- پایان موفق و شکست را جداگانه بررسی کن؛ در هر دو حالت UI باید از busy خارج شود و پیام وضعیت درست نشان داده شود.
+- پس از Restart، checkpoint فشرده‌شده باید باقی بماند و transcript اصلی ناخواسته بازنویسی نشده باشد.
+**بستن:** اجرای واقعی UI و checkpoint پایدار روی Windows تأیید شود.
 
 ### BUG-112 — Updater graceful shutdown with Close to Tray
 - **پیش‌نیاز:** آخرین Windows Installer CI باید سبز باشد؛ فعلاً run [51187629832](https://github.com/alizesta/Kira/actions/runs/51187629832) به‌علت تست جداگانهٔ memory embedding قرمز است.
@@ -56,23 +54,6 @@
 - سناریوی نسخهٔ قدیمی/غیرپاسخ‌گو را اجرا کن؛ با رد Force Close، Kira باید باز بماند و update لغو شود.
 - جداگانه Force Close را تأیید کن؛ process tree باید قبل از ادامهٔ update خارج شود.
 **بستن:** هر دو حالت Close to Tray و مسیرهای decline/approve روی Windows واقعی با ثبت نسخه و نتیجه تأیید شوند.
-
-### OPT-093 — Computer-use agent loop (`desktop_task`)
-- **پیش‌نیاز:** آخرین Windows Installer CI سبز باشد.
-- در شخصیت Kira یک هدف چندمرحله‌ای مثل «Notepad را باز کن و یک جمله تایپ کن» بده؛ تأیید کن عامل یک چرخهٔ look → act → look اجرا کند و قبل/بعد عمل مشاهدهٔ تازه داشته باشد.
-- Approval هر عمل لازم نمایش داده شود؛ رد Approval نباید هیچ ورودی ایجاد کند.
-- وسط اجرا درخواست را لغو کن و جداگانه Kill Switch را فعال کن؛ عمل باید متوقف شود و هیچ کلید/دکمه‌ای گیر نکند.
-- نتیجهٔ نهایی باید از مشاهدهٔ تازه تأیید شود؛ صرف ارسال input نباید به‌عنوان موفقیت گزارش شود.
-- تأیید کن ابزار فقط برای شخصیت Kira در دسترس است. Scroll، key-hold و cursor drawing در دامنهٔ فعلی نیستند.
-**بستن:** چرخه، Approval، cancellation، kill switch و post-action verification روی Windows واقعی موفق شوند.
-
-### OPT-094 — Shared input lease and Live cancellation wiring
-- **پیش‌نیاز:** آخرین Windows Installer CI سبز باشد.
-- حین اجرای یک عمل Chat، تلاش هم‌زمان از Live یا `desktop_task` باید به‌صورت کنترل‌شده رد شود؛ ورودی دوم نباید queue شود یا بعداً stale اجرا شود.
-- یک عمل Live را شروع کن و همان Session را لغو کن؛ tool call باید لغو شود و input lease آزاد شود.
-- پس از پایان/لغو عمل اول، یک عمل تازه باید بتواند lease را بگیرد.
-- با screen privacy block/allow rules بررسی کن مسیرهای capture از یک مالک/منبع واحد استفاده کنند و رفتار متناقضی نداشته باشند.
-**بستن:** عدم هم‌زمانی ورودی، لغو وابسته به Session و آزادسازی lease روی Windows واقعی تأیید شوند.
 
 ## Tasks / UI acceptance
 
@@ -111,13 +92,13 @@
 - [ ] تأیید کن Role Minimal Thinking به‌صورت مستقل عمل می‌کند و مدل‌های پشتیبانی‌نشده پارامتر ناسازگار دریافت نمی‌کنند.
 **بستن:** مدل واقعی انتخاب‌شده، نمونه‌های accuracy، p50/p95 و خطاها روی Windows ثبت شوند؛ بدون دادهٔ baseline ادعای بهبود مطرح نشود.
 
-### OPT-085 — Conversation memory continuity (disabled)
+### OPT-085 — Conversation memory continuity
 - یک واقعیت بی‌خطر را در چت Kira بیان کنید؛ در چت متنی جدید و جلسهٔ Gemini Live جدید بررسی کنید که بازیابی شود.
 - همان سناریو را برای Ren و Mika اجرا کنید؛ اطلاعات Kira نباید به شخصیت‌های دیگر نشت کند.
 - یک واقعیت جدید را در Live یاد بگیرید و بررسی کنید در جلسهٔ بعدی قابل استفاده باشد.
 - **بستن:** تداوم حافظه در چت و Live تأیید و جداسازی حافظهٔ هر سه شخصیت اثبات شود.
 
-### OPT-087 — Structured-first desktop tool selection (disabled)
+### OPT-087 — Structured-first desktop tool selection
 - در چت عادی و Gemini Live از Kira بخواهید یک برنامه را باز کند و یک shortcut را اجرا کند؛ باید از `desktop_open_app` و `desktop_key_combo` استفاده کند.
 - از Kira بخواهید روی یک دکمهٔ نام‌دار کلیک کند؛ باید مسیر named UIA و `desktop_click` را انتخاب کند.
 - از Kira بخواهید یک دایره رسم کند؛ استفاده از pixel path در این سناریو مجاز و مورد انتظار است.
@@ -142,3 +123,17 @@
 - [ ] نتیجهٔ واقعی page scroll و تکرار را روی پنجرهٔ هدف بررسی کن؛ از حرکت ناخواستهٔ Pointer یا تغییر Focus جلوگیری شود.
 **بستن:** همهٔ موارد روی Windows واقعی سبز؛ برای بنچمارک OPT-053 تعداد نمونه، شرایط شبکه/مدل و دادهٔ خام ثبت و p50/p95/p99 Fast Path و Gemini جداگانه گزارش شود.
 
+### OPT-093 — Computer-use agent loop (`desktop_task`)
+- در شخصیت Kira یک هدف چندمرحله‌ای مثل «Notepad را باز کن و یک جمله تایپ کن» بده؛ تأیید کن عامل یک چرخهٔ look → act → look اجرا کند و قبل/بعد عمل مشاهدهٔ تازه داشته باشد.
+- Approval هر عمل لازم نمایش داده شود؛ رد Approval نباید هیچ ورودی ایجاد کند.
+- وسط اجرا درخواست را لغو کن و جداگانه Kill Switch را فعال کن؛ عمل باید متوقف شود و هیچ کلید/دکمه‌ای گیر نکند.
+- نتیجهٔ نهایی باید از مشاهدهٔ تازه تأیید شود؛ صرف ارسال input نباید به‌عنوان موفقیت گزارش شود.
+- تأیید کن ابزار فقط برای شخصیت Kira در دسترس است. Scroll، key-hold و cursor drawing در دامنهٔ فعلی نیستند.
+**بستن:** چرخه، Approval، cancellation، kill switch و post-action verification روی Windows واقعی موفق شوند.
+
+### OPT-094 — Shared input lease and Live cancellation wiring
+- حین اجرای یک عمل Chat، تلاش هم‌زمان از Live یا `desktop_task` باید به‌صورت کنترل‌شده رد شود؛ ورودی دوم نباید queue شود یا بعداً stale اجرا شود.
+- یک عمل Live را شروع کن و همان Session را لغو کن؛ tool call باید لغو شود و input lease آزاد شود.
+- پس از پایان/لغو عمل اول، یک عمل تازه باید بتواند lease را بگیرد.
+- با screen privacy block/allow rules بررسی کن مسیرهای capture از یک مالک/منبع واحد استفاده کنند و رفتار متناقضی نداشته باشند.
+**بستن:** عدم هم‌زمانی ورودی، لغو وابسته به Session و آزادسازی lease روی Windows واقعی تأیید شوند.
