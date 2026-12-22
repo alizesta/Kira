@@ -16,6 +16,7 @@ export type DomainCommand =
   | "emotion.activate_character" | "emotion.set_traits"
   | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot"
+  | "voice.status" | "voice.command" | "voice.update_settings"
   | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog"
   | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file"
   | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush";
