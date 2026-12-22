@@ -564,8 +564,10 @@ pub fn register(
                 .ok()
                 .filter(|w| w.is_dir())
                 .ok_or_else(|| bad("Workspace folder does not exist"))?;
-            if !is_registered_project(&start_svc.projects_file, &workspace) {
-                return Err(bad("Workspace is not a registered project"));
+            if !is_registered_project(&start_svc.projects_file, &workspace)
+                && !is_project_workspace(&workspace)
+            {
+                return Err(bad("Workspace folder is not a recognized project"));
             }
             let task = text(r, "task")?.to_owned();
             let run_id = format!("kode-{}-{}", now_ms(), RUN_SEQ.fetch_add(1, Ordering::Relaxed));
@@ -607,7 +609,7 @@ pub fn register(
                     let t = KodeTask { run_id: run_id.clone(), character, session, workspace, task, cancel };
                     emit("started", String::new());
                     let outcome = contain_run_panic(|| {
-                        svc.run(&t, &mut |summary| {
+                        svc.run_chat_workspace(&t, &mut |summary| {
                             emit("approval", summary.to_owned());
                             rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false)
                         })
