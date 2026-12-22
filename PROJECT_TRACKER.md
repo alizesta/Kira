@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-23 (source/CI audit)
 
-**Latest source-code HEAD:** `de82dfaf507b08fcf2f6fa359f955595c88a9e39` (2026-12-22 22:17 UTC). Current branch tip is `1775fd469c2e634ae12909905467da1cf0092793`; commits after the source HEAD are documentation-only tracker/Bugsbunny/Local Tester synchronization. No product-code changes were introduced by this documentation pass.
+**Latest source-code HEAD:** `de82dfaf507b08fcf2f6fa359f955595c88a9e39` (2026-12-22 22:17 UTC). The branch tip contains documentation-only tracker/Bugsbunny/Local Tester synchronization commits after that source revision. No product-code changes were introduced by this documentation pass.
 
 **Implemented changes in the latest delta:**
 - Added one shared `kira_desktop::lease::InputLease` for mutating mouse/keyboard actions. Chat, Live and `desktop_task` use the same lease; contention refuses rather than queueing stale input.
@@ -35,7 +35,7 @@
 
 ## Verification context
 
-- Latest source-code HEAD is `de82dfaf507b08fcf2f6fa359f955595c88a9e39`; current branch tip is `1775fd469c2e634ae12909905467da1cf0092793` after documentation-only tracker updates.
+- Latest source-code HEAD is `de82dfaf507b08fcf2f6fa359f955595c88a9e39`; branch tip is ahead only by documentation-only tracker/Bugsbunny/Local Tester synchronization commits.
 - Windows Desktop Installer run `51184470515` succeeded on source HEAD `de82dfaf`; Emotion Persistence Boundary run `51184470526` also succeeded.
 - Newer Windows Desktop Installer run `51187629832` failed on docs-only parent `4379d865` in `kira-app --lib`: `memory_emotion::tests::memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical` (assertion at `memory_emotion.rs:932`). The latest full Windows CI is therefore red; this failure is outside BUG-112/OPT-093/OPT-094, but must be resolved/reproduced before local acceptance begins.
 - Linux-only vault limitation remains: `kira-host --test memory`, test `provider_registry_crud_persists_and_protects_built_ins`; `remove_provider` fails closed because Linux has no Windows vault. Verify this case on Windows.
