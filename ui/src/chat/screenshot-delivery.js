@@ -1,4 +1,4 @@
-export const MAX_SCREENSHOT_CHAT_B64_CHARS = 4 * 1024 * 1024;
+export const MAX_SCREENSHOT_CHAT_B64_CHARS = 8 * 1024 * 1024;
 
 /**
  * Validate a Host one-shot screenshot event and convert it into an ephemeral
