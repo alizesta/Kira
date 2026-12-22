@@ -239,6 +239,25 @@ fn quoted_type_call(text: &str) -> Option<ToolCall> {
     })
 }
 
+/// `open <app> and type "<text>"`: one launch plus one quoted text, nothing else.
+fn open_and_type_call(text: &str) -> Option<ToolCall> {
+    const JOINS: &[&str] = &[" و بنویس ", " و تایپ کن ", " and type ", " and write "];
+    let (left, join) = JOINS.iter().find_map(|join| Some((text.split_once(join)?.0, *join)))?;
+    let quoted = text.get(left.len() + join.len()..)?;
+    let typed = quoted_type_call(&format!("type {quoted}"))?;
+    let launch = app_launch_target(&normalize(left)?)?;
+    let app = launch.arguments["app"].as_str()?;
+    // Non-ASCII labels need the model to map them to an installed name first.
+    if !app.is_ascii() {
+        return None;
+    }
+    Some(ToolCall {
+        id: "fast_desktop_open_and_type".into(),
+        name: "desktop_open_and_type".into(),
+        arguments: json!({"app": app, "text": typed.arguments["text"]}),
+    })
+}
+
 /// Parse a bounded numeric scroll command without accepting arbitrary trailing words.
 fn numeric_scroll_call(phrase: &str) -> Option<ToolCall> {
     let words: Vec<_> = phrase.split_whitespace().collect();
@@ -259,6 +278,9 @@ fn numeric_scroll_call(phrase: &str) -> Option<ToolCall> {
 /// Exact known commands and unambiguous app launch requests use the local action path.
 pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
     if let Some(call) = quoted_type_call(text) {
+        return Some(call);
+    }
+    if let Some(call) = open_and_type_call(text) {
         return Some(call);
     }
     let phrase = normalize(text)?;
@@ -752,6 +774,17 @@ mod tests {
         let app = |s: &str| parse_fast_command(s).and_then(|c| c.arguments["app"].as_str().map(str::to_owned));
         assert_eq!(app("کروم رو وا کن").as_deref(), Some("Google Chrome"));
         assert_eq!(app("کرومو باز کن").as_deref(), Some("Google Chrome"));
+    }
+
+    #[test]
+    fn open_and_type_needs_one_app_and_quoted_text() {
+        let call = parse_fast_command("نوت پد رو باز کن و بنویس \"سلام و درود\"").unwrap();
+        assert_eq!(call.name, "desktop_open_and_type");
+        assert_eq!((call.arguments["app"].as_str(), call.arguments["text"].as_str()), (Some("Notepad"), Some("سلام و درود")));
+        assert_eq!(parse_fast_command("open notepad and type 'hi'").unwrap().name, "desktop_open_and_type");
+        for no in ["open notepad and type hi", "open notepad and type 'hi' then save", "open cmd and type 'dir'"] {
+            assert!(parse_fast_command(no).is_none(), "{no}");
+        }
     }
 
     #[test]
