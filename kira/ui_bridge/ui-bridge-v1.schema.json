@@ -2512,7 +2512,6 @@
   "x-kira-decisions": {
     "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",
     "mcp": "Only read-only registry snapshots are exposed. Tool execution remains behind ToolAgent permissions and confirmation policy.",
-    "news": "News listing never performs network refresh; refresh is an explicit command.",
     "presence": "presence.current returns the stored one-line status per character and, when it is older than a day, starts one background rewrite by the character's own model; it never blocks on the model and never changes the stored line on a failed rewrite.",
     "settings": "Reads are allowlisted and recursively redacted. Secret writes use settings.set_secret and never echo submitted values. Catalog/search metadata is non-secret; reset is limited to registered setting keys/groups; export omits credentials and process-local observations.",
     "diagnostics": "Only an injected diagnostics provider may expose snapshots; raw logs, prompts and credentials are not bridged."
