@@ -202,9 +202,8 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 - Added a regression test for exact marker matching.
 
 **Verification still required**
-- Windows updater smoke validation in run `51005829044` (commit `ef32751`) passed: PowerShell parser, C# Win32 helper compile, no-running-Kira helper path, timeout, explicit Y/N approval order, decline route and exactly one force-close command. Full Installer run is still in progress.
+- Windows updater helper smoke run `51005829044` (commit `ef32751`) passed: PowerShell parser, C# Win32 helper compile, no-running-Kira path, timeout, explicit Y/N approval order, decline route and exactly one force-close command.
 - Windows Tauri/IPC verification run `51004083143` succeeded; its Windows job passed `updater_shutdown_tests::updater_shutdown_requires_the_exact_owner_marker` with 26 tests passed, 0 failed.
-- Windows helper smoke run `51005829044` passed: PowerShell parser, Win32 helper compile, no-running-Kira path, timeout, explicit Y/N approval order, decline route and exactly one force-close command.
 - Windows Tauri marker regression passed in Installer run `51184470515` on source HEAD `de82dfaf`: `updater_shutdown_requires_the_exact_owner_marker`, 26 passed / 0 failed. The same full Windows Installer run completed successfully.
 - Newer full Installer run `51187629832` failed in a separate `kira-app` memory-embedding test (`memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical`), not in updater code. Keep the latest full-CI status red until that failure is resolved/reproduced; it does not invalidate the successful updater-specific evidence above.
 - Owner Windows acceptance only: run the updater with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close gracefully and the updater proceeds.
