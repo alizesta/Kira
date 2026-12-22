@@ -50,3 +50,21 @@
 .kira-app .kira-settings>.kira-glass-tabs{grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap}
 .kira-app .kira-settings>.kira-glass-tabs button{width:auto}
 }
+
+/* --- settings: compact, narrow, flat on the app's night-blue --- */
+.kira-app .kira-settings-wrap{background:#050616}
+.kira-app .kira-settings-memory{display:none}
+.kira-app .kira-settings{max-width:46rem;grid-template-columns:10.5rem minmax(0,1fr);gap:.75rem 1rem}
+.kira-app .kira-settings .kira-settings__header h1{font-size:1.15rem}
+.kira-app .kira-settings>.kira-glass-tabs button{font-size:.78rem;padding:.45rem .7rem}
+.kira-app .kira-settings .kira-settings__panel{padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none}
+.kira-app .kira-settings .kira-settings__section-heading h2{font-size:.95rem}
+.kira-app .kira-settings .kira-settings__list{background:#090a1f}
+.kira-app .kira-settings .kira-setting-row{min-height:2.7rem;padding:.45rem .8rem}
+.kira-app .kira-settings .kira-setting-row__label>strong,.kira-app .kira-settings .kira-setting-row__label>span,.kira-app .kira-settings .kira-setting-row__heading>strong,.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider)>span{font-size:.78rem}
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field,.kira-glass-slider input){width:min(12rem,45%);font-size:.76rem}
+.kira-app .kira-settings .kira-setting-row__secret .kira-glass-field,.kira-app .kira-settings .kira-setting-array__add .kira-glass-field{max-width:14rem}
+.kira-app .kira-settings .kira-settings__panel{border-radius:0;overflow:visible}
+.kira-app .kira-settings .kira-settings__panel::before,.kira-app .kira-settings .kira-settings__panel::after{display:none}
+.kira-app .kira-settings :is(.kira-setting-array,.kira-setting-array__item){font-size:.78rem}
+.kira-app .kira-settings .kira-setting-row__secret .kira-glass-field{max-width:17rem}
