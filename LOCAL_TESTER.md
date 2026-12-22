@@ -1,29 +1,23 @@
 # Local Tester
 
-> **توقف به درخواست مالک (2026-12-20): تمام موارد این فایل فعلاً غیرفعال‌اند؛ هیچ تستی را شروع یا اجرا نکنید تا مالک صریحاً فعال‌سازی را اعلام کند.**
-
-> این فایل چک‌لیست پذیرش Windows مالک است. کار سورسی/CI در PROJECT_TRACKER.md و یافته‌های باگ در Bugsbunny.md نگهداری می‌شوند؛ موارد صرفاً Windows-only اینجا فهرست می‌شوند تا در صف فعال تکرار نشوند.
+> این فایل فقط چک‌لیست پذیرش Windows توسط مالک است؛ ایجنت‌ها نباید تست نصب‌شده یا تغییرات سیستم/دادهٔ مالک را اجرا کنند. صف فعلاً متوقف است و اجرای تست‌ها فقط با دستور صریح مالک انجام می‌شود.
 >
-> فقط مواردی آمده‌اند که کدنویسی و بررسی‌های قابل‌اجرا تمام شده و تنها پذیرش باقی‌مانده، تست محلی مالک روی Windows است. موارد دارای مانع CI، کار سورسی یا Root Cause باز عمداً خارج‌اند.
+> هر مورد اینجا باید پیاده‌سازی و بررسی‌های قابل‌اجرای ایجنت را پشت سر گذاشته باشد و فقط پذیرش واقعی Windows باقی مانده باشد. وضعیت رسمی هر مورد در `PROJECT_TRACKER.md` یا `Bugsbunny.md` است؛ این فایل فقط دستورالعمل اجرای تست است.
 >
-> این موارد چک‌لیست اجرایی‌اند، نه کار مجاز برای شروع پیش از عبور از دروازهٔ Build. اجرای همهٔ سناریوهای زیر **تا زمان رفع BUG-107 و سبزشدن Build/Host CI روی HEAD جدید ممنوع/متوقف است**؛ پس از آن مواردی را که واقعاً فقط پذیرش Windows می‌خواهند اجرا کنید.
->
-> موردی که هنوز کار سورسی، Root Cause یا CI باز دارد نباید به‌عنوان تست آماده وارد این فهرست شود. بعد از هر تست، شواهد و نتیجهٔ نهایی را در مدخل باگ/تسک مربوط ثبت کنید.
+> **دروازهٔ فعلی:** آخرین Windows Installer run یعنی [51187629832](https://github.com/alizesta/Kira/actions/runs/51187629832) شکست خورده؛ تست `memory_emotion::tests::memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical` در `kira-app --lib` fail شده است. تا سبزشدن مجدد Full Windows Installer، هیچ موردی را اجرا نکنید.
 
 ## Bugs
 
-### BUG-044 — پذیرش سخت‌افزار صوتی و رفتار نصب‌شده (غیرفعال)
+### BUG-044 — پذیرش سخت‌افزار صوتی و رفتار نصب‌شده
 
-- **وضعیت:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
 - **پیش‌نیاز:** Full Windows Installer CI روی HEAD مربوطه باید سبز باشد.
 - روی نسخهٔ نصب‌شدهٔ Kira، شروع/توقف سرویس صوتی و restart Host را با دستگاه صوتی واقعی بررسی کنید.
 - ورودی و خروجی میکروفون واقعی را در چرخهٔ عادی اجرا و پس از restart بررسی کنید؛ نبود دستگاه/دسترسی باید خطای کنترل‌شده بدهد و Crash یا hang رخ ندهد.
 - شواهد: نسخه/commit نصب‌شده، مدل دستگاه، مراحل اجرا و لاگ مرتبط را ثبت کنید.
 - **معیار پذیرش:** بدون Access Violation یا Crash؛ سرویس پس از restart سالم بماند و مسیر صوتی واقعی کار کند.
 
-### BUG-095 — پذیرش زندهٔ Desktop Agent و ابزارهای Chat (غیرفعال)
+### BUG-095 — پذیرش زندهٔ Desktop Agent و ابزارهای Chat
 
-- **وضعیت:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
 - **پیش‌نیاز:** latest-head Windows CI شامل Desktop و Host tests و Installer باید سبز باشد.
 - از UI چت عادی، فهرست Process/Window را بخواهید؛ نمایش ابزار، انتظار Approval، نتیجه و خطا را بررسی کنید.
 - برای یک برنامهٔ عادی، Approval را رد کنید و مطمئن شوید برنامه اجرا/بسته نمی‌شود؛ سپس با تأیید، launch/activate را انجام دهید و نتیجه را از مشاهدهٔ تازهٔ Process/Window تأیید کنید.
@@ -32,15 +26,6 @@
 - درخواست محاوره‌ای فارسی برای Paint را یک‌بار اجرا کنید؛ Gemini باید نام برنامه را تشخیص دهد، Approval نمایش داده شود و Paint باز شود. Alias و عبارت طبیعی در Memory ذخیره شوند؛ تکرار همان درخواست باید بدون دور Gemini از Fast Path استفاده کند. Denial/ambiguity/failure نباید چیزی یاد بگیرد.
 - UIA named click را پس از scan روی foreground window زنده آزمایش کنید؛ هدف stale/hidden/sensitive نباید کلیک شود.
 - **معیار پذیرش:** تمام سناریوها با نتیجهٔ واقعی، بدون اعلام موفقیت بر اساس صرفاً ارسال input، تأیید شوند.
-
-### BUG-006 — SecretLease / Gemini Live lifecycle
-**وضعیت رسمی:** [a] — CI سبز؛ پذیرش نصب‌شدهٔ Windows باقی است.  
-**CI:** [Secret Lifecycle 50583141207](https://github.com/alizesta/Kira/actions/runs/50583141207) — ۱۴ بررسی امنیتی/چرخه‌عمر روی Windows سبز؛ [Voice Live Transport 50583141217](https://github.com/alizesta/Kira/actions/runs/50583141217) نیز هر چهار مرحله consent/Host/Bridge را گذراند.
-- [ ] اتصال واقعی Gemini Live در Kira نصب‌شده.
-- [ ] توقف Session و آزادسازی SecretLease.
-- [ ] reconnect و تأیید برقراری مجدد اتصال.
-- [ ] مسیر خطا/قطع اتصال بدون باقی‌ماندن Secret یا تغییر رفتار اتصال.
-**بستن:** فقط پس از موفقیت همهٔ سناریوها روی نسخهٔ نصب‌شدهٔ Windows.
 
 ### BUG-094 — Google/Gemini Credential Vault و چند Slot (شامل پذیرش SEC-003)
 **وضعیت رسمی:** [a] — Windows CI سبز؛ پذیرش روی پروفایل Windows مالک باقی است.  
@@ -55,18 +40,6 @@
 - [ ] مهاجرت/rollback قرارداد SEC-003: failure injection یا قطع فرایند حین migration، بازیابی journal و عدم حذف کلید پیش از تأیید همهٔ slotها.
 **بستن:** همهٔ سناریوها روی پروفایل واقعی Windows مالک موفق شوند؛ CI به‌تنهایی کافی نیست.
 
-### BUG-100 — Gemini Reliability
-**وضعیت رسمی:** [a] — پیاده‌سازی و CI لینوکس/ویندوز سبز؛ پذیرش Runtime و تطبیق خطای واقعی روی Kira نصب‌شده باقی است.  
-**Source commit:** `96bf455`  
-**CI:** [Gemini Provider Reliability 50552205182](https://github.com/alizesta/Kira/actions/runs/50552205182) — موفق؛ ۱۵۰ تست در Linux و ۱۵۰ تست در Windows، بدون شکست.
-- [ ] Kira نصب‌شده را به build شامل commit `96bf455` به‌روزرسانی و اجرای واقعی آن را تأیید کن.
-- [ ] یک گفت‌وگوی عادی Gemini اجرا کن؛ پاسخ باید با پایان طبیعی `STOP` تکمیل شود.
-- [ ] هنگام دریافت پاسخ، Cancellation را بعد از مشاهده بخشی از متن امتحان کن؛ درخواست باید Cancelled بماند، نه Completed، و Tool Call معلق اجرا نشود.
-- [ ] یک پاسخ محدودشده/قطع‌شده را بررسی کن؛ `MAX_TOKENS`، `CONTINUATION` و EOF بدون finish reason نباید پاسخ موفق کامل نمایش دهند.
-- [ ] خطای واقعی `bad_request` را بازتولید کن و Request ID، HTTP status، Google status/reason و field path امن را ثبت کن؛ بدنه خام، Prompt، URL یا کلید نباید در UI/diagnostic ظاهر شود.
-- [ ] نتیجه را با Request ID به این مدخل در `Bugsbunny.md` و `PROJECT_TRACKER.md` برگردان.
-**بستن:** گفت‌وگوی عادی، Cancellation و رفتار stream روی build نصب‌شده موفق باشند و خطای واقعی با Request ID و جزئیات امن قابل تشخیص باشد. `CONTINUATION` در نسخه فعلی عمداً incomplete گزارش می‌شود؛ resume خودکار هنوز پیاده‌سازی نشده است.
-
 ### BUG-096 — Chat session compaction UI acceptance
 **وضعیت رسمی:** [a] — سورس و CI قرارداد/dispatch روی Linux و Windows سبز؛ فقط پذیرش UI روی Kira نصب‌شدهٔ Windows باقی است.
 **CI:** [IPC Dispatch Verification 50583914844](https://github.com/alizesta/Kira/actions/runs/50583914844) — هر دو Job موفق؛ Windows Event Viewer، manual compaction/checkpoint، ASR host build و Tauri Host dispatch pool همگی سبز. [Emotion Persistence 50584060631](https://github.com/alizesta/Kira/actions/runs/50584060631) نیز روی هر دو سیستم‌عامل و با lockfile reproducibility موفق شد.
@@ -75,6 +48,33 @@
 - [ ] پایان موفق و شکست باید state را ببندند و UI در حالت busy باقی نماند.
 - [ ] پس از Restart، checkpoint فشرده‌شده باقی باشد و transcript اصلی ناخواسته بازنویسی نشده باشد.
 **بستن:** اجرای واقعی UI و checkpoint پایدار تأیید شود؛ صرف عبور تست قرارداد کافی نیست.
+
+### BUG-112 — Updater graceful shutdown with Close to Tray
+- **پیش‌نیاز:** آخرین Windows Installer CI باید سبز باشد؛ فعلاً run [51187629832](https://github.com/alizesta/Kira/actions/runs/51187629832) به‌علت تست جداگانهٔ memory embedding قرمز است.
+- Kira نصب‌شده را با `close_to_tray=false` اجرا کن؛ updater را شروع کن و تأیید کن Main و Companion بسته می‌شوند، process واقعاً exit می‌کند و update ادامه می‌یابد.
+- همین سناریو را با `close_to_tray=true` تکرار کن؛ پنجره نباید فقط hide شود و updater باید بعد از exit واقعی ادامه دهد.
+- سناریوی نسخهٔ قدیمی/غیرپاسخ‌گو را اجرا کن؛ با رد Force Close، Kira باید باز بماند و update لغو شود.
+- جداگانه Force Close را تأیید کن؛ process tree باید قبل از ادامهٔ update خارج شود.
+**بستن:** هر دو حالت Close to Tray و مسیرهای decline/approve روی Windows واقعی با ثبت نسخه و نتیجه تأیید شوند.
+
+### OPT-093 — Computer-use agent loop (`desktop_task`)
+- **پیش‌نیاز:** آخرین Windows Installer CI سبز باشد.
+- در شخصیت Kira یک هدف چندمرحله‌ای مثل «Notepad را باز کن و یک جمله تایپ کن» بده؛ تأیید کن عامل یک چرخهٔ look → act → look اجرا کند و قبل/بعد عمل مشاهدهٔ تازه داشته باشد.
+- Approval هر عمل لازم نمایش داده شود؛ رد Approval نباید هیچ ورودی ایجاد کند.
+- وسط اجرا درخواست را لغو کن و جداگانه Kill Switch را فعال کن؛ عمل باید متوقف شود و هیچ کلید/دکمه‌ای گیر نکند.
+- نتیجهٔ نهایی باید از مشاهدهٔ تازه تأیید شود؛ صرف ارسال input نباید به‌عنوان موفقیت گزارش شود.
+- تأیید کن ابزار فقط برای شخصیت Kira در دسترس است. Scroll، key-hold و cursor drawing در دامنهٔ فعلی نیستند.
+**بستن:** چرخه، Approval، cancellation، kill switch و post-action verification روی Windows واقعی موفق شوند.
+
+### OPT-094 — Shared input lease and Live cancellation wiring
+- **پیش‌نیاز:** آخرین Windows Installer CI سبز باشد.
+- حین اجرای یک عمل Chat، تلاش هم‌زمان از Live یا `desktop_task` باید به‌صورت کنترل‌شده رد شود؛ ورودی دوم نباید queue شود یا بعداً stale اجرا شود.
+- یک عمل Live را شروع کن و همان Session را لغو کن؛ tool call باید لغو شود و input lease آزاد شود.
+- پس از پایان/لغو عمل اول، یک عمل تازه باید بتواند lease را بگیرد.
+- با screen privacy block/allow rules بررسی کن مسیرهای capture از یک مالک/منبع واحد استفاده کنند و رفتار متناقضی نداشته باشند.
+**بستن:** عدم هم‌زمانی ورودی، لغو وابسته به Session و آزادسازی lease روی Windows واقعی تأیید شوند.
+
+## Tasks / UI acceptance
 
 ### OPT-059 — Gemini Live warm-start Windows performance acceptance
 **وضعیت رسمی:** [a] — پیاده‌سازی و تست اختصاصی Windows CI سبز؛ اندازه‌گیری نصب‌شدهٔ مالک باقی است.  
@@ -110,82 +110,18 @@
 - [ ] زمان اولین توکن و زمان تکمیل را برای حداقل ۳۰ نمونه قبل/بعد، با مدل/شبکه/دستگاه یکسان ثبت و p50/p95 را محاسبه کن؛ شکست‌ها را جداگانه گزارش کن.
 - [ ] تأیید کن Role Minimal Thinking به‌صورت مستقل عمل می‌کند و مدل‌های پشتیبانی‌نشده پارامتر ناسازگار دریافت نمی‌کنند.
 **بستن:** مدل واقعی انتخاب‌شده، نمونه‌های accuracy، p50/p95 و خطاها روی Windows ثبت شوند؛ بدون دادهٔ baseline ادعای بهبود مطرح نشود.
-## Tasks / UI acceptance
-
-### OPT-072 — Smooth pointer trajectory (disabled)
-- **Status:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
-- روی دسکتاپ واقعی، حرکت اشاره‌گر را با مدت کوتاه و بلند بررسی کنید؛ مسیر باید نرم و مقصد دقیق باشد.
-- لغو درخواست، Kill Switch و User Takeover را هنگام حرکت امتحان کنید؛ حرکت متوقف و فقط ورودی متعلق به Kira آزاد شود.
-- **بستن:** تمام سناریوها روی دسکتاپ واقعی Windows موفق شوند؛ CI fake-backend به‌تنهایی کافی نیست.
 
 ### OPT-085 — Conversation memory continuity (disabled)
-- **Status:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
 - یک واقعیت بی‌خطر را در چت Kira بیان کنید؛ در چت متنی جدید و جلسهٔ Gemini Live جدید بررسی کنید که بازیابی شود.
 - همان سناریو را برای Ren و Mika اجرا کنید؛ اطلاعات Kira نباید به شخصیت‌های دیگر نشت کند.
 - یک واقعیت جدید را در Live یاد بگیرید و بررسی کنید در جلسهٔ بعدی قابل استفاده باشد.
 - **بستن:** تداوم حافظه در چت و Live تأیید و جداسازی حافظهٔ هر سه شخصیت اثبات شود.
 
 ### OPT-087 — Structured-first desktop tool selection (disabled)
-- **Status:** [d] متوقف به درخواست مالک؛ اجرا نکنید تا اعلام فعال‌سازی.
 - در چت عادی و Gemini Live از Kira بخواهید یک برنامه را باز کند و یک shortcut را اجرا کند؛ باید از `desktop_open_app` و `desktop_key_combo` استفاده کند.
 - از Kira بخواهید روی یک دکمهٔ نام‌دار کلیک کند؛ باید مسیر named UIA و `desktop_click` را انتخاب کند.
 - از Kira بخواهید یک دایره رسم کند؛ استفاده از pixel path در این سناریو مجاز و مورد انتظار است.
 - **بستن:** انتخاب ابزار در هر سه سناریو با مشاهدهٔ واقعی tool callها تأیید شود.
-
-
-
-### OPT-033 — Windows junction / reparse-point behavior
-**وضعیت رسمی:** [a] — تست Windows باقی است.
-- [ ] اجرای تست Junction و Reparse Point روی Windows.
-- [ ] ثبت نتیجه و محدودیت‌ها در مدخل OPT-033 در PROJECT_TRACKER.md.
-
-### SEC-007 — Rendered lifecycle verification
-**وضعیت رسمی:** [a] — بررسی Rendered lifecycle روی Windows باقی است.
-- [ ] اجرای سناریوی Rendered lifecycle روی Windows.
-- [ ] ثبت شواهد در مدخل SEC-007 در PROJECT_TRACKER.md.
-
-### SEC-018 — Windows security acceptance
-**وضعیت رسمی:** [a] — پذیرش Windows باقی است.
-- [ ] اجرای معیارهای اصلی SEC-018 روی Windows.
-- [ ] ثبت نتیجه و شواهد در مدخل SEC-018 در PROJECT_TRACKER.md.
-
-### SEC-021 — Windows benchmark
-**وضعیت رسمی:** [a] — Benchmark ویندوز باقی است.
-- [ ] اجرای Benchmark طبق معیارهای SEC-021.
-- [ ] ثبت اعداد خام، شرایط اجرا و نتیجه در PROJECT_TRACKER.md.
-
-### SEC-022 — Windows security acceptance
-**وضعیت رسمی:** [a] — پذیرش Windows باقی است.
-- [ ] اجرای معیارهای اصلی SEC-022 روی Windows.
-- [ ] ثبت نتیجه و شواهد در PROJECT_TRACKER.md.
-
-### OPT-050 — WebView visual acceptance
-**وضعیت رسمی:** [a] — بررسی بصری WebView روی Windows باقی است.
-- [ ] بررسی WebView در Kira نصب‌شده روی Windows.
-- [ ] ثبت نتیجهٔ بصری و ایرادها در مدخل OPT-050 در PROJECT_TRACKER.md.
-
-### UI-001 — Mika/Ren chat visual acceptance
-**وضعیت رسمی:** [~] — سورس و تست‌های UI سبز؛ بررسی بصری Windows باقی است.
-- [ ] بررسی Palette، Portrait و Empty State چت Mika.
-- [ ] بررسی Palette، Portrait و Empty State چت Ren.
-- [ ] ثبت نتیجه در مدخل UI-001 در PROJECT_TRACKER.md.
-
-### OPT-052 — Desktop keyboard, drag and kill-switch acceptance
-**وضعیت:** پیاده‌سازی در سورس؛ تست تعاملی مالک بعد از رفع دروازه BUG-107.
-- [ ] `desktop_key` فقط کلیدهای allowlist را بپذیرد و کلید ناشناخته را رد کند.
-- [ ] `desktop_drag` بین دو کنترل مشخص انجام شود و دکمه در تمام مسیرهای خطا/لغو آزاد شود.
-- [ ] Ctrl+Alt+Pause و دکمهٔ Kill در Composer هر دو Kill Switch را فعال/غیرفعال کنند.
-- [ ] هنگام Kill یا لغو، هیچ ورودی متعلق به Kira باقی نماند و پس از `engaged:false` کنترل دوباره فعال شود.
-**بستن:** تمام موارد روی نسخهٔ Windows ساخته‌شده از HEAD سبز، با ثبت نسخه و نتیجه.
-
-### OPT-054 / OPT-055 / OPT-056 — UIA snapshot، کلیک بدون جابه‌جایی Cursor و User-takeover
-**وضعیت:** سورس/آزمون‌های Fake موجود؛ پذیرش تعاملی Windows پس از رفع BUG-107.
-- [ ] Snapshot کنترل‌های Password/Secure را حذف کند و کنترل پوشیده/غیرقابل‌مشاهده را به‌عنوان هدف قابل کلیک عرضه نکند.
-- [ ] در Notepad و یک پنجره با منو/Popup، UIA Invoke/Toggle بدون حرکت Cursor اجرا شود؛ مسیر fallback فقط وقتی لازم است استفاده شود.
-- [ ] روی DPIهای 100/125/150/200 درصد و چند مانیتور، مختصات هدف اشتباه نشود؛ پنجرهٔ Foreground تغییرکرده به‌عنوان target stale رد شود.
-- [ ] حرکت عمدی Cursor یا ورودی دستی مالک، عملیات Kira را متوقف کند؛ Kira فقط ورودی‌ای را آزاد کند که خودش فشرده است.
-- [ ] kill switch در میانهٔ Type/Drag/Click فوراً اثر کند و هیچ دکمه/کلیدی گیر نکند.
-**بستن:** تمام سناریوها روی Windows واقعی با ثبت DPI، مانیتورها و نتیجهٔ هر مورد.
 
 ### OPT-053 — Local command Fast Path benchmark
 **وضعیت:** سورس OPT-057 + OPT-061 ادغام شده و تست‌های parser/Host روی Linux و Windows سبز هستند؛ بنچمارک واقعی Windows پس از رفع BUG-107 و پذیرش تعاملی باقی است.
@@ -206,27 +142,3 @@
 - [ ] نتیجهٔ واقعی page scroll و تکرار را روی پنجرهٔ هدف بررسی کن؛ از حرکت ناخواستهٔ Pointer یا تغییر Focus جلوگیری شود.
 **بستن:** همهٔ موارد روی Windows واقعی سبز؛ برای بنچمارک OPT-053 تعداد نمونه، شرایط شبکه/مدل و دادهٔ خام ثبت و p50/p95/p99 Fast Path و Gemini جداگانه گزارش شود.
 
-### OPT-068 — Google-only Keys UI و پاک‌سازی Provider/Routeهای سفارشی
-**وضعیت:** UI قبلاً در Kira تأیید شده؛ Reset واقعی و Credential Manager روی Windows هنوز پذیرش می‌خواهد.
-- [ ] قبل از Reset از `providers_user.json` و `settings.json` نسخهٔ پشتیبان سالم ایجاد شود.
-- [ ] مسیرهای سفارشی و metadata مربوط پاک شوند؛ Google key slots و وضعیت فعال/غیرفعال آن‌ها حفظ شوند.
-- [ ] Credentialهای Providerهای غیر-Google بازنشسته شوند؛ کلیدها و Credentialهای نامرتبط بدون تغییر بمانند.
-- [ ] پس از Restart، Gemini/Google همچنان کار کند و هیچ Route سفارشی قدیمی دوباره ظاهر نشود.
-**بستن:** Backup قابل‌بازیابی، پاک‌سازی Credential Manager و سلامت Google روی نسخهٔ نصب‌شده تأیید شود.
-
-### OPT-081 — Gemini Live desktop control with screen vision
-**وضعیت:** سورس کامل و تست‌های Linux سبز (bridge 18، kira-host lib 19 تست `live`)؛ فقط پذیرش Windows باقی است. پس از رفع BUG-107 اجرا شود. Commitها: `c34c7e5`، `0b26b42`، `4e357c1`، `3309a70`، `e459379`.
-- [ ] Kira را با شخصیت Kira اجرا کن، Eye mode/اشتراک زندهٔ صفحه (OPT-051) را با رضایت صریح روشن کن و Gemini Live را شروع کن.
-- [ ] با صدا بگو «Notepad را باز کن و یک خط تایپ کن»؛ برای هر عمل Elevated پیام تأیید در UI بیاید، با رد کردن اجرا نشود و با تأیید اجرا شود.
-- [ ] با اشتراک صفحه خاموش بگو روی جایی کلیک کند؛ باید با خطای «اشتراک صفحه خاموش است» رد شود و کلیکی انجام نشود.
-- [ ] کلیک/درگ بدون `desktop_screen`/`desktop_scan` تازه (۲۰ ثانیه) رد شود و بعد از باز کردن برنامه/تغییر پنجره/کلید دوباره نگاه بخواهد.
-- [ ] کیرا پس از هر عمل فریم بعدی را بررسی کند و اگر صفحه تغییر نکرد موفقیت را ادعا نکند.
-- [ ] Ctrl+Alt+Pause وسط یک عمل Live همه‌چیز را متوقف کند و هیچ دکمه/کلیدی گیر نکند؛ کاراکتر دیگری (Mika/Ren) هیچ ابزار desktop نبیند.
-- [ ] نتیجه (نسخه/commit، شرایط، موفق/ناموفق هر مورد) در مدخل OPT-081 در `PROJECT_TRACKER.md` ثبت شود.
-**بستن:** همهٔ موارد روی Kira نصب‌شدهٔ Windows موفق باشند. اتصال دقیق مختصات به یک فریم/پنجره/مانیتور مشخص و تبدیل OPT-066 هنوز کار سورسی OPT-073 است و با این تست بسته نمی‌شود.
-
-
----
-
-## خارج از این فهرست
-دروازهٔ مشترک همهٔ چک‌لیست‌های ویندوز، BUG-107 است. تا Build/Host CI سبز نشود هیچ نتیجهٔ دستی معتبر نیست. پس از رفع آن، مواردی که هنوز کار سورسی/CI مستقل دارند همچنان در PROJECT_TRACKER.md می‌مانند: BUG-044، BUG-095، OPT-051، OPT-057، OPT-062، OPT-066/067/073، OPT-083 و KRP-026. خطای click در BUG-095 هنوز Root Cause می‌خواهد؛ تست Paint به‌تنهایی آن را نمی‌بندد.
