@@ -560,17 +560,16 @@ fn read_stream_reader(
     Ok(TurnOutput { text: full, calls })
 }
 
-/// Resolves the owner-assigned project label of each stored Google key (by 1-based position).
-/// Installed once by the Host; without it every key belongs to one `default` project.
-pub type KeyProjectResolver = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+/// Resolves each key's owner-assigned project using its stable credential identity.
+pub type KeyProjectResolver = Arc<dyn Fn(&[(usize, &str)]) -> Vec<String> + Send + Sync>;
 static KEY_PROJECTS: std::sync::OnceLock<KeyProjectResolver> = std::sync::OnceLock::new();
 
 pub fn set_key_project_resolver(resolver: KeyProjectResolver) {
     let _ = KEY_PROJECTS.set(resolver);
 }
 
-fn key_projects() -> Vec<String> {
-    KEY_PROJECTS.get().map(|resolve| resolve()).unwrap_or_default()
+fn key_projects(keys: &[(usize, &str)]) -> Vec<String> {
+    KEY_PROJECTS.get().map(|resolve| resolve(keys)).unwrap_or_default()
 }
 
 /// How a failed attempt may be recovered: quota retires the project, a transient server or
@@ -714,15 +713,13 @@ impl ModelProvider for GeminiProvider {
         // key of another project is tried; every other error is returned as is. Nothing is retried
         // once answer text was emitted or after cancellation. The last failure is kept in the
         // usage ledger so the Keys page can show why the model stopped.
-        let projects = key_projects();
+        let projects = key_projects(&keys);
         let slots: Vec<kira_chat::failover::KeySlot> = keys
             .iter()
-            .map(|(position, _)| kira_chat::failover::KeySlot {
+            .zip(projects.iter())
+            .map(|((position, _), project)| kira_chat::failover::KeySlot {
                 index: *position,
-                project: projects
-                    .get(*position as usize - 1)
-                    .cloned()
-                    .unwrap_or_else(|| "default".to_owned()),
+                project: project.clone(),
             })
             .collect();
         let mut plan = kira_chat::failover::FailoverPlan::new(vec![model.clone()], slots);
