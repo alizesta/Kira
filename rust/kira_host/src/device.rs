@@ -1410,6 +1410,7 @@ where
                 "mic_test_active": status_mic.is_active(),
                 "last_error_code": status.last_error_code,
                 "last_error_message": status.last_error_message,
+                "last_error_detail": status.last_error_detail,
                 "tts_engines": crate::voice_tts::availability(&status_dir)
             }))
         }),
