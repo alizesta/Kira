@@ -853,6 +853,7 @@ fn create_tool_setup(
     capture: crate::capture::CaptureHandle,
     voice: kira_app::voice::VoiceHandle,
     vision_live: crate::vision_live::VisionLiveController,
+    data_dir: &std::path::Path,
 ) -> ToolSetup {
     let console = Arc::new(crate::device::ConsoleLog::default());
     let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
@@ -882,7 +883,7 @@ fn create_tool_setup(
     {
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
-        let last_shot = cfg.data_dir.join("last_screenshot.png");
+        let last_shot = data_dir.join("last_screenshot.png");
         tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move |window_only: bool| {
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
@@ -1261,6 +1262,7 @@ impl Host {
             capture.clone(),
             voice.clone(),
             vision_live.clone(),
+            &cfg.data_dir,
         );
         lap(&mut startup_timings, &mut mark, "create_tool_setup");
         attach_chat_runtime(
