@@ -337,6 +337,8 @@ impl ChatService {
                 start = end;
             }
         };
+        // The turn's own approver, never widened by standing access: used to ask before learning.
+        let mut ask_owner: Option<Approver> = None;
         let tool_port = tool_factory.and_then(|factory| {
             let board = Arc::clone(&self.approvals);
             let (hub, scope, token, rid_a, sess) = (
@@ -370,6 +372,7 @@ impl ChatService {
                 board.close(&rid_a);
                 answer
             });
+            ask_owner = Some(Arc::clone(&approve));
             factory.open(tool_context.clone(), approve)
         });
         let clocks = std::cell::RefCell::new(match job.voice_turn {
@@ -451,6 +454,15 @@ impl ChatService {
                         });
                         requested_app_alias = Some(user_text.clone());
                     }
+                }
+                if parsed_call.is_none() {
+                    parsed_call = self
+                        .lookup_learned_shortcut(&job.scope.character, &user_text)
+                        .map(|keys| ToolCall {
+                            id: "memory_desktop_key_combo".to_owned(),
+                            name: "desktop_key_combo".to_owned(),
+                            arguments: json!({"keys": keys}),
+                        });
                 }
                 let mut fast_call = parsed_call;
                 let mut alias_needs_model = false;
@@ -637,6 +649,16 @@ impl ChatService {
                             &user_text,
                             &exchanges,
                             &rid,
+                        );
+                    }
+                    if let (Some(ask), kira_chat::gateway::Outcome::Completed { .. }) =
+                        (ask_owner.as_ref(), &outcome)
+                    {
+                        self.offer_to_learn_shortcut(
+                            &job.scope.character,
+                            &user_text,
+                            &exchanges,
+                            ask.as_ref(),
                         );
                     }
                     (

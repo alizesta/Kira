@@ -1,6 +1,27 @@
 use super::*;
 
 const MEMORY_PROMPT_BUDGET: usize = 4_000;
+const SHORTCUT_NOTE_PREFIX: &str = "desktop-shortcut:v1:";
+
+fn parse_shortcut_note(value: &str) -> Option<(&str, &str)> {
+    let (phrase, keys) = value.strip_prefix(SHORTCUT_NOTE_PREFIX)?.split_once(" => ")?;
+    Some((phrase.trim(), keys.trim()))
+}
+
+/// The chord of a turn that was exactly one successful key press. Closing apps and deleting are
+/// never learned.
+fn learnable_shortcut(exchanges: &[ToolExchange]) -> Option<&str> {
+    let [only] = exchanges else {
+        return None;
+    };
+    if only.is_error || only.call.name != "desktop_key_combo" {
+        return None;
+    }
+    let keys = only.call.arguments.get("keys")?.as_str()?.trim();
+    let lower = keys.to_ascii_lowercase().replace(' ', "");
+    (!keys.is_empty() && keys.len() <= 40 && lower != "alt+f4" && !lower.ends_with("delete"))
+        .then_some(keys)
+}
 
 impl ChatService {
     /// Attach the same Runtime-owned Memory handle already used by observation and Brain.
@@ -57,6 +78,58 @@ impl ChatService {
         memory
             .build_context(&cid, &[], false, Some(user_text), MEMORY_PROMPT_BUDGET)
             .unwrap_or_default()
+    }
+
+    /// The chord the owner agreed to run for exactly this phrase; conflicts resolve to nothing.
+    pub(super) fn lookup_learned_shortcut(&self, character: &CharacterId, phrase: &str) -> Option<String> {
+        if !valid_desktop_app_alias(phrase) {
+            return None;
+        }
+        let memory = lock(&self.memory).clone()?;
+        let expected = normalize_desktop_app_alias(phrase);
+        let mut found: Option<String> = None;
+        for fact in memory.retrieve(character, phrase, 16).ok()? {
+            if fact.predicate != "note" || fact.status != "active" {
+                continue;
+            }
+            let Some((stored, keys)) = parse_shortcut_note(&fact.value) else {
+                continue;
+            };
+            if normalize_desktop_app_alias(stored) != expected {
+                continue;
+            }
+            if found.as_deref().is_some_and(|existing| existing != keys) {
+                return None;
+            }
+            found = Some(keys.to_owned());
+        }
+        found
+    }
+
+    /// After a model turn that was one key press, ask the owner before remembering it.
+    pub(super) fn offer_to_learn_shortcut(
+        &self,
+        character: &CharacterId,
+        phrase: &str,
+        exchanges: &[ToolExchange],
+        ask: &dyn Fn(&str) -> bool,
+    ) {
+        let Some(keys) = learnable_shortcut(exchanges) else {
+            return;
+        };
+        if !valid_desktop_app_alias(phrase) || self.lookup_learned_shortcut(character, phrase).is_some() {
+            return;
+        }
+        let note = format!("{SHORTCUT_NOTE_PREFIX}{} => {keys}", phrase.trim());
+        let Some(memory) = lock(&self.memory).clone() else {
+            return;
+        };
+        if ask(&format!(
+            "یاد بگیرم که از این به بعد «{}» یعنی {keys}، بدون پرسیدن از Gemini؟",
+            phrase.trim()
+        )) {
+            let _ = memory.add_note(character, &note, None);
+        }
     }
 
     /// Resolve a previously learned user-language app label using this character's Memory only.
@@ -165,4 +238,34 @@ impl ChatService {
         });
     }
 
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    fn exchange(name: &str, keys: &str, is_error: bool) -> ToolExchange {
+        ToolExchange {
+            call: ToolCall { id: "1".into(), name: name.into(), arguments: json!({"keys": keys}) },
+            result: String::new(),
+            is_error,
+        }
+    }
+
+    #[test]
+    fn only_one_successful_harmless_key_press_is_learnable() {
+        let ok = exchange("desktop_key_combo", "ctrl+w", false);
+        assert_eq!(learnable_shortcut(std::slice::from_ref(&ok)), Some("ctrl+w"));
+        assert_eq!(learnable_shortcut(&[ok.clone(), ok]), None);
+        for bad in [
+            exchange("desktop_key_combo", "ctrl+w", true),
+            exchange("desktop_key_combo", "Alt + F4", false),
+            exchange("desktop_key_combo", "shift+delete", false),
+            exchange("desktop_type_text", "x", false),
+        ] {
+            assert_eq!(learnable_shortcut(&[bad]), None);
+        }
+        assert_eq!(parse_shortcut_note("desktop-shortcut:v1:ببندش => ctrl+w"), Some(("ببندش", "ctrl+w")));
+        assert_eq!(parse_shortcut_note("desktop-app-alias:v1:a => b"), None);
+    }
 }
