@@ -1056,7 +1056,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             response_incomplete: fa ? "Gemini برای ادامه پاسخ به توکن ادامه نیاز داشت، اما ادامه خودکار هنوز پشتیبانی نمی‌شود. متن فعلی کامل نیست." : "Gemini requested a continuation token, but automatic continuation is not supported yet. The current text is incomplete.",
             stream_incomplete: fa ? "جریان پاسخ Gemini پیش از اعلام پایان طبیعی قطع شد. متن دریافت‌شده کامل نیست؛ دوباره تلاش کن." : "The Gemini stream ended before reporting a natural completion. The received text is incomplete; retry the request.",
             model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
-            provider_unreachable: fa ? "ارائه‌دهنده در دسترس نیست. اتصال اینترنت را بررسی کنید." : "The provider is not reachable. Check your connection.",
+            provider_unreachable: fa ? "ارتباط با ارائه‌دهنده برقرار نشد. وضعیت سرویس و مسیر شبکه (DNS/TLS) را بررسی کنید." : "Could not establish a connection to the provider. Check provider availability and the network path (DNS/TLS).",
           };
           setError(formatRequestFailure({
             code,
