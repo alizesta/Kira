@@ -261,6 +261,7 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 .kira-pending-attachments small { color: #9186a9; font-size: 0.5625rem; }
 .kira-message-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 2px 0; }
 .kira-message-attachments span { display: inline-flex; max-width: 100%; overflow: hidden; padding: 4px 7px; border: 1px solid color-mix(in srgb, var(--cyan), transparent 80%); border-radius: 7px; color: #b9eaf2; background: rgba(12,42,53,.35); font-size: 0.5625rem; text-overflow: ellipsis; white-space: nowrap; }
+.kira-message-screenshot { display: block; width: auto; max-width: min(100%, 720px); max-height: min(70vh, 520px); object-fit: contain; border: 1px solid color-mix(in srgb, var(--cyan), transparent 70%); border-radius: 12px; background: rgba(8, 7, 18, .72); box-shadow: 0 0 18px rgba(70, 210, 235, .10); }
 
 .kira-overlay { position: fixed; z-index: 1200; inset: 0; display: grid; place-items: center; padding: 22px; background: rgba(7,5,15,.76); backdrop-filter: blur(14px); }
 .kira-dialog { width: min(560px, 100%); max-height: min(82vh, 760px); overflow: auto; outline: none; border: 1px solid rgba(170,135,225,.3); border-radius: 20px; background: linear-gradient(155deg, rgba(31,23,51,.98), rgba(13,12,25,.99)); box-shadow: 0 28px 90px rgba(0,0,0,.55), 0 0 30px rgba(150,105,220,.12); }
