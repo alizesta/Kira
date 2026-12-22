@@ -1626,7 +1626,6 @@ mod game_mode_policy_tests {
         for key in ["allowed", "capture", "ocr", "commentary"] {
             assert_eq!(permissions[key], false, "{key} must remain denied");
         }
-        assert!(permissions.get("game_audio_loopback").is_none(), "retired loopback permission must not be exposed");
         assert_eq!(permissions.as_object().map(|fields| fields.len()), Some(5), "Game Mode must expose only its active policy fields");
         assert_eq!(permissions["reason"], "no_game_mode_owner");
     }
