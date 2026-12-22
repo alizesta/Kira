@@ -75,8 +75,6 @@ impl CrashEvidenceSink for HostCrashEvidenceStderrSink {
 #[derive(Clone, Debug)]
 pub struct HostConfig {
     pub data_dir: PathBuf,
-    pub ollama_url: String,
-    pub ollama_model: String,
     pub gemini_url: String,
     pub gemini_model: String,
     /// Test/CLI override; normally the `network_policy` setting decides (fail-closed parser).
@@ -94,8 +92,6 @@ impl HostConfig {
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
             data_dir,
-            ollama_url: "http://127.0.0.1:11434".into(),
-            ollama_model: "qwen2.5:3b".into(),
             gemini_url: "https://generativelanguage.googleapis.com".into(),
             gemini_model: "gemini-flash-lite-latest".into(),
             network_policy: None,
@@ -585,7 +581,7 @@ fn build_gateway_and_planner(
     let route_limits_registry = route_registry.clone();
     let gateway = Arc::new(
         ModelGateway::new(
-            Arc::new(ProviderSwitch::new(&cfg.ollama_url, &cfg.gemini_url, route_registry.clone(), secret, google_keys)),
+            Arc::new(ProviderSwitch::new(&cfg.gemini_url, route_registry.clone(), secret, google_keys)),
             Arc::new(ProviderRuntimeState::new()),
             Arc::new(SystemMonotonic::default()),
             GatewayConfig::default(),
