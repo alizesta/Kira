@@ -266,11 +266,14 @@ where
         if lines.as_ref().is_some_and(|lines| migrate_legacy_key_projects(&mut file, lines)) {
             let _ = save(&data_dir, &file);
         }
-        keys.iter().map(|(_, key)| {
+        keys.iter().map(|(position, key)| {
             let fingerprint = credential_fingerprint(key);
-            file.project_for_fingerprint(&fingerprint)
-                .unwrap_or(kira_providers::model_catalog::DEFAULT_PROJECT)
-                .to_owned()
+            file.project_for_fingerprint(&fingerprint).map(str::to_owned)
+                .or_else(|| {
+                    (lines.is_none() && file.key_identity_version == 0)
+                        .then(|| file.project_for(*position).to_owned())
+                })
+                .unwrap_or_else(|| kira_providers::model_catalog::DEFAULT_PROJECT.to_owned())
         }).collect()
     }));
 }
