@@ -497,7 +497,6 @@ fn cloud_route_is_not_used_under_local_only() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = headless_host_config(dir.path().to_path_buf());
     cfg.network_policy = Some("local_only".into());
-    cfg.ollama_url = "http://127.0.0.1:1".into();
     cfg.gemini_url = "http://127.0.0.1:1".into();
     let (h, mut rt) = Host::start(cfg).unwrap();
     let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
@@ -724,7 +723,6 @@ fn turn_attachments_are_kept_per_turn_and_scoped_to_the_session() {
 fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = headless_host_config(dir.path().to_path_buf());
-    cfg.ollama_url = "http://127.0.0.1:1".into(); // built-in local route is unreachable
     cfg.network_policy = Some("local_only".into());
     cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
         kira_host::credential_vault::MemoryCredentialVault::new(),
