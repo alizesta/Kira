@@ -2359,7 +2359,6 @@ dependencies = [
  "kira-ipc",
  "kira-kode",
  "kira-memory-engine",
- "kira-news",
  "kira-providers",
  "kira-sqlite",
  "kira-vision",
@@ -2405,17 +2404,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "kira-news"
-version = "0.1.0"
-dependencies = [
- "quick-xml 0.37.5",
- "rusqlite",
- "serde_json",
- "ureq",
- "url",
 ]
 
 [[package]]

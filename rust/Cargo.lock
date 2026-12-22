@@ -1214,7 +1214,6 @@ dependencies = [
  "kira-ipc",
  "kira-kode",
  "kira-memory-engine",
- "kira-news",
  "kira-providers",
  "kira-sqlite",
  "kira-vision",
@@ -1266,18 +1265,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kira-news"
-version = "0.1.0"
-dependencies = [
- "quick-xml",
- "rusqlite",
- "serde_json",
- "tempfile",
- "ureq 2.12.1",
- "url",
-]
-
-[[package]]
 name = "kira-providers"
 version = "0.1.0"
 dependencies = [
@@ -1287,19 +1274,6 @@ dependencies = [
  "ureq 2.12.1",
  "url",
  "zeroize",
-]
-
-[[package]]
-name = "kira-research"
-version = "0.1.0"
-dependencies = [
- "kira-capability",
- "kira-core",
- "libc",
- "regex",
- "serde_json",
- "ureq 2.12.1",
- "url",
 ]
 
 [[package]]
@@ -1377,19 +1351,6 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-normalization",
-]
-
-[[package]]
-name = "kse-supervisor"
-version = "0.1.0"
-dependencies = [
- "hmac",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "windows-sys 0.61.2",
- "zeroize",
 ]
 
 [[package]]

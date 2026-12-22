@@ -230,7 +230,6 @@
 .kira-domain-heading p,
 .kira-domain-route small,
 .kira-domain-skill small,
-.kira-domain-news small,
 .kira-domain-hint {
   color: var(--kira-text-muted, #b9b0cd);
   font-size: .74rem;
@@ -297,14 +296,12 @@
   gap: .45rem;
   align-items: end;
 }
-.kira-domain-route-list,
-.kira-domain-news-list {
+.kira-domain-route-list {
   display: grid;
   gap: .4rem;
 }
 .kira-domain-route,
-.kira-domain-skill,
-.kira-domain-news {
+.kira-domain-skill {
   display: grid;
   gap: .4rem;
   min-width: 0;
@@ -324,8 +321,7 @@
 .kira-domain-route__top strong {
   font-size: .84rem;
 }
-.kira-domain-skill p,
-.kira-domain-news p {
+.kira-domain-skill p {
   color: var(--kira-text-muted, #b9b0cd);
   margin: .15rem 0 0;
   overflow-wrap: anywhere;

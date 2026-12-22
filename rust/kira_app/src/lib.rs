@@ -18,7 +18,6 @@ pub mod mcp_config;
 pub mod memory_embedding;
 pub mod memory_emotion;
 pub mod netguard;
-pub mod research;
 pub mod session;
 pub mod settings;
 pub mod telemetry_runtime;

@@ -25,13 +25,6 @@ export function createHomeClient(callCore) {
       }
       return callCore("chat.list_conversations", { character_id: id, statuses }, id);
     },
-    listNews(characterId, limit = 3) {
-      const id = character(characterId);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
-        throw new RangeError("Home news limit must be between 1 and 20");
-      }
-      return callCore("news.list", { character_id: id, limit }, id);
-    },
     getMessages(characterId, conversationId, limit = 200) {
       const id = character(characterId);
       const conversation = String(conversationId || "").trim();

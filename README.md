@@ -2,7 +2,7 @@
 
 # Project Kira
 
-Kira is a Windows 11 desktop companion built around a React/TypeScript interface, Tauri 2 and a Rust Host/Application Runtime. It provides character-aware chat, model routing, persistent domain state, voice, News/AIWU, bounded research, MCP tools and a workspace-scoped coding agent.
+Kira is a Windows 11 desktop companion built around a React/TypeScript interface, Tauri 2 and a Rust Host/Application Runtime. It provides character-aware chat, model routing, persistent domain state, voice, MCP tools and a workspace-scoped coding agent.
 
 ## Install and launch
 
@@ -20,7 +20,7 @@ React/TypeScript → Tauri 2 → Rust Host → Rust Application Runtime → doma
 - The Host owns concrete OS, process, network and persistence adapters.
 - Application/domain crates own typed use cases, contracts and domain state.
 - The UI communicates through the versioned schema at kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript contracts.
-- Chat, Memory, Emotion, Settings, Research and provider routing keep separate state ownership.
+- Chat, Memory, Emotion, Settings and provider routing keep separate state ownership.
 
 See [Architecture Reference](docs/ARCHITECTURE_REFERENCE.md) and [Rust workspace](rust/README.md).
 
@@ -35,14 +35,12 @@ See [Provider and Route Manager](docs/ROUTE_MANAGER_GUIDE.md), [Character and In
 - **Chat and characters:** character-scoped conversations and separate Kira/Ren/Mika state.
 - **Memory and Emotion:** domain-owned persistence and typed character-aware state.
 - **Voice:** local speech components when installed; Gemini Live is a separate cloud-connected session.
-- **News and AIWU:** source-aware collection, editorial generation, provenance and character-specific presentation.
-- **Research:** an opt-in Rust safe-fetch/research foundation with URL policy, bounded extraction, ranking and provenance. The workspace currently marks its production Host use-case integration as pending; do not assume the full user-facing Research workflow is enabled.
 - **MCP:** configured stdio or Streamable HTTP servers; tool calls pass through the shared Capability Broker and owner-approval path.
 - **Kira Code:** bounded project workspace, explicit approvals and supported validation commands.
 
 Vision has two distinct paths: a user-requested one-shot desktop snapshot and an opt-in continuous Eye stream routed through the Host-owned VisionLiveController into the active Gemini Live session. An explicit screenshot request captures once even when Eye is off; it does not enable Eye, start Live or activate the microphone. The snapshot is delivered as an ephemeral image in Chat, while foreground-window identity, allowlist/blocklist and sensitive-window privacy checks remain enforced. Continuous Eye requires its own explicit consent, enabled Eye setting, available capture and ready Gemini Live route; it is not a background recorder and is dormant by default. Kira's Live desktop tools reuse the existing ToolPort, Capability Authorizer and per-action approval path. See [One-shot Desktop Screenshot Delivery](docs/DESKTOP_SCREENSHOT_FLOW.md) for the capture/consent lifecycle, image event contract, UI behavior and regression evidence. Owner-machine Windows acceptance remains a separate gate. General Desktop Automation and File Agent guides from the retired Python path are no longer maintained as current product capabilities.
 
-See [Runtime Reference](docs/RUNTIME_REFERENCE.md), [Web Research](docs/WEB_RESEARCH.md), [MCP Server Integration](docs/MCP_AGENTS.md) and [KSE Operations](docs/KSE_OPERATIONS_REFERENCE.md).
+See [Runtime Reference](docs/RUNTIME_REFERENCE.md) and [MCP Server Integration](docs/MCP_AGENTS.md).
 
 ## Language and character behavior
 

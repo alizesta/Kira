@@ -226,34 +226,6 @@ mod contract_regression_tests {
     }
 
     #[test]
-    fn news_list_response_contract_requires_structured_editorial_provenance() {
-        let registry = Registry::load().unwrap();
-        let valid = json!({
-            "posts":[{
-                "category":"gaming_news","title":"خبر","summary":"متن",
-                "source":"Publisher","url":"https://news.example/story","image_url":"",
-                "published_at":"","first_seen_at":1.0,"expires_at":2.0,"region":"",
-                "story_key":"url:https://news.example/story","confidence":"reported",
-                "importance":"high","sentiment":"neutral","update_state":"new",
-                "corroboration_count":1,"updated_at":0.0,
-                "sources":[{"url":"https://news.example/story","source_label":"Publisher",
-                    "publisher_key":"publisher:news","published_at":""}]
-            }],
-            "offset":0,"next_offset":1,"has_more":false,"refreshing":false,
-            "source_health":[],"character_health":{"status":"healthy"}
-        });
-        registry.validate_response("news.list", valid.as_object().unwrap()).unwrap();
-
-        let mut missing = valid.clone();
-        missing["posts"][0].as_object_mut().unwrap().remove("sources");
-        assert!(registry.validate_response("news.list", missing.as_object().unwrap()).is_err());
-
-        let mut invalid_state = valid;
-        invalid_state["posts"][0]["update_state"] = json!("silently_deleted");
-        assert!(registry.validate_response("news.list", invalid_state.as_object().unwrap()).is_err());
-    }
-
-    #[test]
     fn vision_state_and_policy_commands_have_strict_payload_shapes() {
         assert!(validate("vision.get_state", json!({})).is_ok());
         assert!(validate("vision.get_state", json!({"enabled": true})).is_err());
@@ -287,30 +259,7 @@ mod contract_regression_tests {
     }
 
     #[test]
-    fn game_audio_requires_explicit_confirmation_and_eye_stream_is_removed() {
-        for command in ["eye_stream.start", "eye_stream.stop", "eye_stream.state"] {
-            assert!(validate(command, json!({})).is_err(), "{command} must be removed");
-        }
-        for command in ["game_audio.start"] {
-            assert!(validate(command, json!({"user_confirmed": true})).is_ok());
-            assert!(validate(command, json!({"user_confirmed": false})).is_err());
-            assert!(validate(command, json!({})).is_err());
-            assert!(validate(command, json!({"user_confirmed": true, "force": true})).is_err());
-        }
-        for command in ["game_audio.stop", "game_audio.level"] {
-            assert!(validate(command, json!({})).is_ok());
-            assert!(validate(command, json!({"unexpected": true})).is_err());
-        }
-    }
-
-    #[test]
-    fn news_and_mcp_payload_contracts_are_bounded_and_explicit() {
-        assert!(validate("news.list", json!({"character_id": "mika", "limit": 50})).is_ok());
-        assert!(validate("news.list", json!({"character_id": "mika", "limit": 101})).is_err());
-        assert!(validate("news.list", json!({"limit": 10})).is_err());
-        assert!(validate("news.refresh", json!({"character_id": "kira"})).is_ok());
-        assert!(validate("news.refresh", json!({"character_id": "kira", "cancel": true})).is_ok());
-        assert!(validate("news.refresh", json!({"character_id": "kira", "cancel": "yes"})).is_err());
+    fn mcp_payload_contract_is_bounded_and_explicit() {
         assert!(validate("mcp.list", json!({})).is_ok());
         assert!(validate("mcp.list", json!({"server": "untrusted"})).is_err());
     }
@@ -321,11 +270,6 @@ mod contract_regression_tests {
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
-            "game_audio.start",
-            "game_audio.stop",
-            "game_audio.level",
-            "news.list",
-            "news.refresh",
             "presence.current",
             "mcp.list",
         ] {

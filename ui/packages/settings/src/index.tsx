@@ -10,7 +10,7 @@ import "./settings.css";
 
 export type SettingGroup =
   | "appearance" | "assistant" | "characters" | "connections"
-  | "eye" | "news" | "preferences" | "skills" | "voice";
+  | "eye" | "preferences" | "skills" | "voice";
 
 export interface SettingSpec {
   key: string;
@@ -61,7 +61,6 @@ const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
   { id: "characters", en: "Characters", fa: "شخصیت‌ها" },
   { id: "connections", en: "Keys", fa: "کلیدها" },
   { id: "eye", en: "Eye / Vision", fa: "چشم و بینایی" },
-  { id: "news", en: "News", fa: "خبرها" },
   { id: "preferences", en: "Preferences", fa: "ترجیحات" },
   { id: "skills", en: "Skills", fa: "مهارت‌ها" },
   { id: "help", en: "Help / About", fa: "راهنما و درباره" }
@@ -86,8 +85,6 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   model: ["مدل پیش‌فرض", "Default model"],
   web_search: ["جست‌وجوی وب", "Web search"],
   image_search: ["جست‌وجوی تصویر", "Image search"],
-  news_feed_enabled: ["فعال‌سازی خبرها", "Enable news feed"],
-  news_feed_interval_hours: ["فاصله به‌روزرسانی (ساعت)", "Refresh interval (hours)"],
   desktop_vision_enabled: ["فعال‌سازی بینایی دسکتاپ", "Enable desktop vision"],
   eye_mode_profile: ["پروفایل Eye Mode", "Eye Mode profile"],
   start_with_windows: ["اجرا با ویندوز", "Start with Windows"],
@@ -253,61 +250,6 @@ function CharacterResourcesEditor({
         mcp: parseItems(mcp),
         connectors: parseItems(connectors)
       })}>{fa ? "ذخیره منابع" : "Save resources"}</GlassButton>
-    </div>
-  </div>;
-}
-
-function NewsRegionEditor({
-  value, fa, disabled, onSave
-}: {
-  value: unknown;
-  fa: boolean;
-  disabled: boolean;
-  onSave: (value: unknown) => Promise<void>;
-}) {
-  const initial = value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : {};
-  const [city, setCity] = useState(String(initial.city ?? ""));
-  const [country, setCountry] = useState(String(initial.country ?? ""));
-  const [confirmed, setConfirmed] = useState(initial.confirmed === true);
-  useEffect(() => {
-    const current = value && typeof value === "object" && !Array.isArray(value)
-      ? value as Record<string, unknown> : {};
-    setCity(String(current.city ?? ""));
-    setCountry(String(current.country ?? ""));
-    setConfirmed(current.confirmed === true);
-  }, [value]);
-  const save = () => void onSave({
-    city: city.trim(),
-    country: country.trim(),
-    confirmed,
-    source: confirmed ? "user_confirmed" : "",
-    confirmed_at: confirmed ? new Date().toISOString() : ""
-  });
-  return <div className="kira-setting-row kira-setting-row--stacked">
-    <strong>{fa ? "منطقه سلامت محلی میکا" : "Mika local health region"}</strong>
-    <div className="kira-domain-two-col">
-      <label className="kira-setting-row__label">
-        <span>{fa ? "شهر" : "City"}</span>
-        <GlassField value={city} disabled={disabled} dir="auto" onChange={event => {
-          setCity(event.target.value); setConfirmed(false);
-        }} />
-      </label>
-      <label className="kira-setting-row__label">
-        <span>{fa ? "کشور" : "Country"}</span>
-        <GlassField value={country} disabled={disabled} dir="auto" onChange={event => {
-          setCountry(event.target.value); setConfirmed(false);
-        }} />
-      </label>
-    </div>
-    <GlassSwitch checked={confirmed} disabled={disabled || !city.trim() || !country.trim()}
-      label={fa ? "این منطقه را برای هشدارهای محلی تأیید می‌کنم" : "I confirm this region for local alerts"}
-      onChange={setConfirmed} />
-    <div className="kira-setting-row__actions">
-      <small>{fa ? "تا زمانی که منطقه را تأیید نکنی، هشدار محلی فعال نمی‌شود." : "Local alerts stay off until you explicitly confirm this region."}</small>
-      <GlassButton disabled={disabled || !city.trim() || !country.trim()} onClick={save}>
-        {fa ? "ذخیره منطقه" : "Save region"}
-      </GlassButton>
     </div>
   </div>;
 }
@@ -543,10 +485,6 @@ function SettingEditor({
 
   if (spec.key === "character_resources") {
     return <CharacterResourcesEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
-  }
-
-  if (spec.key === "news_health_region") {
-    return <NewsRegionEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
   }
 
   if (spec.type === "array" && Array.isArray(value) && value.every(item => typeof item === "string")) {
@@ -879,10 +817,6 @@ export function ConnectionsSettingsPage(props: SettingsPageProps) {
 
 export function EyeVisionSettingsPage(props: SettingsPageProps) {
   return <SettingsWorkspace {...props} initialGroup="eye" visibleGroups={["eye"]} />;
-}
-
-export function NewsSettingsPage(props: SettingsPageProps) {
-  return <SettingsWorkspace {...props} initialGroup="news" visibleGroups={["news"]} />;
 }
 
 export function PreferencesSettingsPage(props: SettingsPageProps) {

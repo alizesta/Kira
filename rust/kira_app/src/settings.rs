@@ -1199,7 +1199,6 @@ mod tests {
             },
             "network_policy": "local_only",
             "role_provider_allowlist": {"surface": ["ollama"]},
-            "news_health_region": {"city": "", "country": "", "confirmed": false, "source": "", "confirmed_at": ""},
             "ui_high_contrast": false,
             "ui_reduce_transparency": false,
             "ui_reduce_motion": false,

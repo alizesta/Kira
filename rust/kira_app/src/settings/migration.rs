@@ -21,7 +21,7 @@ pub(super) fn migrate_settings(
             5 => remove_keys(settings, RETIRED_V5_KEYS),
             6 => migrate_v6_to_v7(settings, warnings),
             7 => migrate_v7_to_v8(settings, schema, warnings),
-            8 => migrate_v8_to_v9(settings, schema),
+            8 => {},
             9 => migrate_v9_to_v10(settings, schema),
             10 => write_path(settings, "ui_engine", Value::String("web".into()))?,
             11 => migrate_v11_to_v12(settings),
@@ -29,6 +29,7 @@ pub(super) fn migrate_settings(
             13 => migrate_v13_to_v14(settings, warnings),
             14 => migrate_v14_to_v15(settings, warnings),
             15 => migrate_v15_to_v16(settings, warnings),
+            16 => migrate_v16_to_v17(settings),
             _ => return Err(SettingsError::InvalidSchema),
         }
         set_schema_version(settings, version + 1);
@@ -205,60 +206,6 @@ pub(super) fn migrate_v7_to_v8(
     warnings.push("Untouched factory network policy migrated to cloud_permitted.".into());
 }
 
-pub(super) fn migrate_v8_to_v9(settings: &mut Value, schema: &SettingsSchema) {
-    let default = read_path(&schema.defaults, "news_health_region")
-        .cloned()
-        .unwrap_or_else(|| Value::Object(Map::new()));
-    let current = settings.get("news_health_region").cloned();
-    let merged = match current {
-        Some(Value::Object(mut object)) => {
-            if let Some(default_object) = default.as_object() {
-                for (key, value) in default_object {
-                    object.entry(key.clone()).or_insert_with(|| value.clone());
-                }
-            }
-            Value::Object(object)
-        }
-        _ => default,
-    };
-    let _ = write_path(settings, "news_health_region", merged);
-}
-
-/// OWN-006: the Voice profile bucket has one key, `character_voice`. A legacy
-/// `character_tts_profiles` object is merged in (existing `character_voice` fields win), then retired.
-pub(super) fn migrate_v11_to_v12(settings: &mut Value) {
-    let Some(object) = settings.as_object_mut() else {
-        return;
-    };
-    let Some(legacy) = object.remove("character_tts_profiles") else {
-        return;
-    };
-    let Some(legacy) = legacy.as_object() else {
-        return;
-    };
-    let target = object
-        .entry("character_voice")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Some(target) = target.as_object_mut() else {
-        return;
-    };
-    for (character, profile) in legacy {
-        match (target.get_mut(character), profile.as_object()) {
-            (None, _) => {
-                target.insert(character.clone(), profile.clone());
-            }
-            (Some(Value::Object(existing)), Some(old)) => {
-                for (field, value) in old {
-                    existing
-                        .entry(field.clone())
-                        .or_insert_with(|| value.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 pub(super) fn migrate_v9_to_v10(settings: &mut Value, schema: &SettingsSchema) {
     for key in UI_ACCESSIBILITY_KEYS {
         if read_path(settings, key).is_none() {
@@ -321,9 +268,26 @@ pub(super) fn migrate_v15_to_v16(settings: &mut Value, warnings: &mut Vec<String
     }
 }
 
+/// Remove settings that belonged to the retired News/AIWU and Research Safe Fetch capabilities.
+pub(super) fn migrate_v16_to_v17(settings: &mut Value) {
+    remove_keys(settings, &[
+        "news_feed_enabled",
+        "news_feed_interval_hours",
+        "news_health_region",
+        "web_research",
+        "web_research_max_searches",
+        "web_research_max_pages",
+        "web_research_max_seconds",
+        "web_research_max_chars",
+        "web_read_timeout",
+        "web_read_max_mb",
+        "web_max_redirects",
+    ]);
+}
+
 #[cfg(test)]
 mod gemini_live_model_migration_tests {
-    use super::{migrate_v13_to_v14, migrate_v14_to_v15, migrate_v15_to_v16, SettingsSchema};
+    use super::{migrate_v13_to_v14, migrate_v14_to_v15, migrate_v15_to_v16, migrate_v16_to_v17, SettingsSchema};
     use serde_json::json;
 
     #[test]
@@ -413,12 +377,44 @@ mod gemini_live_model_migration_tests {
     }
 
     #[test]
+    fn v16_to_v17_removes_retired_news_and_research_settings() {
+        let mut settings = json!({
+            "news_feed_enabled": true,
+            "news_feed_interval_hours": 4,
+            "news_health_region": {"city": "X", "country": "Y"},
+            "web_research": true,
+            "web_research_max_searches": 8,
+            "web_research_max_pages": 10,
+            "web_research_max_seconds": 90,
+            "web_research_max_chars": 9000,
+            "web_read_timeout": 15,
+            "web_read_max_mb": 2.5,
+            "web_max_redirects": 4,
+            "web_search": true,
+            "web_fallback": true
+        });
+
+        migrate_v16_to_v17(&mut settings);
+
+        for key in [
+            "news_feed_enabled", "news_feed_interval_hours", "news_health_region",
+            "web_research", "web_research_max_searches", "web_research_max_pages",
+            "web_research_max_seconds", "web_research_max_chars", "web_read_timeout",
+            "web_read_max_mb", "web_max_redirects",
+        ] {
+            assert!(settings.get(key).is_none(), "retired key remained: {key}");
+        }
+        assert_eq!(settings["web_search"], true);
+        assert_eq!(settings["web_fallback"], true);
+    }
+
+    #[test]
     fn current_schema_defaults_to_gemini_live_1() {
         let schema = SettingsSchema::current().expect("compiled settings schema");
         assert_eq!(
             schema.defaults.get("gemini_live_model").and_then(serde_json::Value::as_str),
             Some("gemini-live-1"),
         );
-        assert_eq!(schema.defaults.get("settings_version").and_then(serde_json::Value::as_u64), Some(16));
+        assert_eq!(schema.defaults.get("settings_version").and_then(serde_json::Value::as_u64), Some(17));
     }
 }

@@ -154,11 +154,6 @@
   border-color: var(--kira-accent-border);
   background: color-mix(in srgb, var(--kira-accent) 12%, #150c2e);
 }
-.kira-app .kira-aiwu-card {
-  --accent: var(--kira-accent);
-}
-.kira-app .kira-aiwu-card.kira-accent-ren { --accent: var(--kira-character-accent); }
-.kira-app .kira-aiwu-card.kira-accent-mika { --accent: oklch(78% .16 350); }
 .kira-app .kira-emoji button,
 .kira-app .kira-neon-emoji {
   filter: drop-shadow(0 0 3px var(--kira-character-accent-soft))
@@ -246,106 +241,14 @@
 .kira-app .kira-hero-card,
 .kira-app .kira-side-people,
 .kira-app .kira-side-card,
-.kira-app .kira-chat-stats article,
-.kira-app .kira-journal-item {
+.kira-app .kira-chat-stats article {
   border-color: var(--kira-accent-border);
 }
-.kira-app .kira-game-audio-card,
 .kira-app .kira-activity-card,
 .kira-app .kira-profile-card,
 .kira-app .kira-info-card {
   border-color: color-mix(in srgb, var(--kira-accent) 30%, transparent);
 }
-
-/* Ren's market/news sentiment is semantic, not the character's brand accent:
-   positive stories use deep chalkboard green; negative stories use wine burgundy. */
-.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] {
-  --kira-news-sentiment: oklch(43% .09 155);
-  border-color: color-mix(in srgb, var(--kira-news-sentiment) 72%, transparent);
-  border-inline-start: 3px solid var(--kira-news-sentiment);
-  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 15%, transparent), transparent 62%);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 22%, transparent),
-    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 10%, transparent);
-}
-.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] {
-  --kira-news-sentiment: oklch(40% .13 8);
-  border-color: color-mix(in srgb, var(--kira-news-sentiment) 76%, transparent);
-  border-inline-start: 3px solid var(--kira-news-sentiment);
-  background: linear-gradient(115deg, color-mix(in srgb, var(--kira-news-sentiment) 16%, transparent), transparent 62%);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kira-news-sentiment) 24%, transparent),
-    0 0 18px color-mix(in srgb, var(--kira-news-sentiment) 11%, transparent);
-}
-.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"] .kira-aiwu-article__meta > span,
-.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"] .kira-aiwu-article__meta > span {
-  padding: .2rem .55rem;
-  border: 1px solid color-mix(in srgb, var(--kira-news-sentiment) 62%, transparent);
-  border-radius: 999px;
-  color: color-mix(in srgb, var(--kira-news-sentiment) 72%, white);
-  background: color-mix(in srgb, var(--kira-news-sentiment) 20%, transparent);
-}
-
-
-/* AIWU structured editorial metadata; neutral by default and RTL-safe. */
-.kira-aiwu-article__meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.45rem 0.65rem;
-}
-.kira-aiwu-badge {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  border: 1px solid var(--kira-border, rgba(255,255,255,.14));
-  border-radius: 999px;
-  padding: 0.15rem 0.5rem;
-  font-size: 0.75rem;
-  line-height: 1.5;
-}
-.kira-aiwu-badge--importance-urgent,
-.kira-aiwu-badge--importance-high {
-  border-color: var(--kira-accent, currentColor);
-}
-.kira-aiwu-badge--confidence {
-  opacity: .88;
-}
-.kira-aiwu-badge--update-corrected,
-.kira-aiwu-badge--update-retracted {
-  border-color: var(--kira-accent, currentColor);
-  font-weight: 650;
-}
-.kira-aiwu-article__sources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.85rem;
-  margin: 0.75rem 0;
-  padding-inline-start: 1.15rem;
-}
-.kira-aiwu-article__sources li {
-  padding-inline-start: 0.1rem;
-}
-.kira-aiwu-article__sources a {
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-.kira-aiwu-article__sources time {
-  display: block;
-  opacity: .7;
-  font-size: .75rem;
-}
-
-.kira-aiwu-badge--update-conflicting {
-  border-style: dashed;
-  border-color: var(--kira-accent, currentColor);
-}
-
-.kira-aiwu-badge--sentiment-positive {
-  border-color: var(--kira-success, var(--kira-accent, currentColor));
-}
-.kira-aiwu-badge--sentiment-negative {
-  border-color: var(--kira-danger, var(--kira-accent, currentColor));
-}
-
 
 /* Distinct dark chat atmospheres for Mika and Ren.
    The character id is published on .kira-app by App.jsx. */

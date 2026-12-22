@@ -37,7 +37,7 @@
 ## Product identity
 - **Ai1** is the desktop application and product name.
 - **Kira**, Mika and Ren are selectable companion characters inside Ai1; Kira is not the application name.
-- Kira specializes in coding and software development; Mika specializes in safe medical information and health education; Ren specializes in current news, fact-checking and intelligence analysis. Their specialties shape prompts and presentation only; shared routes, tools and permissions remain common.
+- Kira specializes in coding and software development; Mika specializes in safe medical information and health education; Ren specializes in fact-checking and intelligence analysis. Their specialties shape prompts and presentation only; shared routes, tools and permissions remain common.
 - Game Mode is a manually enabled gameplay feature. Game detection may suggest it, but must never enable it automatically.
 
 ## Release packaging safeguards
@@ -79,7 +79,7 @@ Ai1 is a Windows desktop anime-style digital companion. It combines local and cl
 - The chat page avatar card and the floating companion always show the ACTIVE character: Kira = her animated PNG (`assets/kira_character.png`, with eyelid/mouth overlays), Ren/Mika = their full-body picture driven by the same soft-body rig at reduced strength (`FaceAnimator.set_character_art`, geometry in `kira/avatar_art.py`). Face overlays (blink, mouth) are measured on Kira's face and are therefore off for other characters until their own landmarks/layers exist. A profile without an `avatar` file (custom characters) keeps Kira's animated art.
 - Kira: coding, architecture, debugging and technical support; use Ai1 Code for project-file workflows and never claim unperformed tests.
 - Mika: medical information and health education only, not diagnosis or independent prescribing; flag emergencies and preserve health-data privacy.
-- Ren: current news and intelligence analysis; verify dates and independent sources, distinguish facts from claims/opinion, and disclose unavailable live verification.
+- Ren: fact-checking and intelligence analysis; verify dates and independent sources, distinguish facts from claims/opinion, and disclose unavailable live verification.
 - All three share the same Route Manager, model intelligence, tools, computer permissions and safety policy. Each has its OWN saved conversation (chat tab) and long-term memory. Specialty is not an access-control boundary. Mika's prompt requests careful handling, but profile-level medical-memory isolation is not implemented.
 
 ## Current platform
@@ -91,19 +91,18 @@ Ai1 is a Windows desktop anime-style digital companion. It combines local and cl
 
 ## Game Mode
 - Game Mode has two manually selected profiles: Story Mode and Competitive Safe.
-- Story Mode is intended for offline/story games and permits the existing game-window Vision sampling plus local-only WASAPI game/system audio speech analysis.
-- Competitive Safe is the default/fail-closed profile for online/PvP and unknown games. It disables game-window capture, Vision attachments, system/game loopback audio, foreground-process polling, and local desktop/app/file/MCP/agent control tools; it retains ordinary chat, independent microphone/wake-word interaction and web tools.
+- Story Mode is intended for offline/story games and permits the existing game-window Vision sampling and user-approved computer control.
+- Competitive Safe is the default/fail-closed profile for online/PvP and unknown games. It disables game-window capture, Vision attachments, foreground-process polling, and local desktop/app/file/MCP/agent control tools; it retains ordinary chat, independent microphone/wake-word interaction and web tools.
 - Game detection is advisory only. It cannot reliably infer online/offline/PvP status from process metadata, so it recommends the conservative profile and never selects or enables one automatically.
 - Story Mode keeps the existing user-requested desktop controls available for offline play. Competitive Safe blocks those controls. Both profiles prohibit overlays, game-process memory access, code injection, graphics hooks, game-file modification and game-driver installation.
-- Switching from Story Mode to Competitive Safe immediately stops capture/audio listeners and clears the cached frame. Disabling Game Mode stops all game capture/audio and restores the previous microphone/wake settings.
+- Switching from Story Mode to Competitive Safe immediately stops game capture and clears the cached frame. Disabling Game Mode stops game capture and restores the previous microphone/wake settings.
 - The foreground-game detector is advisory only and polls the foreground Windows process/window.
 - A game process receives one suggestion per process ID during the current Ai1 session.
 - Game Mode starts disabled on every application launch and is enabled only by the user's explicit toggle.
 - Screen capture is prohibited while Game Mode is off. The capture timer runs only while the user has manually enabled Game Mode and is stopped immediately when disabled.
 - While enabled, the most recently detected game window is sampled once per second. Frames are downscaled to fit within 854×480 (aspect ratio preserved) and held in memory; only the newest JPEG frame is attached when the user sends a chat message. No frames are uploaded continuously.
-- While Game Mode is active, the default Windows WASAPI output through PyAudioWPatch (game + system audio) is listened to in memory. Speech segments are transcribed with local faster-whisper only; game audio is not sent to cloud STT and is not saved to disk. A conservative keyword filter keeps ordinary dialogue silent and allows only selected critical/mission/combat alerts.
 - Game Mode temporarily enables the existing microphone wake-word listener. Kira stays asleep until the user says her wake name; unrelated microphone speech is ignored. Previous microphone/wake settings are restored when Game Mode is turned off.
-- Disabling Game Mode immediately stops image and audio capture and restores the previous microphone/wake state. It does not terminate the game or change its settings.
+- Disabling Game Mode immediately stops image capture and restores the previous microphone/wake state. It does not terminate the game or change its settings.
 - Detection uses process/window metadata and a conservative title/process/fullscreen heuristic; it is not guaranteed to identify every game.
 - Vision requests require a vision-capable model on the selected Route. Text-only models may reject image payloads; the existing provider error path explains this limitation.
 
@@ -112,7 +111,6 @@ Ai1 is a Windows desktop anime-style digital companion. It combines local and cl
 - `kira/vad.py`: room calibration, speech segmentation, pause merging and barge-in detection.
 - `kira/local_voice.py`: local Qwen3-ASR loading/transcription and Piper TTS synthesis/warmup.
 - `kira/voice.py`: sentence queue, local Piper WAV generation/cache, Qt playback and lip-sync envelope.
-- `kira/game_audio.py`: Windows WASAPI loopback capture and local-only game speech transcription/important-event filtering.
 - Speech recognition and synthesis never use Cloud Voice, Edge TTS, Windows SAPI or Google Speech Recognition. Cloud API providers remain available for chat text only.
 - A legacy `cloud_voice.json`, if present from an older release, is preserved with user data for safety but is not read or used by the active application.
 
@@ -288,13 +286,12 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - The former attachment icon beside the message editor is now the Eye Vision / Eye Mode toggle, in the same toolbar slot. Its checked state has a distinct cyan/violet glass-neon treatment and its accessible name/tooltip identifies Eye Vision and the current state.
 - File attachment support remains intact through the existing editor drag-and-drop and clipboard-image paste paths; only the composer attachment button was removed. The attachment controller and picker implementation remain available.
 
-## Runtime clock, Qt boundaries, news generation and crash logging — 2026-12-02
+## Runtime clock, Qt boundaries and crash logging — 2026-12-02
 - Rust time is now non-decreasing per character: every event/message/reply/memory/projection uses the greater of the incoming wall-clock timestamp and the aggregate's latest engine/learning timestamp. PyO3 checkpoint time is taken from that normalized state, avoiding a mismatch between projection and saved aggregate.
 - Snapshot v3/v4/v5 restoration repairs future timestamp values before validation, including emotional `updated_at`, learning evidence, self-model, runtime config and memory records. The repaired engine/capture timestamps are coherent.
 - Speaker metadata (`character_id`, `emotion`) survives both QtSpeakerAdapter and LazySpeaker. Lifecycle declares its use of `game_mode_btn`. Settings collection no longer accesses the deleted `VoicePage.whisper` widget; the persisted `whisper_model` key is left untouched.
-- News post generation accepts JSON surrounded by markdown/preamble and retries exactly once for malformed JSON only. It does not publish raw RSS items; invalid/unmapped posts remain subject to source-ID/title/body validation and feed retry.
 - Crash output path: `logs/crash_native.log`. Python main-thread and worker-thread uncaught exceptions are appended with tracebacks; faulthandler captures fatal native thread stacks; the Rust/PyO3 panic hook appends panic information and a forced backtrace.
-- Regression coverage: Rust unit coverage in `rust/emotional_engine/src/self_awareness/events.rs` and `rust/emotional_engine/src/aggregate_snapshot.rs`, `tests/test_lazy_speaker.py`, `tests/test_main_window_feature_dependencies.py`, `tests/test_voice_page_model_selection.py`, `tests/test_news_post_generator.py`, and `tests/test_crash_diagnostics.py`. Local execution status remains pending because this environment cannot resolve GitHub for a local checkout.
+- Regression coverage: Rust unit coverage in `rust/emotional_engine/src/self_awareness/events.rs` and `rust/emotional_engine/src/aggregate_snapshot.rs`, `tests/test_lazy_speaker.py`, `tests/test_main_window_feature_dependencies.py`, `tests/test_voice_page_model_selection.py`, and `tests/test_crash_diagnostics.py`. Local execution status remains pending because this environment cannot resolve GitHub for a local checkout.
 
 ## Gemini-selected log diagnosis — 2026-12-02
 - When a user asks why Kira errored/crashed, why a model/route changed, or why a request was slow, Gemini can decide to call `kira_read_logs`; the tool is not started by keyword matching and does not run on normal chat turns.

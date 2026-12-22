@@ -1953,7 +1953,6 @@ mod tests {
 
         let worker_keys = [
             ("web_search", false),
-            ("news_feed_enabled", false),
             ("image_search", true),
             ("web_fallback", false),
         ];
@@ -1987,7 +1986,6 @@ mod tests {
             handle.get_many(
                 &[
                     "web_search".to_owned(),
-                    "news_feed_enabled".to_owned(),
                     "image_search".to_owned(),
                     "web_fallback".to_owned(),
                 ],
@@ -2232,7 +2230,6 @@ mod tests {
 
         let writes = [
             ("web_search", false),
-            ("news_feed_enabled", false),
             ("image_search", true),
             ("web_fallback", false),
             ("speak_replies", false),

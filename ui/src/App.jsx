@@ -13,7 +13,6 @@ const ChatWorkspace = lazy(() => import("./chat/ChatWorkspace.jsx"));
 const CompanionWindow = lazy(() => import("./components/CompanionWindow.jsx"));
 
 const HomePage = lazy(() => import("./pages/HomePage.jsx"));
-const AIWUPage = lazy(() => import("./pages/AIWUPage.jsx"));
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage.jsx"));
@@ -281,8 +280,7 @@ function AppContent() {
         </div>
       </GlassSurface>
 
-      {activePage === "aiwu" ? <Suspense fallback={<PageLoading fa={fa} />}><AIWUPage /></Suspense> :
-        activePage === "home" ? <Suspense fallback={<PageLoading fa={fa} />}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
+      {activePage === "home" ? <Suspense fallback={<PageLoading fa={fa} />}><HomePage onSelectCharacter={id => { navigate("chat"); setPendingChatCommand({ eventName: "kira-select-character", detail: { id } }); }} /></Suspense> :
         activePage === "chat" ? <Suspense fallback={<PageLoading fa={fa} />}><ChatWorkspace locale={locale} onActiveCharacterChange={setActiveCharacterId} /></Suspense> :
         activePage === "memories" ? <Suspense fallback={<PageLoading fa={fa} />}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "projects" ? <Suspense fallback={<PageLoading fa={fa} />}><ProjectsPage lang={locale} /></Suspense> :

@@ -24,7 +24,6 @@ kira-memory-engine = { path = "../memory_engine" }
 kira-ipc = { path = "../kira_ipc" }
 kira-chat = { path = "../kira_chat" }
 kira-providers = { path = "../kira_providers" }
-kira-news = { path = "../kira_news" }
 kira-kode = { path = "../kira_kode" }
 kira-capability = { path = "../kira_capability" }
 kira-desktop = { path = "../kira_desktop" }
