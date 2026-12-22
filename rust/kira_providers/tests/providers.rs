@@ -563,7 +563,7 @@ fn gemini_key_failover_is_key_first_and_project_aware() {
     const R503: &str = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     const R401: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     // Keys 1-2 share project "a", key 3 is project "b", key 4 is project "b" too.
-    set_key_project_resolver(Arc::new(|| vec!["a".into(), "a".into(), "b".into(), "b".into()]));
+    set_key_project_resolver(Arc::new(|_| vec!["a".into(), "a".into(), "b".into(), "b".into()]));
 
     // 429 on key 1 skips key 2 (same project), then key 3 answers.
     let (url, seen) = serve_script(vec![R429, SSE]);
