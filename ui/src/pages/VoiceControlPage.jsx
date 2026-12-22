@@ -258,10 +258,10 @@ export default function VoiceControlPage() {
           <strong>{statusLabel}</strong>
           <span>{t.live}</span>
         </div>
-        {!liveReady && !opening && status?.last_error_message &&
-          <p className="kira-voice-error">{String(status.last_error_message)}</p>}
+        {!liveReady && !opening && Boolean(status?.last_error_message || status?.last_error_code) &&
+          <p className="kira-voice-error">{String(status?.last_error_message || status?.last_error_code)}</p>}
         <div className="kira-voice-actions">
-          <GlassButton tone="accent" disabled={!connected || loading || Boolean(busy) || liveReady || opening}
+          <GlassButton tone="accent" disabled={!connected || loading || Boolean(busy) || liveReady || opening || Boolean(activeRoute && activeRoute !== "gemini_live")}
             onClick={() => void start()}>{busy === "start" ? t.busy : t.start}</GlassButton>
           <GlassButton tone="quiet" disabled={!connected || loading || Boolean(busy) || !hasSession}
             onClick={() => void stop()}>{busy === "stop" ? t.busy : t.stop}</GlassButton>
