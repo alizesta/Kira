@@ -1,0 +1,39 @@
+/* Soft hover, press and selection feedback. Uses scale/translate so it never
+   overrides an existing transform. Reduced-motion rules in tokens.css apply. */
+.kira-app{--kira-soft:cubic-bezier(.22,1,.36,1);--kira-spring:cubic-bezier(.34,1.56,.64,1)}
+
+.kira-app :is(button,summary,[role="tab"],input,select,textarea,.kira-glass-switch__track){
+  transition:background-color .22s var(--kira-soft),border-color .22s var(--kira-soft),color .22s var(--kira-soft),box-shadow .28s var(--kira-soft),opacity .22s,filter .22s,transform .22s var(--kira-soft),translate .28s var(--kira-soft),scale .28s var(--kira-spring)}
+
+/* Buttons: lift on hover, sink on press */
+.kira-app :is(button,summary):not(:disabled,[role="tab"],[role="switch"]):hover{translate:0 -1px;filter:brightness(1.1)}
+.kira-app :is(button,summary):not(:disabled):active{translate:0 0;scale:.96;transition-duration:.08s}
+
+/* Tabs and segmented choices: glide toward the reading direction, pop when picked */
+.kira-app [role="tab"]:not([aria-selected="true"]):hover{translate:2px 0}
+[dir="rtl"] .kira-app [role="tab"]:not([aria-selected="true"]):hover{translate:-2px 0}
+.kira-app :is([role="tab"][aria-selected="true"],.kira-glass-segmented [aria-pressed="true"]){animation:kira-pick .36s var(--kira-spring)}
+.kira-app .kira-side button:not(:disabled):hover{translate:2px 0}
+[dir="rtl"] .kira-app .kira-side button:not(:disabled):hover{translate:-2px 0}
+
+/* Switches: the thumb stretches while held and the track glows when on */
+.kira-app .kira-glass-switch{cursor:pointer}
+.kira-app .kira-glass-switch__track::after{transition:transform .32s var(--kira-spring),width .2s var(--kira-soft),background-color .22s}
+.kira-app .kira-glass-switch:hover .kira-glass-switch__track{border-color:var(--kira-accent)}
+.kira-app .kira-glass-switch input:checked+.kira-glass-switch__track{box-shadow:0 0 12px var(--kira-glow)}
+.kira-app .kira-glass-switch input:not(:disabled):active+.kira-glass-switch__track::after{width:1.3rem}
+.kira-app .kira-glass-switch input:checked:not(:disabled):active+.kira-glass-switch__track::after{transform:translateX(.95rem)}
+[dir="rtl"] .kira-app .kira-glass-switch input:checked:not(:disabled):active+.kira-glass-switch__track::after{transform:translateX(-.95rem)}
+
+/* Checkboxes and radios */
+.kira-app input:is([type="checkbox"],[type="radio"]):not([role="switch"],:disabled){cursor:pointer}
+.kira-app input:is([type="checkbox"],[type="radio"]):not([role="switch"],:disabled):hover{scale:1.12}
+.kira-app input:is([type="checkbox"],[type="radio"]):not([role="switch"],:disabled):active{scale:.88}
+
+/* Text fields and selects: soft border on hover, glow ring while editing */
+.kira-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):not(:disabled):hover{border-color:color-mix(in srgb,var(--kira-accent) 60%,transparent)}
+.kira-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):focus{border-color:var(--kira-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--kira-accent) 28%,transparent),0 0 16px var(--kira-glow)}
+.kira-app input[type="range"]:not(:disabled){cursor:grab}
+.kira-app input[type="range"]:not(:disabled):active{cursor:grabbing}
+
+@keyframes kira-pick{from{scale:.94}to{scale:1}}
