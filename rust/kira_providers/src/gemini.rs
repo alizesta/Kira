@@ -716,10 +716,10 @@ impl ModelProvider for GeminiProvider {
         let projects = key_projects(&keys);
         let slots: Vec<kira_chat::failover::KeySlot> = keys
             .iter()
-            .zip(projects.iter())
-            .map(|((position, _), project)| kira_chat::failover::KeySlot {
+            .enumerate()
+            .map(|(slot, (position, _))| kira_chat::failover::KeySlot {
                 index: *position,
-                project: project.clone(),
+                project: projects.get(slot).cloned().unwrap_or_else(|| "default".to_owned()),
             })
             .collect();
         let mut plan = kira_chat::failover::FailoverPlan::new(vec![model.clone()], slots);
