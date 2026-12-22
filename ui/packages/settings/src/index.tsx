@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { DomainSettingsPanel } from "./domain-panels";
 import { shouldApplySettingsSnapshot } from "./settings-generation.js";
 import type { SettingsDomainClient } from "./domain-client";
+export { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-session.js";
 import "./settings.css";
 
 export type SettingGroup =
