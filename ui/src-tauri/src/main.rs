@@ -930,11 +930,8 @@ fn updater_shutdown_requested() -> bool {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let marker = base
-        .join("ProjectKira")
-        .join("updater-shutdown.request");
-    std::fs::read(marker)
-        .is_ok_and(|content| updater_shutdown_marker_matches(&content))
+    let marker = base.join("ProjectKira").join("updater-shutdown.request");
+    std::fs::read(marker).is_ok_and(|content| updater_shutdown_marker_matches(&content))
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -1356,7 +1353,9 @@ mod updater_shutdown_tests {
     fn updater_shutdown_requires_the_exact_owner_marker() {
         assert!(updater_shutdown_marker_matches(b"KIRA_UPDATE_SHUTDOWN_V1"));
         assert!(!updater_shutdown_marker_matches(b""));
-        assert!(!updater_shutdown_marker_matches(b"KIRA_UPDATE_SHUTDOWN_V1\n"));
+        assert!(!updater_shutdown_marker_matches(
+            b"KIRA_UPDATE_SHUTDOWN_V1\n"
+        ));
         assert!(!updater_shutdown_marker_matches(b"another-process"));
     }
 }
