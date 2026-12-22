@@ -114,7 +114,7 @@ export default function VoiceControlPage() {
   const t = WORDS[fa ? "fa" : "en"];
   const [status, setStatus] = useState(null);
   const [devices, setDevices] = useState([]);
-  const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [settings, setSettings] = useState({ mic_device: "", output_device: "" });
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -132,7 +132,7 @@ export default function VoiceControlPage() {
       ]);
       const values = record(record(snapshot).values);
       setStatus(record(nextStatus));
-      setSettings(values);
+      setSettings({ mic_device: String(values.mic_device || ""), output_device: String(values.output_device || "") });
       setDevices(normalizeDevices(nextDevices, values));
       setConnected(true);
     } catch (cause) {
