@@ -47,11 +47,22 @@ jobs:
           $marker = Join-Path (Join-Path $markerBase "ProjectKira") "updater-shutdown.request"
           if (Test-Path -LiteralPath $marker) { throw "Updater shutdown smoke test left a stale marker." }
           $updater = Get-Content -Raw "update_kira.bat"
-          if ($updater -notmatch "request-kira-shutdown\.ps1" -or $updater -notmatch "GEQ 15") {
+          if ($updater -notmatch "request-kira-shutdown\\.ps1" -or $updater -notmatch "GEQ 15") {
             throw "Updater is missing the graceful-close helper or bounded shutdown timeout."
           }
-          if ($updater -match "(?im)^\s*taskkill\b.*\s/F(?:\s|$)") {
-            throw "Updater must never force-kill Kira."
+          $timeoutIndex = $updater.IndexOf(":kira_close_timeout", [StringComparison]::OrdinalIgnoreCase)
+          $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close Kira and continue updating?', $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
+          $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
+          $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
+          $cancelIndex = $updater.IndexOf(":kira_cancel_force_close", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
+          if ($timeoutIndex -lt 0 -or $approvalIndex -lt $timeoutIndex -or $declineIndex -lt $approvalIndex -or $forceIndex -lt $declineIndex -or $cancelIndex -lt $forceIndex) {
+            throw "Updater force-close is not guarded by an explicit Y/N approval and decline path."
+          }
+          if ($updater -notmatch "(?im)force-close may discard unsaved work" -or $updater -notmatch "(?im)Kira was left running and the update was not started") {
+            throw "Updater must warn about unsaved work and preserve Kira when force-close is declined."
+          }
+          if (($updater | Select-String -Pattern "(?im)^\\s*taskkill\\b" -AllMatches).Matches.Count -ne 1) {
+            throw "Updater should have exactly one force-close command, behind the explicit approval branch."
           }
 
       - name: Validate architecture documentation links
