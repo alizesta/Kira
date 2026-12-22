@@ -9,7 +9,7 @@
 
 ## Project progress snapshot — 2026-12-23 (source/CI audit)
 
-**Current code HEAD:** `new-main` = `de82dfaf507b08fcf2f6fa359f955595c88a9e39` (2026-12-22 22:17 UTC). This replaces the stale `61222deb` snapshot. The latest 35-commit delta was audited against the GitHub compare view and current source tree.
+**Latest source-code HEAD:** `de82dfaf507b08fcf2f6fa359f955595c88a9e39` (2026-12-22 22:17 UTC). The branch tip after that source commit contains documentation-only synchronization commits (`96594ba` through `4379d86`), with no further product-code changes. This replaces the stale `61222deb` snapshot. The 35-commit source delta was audited against the GitHub compare view and current source tree.
 
 **Implemented changes in the latest delta:**
 - Added one shared `kira_desktop::lease::InputLease` for mutating mouse/keyboard actions. Chat, Live and `desktop_task` use the same lease; contention refuses rather than queueing stale input.
