@@ -357,7 +357,7 @@ fn start_transport(
     let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
 
     let mut last_error = String::new();
-    for (model_index, model_payload) in setup_payloads.iter().enumerate() {
+    for model_payload in &setup_payloads {
         let model_label = live_model_label(model_payload);
         for (key_index, key) in keys.iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
@@ -531,7 +531,7 @@ mod tests {
         let long = "x".repeat(700);
         assert_eq!(safe_live_startup_detail(&long, &key).len(), 512);
         assert_eq!(
-            live_model_label(r#"{\"setup\":{\"model\":\"models/gemini-live-1\"}}"#),
+            live_model_label(r#"{"setup":{"model":"models/gemini-live-1"}}"#),
             "gemini-live-1"
         );
     }
