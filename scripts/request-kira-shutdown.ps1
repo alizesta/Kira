@@ -65,7 +65,7 @@ public static class KiraUpdaterWindowCloser
     if ($processes.Count -eq 0) {
         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
         Write-Output "[OK] Kira exited before the close request."
-        exit 0
+        return
     }
 
     $windowCount = 0
