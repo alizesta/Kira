@@ -58,3 +58,25 @@
 ## Known Linux-only test limitation
 
 Do not chase this on Linux: `kira-host --test memory`, test `provider_registry_crud_persists_and_protects_built_ins`; `remove_provider` fails closed because Linux has no Windows vault. Verify on Windows.
+
+## 5. Efficient agent execution (quality per token)
+
+- **Define the finish line first.** Before editing, extract the requested outcome, in-scope paths, constraints, and observable acceptance checks from the task. If the task is already clear, do not ask for confirmation or restate it at length. Ask only when a missing decision blocks safe progress.
+- **Outcome-first, not step-by-step prompting.** Choose the smallest safe implementation that satisfies acceptance criteria. Do not invent extra architecture, refactors, features, documentation, or cleanup. Preserve all unmentioned behavior and existing user decisions.
+- **Inspect narrowly.** Start with the relevant tracker entry, ownership instructions, call sites, and directly related tests. Search for symbols and read bounded file ranges; do not dump whole repositories, large files, logs, or trackers when targeted inspection answers the question. Expand the search only when evidence requires it.
+- **Reuse evidence.** Do not re-read unchanged files, re-run passing checks, repeat searches, or rediscover facts already established in the current task. Re-fetch only what safety requires (especially branch HEAD and each file immediately before a write). Keep command output bounded; capture only relevant errors, summaries, and test results.
+- **Use the right verification budget.** For a localized low-risk change, run focused tests/checks once, then the relevant broader suite once at the end. For migrations, concurrency, security, lifecycle, data-loss, or hard-to-reproduce defects, add regression/integration coverage and verify the risky boundaries. Do not benchmark, run unrelated suites, or repeat successful tests without a concrete reason.
+- **Acceptance must be executable.** Prefer explicit assertions, regression tests, reproducible commands, and CI evidence over subjective claims. Establish the baseline when performance or behavior is being optimized; retain an optimization only when measurements or tests show it improves the target without regressions. For visual/UI work, render and inspect the actual result; automated checks alone do not prove visual quality.
+- **Review proportionally.** Use an independent reviewer/subagent only for high-risk, broad, ambiguous, or user-visible work where independent critique can catch meaningful defects. Give the reviewer the acceptance criteria and changed surface, not the entire conversation. Do not spawn agents for trivial tasks or duplicate the same investigation. Treat reviewer feedback as evidence to assess, not an instruction to obey blindly.
+- **Parallelize only independent work.** Parallel agents are justified only when tasks have separate files/ownership and can progress without conflicting writes. One agent owns each file/task; coordinate interfaces before parallel implementation. Avoid parallel exploration that repeats the same search or increases context/token cost.
+- **Handle changed requirements precisely.** Apply only the explicitly changed requirements; preserve prior accepted behavior and all unmarked constraints. If requirements conflict, identify the exact conflict and ask one focused question rather than silently choosing a different goal.
+- **Stop on verified completion.** Once acceptance checks pass and the required handoff/report is complete, stop. Put unrelated findings in a short separate note; do not fix them in the same task. If blocked, report the exact blocker, evidence, and smallest owner action needed—never claim completion.
+- **Keep communication compact.** Send a short progress note only before a long operation, at a material milestone, or when the plan/blocker changes. Final reports must list changed paths, commit, checks actually run with outcomes, and remaining gaps. Never emit long internal reasoning, generic plans, or repeated summaries.
+
+## 6. Model and effort selection
+
+- Use the least expensive capable model/effort for the task. Reserve the strongest model for unclear root causes, architecture/security decisions, risky migrations, or work whose failure cost is high. Routine bounded edits, formatting, summaries, and mechanical checks should use a faster/cheaper capable worker.
+- Keep orchestration lean: one owner/coordinator, and only the minimum number of specialized workers needed. Do not fan out by default. A reviewer is a separate role, not another implementation agent duplicating the same work.
+- Do not add generic "think carefully" or "be thorough" instructions when they do not add a concrete check. Replace them with explicit acceptance criteria and verification commands.
+- For long-running work, state the next checkpoint and what constitutes a blocker. Do not interrupt a healthy run for status alone; do not let an agent continue after acceptance is met.
+
