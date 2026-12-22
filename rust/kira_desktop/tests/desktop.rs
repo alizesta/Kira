@@ -95,8 +95,9 @@ fn capabilities_register_with_approval_levels() {
     let mut cat = kira_capability::catalogue::Catalogue::new();
     kira_desktop::capabilities::register(&mut cat).unwrap();
     assert_eq!(cat.get("desktop.click").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
-    assert_eq!(cat.len(), 20);
+    assert_eq!(cat.len(), 21);
     assert_eq!(cat.get("desktop.key").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
+    assert_eq!(cat.get("desktop.open_and_type").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.drag").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.scroll").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
     assert_eq!(cat.get("desktop.type").unwrap().permission, kira_capability::catalogue::Permission::Elevated);
