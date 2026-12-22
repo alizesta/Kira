@@ -641,9 +641,12 @@ fn capture_approved_foreground_window(
         };
         let _ = policy.allow(kind, value);
     }
-    match policy.evaluate(Some(&window)) {
-        Verdict::Allowed | Verdict::AllowedByException => {}
-        Verdict::Denied(_) => return Err(CaptureError::ForegroundWindowBlocked),
+    // Owner's choice: whole-screen capture is not refused by the built-in sensitive-window list.
+    // Their own blocklist entries, and single-window capture, are still checked.
+    if (window_only || !extra_block.is_empty())
+        && matches!(policy.evaluate(Some(&window)), Verdict::Denied(_))
+    {
+        return Err(CaptureError::ForegroundWindowBlocked);
     }
     if !window_only {
         window.rect = Some(monitor_rect(hwnd)?);
