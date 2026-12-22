@@ -17,6 +17,12 @@ The Host screenshot source captures through the existing Capture worker. A one-s
 
 The `vision.capture_attachment` path and the `desktop_screenshot` tool therefore must not call the continuous Eye-mode gate. Do not weaken the Capture worker's window and privacy policy to achieve this separation.
 
+## Privacy-denial diagnostics
+
+The Capture worker reports distinct safe reasons for monitor mismatch, a blocked foreground window, another protected window on the selected monitor, foreground focus changing during capture, and an unidentifiable foreground window. These diagnostics do not include window titles, executable paths or captured pixels.
+
+A full-monitor snapshot conservatively checks the foreground window and other visible, non-minimized, titled top-level windows assigned to that monitor. This enumeration is not occlusion-aware: a protected app behind Kira may still be considered visible by Windows and deny a full-screen capture even when Kira visually covers much of it. When the Host reports another protected window on the monitor, Kira must relay that reason accurately; it must not claim that Windows itself denied screen-capture permission or that Gemini Live caused the failure. The privacy policy remains enabled.
+
 ## Image delivery to Chat
 
 After a successful screenshot tool call:
