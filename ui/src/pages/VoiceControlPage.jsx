@@ -119,6 +119,7 @@ export default function VoiceControlPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const statusPollInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -291,14 +292,14 @@ export default function VoiceControlPage() {
       </GlassPanel>
     </div>
 
-    <details className="kira-voice-advanced">
+    <details className="kira-voice-advanced" onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
       <summary className="kira-voice-note">
         <strong>{t.advanced}</strong>
         <small> · {t.advancedHint}</small>
       </summary>
-      <Suspense fallback={<p className="kira-voice-note" role="status">{t.busy}</p>}>
+      {advancedOpen && <Suspense fallback={<p className="kira-voice-note" role="status">{t.busy}</p>}>
         <AdvancedVoicePage />
-      </Suspense>
+      </Suspense>}
     </details>
   </section>;
 }
