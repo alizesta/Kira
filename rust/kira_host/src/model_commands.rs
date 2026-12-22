@@ -96,6 +96,15 @@ fn credential_fingerprint(key: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Replacing the complete credential list invalidates any not-yet-migrated positional labels.
+pub fn reset_legacy_key_projects(dir: &Path) {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut file = load(dir);
+    file.key_projects.clear();
+    file.key_identity_version = 1;
+    let _ = save(dir, &file);
+}
+
 fn index_of(r: &Value, field: &str) -> Result<u32, IpcError> {
     r.get(field)
         .and_then(Value::as_u64)
@@ -223,19 +232,28 @@ where
     kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move |keys| {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut file = load(&data_dir);
+        let migrate_legacy = file.key_identity_version == 0;
         let mut migrated = false;
         let projects = keys.iter().map(|(position, key)| {
             let fingerprint = credential_fingerprint(key);
             if let Some(project) = file.project_for_fingerprint(&fingerprint) {
                 return project.to_owned();
             }
-            let project = file.project_for(*position as u32).to_owned();
+            let project = if migrate_legacy {
+                file.project_for(*position as u32).to_owned()
+            } else {
+                kira_providers::model_catalog::DEFAULT_PROJECT.to_owned()
+            };
             if project != kira_providers::model_catalog::DEFAULT_PROJECT
                 && file.set_key_fingerprint(&fingerprint, &project) {
                 migrated = true;
             }
             project
         }).collect();
+        if migrate_legacy {
+            file.key_identity_version = 1;
+            migrated = true;
+        }
         if migrated {
             let _ = save(&data_dir, &file);
         }
