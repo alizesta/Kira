@@ -155,16 +155,16 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 **Observed behavior**
 The `desktop_screenshot` tool completed capture, but the resulting PNG did not appear correctly in Chat. The owner also reported unexpected page movement before the capture; that movement must be correlated with the actual tool-call trace separately and must not be assumed to be caused by the screenshot source.
 
-**Confirmed root cause**
-- `rust/kira_host/src/chat/worker.rs` publishes `chat.screenshot_attachment` after a successful screenshot tool result.
-- `ui/src/chat/ChatWorkspace.jsx` listens for that exact event and validates its Kira/request/session scope.
-- The canonical event registry, `kira/ui_bridge/ui-bridge-v1.schema.json` (`x-kira-events`), did not contain `chat.screenshot_attachment`. The generated `ui/src/bridge/contracts.ts` event union was consequently missing it too. Producer and consumer agreeing on a string is insufficient when the event is absent from the versioned Bridge contract.
+**Confirmed root causes**
+- `rust/kira_host/src/chat/worker.rs` publishes `chat.screenshot_attachment` after a successful screenshot tool result, and `ui/src/chat/ChatWorkspace.jsx` consumes it with Kira/request/session checks.
+- The canonical event registry, `kira/ui_bridge/ui-bridge-v1.schema.json` (`x-kira-events`), did not contain `chat.screenshot_attachment`; the generated `ui/src/bridge/contracts.ts` union was missing it too. The event therefore had no canonical Bridge registration.
+- The screenshot tool guidance did not explicitly forbid scrolling/navigation before capture. A screenshot is meant to capture the current screen state; any page movement must be a separate user-requested desktop action.
 
 **Fix committed**
-- Added `chat.screenshot_attachment` to the canonical `x-kira-events` registry.
-- Updated the generated `BridgeEventType` union to match the schema.
-- Added a contract regression that asserts schema registration, generated type presence, Host publication and Chat consumption.
-- Documented the registration invariant in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
+- Added `chat.screenshot_attachment` to the canonical `x-kira-events` registry and regenerated the `BridgeEventType` union.
+- Added a contract regression asserting schema registration, generated type presence, Host publication and Chat consumption.
+- Updated `ScreenshotTools` guidance to capture the current screen as-is and prohibit scrolling/navigation/zoom/tab/window changes unless explicitly requested; added a guidance regression.
+- Documented both invariants in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
 
 **Verification still required**
 - Run `npm run contracts:check`, `npm test`, TypeScript/JavaScript typecheck and production build on the updated HEAD.
