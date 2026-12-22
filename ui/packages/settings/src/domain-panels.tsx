@@ -3,7 +3,7 @@ import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
 import type { SettingGroup } from "./index";
-import type { SettingsDomainClient } from "./domain-client";
+import type { DomainCommand, SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
 import { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-session.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
@@ -660,7 +660,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     }
     void run(async () => {
       const session = await ensureGeminiLiveSession(
-        (command, payload = {}) => client.call(command, payload)
+        (command: DomainCommand, payload: Record<string, unknown> = {}) => client.call(command, payload)
       );
       try {
         const result = asRecord(await client.call("vision.start_live", { user_confirmed: true }));
@@ -731,7 +731,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       <div className="kira-domain-stat">
         <small>{fa ? "نشست Gemini Live" : "Gemini Live session"}</small>
         <strong>{voiceStatusLabel}</strong>
-        {voiceStatus.last_error_message && !isGeminiLiveReady(voiceStatus) &&
+        {typeof voiceStatus.last_error_message === "string" && voiceStatus.last_error_message.length > 0 && !isGeminiLiveReady(voiceStatus) &&
           <small>{String(voiceStatus.last_error_message)}</small>}
       </div>
       <div className="kira-domain-stat">
