@@ -68,3 +68,28 @@
 .kira-app .kira-settings .kira-settings__panel::before,.kira-app .kira-settings .kira-settings__panel::after{display:none}
 .kira-app .kira-settings :is(.kira-setting-array,.kira-setting-array__item){font-size:.78rem}
 .kira-app .kira-settings .kira-setting-row__secret .kira-glass-field{max-width:17rem}
+
+/* --- settings: warm violet glass, Vazirmatn everywhere, full-width frame with small fields --- */
+.kira-app .kira-settings,.kira-app .kira-settings :is(button,input,select,option,textarea,strong,span,small,h1,h2,h3,label,code){font-family:KiraVazir,"Inter Variable","Segoe UI",sans-serif;letter-spacing:0}
+.kira-app .kira-settings input::placeholder{font-family:KiraVazir,"Segoe UI",sans-serif}
+.kira-app .kira-settings-wrap{background:radial-gradient(60rem 32rem at 85% -5%,rgba(150,60,255,.22),transparent 70%),radial-gradient(45rem 30rem at 0% 105%,rgba(214,70,200,.14),transparent 70%),#07041a}
+.kira-app .kira-settings{max-width:none;color:#ece6ff}
+.kira-app .kira-settings .kira-settings__header h1{color:#e6d6ff;text-shadow:0 0 18px rgba(170,90,255,.65)}
+.kira-app .kira-settings>.kira-glass-tabs button{color:#b9aedd}
+.kira-app .kira-settings>.kira-glass-tabs button[aria-selected="true"]{color:#fff;background:linear-gradient(270deg,#6d28d9,#3b1780);box-shadow:inset 0 0 0 1px rgba(190,130,255,.6),0 0 22px rgba(150,70,255,.55)}
+.kira-app .kira-settings .kira-settings__section-heading h2{color:#d8c2ff}
+.kira-app .kira-settings .kira-settings__list{border-color:rgba(160,100,255,.34);background:linear-gradient(145deg,rgba(45,20,95,.6),rgba(20,10,50,.72) 55%,rgba(52,16,78,.55));box-shadow:0 0 34px rgba(125,60,230,.18),inset 0 1px 0 rgba(220,190,255,.1)}
+.kira-app .kira-settings .kira-setting-row+.kira-setting-row{border-top-color:rgba(160,110,255,.16)}
+.kira-app .kira-settings :is(.kira-glass-field,.kira-glass-select select){background-color:rgba(12,6,34,.85);border:1px solid rgba(165,105,255,.38);border-radius:.65rem;color:#f1ecff;font-size:.8rem;font-weight:500}
+.kira-app .kira-settings :is(.kira-glass-field,.kira-glass-select select):focus{outline:0;border-color:#b06cff;box-shadow:0 0 0 3px rgba(160,80,255,.28)}
+.kira-app .kira-settings .kira-glass-button:not(:disabled){border-color:rgba(175,115,255,.5);background:linear-gradient(180deg,rgba(124,58,237,.5),rgba(76,29,149,.55));color:#fff}
+.kira-app .kira-settings .kira-glass-switch input:checked+.kira-glass-switch__track{background:linear-gradient(90deg,#8b3dff,#c45cf5);box-shadow:0 0 14px rgba(170,80,255,.7)}
+/* control sits next to its label instead of at the far edge */
+@media(min-width:761px){
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label){justify-content:flex-start}
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label)>:first-child{flex:0 0 14rem}
+.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field,.kira-glass-slider input){width:13rem}
+.kira-app .kira-settings .kira-setting-row__actions{justify-content:flex-start}
+.kira-app .kira-settings .kira-setting-row{grid-template-columns:auto minmax(0,1fr)}
+.kira-app .kira-settings .kira-setting-array{max-width:30rem}
+}
