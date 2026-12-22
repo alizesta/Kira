@@ -1,14 +1,8 @@
-# Task: fast-path learning, ask first (approved by owner, not implemented)
+# Fast-path learning, ask first (implemented 2026-12-22)
 
-Goal: a phrase that went to the model and ended in one action runs locally next time.
+A model turn that was one successful `desktop_key_combo` asks the owner, then stores a
+`desktop-shortcut:v1:` note in character Memory (`rust/kira_host/src/chat/memory.rs`). The exact
+phrase then runs without the model. `alt+f4` and delete chords are never learned.
 
-- Trigger: a model turn in `rust/kira_host/src/chat/worker.rs` whose only tool exchange is one
-  successful `desktop_key_combo`.
-- Ask the owner through the existing turn approver ("learn this phrase?"). Standing access must
-  NOT auto-answer this question.
-- Store through character Memory, like the desktop app alias notes (`chat/memory.rs`,
-  `chat/desktop_alias.rs`), with its own note prefix. No new store (AGENTS.md section 3).
-- Replay: exact normalized phrase only; conflicting notes resolve to nothing; the replayed call
-  still goes through the normal authorizer.
-- Never learn `desktop_type_text`, app close, coordinates or multi-step turns.
-- Tests: stored only on yes; conflict is ignored; replay does not call the model.
+Open: no test of the yes/no storage path with real Memory; not run on Windows; no UI to forget a
+learned phrase other than removing the memory note.
