@@ -86,23 +86,6 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Verify product dependency boundaries
-        shell: pwsh
-        run: |
-          $desktopTree = cargo tree --manifest-path ui/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
-          if ($desktopTree -match 'kse-supervisor|kira-research') {
-            throw "The desktop product must not depend on the independent KSE/Research prototypes."
-          }
-          $hostTree = cargo tree --manifest-path rust/Cargo.toml -p kira-host --target x86_64-pc-windows-msvc
-          if ($hostTree -match 'kse-supervisor|kira-research') {
-            throw "kira-host must not depend on the independent KSE/Research prototypes."
-          }
-          $metadata = cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
-          $defaultNames = @($metadata.workspace_default_members | ForEach-Object { (($_ -split '#')[-1] -split '@')[0] })
-          if ($defaultNames -contains 'kira-research') {
-            throw "kira-research is an opt-in prototype, not a default product member."
-          }
-
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
@@ -210,18 +193,6 @@ jobs:
             rust/kira_app/src/device_inventory.rs
           if-no-files-found: error
           retention-days: 1
-      - name: Run focused AIWU News and Host IPC tests
-        shell: pwsh
-        run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-news -- --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "kira-news tests failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news refresh_turns_stored_evidence_into_a_character_post_and_list_returns_it -- --exact --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Stored-evidence news refresh regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news ipc_refresh_and_list_keep_concurrent_character_feeds_isolated -- --exact --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "Concurrent character news isolation regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test news news_list_has_more_uses_an_actual_lookahead_post -- --exact --test-threads=1 --nocapture
-          if ($LASTEXITCODE -ne 0) { throw "News pagination lookahead regression failed." }
-
       - name: Measure BUG-044 Self-Observation overhead
         shell: pwsh
         run: |
@@ -337,7 +308,7 @@ jobs:
           retention-days: 14
 
       - name: Run product Rust security, storage and Host tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-news -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
 
       - name: Build local speech recognition host

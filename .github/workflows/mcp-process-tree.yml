@@ -5,7 +5,7 @@ on:
     branches:
       - new-main
     paths:
-      - "rust/kira_research/**"
+      - "rust/kira_host/src/mcp_stdio.rs"
       - ".github/workflows/mcp-process-tree.yml"
   workflow_dispatch:
 
@@ -37,12 +37,11 @@ jobs:
         with:
           workspaces: rust -> rust/target
 
-      - name: Check MCP lifecycle Rust formatting
-        run: rustfmt --check --edition 2021 rust/kira_research/src/mcp/stdio.rs
+      - name: Check Host MCP lifecycle Rust formatting
+        run: rustfmt --check --edition 2021 rust/kira_host/src/mcp_stdio.rs
 
       - name: Verify MCP process-tree shutdown
-        run: cargo test --manifest-path rust/Cargo.toml -p kira-research --lib close_kills_a_grandchild -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml -p kira-host --lib mcp_stdio::tests::close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers -- --exact --test-threads=1 --nocapture
 
-      - name: Verify bounded abnormal-child shutdown on Windows
-        if: runner.os == 'Windows'
-        run: cargo test --manifest-path rust/Cargo.toml -p kira-research --lib close_is_bounded_and_idempotent_after_abnormal_child_exit -- --exact --test-threads=1 --nocapture
+      - name: Verify bounded abnormal-child shutdown
+        run: cargo test --manifest-path rust/Cargo.toml -p kira-host --lib mcp_stdio::tests::close_is_bounded_and_idempotent_after_abnormal_child_exit -- --exact --test-threads=1 --nocapture

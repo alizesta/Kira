@@ -18,6 +18,9 @@ const SYSTEM_ENV: [&str; 20] = [
 ];
 const MAX_ERROR_CHARS: usize = 300;
 const STDERR_KEEP: usize = 2000;
+const READER_GRACE: Duration = Duration::from_secs(2);
+#[cfg(windows)]
+const TREE_KILL_GRACE: Duration = Duration::from_secs(2);
 
 fn fail<T>(message: impl Into<String>) -> Result<T, McpError> {
     Err(McpError(message.into()))
@@ -147,6 +150,7 @@ pub struct StdioTransport {
     ended: Arc<AtomicBool>,
     name: String,
     readers: Vec<thread::JoinHandle<()>>,
+    detached_readers: usize,
 }
 
 impl StdioTransport {
@@ -166,6 +170,11 @@ impl StdioTransport {
                 return fail("cwd does not exist");
             }
             cmd.current_dir(&cfg.cwd);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0); // descendants share a group that close() can terminate
         }
         #[cfg(windows)]
         {
@@ -204,8 +213,7 @@ impl StdioTransport {
             match spawned {
                 Ok(reader) => readers.push(reader),
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_tree(&mut child);
                     return fail("cannot start the stdout reader thread");
                 }
             }
@@ -238,7 +246,7 @@ impl StdioTransport {
                 }
             }
         }
-        Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone(), readers })
+        Ok(Self { child: Some(child), stdin, pending, next_id: 0, stderr, ended, name: cfg.name.clone(), readers, detached_readers: 0 })
     }
 
     fn request_inner(
@@ -319,35 +327,75 @@ impl Transport for StdioTransport {
     }
 
     fn close(&mut self) {
-        self.stdin.lock().unwrap_or_else(|p| p.into_inner()).take(); // EOF on stdin asks the server to stop
+        self.stdin.lock().unwrap_or_else(|p| p.into_inner()).take(); // EOF asks the server to stop.
         if let Some(mut child) = self.child.take() {
             let deadline = Instant::now() + Duration::from_secs(3);
-            let mut exited = false;
             while Instant::now() < deadline {
                 match child.try_wait() {
-                    Ok(Some(_)) => {
-                        exited = true;
-                        break;
-                    }
+                    Ok(Some(_)) => break,
                     Ok(None) => thread::sleep(Duration::from_millis(20)),
-                    Err(_) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        exited = true;
+                    Err(_) => break,
+                }
+            }
+            // The direct child may exit while descendants keep inherited pipes open. Always
+            // terminate its process tree, then reap the direct child as a fallback.
+            kill_tree(&mut child);
+        }
+
+        // A surviving descendant must never make Host shutdown wait forever on an inherited pipe.
+        let deadline = Instant::now() + READER_GRACE;
+        for reader in self.readers.drain(..) {
+            while !reader.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+            if reader.is_finished() {
+                let _ = reader.join();
+            } else {
+                self.detached_readers = self.detached_readers.saturating_add(1);
+            }
+        }
+    }
+}
+
+
+/// Terminates the configured server and any descendants while keeping shutdown bounded.
+fn kill_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        // SAFETY: spawn() places this child in a new process group with the same id as the child.
+        unsafe {
+            libc::killpg(child.id() as i32, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(mut killer) = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .creation_flags(0x0800_0000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            let deadline = Instant::now() + TREE_KILL_GRACE;
+            loop {
+                match killer.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => {
+                        let _ = killer.kill();
+                        let _ = killer.wait();
                         break;
                     }
                 }
             }
-            if !exited {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        }
-        // Reader workers are owned by the transport and joined after the child closes its pipes.
-        for reader in self.readers.drain(..) {
-            let _ = reader.join();
         }
     }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Drop for StdioTransport {
@@ -361,8 +409,35 @@ impl Drop for StdioTransport {
 
 #[cfg(test)]
 mod tests {
-    use super::child_env;
+    use super::{child_env, StdioTransport, Transport};
+    use kira_app::mcp_config::ServerConfig;
     use std::collections::BTreeMap;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    fn server_config(command: &str, args: Vec<String>) -> ServerConfig {
+        ServerConfig {
+            name: "process-tree-test".to_owned(),
+            command: command.to_owned(),
+            url: String::new(),
+            args,
+            env: BTreeMap::new(),
+            cwd: String::new(),
+            headers_env: BTreeMap::new(),
+            allow: Vec::new(),
+            deny: Vec::new(),
+            levels: BTreeMap::new(),
+            default_level: 1,
+            timeout_secs: 5,
+            max_tools: 10,
+            keywords: Vec::new(),
+        }
+    }
+
+    fn start(command: &str, args: Vec<String>) -> StdioTransport {
+        let cfg = server_config(command, args);
+        StdioTransport::spawn(&cfg, |key| std::env::var(key).ok()).expect("spawn MCP child")
+    }
 
     #[test]
     fn child_environment_resolves_only_explicit_variable_references() {
@@ -393,5 +468,126 @@ mod tests {
             ("API_KEY".to_owned(), "KIRA_MCP_MISSING_KEY".to_owned()),
         ]);
         assert!(child_env(&config, |_| None).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers() {
+        let dir = std::env::temp_dir().join(format!("kira-mcp-gc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create test directory");
+        let pidfile = dir.join("gc.pid");
+        let script = format!(
+            "sleep 300 & echo $! > '{}'; read line; sleep 300",
+            pidfile.display()
+        );
+        let mut transport = start("sh", vec!["-c".to_owned(), script]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let pid = loop {
+            if let Ok(value) = std::fs::read_to_string(&pidfile) {
+                if let Ok(pid) = value.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "grandchild did not start");
+            thread::sleep(Duration::from_millis(10));
+        };
+
+        let started = Instant::now();
+        transport.close();
+        assert!(started.elapsed() < Duration::from_secs(5), "tree shutdown was unbounded");
+        assert_eq!(transport.detached_readers, 0, "readers should reach EOF after tree termination");
+
+        let mut gone = false;
+        for _ in 0..100 {
+            // SAFETY: signal 0 only probes process existence.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                gone = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "the grandchild must be terminated with the process group");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn close_kills_a_grandchild_holding_inherited_pipes_and_joins_readers() {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        fn process_exists(pid: u32) -> bool {
+            let filter = format!("PID eq {pid}");
+            Command::new("tasklist")
+                .args(["/FI", &filter, "/FO", "CSV", "/NH"])
+                .creation_flags(0x0800_0000)
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).contains(&format!(",\"{pid}\",")))
+                .unwrap_or(true)
+        }
+
+        let dir = std::env::temp_dir().join(format!("kira-mcp-win-gc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create test directory");
+        let script = dir.join("child.cmd");
+        std::fs::write(
+            &script,
+            "@echo off\r\nstart \"\" /B \"%SystemRoot%\\System32\\ping.exe\" -t 127.0.0.1\r\n%SystemRoot%\\System32\\ping.exe -n 300 127.0.0.1 >NUL\r\n",
+        ).expect("write child fixture");
+        let args = vec!["/D".to_owned(), "/C".to_owned(), script.to_string_lossy().into_owned()];
+        let mut transport = start("cmd.exe", args);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut grandchild: Option<u32> = None;
+        while Instant::now() < deadline && grandchild.is_none() {
+            if let Ok(output) = Command::new("tasklist")
+                .args(["/FI", "IMAGENAME eq ping.exe", "/FO", "CSV", "/NH"])
+                .creation_flags(0x0800_0000)
+                .output()
+            {
+                let text = String::from_utf8_lossy(&output.stdout).into_owned();
+                for line in text.lines() {
+                    let fields: Vec<&str> = line.split(',').collect();
+                    if fields.len() >= 2 && fields[0].trim_matches('"').eq_ignore_ascii_case("ping.exe") {
+                        if let Ok(pid) = fields[1].trim_matches('"').parse::<u32>() {
+                            grandchild = Some(pid);
+                            break;
+                        }
+                    }
+                }
+            }
+            if grandchild.is_none() {
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+        let grandchild = grandchild.expect("grandchild ping.exe did not start");
+        let started = Instant::now();
+        transport.close();
+        assert!(started.elapsed() < Duration::from_secs(7), "tree shutdown was unbounded");
+        assert_eq!(transport.detached_readers, 0, "readers should reach EOF after tree termination");
+        assert!(!process_exists(grandchild), "taskkill /T must terminate the descendant");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_is_bounded_and_idempotent_after_abnormal_child_exit() {
+        let mut transport = start("sh", vec!["-c".to_owned(), "exit 17".to_owned()]);
+        thread::sleep(Duration::from_millis(100));
+        let started = Instant::now();
+        transport.close();
+        transport.close();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(transport.detached_readers, 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn close_is_bounded_and_idempotent_after_abnormal_child_exit() {
+        let mut transport = start("cmd.exe", vec!["/D".to_owned(), "/C".to_owned(), "exit 17".to_owned()]);
+        thread::sleep(Duration::from_millis(100));
+        let started = Instant::now();
+        transport.close();
+        transport.close();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(transport.detached_readers, 0);
     }
 }
