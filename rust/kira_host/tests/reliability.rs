@@ -419,7 +419,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     assert_eq!(second["payload"]["status"], "queued");
     let second_id = second["payload"]["request_id"].as_str().expect("second request id").to_owned();
 
-    let mut failed = false;
+    let mut first_ended = false;
     let mut recovered = false;
     let mut started_next = false;
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -427,8 +427,11 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         for line in host.drain_events_wait("krp029-provider-fault", remaining.min(Duration::from_millis(250))) {
             if let Ok(event) = serde_json::from_str::<Value>(&line) {
-                if event["payload"]["request_id"] == first_id && event["event_type"] == "request_failed" {
-                    failed = true;
+                // a 503 may now be absorbed by a fallback model, so either terminal event is fine
+                if event["payload"]["request_id"] == first_id
+                    && matches!(event["event_type"].as_str(), Some("request_completed" | "request_failed"))
+                {
+                    first_ended = true;
                 }
                 // The failed route is cooling down, so the queued request may fail closed with
                 // `no_route` instead of completing; either way it must start and end terminally.
@@ -443,7 +446,7 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
             }
         }
     }
-    assert!(failed, "the malformed first provider response must fail terminally");
+    assert!(first_ended, "the faulted first request must end terminally");
     assert!(started_next, "the queued request must start after the failed active request");
     assert!(recovered, "the queued request must reach a terminal state");
 
