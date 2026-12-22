@@ -7,7 +7,7 @@ use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
 use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
 use crate::device::ConsoleLog;
-use crate::kode::{discover_workspace_root, is_project_workspace, KodeOutcome, KodeService, KodeTask};
+use crate::kode::{discover_kira_source_root, discover_workspace_root, is_project_workspace, KodeOutcome, KodeService, KodeTask};
 use crate::project::ProjectStore;
 use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
@@ -295,8 +295,8 @@ fn resolve_kode_workspace(projects: &ProjectStore, task: &str) -> Result<PathBuf
         return Ok(path);
     }
     if is_self_inspection_request(task) {
-        return discover_workspace_root().ok_or_else(|| {
-            "Kira's source workspace could not be located from the application directory. Include its folder path in the request.".to_owned()
+        return discover_kira_source_root().ok_or_else(|| {
+            "Kira's source checkout could not be located from its Host build or application directory. Include its folder path in the request.".to_owned()
         });
     }
     match projects.selected_workspace() {
