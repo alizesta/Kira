@@ -42,7 +42,7 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $helper).Path, [ref]$tokens, [ref]$parseErrors) | Out-Null
           if ($parseErrors.Count -gt 0) { throw "Updater shutdown helper has PowerShell syntax errors: $($parseErrors -join '; ')" }
           & $helper
-          if ($LASTEXITCODE -ne 0) { throw "Updater shutdown helper failed its no-running-Kira smoke test or C# compilation." }
+          if (-not $?) { throw "Updater shutdown helper failed its no-running-Kira smoke test or C# compilation." }
           $markerBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }
           $marker = Join-Path (Join-Path $markerBase "ProjectKira") "updater-shutdown.request"
           if (Test-Path -LiteralPath $marker) { throw "Updater shutdown smoke test left a stale marker." }
