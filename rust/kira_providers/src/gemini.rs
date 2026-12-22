@@ -561,7 +561,7 @@ fn read_stream_reader(
 }
 
 /// Resolves each key's owner-assigned project using its stable credential identity.
-pub type KeyProjectResolver = Arc<dyn Fn(&[(usize, &str)]) -> Vec<String> + Send + Sync>;
+pub type KeyProjectResolver = Arc<dyn Fn(&[(u32, &str)]) -> Vec<String> + Send + Sync>;
 static KEY_PROJECTS: std::sync::OnceLock<KeyProjectResolver> = std::sync::OnceLock::new();
 
 pub fn set_key_project_resolver(resolver: KeyProjectResolver) {
