@@ -25,7 +25,8 @@ const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "appearance.background_color", "appearance.brightness", "appearance.glow", "appearance.transparency", "appearance.glass_tier",
   "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion", "ui_engine", "window_effect",
   "assistant_name", "ollama_url", "model", "persona", "web_fallback", "web_depth",
-  "character_notes", "character_resources"]);
+  "character_notes", "character_resources",
+  "desktop_vision_ocr_enabled", "vision_ocr_in_game_mode"]);
 const REGROUP = {
   start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance"
 };
