@@ -1,0 +1,53 @@
+# One-shot Desktop Screenshot Delivery
+
+This document describes the production distinction between a user-requested desktop snapshot and the continuous Eye Vision / Gemini Live stream.
+
+## Behavioral contract
+
+- A direct request to take, send or show a screenshot authorizes exactly one snapshot for that request. It does not enable Eye Mode, start Gemini Live, or turn on the microphone.
+- A general question about what is on screen is not, by itself, authorization to capture.
+- Continuous Eye Vision is a separate opt-in session. Its enabled setting and Live readiness govern the stream, not one-shot snapshots.
+- The screenshot tool is available to Kira. Existing foreground-window identity, capture allowlist/blocklist and sensitive-window privacy checks remain in force. A denied or unavailable capture must remain denied; explicit screenshot intent does not bypass privacy policy.
+- The manual Chat snapshot action is also independent of Eye Mode. The IPC still requires `user_confirmed=true`.
+
+## Capture and consent lifecycle
+
+The Host screenshot source captures through the existing Capture worker. A one-shot capture receives a temporary `Purpose::Snapshot` consent grant for that operation and revokes it after the capture. This grant is distinct from the persistent setting that controls continuous Eye Vision.
+
+The `vision.capture_attachment` path and the `desktop_screenshot` tool therefore must not call the continuous Eye-mode gate. Do not weaken the Capture worker's window and privacy policy to achieve this separation.
+
+## Image delivery to Chat
+
+After a successful screenshot tool call:
+
+1. The tool result carries the image payload separately from ordinary tool text.
+2. `ToolObserver::call_finished_with_attachment` transports the optional attachment independently, so Base64 image data is not copied into progress text or ordinary tool telemetry.
+3. The Host validates the payload and emits a `chat.screenshot_attachment` event scoped to the active Kira character, request and session.
+4. The UI validates the active run, character, session, PNG MIME type, Base64 encoding and payload bound before appending a temporary assistant image message.
+5. Chat renders the PNG inline. This delivery is ephemeral and is not written to the persistent transcript.
+
+The accepted payload limit is 8 MiB of Base64 text, aligned between Host and UI. A Provider that does not support image input may be unable to analyze the screenshot, but the owner-facing Chat attachment can still be displayed. Kira must not claim visual analysis unless the active Provider route actually received image input.
+
+## UI behavior
+
+The Chat composer snapshot button reflects Capture-service availability, not the Eye setting. Eye Live controls continue to reflect the separate continuous-session state. A disabled Eye toggle must not disable a one-shot snapshot when Capture is available.
+
+## Regression coverage and verification
+
+The implementation includes regression coverage for:
+
+- explicit screenshot intent versus general screen questions;
+- one-shot Snapshot independence from continuous Eye mode;
+- temporary consent and retained privacy/window checks;
+- separate attachment delivery through the Chat tool loop without leaking Base64 into ordinary text;
+- Host payload validation and event scoping;
+- UI request/character/session validation, PNG validation and inline rendering;
+- image delivery when the active Provider does not accept image input.
+
+Recorded GitHub Actions evidence on 2026-12-22:
+
+- Eye Vision Runtime Verification run `50991366867`: Windows and Ubuntu succeeded. Each platform compiled `kira-host` and passed 6 Vision runtime tests, 2 Host screenshot-delivery tests, 1 screenshot-guidance test and all 60 `kira-chat` tests.
+- UI checks run `50991272460`: 208 tests, TypeScript/JavaScript typecheck and production build succeeded.
+- Gemini Provider Reliability run `50990773726`: Windows and Ubuntu succeeded, including the `kira-chat` regression suite.
+
+These CI results do not replace owner-machine acceptance. On the installed Windows build, verify that an explicit screenshot request with Eye off displays a PNG in Chat, does not enable Eye/Live or microphone, and still refuses capture when a sensitive foreground window is protected.
