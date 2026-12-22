@@ -8,7 +8,6 @@ use kira_chat::gateway::{ModelProvider, ModelRequest, RouteLimits};
 use kira_chat::retry::ProviderError;
 use kira_providers::credential::{CredentialAvailability, SecretLease};
 use kira_providers::gemini::{GeminiProvider, GoogleKeySource, KeySource};
-use kira_providers::ollama::OllamaProvider;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::IpcError;
 use serde_json::{json, Value};
@@ -538,7 +537,6 @@ fn non_empty_lease(lease: SecretLease) -> Result<SecretLease, CredentialAvailabi
 
 /// Routes a request to the driver that matches the route's provider.
 pub(crate) struct ProviderSwitch {
-    ollama: OllamaProvider,
     gemini: GeminiProvider,
     registry: Arc<RouteRegistry>,
     secret: SecretLookup,
@@ -558,14 +556,12 @@ impl KeySource for ProviderKey {
 
 impl ProviderSwitch {
     pub(crate) fn new(
-        ollama_url: &str,
         gemini_url: &str,
         registry: Arc<RouteRegistry>,
         secret: SecretLookup,
         google_keys: GoogleKeysLookup,
     ) -> Self {
         Self {
-            ollama: OllamaProvider::new(ollama_url),
             gemini: GeminiProvider::new(gemini_url, Arc::new(GoogleKey { keys: google_keys })),
             registry,
             secret,
@@ -583,7 +579,6 @@ impl ProviderSwitch {
         emit: &mut dyn FnMut(&str),
     ) -> Result<kira_chat::gateway::TurnOutput, ProviderError> {
         match route.provider.as_str() {
-            "ollama" => self.ollama.stream_turn(route, q, tools, history, cancel, emit),
             "google" => self.gemini.stream_turn(route, q, tools, history, cancel, emit),
             other => match self.registry.user_provider(other) {
                 // user-added providers speak the OpenAI-compatible protocol
