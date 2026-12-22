@@ -113,3 +113,8 @@
 /* catalogue table: fit the card so the Enabled / Priority / Owner columns are visible */
 .kira-app .kira-settings .kkeys table :is(th,td){white-space:normal!important;min-width:0!important;padding:6px 4px!important;overflow-wrap:anywhere}
 .kira-app .kira-settings .kkeys table input[type="number"]{width:44px!important}
+/* Keys tab order (owner's choice): keys, monthly usage, routing, free models, catalogue */
+.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="مصرف توکن ماهانه"],[aria-label="Monthly token usage"]){order:3}
+.kira-app .kira-settings .kkeys .kk-page>.kk-routing{order:4}
+.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="مدل‌های رایگان گوگل"],[aria-label="Free Google models"]){order:5}
+.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="کاتالوگ مدل‌ها"],[aria-label="Model catalogue"]){order:6}
