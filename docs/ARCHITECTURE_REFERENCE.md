@@ -68,6 +68,12 @@ The App Runtime lifecycle coordinator (`kira_app::RuntimeBuilder`) validates and
 
 One-shot desktop screenshots and continuous Eye Vision are separate capabilities. An explicit request to take/send/show a screenshot authorizes one temporary Snapshot; it does not enable Eye Mode, start Gemini Live or activate the microphone. Snapshot capture continues to use the Capture worker's foreground-window identity, allowlist/blocklist and sensitive-window privacy policy. The temporary `Purpose::Snapshot` grant is revoked after capture. Continuous Eye still requires its own opt-in setting and Live readiness. Successful screenshots are delivered to the active Kira Chat as scoped, ephemeral PNG attachments; binary payloads travel separately from ordinary tool text and are not persisted in the transcript. See [One-shot Desktop Screenshot Delivery](DESKTOP_SCREENSHOT_FLOW.md) for the event contract, UI behavior, limits and verification evidence.
 
+## 4.2 Shared desktop input and diagnostics wiring
+
+Mouse/keyboard mutations from Chat, Gemini Live and the computer-use loop share one `kira_desktop::lease::InputLease`. The lease is non-queuing: a competing action is refused so it cannot execute against a changed screen. Live tool calls are scoped to their session and cancelled when that session ends or the model cancels. Screen privacy lists have one Host-owned reader; capture paths must not read or reinterpret those lists independently. See [Wiring Rules](WIRING.md).
+
+The UI reports visible error alerts through the versioned `console.report` command. The Help panel's Errors view reads the Host console; it is not a second log store. Diagnostics guidance is shared by the Host tools to keep model instructions consistent.
+
 ## 5. Maintained references
 
 - [Chat lifecycle and persistence](CHAT_ARCHITECTURE_REFERENCE.md)
