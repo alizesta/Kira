@@ -65,6 +65,10 @@ The App Runtime lifecycle coordinator (`kira_app::RuntimeBuilder`) validates and
 6. Windows-only behavior must be verified on Windows. Source inspection and Linux tests do not establish Windows acceptance.
 7. Performance optimization is measurement-led; do not add complexity without a demonstrated bottleneck.
 
+## 4.1 Desktop screenshot and Eye Vision boundary
+
+One-shot desktop screenshots and continuous Eye Vision are separate capabilities. An explicit request to take/send/show a screenshot authorizes one temporary Snapshot; it does not enable Eye Mode, start Gemini Live or activate the microphone. Snapshot capture continues to use the Capture worker's foreground-window identity, allowlist/blocklist and sensitive-window privacy policy. The temporary `Purpose::Snapshot` grant is revoked after capture. Continuous Eye still requires its own opt-in setting and Live readiness. Successful screenshots are delivered to the active Kira Chat as scoped, ephemeral PNG attachments; binary payloads travel separately from ordinary tool text and are not persisted in the transcript. See [One-shot Desktop Screenshot Delivery](DESKTOP_SCREENSHOT_FLOW.md) for the event contract, UI behavior, limits and verification evidence.
+
 ## 5. Maintained references
 
 - [Chat lifecycle and persistence](CHAT_ARCHITECTURE_REFERENCE.md)
