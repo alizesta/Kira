@@ -74,6 +74,17 @@ impl Default for LoopConfig {
 pub trait ToolObserver {
     fn call_started(&mut self, _call: &ToolCall) {}
     fn call_finished(&mut self, _call: &ToolCall, _result: &ToolResult) {}
+    /// Optional binary attachment channel, separate from the clipped, model-safe text result.
+    /// The payload is the validated internal image marker plus MIME/base64 and must never be
+    /// copied into ordinary progress text or telemetry.
+    fn call_finished_with_attachment(
+        &mut self,
+        call: &ToolCall,
+        result: &ToolResult,
+        _attachment: Option<&str>,
+    ) {
+        self.call_finished(call, result);
+    }
 }
 
 pub struct NoObserver;
@@ -183,7 +194,7 @@ pub fn run_tool_loop(
                         r.text = body;
                         r
                     };
-                    observer.call_finished(call, &result);
+                    observer.call_finished_with_attachment(call, &result, attached.as_deref());
                     let stored = match attached.take() {
                         Some(tail) => format!("{}{tail}", result.text),
                         None => result.text,
