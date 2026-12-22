@@ -6,6 +6,7 @@ This document describes the production distinction between a user-requested desk
 
 - A direct request to take, send or show a screenshot authorizes exactly one snapshot for that request. It does not enable Eye Mode, start Gemini Live, or turn on the microphone.
 - A general question about what is on screen is not, by itself, authorization to capture.
+- A screenshot captures the current desktop state as-is. Kira must not scroll, navigate, change zoom, switch tabs, resize windows or change the foreground app just to prepare a screenshot unless the owner explicitly asks for those actions.
 - Continuous Eye Vision is a separate opt-in session. Its enabled setting and Live readiness govern the stream, not one-shot snapshots.
 - The screenshot tool is available to Kira. Existing foreground-window identity, capture allowlist/blocklist and sensitive-window privacy checks remain in force. A denied or unavailable capture must remain denied; explicit screenshot intent does not bypass privacy policy.
 - The manual Chat snapshot action is also independent of Eye Mode. The IPC still requires `user_confirmed=true`.
