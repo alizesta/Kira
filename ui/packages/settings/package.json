@@ -7,8 +7,7 @@
     ".": "./src/index.tsx",
     "./styles.css": "./src/settings.css",
     "./bridge-client": "./src/bridge-client.ts",
-    "./domain-client": "./src/domain-client.ts",
-    "./gemini-live-session": "./src/gemini-live-session.js"
+    "./domain-client": "./src/domain-client.ts"
   },
   "dependencies": {
     "@kira/glass": "0.1.0",
