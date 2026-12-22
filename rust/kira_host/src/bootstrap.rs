@@ -1548,7 +1548,7 @@ mod route_preference_tests {
         Route {
                 minimal_thinking: false,
             id: id.into(),
-            provider: "ollama".into(),
+            provider: "test-local".into(),
             model: id.into(),
             kind: Kind::Local,
             is_google: false,
@@ -1560,7 +1560,7 @@ mod route_preference_tests {
     fn plan(manual: &str, failover: Option<bool>) -> Vec<String> {
         let routes = vec![local("a"), local("b"), local("c")];
         let mut settings = PolicySettings::default();
-        settings.role_provider_allowlist.insert("surface".into(), vec!["ollama".into()]);
+        settings.role_provider_allowlist.insert("surface".into(), vec!["test-local".into()]);
         apply_route_preferences(&mut settings, manual, failover);
         select(&routes, &settings, Query { role: "surface", preferred_route_id: manual, ..Default::default() })
             .0
