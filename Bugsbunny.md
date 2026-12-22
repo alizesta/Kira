@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۱۹ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۰ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
-| Major | 4 | ████ | BUG-095، BUG-109، BUG-110، BUG-111 |
+| Major | 5 | █████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112 |
 | Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **19** | **19** | |
+| **جمع یافته‌های فعال** | **20** | **20** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 16 (۱۵ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 17 (۱۶ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 2 |
-| **جمع** | **18** |
+| **جمع موارد طبقه‌بندی‌شده** | **19** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -150,7 +150,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - **Installer:** Windows Desktop Installer run `50991272275` هنوز pending و بدون Job شروع‌شده است؛ یک Installer قدیمی‌تر در run `50990731774` هنوز روی commit قبلی در حال اجرا بود. Compile و تست‌های هدفمند Windows سبز شده‌اند، اما نصب/اجرای واقعی Kira روی دستگاه مالک هنوز تأیید نشده است.
 - **Owner acceptance باقی‌مانده:** پس از دریافت build نصب‌شده، یک بار درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش اجرا و نمایش واقعی PNG در Chat را بررسی کن؛ پنجرهٔ حساس باید همچنان طبق Privacy رد شود و Eye/Live نباید خودکار روشن شود.
 ### BUG-111 — Screenshot attachment event is not registered in the canonical UI Bridge
-**Severity: Major | Status: [~] schema/type/test fix committed; CI and owner Windows reproduction pending | 2026-12-22**
+**Severity: Major | Status: [~] Bridge fix, no-minimize fix and precise privacy diagnostics committed; CI and owner Windows reproduction pending | 2026-12-22**
 
 **Observed behavior**
 The `desktop_screenshot` attempt visibly minimized Kira and restored it again, then returned `The foreground window is blocked by the privacy policy`. The earlier PNG delivery failure was a separate Bridge-contract issue.
@@ -167,6 +167,8 @@ The `desktop_screenshot` attempt visibly minimized Kira and restored it again, t
 - Updated `ScreenshotTools` guidance to capture the current screen as-is and prohibit scrolling/navigation/zoom/tab/window changes unless explicitly requested; added a guidance regression.
 - Removed `StepAside` and its call from the screenshot path. Kira remains visible and foreground focus is not changed; the existing foreground/allowlist/blocklist/sensitive-window privacy policy remains active.
 - Added a guidance regression for the no-minimize invariant and documented the behavior in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
+- Split the former generic privacy-denied result into safe diagnostic classes: selected-monitor mismatch, blocked foreground window, another protected window on the monitor, foreground change during capture and unidentified window. No window title, executable path or screenshot pixels are added to diagnostics.
+- Confirmed limitation: the current full-monitor scan is not occlusion-aware. A protected app behind Kira may still be treated as visible and deny the capture. Kira's guidance now relays the actual safe reason and forbids misattributing it to Windows capture permissions or Gemini Live.
 
 **Verification still required**
 - UI checks run `50998916559` on commit `f7f9ea0`: success; Bridge contract generation check, TypeScript/JavaScript typecheck, 209 UI tests and production build passed.
@@ -174,6 +176,28 @@ The `desktop_screenshot` attempt visibly minimized Kira and restored it again, t
 - Run the Host/Windows screenshot delivery workflow and verify on the owner's Windows installation.
 - On the owner's Windows install, request one screenshot with Eye off; verify that Kira remains visible, the screen is not scrolled or switched, the PNG renders in Chat and Library, no Eye/Live/microphone state is enabled, and genuinely sensitive-window capture remains denied.
   
+### BUG-112 — Updater cannot gracefully close Kira before updating
+**Severity: Major | Status: [~] owner-marked graceful shutdown path committed; Windows CI and owner reproduction pending | 2026-12-22**
+
+**Observed behavior**
+The updater detected `kira-desktop.exe` but only asked the owner to close Kira manually, then waited in an unbounded loop. Closing the main window could also hide Kira to the tray instead of exiting the process.
+
+**Confirmed root causes**
+- `update_kira.bat` had no close request; `tasklist` was used only to detect the process and a manual wait loop followed.
+- The Tauri main-window close handler honors `close_to_tray`; the Companion close handler hides itself. Neither behavior guarantees process exit for an updater.
+- The updater must not force-kill Kira because that can interrupt active writes and leave local state inconsistent.
+
+**Fix committed**
+- Added `scripts/request-kira-shutdown.ps1`: it writes an owner-local marker and sends `WM_CLOSE` to top-level windows owned by each Kira process.
+- The Tauri main-window close handler recognizes only the exact marker and exits the app even when `close_to_tray` is enabled. Normal user close behavior is unchanged.
+- `update_kira.bat` waits up to 15 seconds for the process to exit, removes the marker on success or timeout, and never force-terminates Kira. On timeout it gives a clear manual tray-quit instruction instead of waiting forever.
+- Added a regression test for exact marker matching.
+
+**Verification still required**
+- Windows Desktop Installer and Tauri Host tests must pass on the commit containing this change.
+- Run the updater on the owner's Windows installation with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close, the process exits, and the updater proceeds without a force kill.
+- Verify the failure path times out and leaves Kira running if it cannot process the graceful request.
+
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
