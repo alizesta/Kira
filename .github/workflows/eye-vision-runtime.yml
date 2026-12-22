@@ -66,6 +66,9 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Check Capture and screenshot tool formatting
+        run: rustfmt --check --edition 2021 rust/kira_host/src/capture.rs rust/kira_host/src/screenshot_tool.rs
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
@@ -80,6 +83,7 @@ jobs:
 
       - name: Run one-shot screenshot and visible Chat delivery regressions
         run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib capture::tests -- --test-threads=1
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib screenshot_delivery_tests -- --test-threads=1
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib one_shot_screenshot_is_separate_from_continuous_eye_mode -- --test-threads=1
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-chat --lib -- --test-threads=1
