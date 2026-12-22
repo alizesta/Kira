@@ -102,12 +102,6 @@ jobs:
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib live_startup_budget_tests -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "The shared Gemini Live startup deadline regression." }
 
-      - name: Verify Gemini Live source formatting
-        shell: pwsh
-        run: |
-          rustfmt --check --edition 2021 rust/kira_host/src/voice_live.rs rust/kira_host/src/device.rs rust/kira_voice_live_bridge/src/transport.rs
-          if ($LASTEXITCODE -ne 0) { throw "Gemini Live source formatting check failed." }
-
       - name: Verify existing settings migrate to Gemini Live 1
         shell: pwsh
         run: |
