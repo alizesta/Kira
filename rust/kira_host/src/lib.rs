@@ -16,6 +16,7 @@ pub mod crash_evidence_file;
 pub mod brain_reflection;
 pub mod chat;
 pub mod chat_tools;
+pub mod computer_agent;
 pub mod screenshot_tool;
 pub mod desktop;
 pub mod device;

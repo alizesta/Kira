@@ -945,6 +945,43 @@ fn create_tool_setup(
         }))));
     }
     let desktop_kill = kira_desktop::controller::KillSwitch::default();
+    {
+        let look_settings = settings_handle.clone();
+        let look_capture = capture.clone();
+        let screen: crate::computer_agent::ScreenSource = Arc::new(move || {
+            let get = |key: &str| {
+                look_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
+            };
+            let allowlist = crate::device::parse_vision_rules(get("desktop_vision_allowlist")?);
+            let blocklist = crate::device::parse_vision_rules(get("desktop_vision_blocklist")?);
+            let monitor_id = get("desktop_vision_monitor_id")?.as_str().unwrap_or_default().trim().to_owned();
+            // The "fast" profile is the sharpest (960x540); the loop paces itself.
+            let frame = look_capture
+                .capture_frame("kira-task", "fast", monitor_id, allowlist, blocklist, 120, std::time::Duration::ZERO)
+                .map_err(|e| e.safe_message().to_owned())?;
+            let transform = frame.transform.ok_or_else(|| "screen position unknown".to_owned())?;
+            Ok((frame.image, transform.screen_rect()))
+        });
+        let key_settings = settings_handle.clone();
+        let keys: crate::computer_agent::KeySource = Arc::new(move || {
+            key_settings
+                .read_google_key_leases()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|lease| lease.as_str().ok().map(|text| text.trim().to_owned()))
+                .filter(|key| !key.is_empty() && !key.starts_with('#'))
+                .collect()
+        });
+        let backend_kill = desktop_kill.clone();
+        let backend: crate::computer_agent::BackendSource =
+            Arc::new(move || crate::desktop::screen_backend(&backend_kill));
+        tool_factories.push(Arc::new(crate::computer_agent::ComputerAgentTools::new(
+            screen,
+            keys,
+            backend,
+            desktop_kill.clone(),
+        )));
+    }
     let desktop_settings = settings_handle.clone();
     let desktop_pointer_tolerance: kira_desktop::backend::PointerToleranceProvider =
         Arc::new(move || {
