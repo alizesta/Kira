@@ -632,7 +632,10 @@ async fn connect_live_session(
                         send_message(&mut writer, Message::Pong(payload)).await
                             .map_err(|_| "retryable: Could not answer WebSocket ping during setup".to_owned())?;
                     }
-                    Message::Close(_) => return Err("retryable: Gemini closed the WebSocket during setup".to_owned()),
+                    Message::Close(frame) => {
+                        let detail = close_detail(frame.map(|f| (u16::from(f.code), f.reason.to_string())), api_key);
+                        return Err(format!("retryable: Gemini closed the WebSocket during setup{detail}"));
+                    }
                     _ => {}
                 }
             }
@@ -1058,6 +1061,25 @@ fn parse_duration_ms(value: &str) -> u64 {
         .unwrap_or(250)
 }
 
+/// Google explains a rejected setup only in the close frame. Keep its code and a short,
+/// single-line reason, with the API key removed.
+fn close_detail(frame: Option<(u16, String)>, api_key: &str) -> String {
+    let Some((code, reason)) = frame else {
+        return " (no close code)".to_owned();
+    };
+    let redacted = if api_key.is_empty() { reason } else { reason.replace(api_key, "[redacted]") };
+    let reason: String = redacted
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect();
+    if reason.trim().is_empty() {
+        format!(" (code {code})")
+    } else {
+        format!(" (code {code}: {})", reason.trim())
+    }
+}
+
 fn safe_api_error(error: &Value, api_key: &str) -> String {
     let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
     let status = error.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN");
@@ -1359,5 +1381,18 @@ mod backlog_guard_tests {
         assert!(control.take_tool_response().is_none());
         control.stopped.store(true, Ordering::Release);
         assert!(!control.queue_tool_response(r#"[{"id":"1","name":"a","response":{}}]"#));
+    }
+}
+
+#[cfg(test)]
+mod close_detail_tests {
+    use super::close_detail;
+
+    #[test]
+    fn keeps_code_and_reason_without_the_api_key() {
+        let detail = close_detail(Some((1008, "bad key SECRET\nmore".to_owned())), "SECRET");
+        assert_eq!(detail, " (code 1008: bad key [redacted] more)");
+        assert_eq!(close_detail(Some((1011, String::new())), "SECRET"), " (code 1011)");
+        assert_eq!(close_detail(None, "SECRET"), " (no close code)");
     }
 }
