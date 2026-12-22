@@ -1044,8 +1044,8 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // The updater sends WM_CLOSE only after writing an owner-local marker.
                 // This explicit path must exit the process even when close-to-tray is enabled.
-                api.prevent_close();
                 if updater_shutdown_requested() {
+                    api.prevent_close();
                     let app_handle = window.app_handle().clone();
                     if let Some(companion) = app_handle.get_webview_window("companion") {
                         let _ = companion.destroy();
@@ -1056,6 +1056,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 if let Some(pool) = window.app_handle().try_state::<Arc<HostDispatchPool>>() {
                     // Never synchronously dispatch Host work from the native window callback.
                     // Prevent close briefly, then apply the owner policy from the async runtime.
+                    api.prevent_close();
                     let pool = Arc::clone(pool.inner());
                     let app_handle = window.app_handle().clone();
                     let closing_window = window.clone();
