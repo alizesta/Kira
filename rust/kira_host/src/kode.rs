@@ -160,7 +160,28 @@ impl KodeService {
     }
 
     /// Runs one task to a terminal state. `approve(summary)` is asked for every elevated action.
+    /// Direct/legacy Kode entry points still require a registered project.
     pub fn run(&self, t: &KodeTask, approve: &mut dyn FnMut(&str) -> bool) -> KodeOutcome {
+        self.run_with_workspace_policy(t, false, approve)
+    }
+
+    /// Chat-integrated Kode may use an explicitly named or automatically discovered project
+    /// without forcing the owner through the Projects page first. Unregistered paths must still
+    /// look like a real project root; registered paths retain their existing compatibility.
+    pub fn run_chat_workspace(
+        &self,
+        t: &KodeTask,
+        approve: &mut dyn FnMut(&str) -> bool,
+    ) -> KodeOutcome {
+        self.run_with_workspace_policy(t, true, approve)
+    }
+
+    fn run_with_workspace_policy(
+        &self,
+        t: &KodeTask,
+        allow_discovered_workspace: bool,
+        approve: &mut dyn FnMut(&str) -> bool,
+    ) -> KodeOutcome {
         if require_kira_character(&t.character).is_err() {
             return KodeOutcome::Failed("Kode is restricted to the Kira character".to_owned());
         }
@@ -171,8 +192,11 @@ impl KodeService {
             Ok(path) if path.is_dir() => path,
             _ => return KodeOutcome::Failed("workspace is not usable".into()),
         };
-        if !is_registered_project(&self.projects_file, &workspace_path) {
-            return KodeOutcome::Failed("workspace is not a registered project".into());
+        let registered = is_registered_project(&self.projects_file, &workspace_path);
+        if !registered && !(allow_discovered_workspace && is_project_workspace(&workspace_path)) {
+            return KodeOutcome::Failed(
+                "workspace is neither a registered project nor a recognized project root".into(),
+            );
         }
         let workspace = match Workspace::open(&workspace_path) {
             Ok(w) => w,
@@ -450,6 +474,60 @@ fn cancel_control(control: &Control) {
     let _ = control.approve.send(false);
 }
 
+/// A recognized project directory is a safe implicit workspace only after the owner asks Kode
+/// to work on it. A VCS root wins over nested package manifests so multi-package repositories
+/// resolve to the repository boundary rather than an arbitrary crate/package.
+pub(crate) fn is_project_workspace(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    if path.join(".git").exists() {
+        return true;
+    }
+    [
+        "Cargo.toml",
+        "package.json",
+        "pyproject.toml",
+        "go.mod",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "composer.json",
+        "Gemfile",
+        "mix.exs",
+        "deno.json",
+        "deno.jsonc",
+    ]
+    .iter()
+    .any(|marker| path.join(marker).is_file())
+}
+
+/// Resolve the nearest repository root, preferring `.git` over nested package manifests.
+pub(crate) fn discover_workspace_from(start: &Path) -> Option<PathBuf> {
+    let ancestors: Vec<PathBuf> = start.ancestors().take(24).map(Path::to_path_buf).collect();
+    let root = ancestors
+        .iter()
+        .find(|candidate| candidate.join(".git").exists())
+        .or_else(|| ancestors.iter().find(|candidate| is_project_workspace(candidate)))?;
+    std::fs::canonicalize(root).ok().filter(|path| path.is_dir())
+}
+
+/// Find the active source/project checkout from the process working directory or executable
+/// location. This works both for `cargo run` (target/debug is below the checkout) and a shell
+/// launched with the repository as its working directory; no persisted project selection is used.
+pub(crate) fn discover_workspace_root() -> Option<PathBuf> {
+    let mut starts = Vec::with_capacity(2);
+    if let Ok(current) = std::env::current_dir() {
+        starts.push(current);
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            starts.push(parent.to_path_buf());
+        }
+    }
+    starts.iter().find_map(|start| discover_workspace_from(start))
+}
+
 /// Kode only works inside folders the owner registered with `project.add` (stored canonicalised).
 fn is_registered_project(projects_file: &Path, workspace: &Path) -> bool {
     let Ok(bytes) = std::fs::read(projects_file) else { return false };
@@ -580,6 +658,38 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod workspace_discovery_tests {
+    use super::{discover_workspace_from, is_project_workspace};
+
+    #[test]
+    fn discovers_the_git_root_from_a_nested_package_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let nested = root.join("rust").join("kira_host");
+        std::fs::create_dir_all(nested.join("src")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(nested.join("Cargo.toml"), "[package]\nname='host'\n").unwrap();
+
+        assert_eq!(discover_workspace_from(&nested), Some(std::fs::canonicalize(&root).unwrap()));
+    }
+
+    #[test]
+    fn recognizes_manifest_roots_when_the_checkout_has_no_git_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("pyproject.toml"), "[project]\nname='sample'\n").unwrap();
+        assert!(is_project_workspace(temp.path()));
+        assert_eq!(discover_workspace_from(temp.path()), Some(std::fs::canonicalize(temp.path()).unwrap()));
+    }
+
+    #[test]
+    fn refuses_arbitrary_directories_as_implicit_projects() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(!is_project_workspace(temp.path()));
+        assert_eq!(discover_workspace_from(temp.path()), None);
+    }
 }
 
 #[cfg(test)]
