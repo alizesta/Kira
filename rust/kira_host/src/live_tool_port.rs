@@ -206,6 +206,9 @@ impl LiveToolExecutor for PortLiveExecutor {
         let mut text = LIVE_GUIDANCE.to_owned();
         text.push_str("\n\n");
         text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
+        // Pushed before the factory guidance, which is truncated, so it always reaches Live.
+        text.push_str("\n\n");
+        text.push_str(crate::capability_guidance::LIVE);
         if let Some(extra) = self.factory.system_guidance(&ctx) {
             text.push_str("\n\n");
             text.extend(extra.chars().take(MAX_GUIDANCE_CHARS));
