@@ -336,6 +336,7 @@ where
     )?;
 
     let replace_settings = settings.clone();
+    let replace_dir = data_dir.clone();
     d.register_mut(
         "providers.replace_google_keys",
         Box::new(move |r| {
@@ -354,6 +355,7 @@ where
                 *keys = lines;
                 Ok(())
             }).map_err(google_key_save_error)?;
+            crate::model_commands::reset_legacy_key_projects(&replace_dir);
             Ok(json!({"total": total}))
         }),
     )?;
