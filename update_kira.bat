@@ -67,8 +67,29 @@ goto :wait_for_kira_exit
 
 :kira_close_timeout
 if exist "%KIRA_SHUTDOWN_MARKER%" del /f /q "%KIRA_SHUTDOWN_MARKER%" >nul 2>nul
-echo [ERROR] Kira did not exit within 15 seconds. No process was force-killed.
-echo [ACTION] Quit Kira from its tray menu and run the updater again.
+echo.
+echo [WARNING] Kira did not exit after the graceful shutdown request.
+echo [WARNING] A force-close may discard unsaved work.
+choice /C YN /N /M "Force-close Kira and continue updating? [Y/N] "
+if errorlevel 2 goto :kira_cancel_force_close
+echo [ACTION] Force-closing Kira because you explicitly approved it...
+taskkill /IM kira-desktop.exe /T /F >nul 2>nul
+set /a KIRA_FORCE_WAIT_SECONDS=0
+
+:wait_for_force_closed
+tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
+if errorlevel 1 goto :kira_closed
+if !KIRA_FORCE_WAIT_SECONDS! GEQ 5 goto :kira_force_close_failed
+timeout /t 1 /nobreak >nul
+set /a KIRA_FORCE_WAIT_SECONDS+=1
+goto :wait_for_force_closed
+
+:kira_force_close_failed
+echo [ERROR] Kira is still running after the approved force-close attempt. Update cancelled.
+exit /b 1
+
+:kira_cancel_force_close
+echo [CANCELLED] You declined force-close. Kira was left running and the update was not started.
 exit /b 1
 
 :kira_closed
