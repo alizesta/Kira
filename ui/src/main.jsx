@@ -13,6 +13,7 @@ import "./ui-fixes.css";
 import "./character-theme.css";
 import "./conversation-rail.css";
 import "./motion.css";
+import "./color.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
   document.documentElement.dataset.kiraCompanion = "true";
