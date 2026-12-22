@@ -63,7 +63,6 @@ function CharacterProfilesPanel({
   const [createDraft, setCreateDraft] = useState({ name: "", description: "", prompt: "" });
   const [creating, setCreating] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
-  const [traitDraft, setTraitDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const current = profiles.find(profile => profile.id === selectedId);
@@ -108,35 +107,7 @@ function CharacterProfilesPanel({
       prompt: text(current.prompt)
     });
     setDeletePending(false);
-    const traits = asRecord(current.traits);
-    setTraitDraft(Object.fromEntries(Object.entries(traits)
-      .filter(([, value]) => typeof value === "number" && Number.isFinite(value))
-      .map(([key, value]) => [key, String(value)])));
   }, [current]);
-
-  const saveTraits = async () => {
-    if (!current) return;
-    const traits: Record<string, number> = {};
-    for (const [key, raw] of Object.entries(traitDraft)) {
-      const value = Number(raw);
-      if (raw.trim() === "" || !Number.isFinite(value) || value < 0 || value > 1) {
-        setStatus(fa ? "مقدار هر ویژگی باید عددی بین ۰ و ۱ باشد." : "Each trait must be a number between 0 and 1.");
-        return;
-      }
-      traits[key] = value;
-    }
-    setBusy(true);
-    setStatus("");
-    try {
-      await client.call("emotion.set_traits", { character_id: current.id, traits });
-      await load();
-      setStatus(fa ? "ویژگی‌های شخصیت ذخیره شد." : "Character traits saved.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const save = async () => {
     if (!draft.name.trim() || !current) return;
@@ -254,19 +225,6 @@ function CharacterProfilesPanel({
           rows={5} disabled={busy || locked}
           onChange={value => setDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
       </div>
-      {Object.keys(traitDraft).length > 0 && <div className="kira-domain-form">
-        <h4>{fa ? "ویژگی‌های احساسی (۰ تا ۱)" : "Emotional traits (0 to 1)"}</h4>
-        <div className="kira-domain-two-col">
-          {Object.entries(traitDraft).map(([key, value]) => <label className="kira-domain-field" key={key}>
-            <span dir="ltr">{key}</span>
-            <GlassField type="number" min="0" max="1" step="0.05" value={value} disabled={busy}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setTraitDraft(draft => ({ ...draft, [key]: event.target.value }))} />
-          </label>)}
-        </div>
-        <div className="kira-domain-actions">
-          <GlassButton disabled={busy} onClick={() => void saveTraits()}>{fa ? "ذخیره ویژگی‌ها" : "Save traits"}</GlassButton>
-        </div>
-      </div>}
       {locked && <p className="kira-domain-hint">{fa ? "هویت اصلی کیرا توسط هسته محافظت می‌شود." : "Kira's core identity is protected by the Core."}</p>}
       <div className="kira-domain-actions">
         <GlassButton disabled={busy || locked || !draft.name.trim()} onClick={() => void save()}>
