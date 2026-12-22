@@ -201,6 +201,7 @@ mod tests {
             active_route: Some(VoiceRoute::GeminiLive),
             last_error_code: None,
             last_error_message: None,
+            last_error_detail: None,
         }
     }
 
