@@ -73,19 +73,6 @@ test("chat message and empty-state portraits follow the active character", async
     "both empty-state portraits should use the active character");
 });
 
-test("Ren news sentiment uses semantic burgundy and chalkboard-green styling", async () => {
-  const page = await read("src/pages/AIWUPage.jsx");
-  const theme = await read("src/character-theme.css");
-  const helper = await read("src/news/news-presentation.js");
-  assert.ok(page.includes('data-news-sentiment={characterId === "ren" ? getNewsSentiment(post) : undefined}'));
-  assert.ok(helper.includes("حس\\s*خبر"));
-  assert.ok(theme.includes('.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="positive"]'));
-  assert.ok(theme.includes('.kira-app[data-kira-character="ren"] .kira-aiwu-article[data-news-sentiment="negative"]'));
-  assert.ok(theme.includes("--kira-news-sentiment: oklch(43% .09 155)"));
-  assert.ok(theme.includes("--kira-news-sentiment: oklch(40% .13 8)"));
-  assert.equal(theme.split("border-inline-start: 3px solid var(--kira-news-sentiment)").length - 1, 2);
-});
-
 test("Quick People emblems use each character's canonical accent", async () => {
   const theme = await read("src/character-theme.css");
   const tokens = await read("packages/tokens/src/tokens.css");
