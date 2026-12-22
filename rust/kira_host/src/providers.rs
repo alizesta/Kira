@@ -1002,7 +1002,7 @@ mod route_limits_tests {
         Route {
                 minimal_thinking: false,
             id: "ollama".into(),
-            provider: "test-local".into()
+            provider: "test-local".into(),
             model: "qwen".into(),
             kind: Kind::Local,
             is_google: false,
@@ -1320,3 +1320,4 @@ mod clean_url_tests {
         assert!(clean_user_url("https://api.example.com/v1").is_some());
     }
 }
+
