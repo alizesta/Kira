@@ -392,7 +392,10 @@ impl IntoEnvelope for VoiceError {
         }
     }
 
-    pub fn diagnostic_detail(&self) -> Option<&str> {
+}
+
+impl VoiceError {
+    fn diagnostic_detail(&self) -> Option<&str> {
         match self {
             Self::LiveInitializationFailedWithDetail(detail) => Some(detail.as_str()),
             _ => None,
