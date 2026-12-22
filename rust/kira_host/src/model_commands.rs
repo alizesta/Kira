@@ -238,9 +238,11 @@ fn migrate_legacy_key_projects(file: &mut ModelCatalogFile, lines: &[crate::prov
             continue;
         }
         let fingerprint = credential_fingerprint(key);
-        let project = file.project_for(position as u32 + 1).to_owned();
-        if project != kira_providers::model_catalog::DEFAULT_PROJECT {
-            file.set_key_fingerprint(&fingerprint, &project);
+        if file.project_for_fingerprint(&fingerprint).is_none() {
+            let project = file.project_for(position as u32 + 1).to_owned();
+            if project != kira_providers::model_catalog::DEFAULT_PROJECT {
+                file.set_key_fingerprint(&fingerprint, &project);
+            }
         }
     }
     file.key_identity_version = 1;
