@@ -118,3 +118,24 @@
 .kira-app .kira-settings .kkeys .kk-page>.kk-routing{order:4}
 .kira-app .kira-settings .kkeys .kk-page>:is([aria-label="مدل‌های رایگان گوگل"],[aria-label="Free Google models"]){order:5}
 .kira-app .kira-settings .kkeys .kk-page>:is([aria-label="کاتالوگ مدل‌ها"],[aria-label="Model catalogue"]){order:6}
+/* Help tab: error log and updates */
+.kira-app .kira-settings>.kira-settings__panel:has(+.kira-help){display:none}
+.kira-app .kira-help{display:flex;flex-direction:column;gap:.75rem;font-size:.78rem}
+.kira-app .kira-help button[role="tab"],.kira-app .kira-help__levels>button[aria-pressed]{border:1px solid rgba(160,100,255,.34);background:rgba(20,10,50,.7);color:#b9aedd;border-radius:.65rem;padding:.4rem .85rem;cursor:pointer}
+.kira-app .kira-help button[role="tab"][aria-selected="true"],.kira-app .kira-help__levels>button[aria-pressed="true"]{color:#fff;background:linear-gradient(270deg,#6d28d9,#3b1780);box-shadow:0 0 16px rgba(150,70,255,.45)}
+.kira-app .kira-help__switch,.kira-app .kira-help__levels{display:flex;gap:.4rem;flex-wrap:wrap}
+.kira-app .kira-help__bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.kira-app .kira-help__bar .kira-glass-field{width:14rem;margin-inline-start:auto}
+.kira-app .kira-help__log,.kira-app .kira-help__update,.kira-app .kira-help__details,.kira-app .kira-help__empty{margin:0;border:1px solid rgba(160,100,255,.34);border-radius:.85rem;background:linear-gradient(145deg,rgba(45,20,95,.6),rgba(20,10,50,.72))}
+.kira-app .kira-help__log{list-style:none;padding:0;max-height:26rem;overflow:auto}
+.kira-app .kira-help__log li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:baseline;padding:.5rem .8rem;border-bottom:1px solid rgba(160,110,255,.16)}
+.kira-app .kira-help__dot{width:.5rem;height:.5rem;border-radius:50%;background:#8b7cc0}
+.kira-app .kira-help__log li:is([data-level="error"],[data-level="critical"],[data-level="fatal"]) .kira-help__dot{background:#ff5c8a;box-shadow:0 0 8px #ff5c8a}
+.kira-app .kira-help__log li:is([data-level="warning"],[data-level="warn"]) .kira-help__dot{background:#ffc24b}
+.kira-app .kira-help__log code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.74rem}
+.kira-app .kira-help__log time,.kira-app .kira-help__version{color:#a99cd0;font-size:.7rem}
+.kira-app .kira-help__empty,.kira-app .kira-help__details{padding:.8rem 1rem}
+.kira-app .kira-help__details pre{max-height:18rem;overflow:auto;font-size:.7rem}
+.kira-app .kira-help__update{padding:.8rem 1.1rem}
+.kira-app .kira-help__update h3{margin:0 0 .4rem;font-size:.85rem;color:#d8c2ff}
+.kira-app .kira-help__update ul{margin:0;padding-inline-start:1.1rem;line-height:2}
