@@ -296,7 +296,7 @@
     ],
     "native_exceptions": [
       {
-        "path": "ui/packages/settings/src/domain-panels.tsx",
+        "path": "ui/packages/settings/src/HelpPanel.tsx",
         "token": "__TAURI__",
         "reason": "Settings export reaches the native dialog/fs API directly; to move behind the native-settings adapter.",
         "task": "OPT-013"

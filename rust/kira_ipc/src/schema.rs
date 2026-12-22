@@ -268,7 +268,7 @@ mod contract_regression_tests {
     fn required_capability_commands_are_registered_in_the_canonical_schema() {
         let registry = Registry::load().expect("canonical IPC schema loads");
         assert!(!registry.has_command("unknown.legacy_command"));
-        assert!(registry.validate_payload("unknown.legacy_command", &Map::new()).is_err());
+        assert!(registry.validate_payload("unknown.legacy_command", &serde_json::Map::new()).is_err());
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
