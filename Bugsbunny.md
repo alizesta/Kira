@@ -143,6 +143,12 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - Eye Vision Runtime Verification run `50991366867` روی HEAD `9ec070f`: Ubuntu موفق؛ Host compile، 6 تست Vision runtime، 2 تست Host screenshot delivery، 1 تست Screenshot guidance و 60 تست `kira-chat` موفق. Windows نیز Host compile را موفق گذرانده؛ تست‌های runtime و screenshot delivery هنوز در حال اجرا هستند.
 - **هنوز تأیید لازم است:** Windows Desktop Installer run `50991272275` pending و بدون Job شروع‌شده است. اجرای واقعی روی نصب Windows مالک باید درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش، نمایش PNG در Chat، حفظ privacy refusal برای پنجرهٔ حساس و عدم روشن‌شدن Eye/Live تأیید کند.
 
+- **UI CI:** run `50991272460` روی commit `87ffbc9`: success؛ 208 تست UI، TypeScript/JavaScript typecheck و production build موفق.
+- **Gemini Provider Reliability:** run `50990773726` روی commit `625ee3a`: Windows و Ubuntu هر دو success؛ کل 60 تست `kira-chat` روی هر دو سیستم‌عامل پاس شد، شامل قرارداد Observer/Tool Loop.
+- **Eye Vision Runtime Verification:** run `50991366867` روی commit `9ec070f`: Windows و Ubuntu هر دو success. در هر سیستم‌عامل Host compile، 6 تست Vision runtime، 2 تست Host screenshot delivery، 1 تست Screenshot guidance و 60 تست `kira-chat` همگی پاس شدند.
+- **Desktop Pointer Regression:** run `50990868805` روی commit `6e04062`: success.
+- **Installer:** Windows Desktop Installer run `50991272275` هنوز pending و بدون Job شروع‌شده است؛ یک Installer قدیمی‌تر در run `50990731774` هنوز روی commit قبلی در حال اجرا بود. Compile و تست‌های هدفمند Windows سبز شده‌اند، اما نصب/اجرای واقعی Kira روی دستگاه مالک هنوز تأیید نشده است.
+- **Owner acceptance باقی‌مانده:** پس از دریافت build نصب‌شده، یک بار درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش اجرا و نمایش واقعی PNG در Chat را بررسی کن؛ پنجرهٔ حساس باید همچنان طبق Privacy رد شود و Eye/Live نباید خودکار روشن شود.
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
