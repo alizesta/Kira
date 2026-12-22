@@ -537,6 +537,10 @@ fn list_screenshots(directory: &Path) -> Result<Value, IpcError> {
         if !valid_library_screenshot_id(id) { continue; }
         let Ok(metadata) = entry.metadata() else { continue };
         if !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) || metadata.len() == 0 || metadata.len() > MAX_LIBRARY_SCREENSHOT_BYTES { continue; }
+        // List only real PNGs, matching what `read_library_screenshot` accepts.
+        let mut header = [0u8; 8];
+        if std::fs::File::open(&path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header)).is_err()
+            || header != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] { continue; }
         let captured_at_ms = id.strip_prefix("screenshot-").and_then(|v| v.split_once('-'))
             .and_then(|(stamp, _)| stamp.parse::<u64>().ok()).unwrap_or(0);
         items.push(json!({"id": id, "captured_at_ms": captured_at_ms, "size_bytes": metadata.len()}));
