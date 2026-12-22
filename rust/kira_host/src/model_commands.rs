@@ -58,6 +58,14 @@ fn try_load(dir: &Path) -> Result<ModelCatalogFile, &'static str> {
 /// Falls back to the built-in order (empty catalogue) on error, and says so.
 fn load(dir: &Path) -> ModelCatalogFile {
     try_load(dir).unwrap_or_else(|why| {
+        kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
+            component: "models".to_owned(),
+            operation: "catalog_load".to_owned(),
+            status: "error".to_owned(),
+            duration_ms: None,
+            trace_id: None,
+            details: vec![("reason".to_owned(), why.to_owned())],
+        });
         eprintln!("kira-models: {FILE_NAME} is {why}; using the built-in model order");
         Default::default()
     })
