@@ -920,6 +920,23 @@ fn startup_diagnostics_path() -> std::path::PathBuf {
         .join("startup-error.log")
 }
 
+const UPDATER_SHUTDOWN_MARKER_CONTENT: &[u8] = b"KIRA_UPDATE_SHUTDOWN_V1";
+
+fn updater_shutdown_marker_matches(content: &[u8]) -> bool {
+    content == UPDATER_SHUTDOWN_MARKER_CONTENT
+}
+
+fn updater_shutdown_requested() -> bool {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let marker = base
+        .join("ProjectKira")
+        .join("updater-shutdown.request");
+    std::fs::read(marker)
+        .is_ok_and(|content| updater_shutdown_marker_matches(&content))
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -1025,10 +1042,20 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
+                // The updater sends WM_CLOSE only after writing an owner-local marker.
+                // This explicit path must exit the process even when close-to-tray is enabled.
+                api.prevent_close();
+                if updater_shutdown_requested() {
+                    let app_handle = window.app_handle().clone();
+                    if let Some(companion) = app_handle.get_webview_window("companion") {
+                        let _ = companion.destroy();
+                    }
+                    app_handle.exit(0);
+                    return;
+                }
                 if let Some(pool) = window.app_handle().try_state::<Arc<HostDispatchPool>>() {
                     // Never synchronously dispatch Host work from the native window callback.
                     // Prevent close briefly, then apply the owner policy from the async runtime.
-                    api.prevent_close();
                     let pool = Arc::clone(pool.inner());
                     let app_handle = window.app_handle().clone();
                     let closing_window = window.clone();
@@ -1317,6 +1344,19 @@ mod tests {
             monitor_size,
         );
         assert_eq!(overflow, tauri::PhysicalPosition::new(-300, 660));
+    }
+}
+
+#[cfg(test)]
+mod updater_shutdown_tests {
+    use super::updater_shutdown_marker_matches;
+
+    #[test]
+    fn updater_shutdown_requires_the_exact_owner_marker() {
+        assert!(updater_shutdown_marker_matches(b"KIRA_UPDATE_SHUTDOWN_V1"));
+        assert!(!updater_shutdown_marker_matches(b""));
+        assert!(!updater_shutdown_marker_matches(b"KIRA_UPDATE_SHUTDOWN_V1\n"));
+        assert!(!updater_shutdown_marker_matches(b"another-process"));
     }
 }
 
