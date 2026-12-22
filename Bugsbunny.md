@@ -729,16 +729,16 @@ The production Chat path appended `preflight_observation` output before calling 
 - Corrected a stale Chat comment that claimed native tool outcomes were not wired.
 - Added a host integration regression using a deterministic provider fixture: an indirect question about the duration of the previous answer selects telemetry, receives the tool result on the next model round, and produces an evidence-backed response; an unrelated greeting does not invoke diagnostics.
 - Clarified the lower-level diagnostics test name so it describes tool exposure/execution rather than claiming to test real model reasoning.
-- Existing provider round-trip tests cover tool-call request/response handling for OpenAI-compatible, Anthropic, Gemini and Ollama adapters.
+- Existing provider round-trip tests cover tool-call request/response handling for Gemini, OpenAI-compatible and Anthropic adapters.
 
 **Verification and acceptance still required**
 1. Windows CI must pass formatting, focused tests, the full product Rust test set, Tauri bridge tests and installer build on the latest `new-main` commit.
 2. The new deterministic host integration test must pass in CI. It verifies production tool-loop wiring and evidence replay, not the reasoning quality of a live LLM.
 3. Run live-model checks with each supported provider: indirect timing question selects telemetry; indirect startup/crash question selects the correct OS/Kira source; unrelated conversation does not call diagnostics; unavailable evidence is reported as unavailable rather than guessed.
-4. Verify real Windows Event Viewer and local Ollama log reads on the target Windows installation, including redaction, bounded output and cancellation.
+4. Verify real Windows Event Viewer and Kira-owned runtime/Host log reads on the target Windows installation, including redaction, bounded output and cancellation.
 
 **Known boundary**
-Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local provider log access remains limited to the allowlisted Ollama files under `%LOCALAPPDATA%\\Ollama`.
+Hosted provider server logs (for example Google/Gemini API infrastructure) are not accessible from the local Kira process. Local diagnostics must read only Kira-owned, explicitly allowlisted logs.
 
 **بازبینی تکمیلی Self-Observation — 2026-12-20**
 - Commitهای تکمیلی روی `new-main`: `4313f5f` دو مقداردهی cache منسوخ را که با تعریف فعلی `CapabilityToolPort` سازگار نبودند حذف کرد؛ `4cef2be` اولویت Cancellation را بر Cache قرار داد تا لغو Turn نتواند نتیجهٔ موفق قبلی را بازپخش کند؛ `3d918f1` برای همین رفتار Regression Test اضافه کرد.
