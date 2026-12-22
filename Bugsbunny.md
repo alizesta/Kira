@@ -150,7 +150,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - **Installer:** Windows Desktop Installer run `50991272275` هنوز pending و بدون Job شروع‌شده است؛ یک Installer قدیمی‌تر در run `50990731774` هنوز روی commit قبلی در حال اجرا بود. Compile و تست‌های هدفمند Windows سبز شده‌اند، اما نصب/اجرای واقعی Kira روی دستگاه مالک هنوز تأیید نشده است.
 - **Owner acceptance باقی‌مانده:** پس از دریافت build نصب‌شده، یک بار درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش اجرا و نمایش واقعی PNG در Chat را بررسی کن؛ پنجرهٔ حساس باید همچنان طبق Privacy رد شود و Eye/Live نباید خودکار روشن شود.
 ### BUG-111 — Screenshot attachment event is not registered in the canonical UI Bridge
-**Severity: Major | Status: [~] Bridge fix, no-minimize fix and precise privacy diagnostics committed; CI and owner Windows reproduction pending | 2026-12-22**
+**Severity: Major | Status: [~] source fix committed; Eye Vision Windows/Ubuntu CI green; full Windows Installer and owner reproduction pending | 2026-12-22**
 
 **Observed behavior**
 The `desktop_screenshot` attempt visibly minimized Kira and restored it again, then returned `The foreground window is blocked by the privacy policy`. The earlier PNG delivery failure was a separate Bridge-contract issue.
@@ -171,13 +171,14 @@ The `desktop_screenshot` attempt visibly minimized Kira and restored it again, t
 - Confirmed limitation: the current full-monitor scan is not occlusion-aware. A protected app behind Kira may still be treated as visible and deny the capture. Kira's guidance now relays the actual safe reason and forbids misattributing it to Windows capture permissions or Gemini Live.
 
 **Verification still required**
-- UI checks run `50998916559` on commit `f7f9ea0`: success; Bridge contract generation check, TypeScript/JavaScript typecheck, 209 UI tests and production build passed.
-- Eye Vision Runtime Verification run `50999718677` includes removal of the minimize/restore behavior and its guidance regression; Windows Desktop Installer run `50999718609` is pending. Final workflow results must be checked before closing the finding.
+- Eye Vision Runtime Verification run `51004630966` on commit `a5b03c1`: **Windows and Ubuntu succeeded**. Both compiled `kira-host`, passed the Capture denial classification tests, screenshot Chat-delivery regressions and one-shot-vs-Eye guidance regression.
+- UI checks run `51005349240` on commit `c2a82d6`: success; TypeScript/JavaScript checks, UI tests and production build passed.
+- Full Windows Desktop Installer run `51004083235` on commit `c138ea8` failed in the unrelated existing test `vision_live::screenshot_library_tests::screenshot_library_returns_empty_when_missing_and_rejects_non_png` (314 passed, 1 failed, 1 ignored). The latest Installer run `51005829044` is still in progress; do not treat the Eye workflow as proof of full installer success.
 - Run the Host/Windows screenshot delivery workflow and verify on the owner's Windows installation.
 - On the owner's Windows install, request one screenshot with Eye off; verify that Kira remains visible, the screen is not scrolled or switched, the PNG renders in Chat and Library, no Eye/Live/microphone state is enabled, and genuinely sensitive-window capture remains denied.
   
 ### BUG-112 — Updater cannot gracefully close Kira before updating
-**Severity: Major | Status: [~] GPT-6, 2026-12-22 — graceful shutdown + owner-approved force-close fallback committed; Windows CI and owner reproduction pending**
+**Severity: Major | Status: [~] GPT-6, 2026-12-22 — Windows helper smoke and Tauri marker tests passed; full Installer CI and owner reproduction pending**
 
 **Observed behavior**
 The updater detected `kira-desktop.exe` but only asked the owner to close Kira manually, then waited in an unbounded loop. Closing the main window could also hide Kira to the tray instead of exiting the process.
@@ -194,8 +195,9 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 - Added a regression test for exact marker matching.
 
 **Verification still required**
-- Windows Desktop Installer and Tauri Host tests must pass on the commit containing this change.
-- Windows CI must validate the helper, exact owner marker, timeout, approval-before-force ordering, and decline branch.
+- Windows updater smoke validation in run `51005829044` (commit `ef32751`) passed: PowerShell parser, C# Win32 helper compile, no-running-Kira helper path, timeout, explicit Y/N approval order, decline route and exactly one force-close command. Full Installer run is still in progress.
+- Windows Tauri/IPC verification run `51004083143` succeeded; its Windows job passed `updater_shutdown_tests::updater_shutdown_requires_the_exact_owner_marker` with 26 tests passed, 0 failed.
+- Windows Desktop Installer run `51005349244` on `c2a82d6` first failed due to a false-negative regex in the new CI assertion; the assertion was replaced with literal line matching in `ef32751` and the latest run `51005829044` has passed the updater validation step.
 - Run the updater on the owner's Windows installation with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close gracefully and the updater proceeds.
 - Simulate an unresponsive/older build: decline force-close and verify Kira remains running and the update is cancelled; separately approve force-close and verify the process tree exits before update continues.
 
