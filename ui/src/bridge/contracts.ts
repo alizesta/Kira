@@ -40,6 +40,7 @@ export type BridgeEventType =
   "settings_changed" |
   "chat.activity" |
   "chat.code_output" |
+  "chat.screenshot_attachment" |
   "game_audio.state" |
   "game_audio.error" |
   "session_compaction_started" |
