@@ -362,7 +362,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     deleteConfirm: "انتقال به سطل", conversationRenamed: "نام گفتگو ذخیره شد.", conversationPinned: "گفتگو سنجاق شد.",
     conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
     shareFailed: "کپی متن گفتگو انجام نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۳ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "سرویس تصویربرداری میزبان در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۳ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن اسکرین‌شات", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "سرویس تصویربرداری میزبان در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
     journalOpen: "بازکردن AIWU", journalTitle: "AIWU", journalRegion: "منطقه سلامت محلی میکا", journalRegionHint: "شهر و کشور را دستی وارد کن. هشدارهای محلی فقط پس از تأیید صریح فعال می‌شوند؛ مکان‌یابی خودکار در این پوسته فعال نیست.", journalCity: "شهر", journalCountry: "کشور", journalConfirmRegion: "این منطقه را برای هشدارهای محلی میکا تأیید می‌کنم", journalConfirmed: "تأیید شده", journalNotConfirmed: "تأیید نشده", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه سلامت میکا ذخیره شد.",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
@@ -385,7 +385,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     deleteConfirm: "Move to trash", conversationRenamed: "Conversation renamed.", conversationPinned: "Conversation pinned.",
     conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
     shareFailed: "Could not copy the conversation transcript.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 3 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", captureUnavailable: "The Host capture service is unavailable.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 3 MB combined", removeAttachment: "Remove attachment", captureScreen: "Take screenshot", captureScreenDone: "Screen capture added", captureUnavailable: "The Host capture service is unavailable.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
     journalOpen: "Open AIWU", journalTitle: "AIWU", journalRegion: "Mika local health region", journalRegionHint: "Enter a city and country. Local alerts are used only after explicit confirmation; automatic location detection is not enabled in this shell.", journalCity: "City", journalCountry: "Country", journalConfirmRegion: "I confirm this region for Mika's local alerts", journalConfirmed: "Confirmed", journalNotConfirmed: "Not confirmed", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "Mika's local health region was saved.",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
@@ -746,7 +746,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       }
       try {
         const vision = await call("vision.get_state", {}, characterId);
-        setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
+        setCaptureAvailable(vision?.capture_available === true);
         setEyeEnabled(vision?.eye_mode_enabled === true);
       } catch {
         setCaptureAvailable(false);
@@ -1576,7 +1576,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         else await waitForLiveReady(id);
         await call("vision.start_live", { user_confirmed: true }, id);
         const vision = await call("vision.get_state", {}, id);
-        setCaptureAvailable(vision?.capture_available === true && vision?.eye_mode_enabled === true);
+        setCaptureAvailable(vision?.capture_available === true);
       }
     } catch (error) {
       if (turningOn) {
