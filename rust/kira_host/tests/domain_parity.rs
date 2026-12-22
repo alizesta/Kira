@@ -207,7 +207,6 @@ fn wait_for_signal(signal: &(Mutex<bool>, Condvar), timeout: Duration) -> bool {
 fn host_memory_isolation_holds_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = headless_host_config(directory.path().to_path_buf());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let mut note_ids = Vec::new();
@@ -288,7 +287,6 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
 
     // Durable Memory remains isolated after the Host and Runtime are recreated.
     let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
     for (character, marker) in [
@@ -318,7 +316,6 @@ fn host_memory_isolation_holds_for_kira_ren_and_mika() {
 fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = headless_host_config(directory.path().to_path_buf());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let mut conversation_ids = Vec::new();
@@ -427,7 +424,6 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
 
     // Conversation ownership and private titles survive a full Host restart.
     let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
     for (character, expected_title, foreign_titles) in [
@@ -458,7 +454,6 @@ fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
 fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = headless_host_config(directory.path().to_path_buf());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     for (character, note) in [
@@ -530,7 +525,6 @@ fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
     runtime.shutdown();
 
     let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
     for (character, expected) in [
@@ -559,7 +553,6 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     config.gemini_url = fake.url.clone();
     config.credential_vault = Some(vault);
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let session = call(
@@ -653,7 +646,6 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     config.gemini_url = fake.url.clone();
     config.credential_vault = Some(vault);
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let session = call(
@@ -771,7 +763,6 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
     config.gemini_url = fake.url.clone();
     config.credential_vault = Some(vault);
     config.network_policy = Some("cloud_permitted".into());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let mut owned = Vec::new();
@@ -869,7 +860,6 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
 
     // Completed turns remain durable and isolated after the entire Host is recreated.
     let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    restarted_config.news_offline = true;
     let (restarted_host, mut restarted_runtime) =
         Host::start(restarted_config).expect("Host restarts from the same data directory");
     for (character, _, conversation_id, marker) in &owned {
@@ -900,7 +890,6 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
 fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = headless_host_config(directory.path().to_path_buf());
-    config.news_offline = true;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let mut sessions = Vec::new();
