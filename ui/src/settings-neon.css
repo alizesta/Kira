@@ -98,3 +98,7 @@
 .kira-app .kira-settings .kira-setting-row .kira-domain-two-col label.kira-setting-row__label>:first-child{flex:none}
 .kira-app .kira-settings .kira-setting-row .kira-domain-two-col label.kira-setting-row__label>.kira-glass-field{width:100%;max-width:13rem}
 .kira-app .kira-settings textarea{background:rgba(12,6,34,.85);border:1px solid rgba(165,105,255,.38);border-radius:.65rem;color:#f1ecff;font-size:.8rem}
+/* Keys tab: its header is hidden, so the side tabs start on the first row; same violet palette as the rest */
+.kira-app .kira-settings:has(>.kira-settings__header[hidden])>.kira-glass-tabs{grid-row:1/span 20}
+.kira-app .kira-settings .kkeys{--kk-bg:transparent;--kk-card:rgba(35,16,76,.66);--kk-fg:#ece6ff;--kk-muted:#b0a4d6;--kk-line:rgba(160,110,255,.3);--kk-primary:#7c3aed;--kk-on-primary:#fff;min-height:0;font-family:KiraVazir,"Geist Variable",sans-serif}
+.kira-app .kira-settings .kkeys .kk-page{max-width:none;padding:0}
