@@ -153,25 +153,26 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 **Severity: Major | Status: [~] schema/type/test fix committed; CI and owner Windows reproduction pending | 2026-12-22**
 
 **Observed behavior**
-The `desktop_screenshot` tool completed capture, but the resulting PNG did not appear correctly in Chat. The owner also reported unexpected page movement before the capture; that movement must be correlated with the actual tool-call trace separately and must not be assumed to be caused by the screenshot source.
+The `desktop_screenshot` attempt visibly minimized Kira and restored it again, then returned `The foreground window is blocked by the privacy policy`. The earlier PNG delivery failure was a separate Bridge-contract issue.
 
 **Confirmed root causes**
 - `rust/kira_host/src/chat/worker.rs` publishes `chat.screenshot_attachment` after a successful screenshot tool result, and `ui/src/chat/ChatWorkspace.jsx` consumes it with Kira/request/session checks.
 - The canonical event registry, `kira/ui_bridge/ui-bridge-v1.schema.json` (`x-kira-events`), did not contain `chat.screenshot_attachment`; the generated `ui/src/bridge/contracts.ts` union was missing it too. The event therefore had no canonical Bridge registration.
-- The screenshot tool guidance did not explicitly forbid scrolling/navigation before capture. A screenshot is meant to capture the current screen state; any page movement must be a separate user-requested desktop action.
+- `rust/kira_host/src/bootstrap.rs` called `StepAside::own_window()` before the snapshot. `rust/kira_host/src/capture.rs` implemented this by minimizing Kira, waiting for another app to become foreground, then restoring Kira. The Capture worker consequently evaluated the app behind Kira against the privacy policy; a protected foreground app was correctly rejected. This also changed the owner's desktop state just to prepare a screenshot.
+- The screenshot tool guidance did not explicitly forbid minimizing/hiding Kira. A screenshot is meant to capture the current screen state without changing foreground focus.
 
 **Fix committed**
 - Added `chat.screenshot_attachment` to the canonical `x-kira-events` registry and regenerated the `BridgeEventType` union.
 - Added a contract regression asserting schema registration, generated type presence, Host publication and Chat consumption.
 - Updated `ScreenshotTools` guidance to capture the current screen as-is and prohibit scrolling/navigation/zoom/tab/window changes unless explicitly requested; added a guidance regression.
-- Documented both invariants in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
+- Removed `StepAside` and its call from the screenshot path. Kira remains visible and foreground focus is not changed; the existing foreground/allowlist/blocklist/sensitive-window privacy policy remains active.
+- Added a guidance regression for the no-minimize invariant and documented the behavior in `docs/DESKTOP_SCREENSHOT_FLOW.md`.
 
 **Verification still required**
-- UI checks run `50996862530` on commit `1914139`: success; Bridge contract generation check, TypeScript/JavaScript typecheck, all 209 UI tests (including the new screenshot event-registration regression) and production build passed. JS typecheck reported 0 new errors and 86 pre-existing known-debt errors.
-- Eye Vision Runtime Verification run `50997012162` on commit `0101f3d` includes the added no-scroll guidance regression and is pending; Windows Installer run `50997035169` on commit `f2080a5` is also pending.
+- UI checks run `50998916559` on commit `f7f9ea0`: success; Bridge contract generation check, TypeScript/JavaScript typecheck, 209 UI tests and production build passed.
+- Eye Vision Runtime Verification run `50999718677` includes removal of the minimize/restore behavior and its guidance regression; Windows Desktop Installer run `50999718609` is pending. Final workflow results must be checked before closing the finding.
 - Run the Host/Windows screenshot delivery workflow and verify on the owner's Windows installation.
-- On the owner's Windows install, request one screenshot with Eye off; verify that the actual PNG renders in Chat, no Eye/Live/microphone state is enabled, and sensitive-window capture remains denied.
-- Investigate the reported page scroll using the matching `desktop_scroll` / `desktop_screenshot` tool-call trace; do not add automatic scrolling to the screenshot implementation.
+- On the owner's Windows install, request one screenshot with Eye off; verify that Kira remains visible, the screen is not scrolled or switched, the PNG renders in Chat and Library, no Eye/Live/microphone state is enabled, and genuinely sensitive-window capture remains denied.
   
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
