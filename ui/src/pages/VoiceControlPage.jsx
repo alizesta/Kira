@@ -225,7 +225,7 @@ export default function VoiceControlPage() {
       ? t.connecting
       : activeRoute === "local"
         ? t.localActive
-        : status?.last_error_message || status?.last_error_code
+        : status?.last_error_detail || status?.last_error_message || status?.last_error_code
           ? t.failed
           : t.stopped;
   const inputDevices = devices.filter(item => item.direction === "input" && item.available !== false
@@ -259,8 +259,8 @@ export default function VoiceControlPage() {
           <strong>{statusLabel}</strong>
           <span>{t.live}</span>
         </div>
-        {!liveReady && !opening && Boolean(status?.last_error_message || status?.last_error_code) &&
-          <p className="kira-voice-error">{String(status?.last_error_message || status?.last_error_code)}</p>}
+        {!liveReady && !opening && Boolean(status?.last_error_detail || status?.last_error_message || status?.last_error_code) &&
+          <p className="kira-voice-error">{String(status?.last_error_detail || status?.last_error_message || status?.last_error_code)}</p>}
         <div className="kira-voice-actions">
           <GlassButton tone="accent" disabled={!connected || loading || Boolean(busy) || liveReady || opening || Boolean(activeRoute && activeRoute !== "gemini_live")}
             onClick={() => void start()}>{busy === "start" ? t.busy : t.start}</GlassButton>
