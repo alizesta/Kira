@@ -82,7 +82,7 @@ test("the actual Host startup failure is surfaced instead of a generic readiness
       last_error_message: "Gemini Live could not be initialized.",
       last_error_detail: "gemini-live-1 · Google key slot 1: Gemini WebSocket handshake returned HTTP 503"
     })),
-    /Gemini Live handshake returned 503/
+    /Gemini WebSocket handshake returned HTTP 503/
   );
 });
 
