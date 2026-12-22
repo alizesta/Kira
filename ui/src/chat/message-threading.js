@@ -42,7 +42,8 @@ export function mergeSupplementalMessages(messages, supplementalMessages) {
 
     const turnId = String(item.turnId || "").trim();
     if (!turnId) {
-      trailing.push(item);
+      if (item.anchorByTime === true) insertByTimestamp(ordered, item);
+      else trailing.push(item);
       continue;
     }
 

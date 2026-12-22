@@ -92,3 +92,12 @@ test("restores a local Kode turn at its timestamp after history reload and attac
     ["older", "kode-user-turn-k", "kode-output-1", "newer"]
   );
 });
+
+test("a sent screenshot stays where it was taken", () => {
+  const messages = [
+    { id: "u1", role: "user", createdAt: "2026-12-22T09:00:00.000Z" },
+    { id: "u2", role: "user", createdAt: "2026-12-22T09:02:00.000Z" }
+  ];
+  const shot = { id: "screenshot-1", role: "assistant", anchorByTime: true, createdAt: "2026-12-22T09:01:00.000Z" };
+  assert.deepEqual(mergeSupplementalMessages(messages, [shot]).map(item => item.id), ["u1", "screenshot-1", "u2"]);
+});

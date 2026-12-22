@@ -12,6 +12,8 @@ fn screenshot_attachment_payload(
 ) -> Option<Value> {
     if result.is_error || run_id.trim().is_empty()
         || call.name != crate::screenshot_tool::SCREENSHOT_TOOL_NAME
+        // Looking is not sending: the picture reaches the chat only when the owner asked for it.
+        || call.arguments.get("send").and_then(Value::as_bool) != Some(true)
     {
         return None;
     }
@@ -841,7 +843,7 @@ mod screenshot_delivery_tests {
         ToolCall {
             id: "screenshot-call".to_owned(),
             name: crate::screenshot_tool::SCREENSHOT_TOOL_NAME.to_owned(),
-            arguments: json!({}),
+            arguments: json!({"send": true}),
         }
     }
 

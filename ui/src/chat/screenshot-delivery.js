@@ -28,6 +28,8 @@ export function screenshotMessageFromEvent(payload, context = {}) {
     character: "kira",
     text: context.locale === "fa" ? "این هم اسکرین‌شات صفحه." : "Here is the screenshot.",
     createdAt: String(context.createdAt || ""),
+    // Sits where it was taken in the conversation instead of trailing below later messages.
+    anchorByTime: true,
     attachments: [{
       name: "screen-capture.png",
       kind: "image",
