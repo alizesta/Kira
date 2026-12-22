@@ -902,7 +902,7 @@ fn create_tool_setup(
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
-            let _aside = crate::capture::StepAside::own_window();
+            // Capture the current monitor without minimizing Kira or changing foreground focus.
             let monitor_id = if window_only {
                 format!("{}{monitor_id}", crate::capture::WINDOW_ONLY_PREFIX)
             } else {
