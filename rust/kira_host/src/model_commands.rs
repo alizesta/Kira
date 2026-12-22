@@ -472,7 +472,10 @@ where
             let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let mut file = load(&dir);
             for (project, key_fingerprints, discovery) in discovered {
-                let assignment_still_matches = key_fingerprints.iter().any(|fingerprint| file.project_for_fingerprint(fingerprint) == Some(project.as_str()));
+                let assignment_still_matches = key_fingerprints.iter().any(|fingerprint| {
+                    file.project_for_fingerprint(fingerprint)
+                        .unwrap_or(kira_providers::model_catalog::DEFAULT_PROJECT) == project
+                });
                 if assignment_still_matches {
                     file.catalog_mut(&project).merge(&discovery);
                 } else if let Some(result) = summary.iter_mut().find(|result| result["project"] == project) {
