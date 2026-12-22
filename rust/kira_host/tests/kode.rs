@@ -194,6 +194,39 @@ fn kode_task_writes_a_file_asks_approval_for_the_check_and_completes() {
 }
 
 #[test]
+fn chat_kode_uses_a_recognized_project_without_manual_registration_or_selection() {
+    let data = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    seed_cargo_project(ws.path());
+    let (fake, vault) = scripted_gemini(vec![
+        r#"<kira_tool>{"tool":"kode.write","args":{"path":"hello.txt","content":"hello\\n"}}</kira_tool>"#,
+        r#"<kira_tool>{"tool":"kode.run","args":{"command":"cargo check"}}</kira_tool>"#,
+        "Created hello.txt and checked it.",
+    ]);
+    let cfg = host_config(data.path().to_path_buf(), &fake, vault);
+    let (h, mut rt) = Host::start(cfg).unwrap();
+
+    // Deliberately do not call project.add or project.select: Chat Kode owns resolution.
+    let mut asked = Vec::new();
+    let out = h.kode().run_chat_workspace(&task(ws.path()), &mut |summary| {
+        asked.push(summary.to_owned());
+        true
+    });
+    assert_eq!(
+        out,
+        KodeOutcome::Completed("Created hello.txt and checked it.".into()),
+        "approval summaries: {asked:?}"
+    );
+    assert_eq!(asked.len(), 1, "only the command execution is elevated: {asked:?}");
+    assert!(asked[0].contains("cargo check"), "{asked:?}");
+    assert_eq!(std::fs::read_to_string(ws.path().join("hello.txt")).unwrap(), "hello\\n");
+    assert!(ws.path().join("Cargo.lock").exists(), "approved command must run in the implicit workspace");
+
+    h.close();
+    rt.shutdown();
+}
+
+#[test]
 fn declining_the_approval_stops_the_task_without_running_anything() {
     let data = tempfile::tempdir().unwrap();
     let ws = tempfile::tempdir().unwrap();
