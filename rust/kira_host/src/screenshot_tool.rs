@@ -178,7 +178,7 @@ mod tests {
         );
         let guidance = tools.system_guidance(&context).expect("Kira gets screenshot guidance");
         assert!(guidance.contains("exactly once even when Eye Vision is off"));
-        assert!(guidance.contains("visible screenshot attachment in Chat"));
+        assert!(guidance.contains("attaches the PNG visibly in Chat"));
         assert!(guidance.contains("does not enable Eye Mode"));
         assert!(!guidance.contains("do not call or retry desktop_screenshot"));
     }
