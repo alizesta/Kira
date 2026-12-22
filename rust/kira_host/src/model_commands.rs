@@ -220,10 +220,7 @@ fn project_allows(file: &ModelCatalogFile, model: &str, project: &str) -> bool {
 }
 
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
-pub fn install_key_project_resolver<A>(data_dir: PathBuf, settings: SettingsHandle<A>)
-where
-    A: SettingsAuthorizer + 'static,
-{
+pub fn install_key_project_resolver(data_dir: PathBuf) {
     let gate_dir = data_dir.clone();
     kira_chat::failover::set_model_gate(std::sync::Arc::new(move |model, project| {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
