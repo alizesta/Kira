@@ -275,7 +275,10 @@ fn coding_start_streams_events_waits_for_owner_approval_and_stop_cancels() {
         .as_str().unwrap().to_string();
     let bad = call(&h, "coding.start", serde_json::json!({"session_id":"nope","character_id":"kira","workspace":ws.path(),"task":"t"}));
     assert_eq!(bad["ok"], false);
-    // A recognized workspace is accepted without project.add or project.select.
+    // Arbitrary folders are still refused; a recognized workspace needs no project.add/select.
+    let arbitrary = tempfile::tempdir().unwrap();
+    let rejected = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":arbitrary.path(),"task":"check x"}));
+    assert_eq!(rejected["ok"], false, "{rejected}");
     let started = call(&h, "coding.start", serde_json::json!({"session_id":sid,"character_id":"kira","workspace":ws.path(),"task":"check x"}));
     assert_eq!(started["ok"], true, "{started}");
     let run_id = started["payload"]["run_id"].as_str().unwrap().to_string();
