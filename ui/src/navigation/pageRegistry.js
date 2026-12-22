@@ -5,7 +5,7 @@ export const PAGE_REGISTRY = Object.freeze({
   memories: Object.freeze({ id: "memories", label: { fa: "حافظه", en: "Memories" }, status: "available" }),
   projects: Object.freeze({ id: "projects", label: { fa: "پروژه‌ها", en: "Projects" }, status: "available" }),
   home: Object.freeze({ id: "home", label: { fa: "خانه", en: "Home" }, status: "available" }),
-  gallery: Object.freeze({ id: "gallery", label: { fa: "گالری", en: "Gallery" }, status: "available" }),
+  gallery: Object.freeze({ id: "gallery", label: { fa: "کتابخانه", en: "Library" }, status: "available" }),
   voice: Object.freeze({ id: "voice", label: { fa: "صدا", en: "Voice" }, status: "available" }),
   settings: Object.freeze({ id: "settings", label: { fa: "تنظیمات", en: "Settings" }, status: "available" })
 });
@@ -14,6 +14,7 @@ export const NAVIGATION_ITEMS = Object.freeze([
   Object.freeze({ id: "home", kind: "page", icon: "home", label: PAGE_REGISTRY.home.label }),
   Object.freeze({ id: "aiwu", kind: "page", icon: "aiwu", label: { fa: "AIWU", en: "AIWU" } }),
   Object.freeze({ id: "chat", kind: "page", icon: "chat", label: PAGE_REGISTRY.chat.label }),
+  Object.freeze({ id: "gallery", kind: "page", icon: "gallery", label: PAGE_REGISTRY.gallery.label }),
   Object.freeze({ id: "voice", kind: "page", icon: "voice", label: PAGE_REGISTRY.voice.label }),
   Object.freeze({ id: "settings", kind: "page", icon: "settings", label: PAGE_REGISTRY.settings.label })
 ]);

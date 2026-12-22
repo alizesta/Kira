@@ -53,3 +53,13 @@ Recorded GitHub Actions evidence on 2026-12-22:
 - Gemini Provider Reliability run `50990773726`: Windows and Ubuntu succeeded, including the `kira-chat` regression suite.
 
 These CI results do not replace owner-machine acceptance. On the installed Windows build, verify that an explicit screenshot request with Eye off displays a PNG in Chat, does not enable Eye/Live or microphone, and still refuses capture when a sensitive foreground window is protected.
+
+
+## Persistent screenshot Library
+
+Every successful one-shot `desktop_screenshot` capture is written to the local
+`library/screenshots` directory under the Host data directory. The previous
+`last_screenshot.png` compatibility copy is retained. The Library IPC exposes
+metadata listing and bounded PNG retrieval by opaque filename; the Gallery page
+presents these captures alongside the existing character portraits. The archive
+is local to this installation and is not uploaded to a cloud service.

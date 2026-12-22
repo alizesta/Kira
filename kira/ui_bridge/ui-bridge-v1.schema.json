@@ -2087,6 +2087,27 @@
       ],
       "additionalProperties": false
     },
+    "library.list_screenshots": {
+      "description": "List screenshots saved by Kira in the local Library.",
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "library.get_screenshot": {
+      "description": "Read one PNG screenshot from the local Library by its opaque identifier.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^screenshot-[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\\.png$"
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
     "game_audio.start": {
       "description": "Start game-audio loopback level metering; only a peak level is kept, no samples are stored.",
       "type": "object",

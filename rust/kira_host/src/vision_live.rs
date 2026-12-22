@@ -517,6 +517,86 @@ fn parse_window_rules(entries: &[String]) -> Vec<(RuleKind, String)> {
     }).collect()
 }
 
+const MAX_LIBRARY_SCREENSHOT_BYTES: u64 = 5 * 1024 * 1024;
+
+fn valid_library_screenshot_id(id: &str) -> bool {
+    id.len() <= 128 && id.starts_with("screenshot-") && id.ends_with(".png")
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn list_screenshots(directory: &Path) -> Result<Value, IpcError> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"items": []})),
+        Err(_) => return Err(IpcError::new("library.unavailable", "Screenshot Library is unavailable.", false)),
+    };
+    let mut items = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_name().and_then(|name| name.to_str()) else { continue };
+        if !valid_library_screenshot_id(id) { continue; }
+        let Ok(metadata) = entry.metadata() else { continue };
+        if !entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) || metadata.len() == 0 || metadata.len() > MAX_LIBRARY_SCREENSHOT_BYTES { continue; }
+        let captured_at_ms = id.strip_prefix("screenshot-").and_then(|v| v.split_once('-'))
+            .and_then(|(stamp, _)| stamp.parse::<u64>().ok()).unwrap_or(0);
+        items.push(json!({"id": id, "captured_at_ms": captured_at_ms, "size_bytes": metadata.len()}));
+    }
+    items.sort_by(|a, b| b["captured_at_ms"].as_u64().cmp(&a["captured_at_ms"].as_u64()));
+    Ok(json!({"items": items}))
+}
+
+fn read_library_screenshot(directory: &Path, id: &str) -> Result<Value, IpcError> {
+    if !valid_library_screenshot_id(id) {
+        return Err(IpcError::new("invalid_argument", "Invalid screenshot identifier.", false));
+    }
+    let path = directory.join(id);
+    let metadata = std::fs::symlink_metadata(&path)
+        .map_err(|_| IpcError::new("not_found", "Screenshot was not found in Library.", false))?;
+    if !metadata.file_type().is_file() || metadata.len() == 0 || metadata.len() > MAX_LIBRARY_SCREENSHOT_BYTES {
+        return Err(IpcError::new("invalid_image", "Screenshot file is not a supported size.", false));
+    }
+    let bytes = std::fs::read(&path)
+        .map_err(|_| IpcError::new("library.unavailable", "Screenshot could not be read.", false))?;
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Err(IpcError::new("invalid_image", "Screenshot is not a valid PNG image.", false));
+    }
+    use base64::Engine;
+    Ok(json!({"id": id, "mime": "image/png", "b64": base64::engine::general_purpose::STANDARD.encode(bytes)}))
+}
+
+#[cfg(test)]
+mod screenshot_library_tests {
+    use super::*;
+
+    #[test]
+    fn screenshot_library_lists_newest_first_and_reads_only_safe_png_ids() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let first = "screenshot-1000-frame_a.png";
+        let second = "screenshot-2000-frame_b.png";
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        std::fs::write(temp.path().join(first), png).expect("write first PNG");
+        std::fs::write(temp.path().join(second), png).expect("write second PNG");
+        let listed = list_screenshots(temp.path()).expect("list screenshots");
+        let items = listed["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["id"], second);
+        let loaded = read_library_screenshot(temp.path(), first).expect("load screenshot");
+        assert_eq!(loaded["mime"], "image/png");
+        assert!(loaded["b64"].as_str().is_some());
+        assert!(read_library_screenshot(temp.path(), "../escape.png").is_err());
+    }
+
+    #[test]
+    fn screenshot_library_returns_empty_when_missing_and_rejects_non_png() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        assert_eq!(list_screenshots(&temp.path().join("missing")).expect("empty library")["items"], json!([]));
+        let id = "screenshot-1000-not_png.png";
+        std::fs::write(temp.path().join(id), b"not a png").expect("write invalid file");
+        assert!(read_library_screenshot(temp.path(), id).is_err());
+        assert_eq!(list_screenshots(temp.path()).expect("list")["items"], json!([]));
+    }
+}
+
 fn read_cadence(data_dir: &Path) -> String {
     std::fs::read_to_string(data_dir.join("vision_mode.txt"))
         .ok()
@@ -547,6 +627,15 @@ fn register<A: SettingsAuthorizer + 'static>(
             "last_frame_sent_unix_ms": status.last_frame_sent_unix_ms,
             "expected_frame_interval_ms": status.expected_frame_interval_ms,
         }))
+    }))?;
+
+    let list_library_dir = data_dir.join("library").join("screenshots");
+    dispatcher.register("library.list_screenshots", Box::new(move |_| list_screenshots(&list_library_dir)))?;
+
+    let get_library_dir = data_dir.join("library").join("screenshots");
+    dispatcher.register("library.get_screenshot", Box::new(move |request| {
+        let id = request.payload.get("id").and_then(Value::as_str).unwrap_or_default();
+        read_library_screenshot(&get_library_dir, id)
     }))?;
 
     let start_settings = settings.clone();

@@ -884,8 +884,8 @@ fn create_tool_setup(
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
         let last_shot = data_dir.join("last_screenshot.png");
-        // This is an owner-requested, one-shot Snapshot capability. Its temporary Snapshot
-        // consent is separate from desktop_vision_enabled, which gates continuous Eye Live only.
+        let screenshot_library = data_dir.join("library").join("screenshots");
+        // Archive successful one-shot captures in the persistent local Library.
         tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move |window_only: bool| {
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
@@ -916,7 +916,20 @@ fn create_tool_setup(
                     if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
                         return Err(crate::capture::CaptureError::PrivacyDenied);
                     }
-                    // the owner can see exactly what was sent; one file, overwritten every time
+                    let safe_frame_id: String = frame.observation_id.chars()
+                        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                        .take(64)
+                        .collect();
+                    let archive_name = format!("screenshot-{}-{}.png", frame.captured_at_ms,
+                        if safe_frame_id.is_empty() { "capture" } else { &safe_frame_id });
+                    std::fs::create_dir_all(&screenshot_library)
+                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
+                    let archive_path = screenshot_library.join(archive_name);
+                    let mut archive = std::fs::OpenOptions::new().write(true).create_new(true)
+                        .open(&archive_path)
+                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
+                    archive.write_all(&frame.image).and_then(|_| archive.sync_all())
+                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
                     let _ = std::fs::write(&last_shot, &frame.image);
                     Ok((frame.image, frame.width, frame.height, crate::screenshot_tool::ScreenshotObservation {
                         frame_id: frame.observation_id,
