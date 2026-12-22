@@ -1,7 +1,7 @@
 //! `desktop_screenshot`: one screenshot (whole screen, or the front window on request) that the model looks at (OPT-074).
-//! The image rides on the tool result (`kira_chat::tools::with_image`), is never stored by the
-//! Host, and only a Google route turns it into pixels. Eye-mode settings, monitor choice and the
-//! allow/block privacy rules are applied by the capture source the Host builds in `bootstrap`.
+//! The image rides on the tool result and a short-lived owner-scoped Chat event; it is never
+//! persisted by the Host. Google routes may also receive the pixels for analysis. Capture profile,
+//! monitor choice and allow/block privacy rules are applied by the source built in `bootstrap`.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use base64::Engine;
 use kira_chat::gateway::{ToolCall, ToolSpec};
