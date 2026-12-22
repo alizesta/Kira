@@ -11,10 +11,11 @@ test("resolves only own registered page identifiers", () => {
   assert.equal(resolvePage(null), null);
 });
 
-test("navigation shows the visible pages exactly once (Projects and Gallery are hidden for now)", () => {
+test("navigation exposes the Library page exactly once while Projects remains hidden", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["home", "aiwu", "chat", "gallery", "voice", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
+  assert.equal(PAGE_REGISTRY.gallery.label.en, "Library");
 });
 
 test("AIWU is a registered first-class page", () => {
