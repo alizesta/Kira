@@ -1002,7 +1002,7 @@ mod route_limits_tests {
         Route {
                 minimal_thinking: false,
             id: "ollama".into(),
-            provider: "ollama".into(),
+            provider: "test-local".into()
             model: "qwen".into(),
             kind: Kind::Local,
             is_google: false,
