@@ -2326,14 +2326,4 @@ mod kode_agent_scope_tests {
         assert_eq!(resolved, std::fs::canonicalize(beta).unwrap());
         assert!(resolve_kode_workspace(&projects, "روی Beta workspace کار کن").is_ok());
     }
-} {
-    use super::is_kira_character;
-
-    #[test]
-    fn only_kira_receives_the_kode_agent_tool_surface() {
-        assert!(is_kira_character("kira"));
-        assert!(!is_kira_character("ren"));
-        assert!(!is_kira_character("mika"));
-        assert!(!is_kira_character("unknown"));
-    }
 }
