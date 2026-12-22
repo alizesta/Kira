@@ -1371,10 +1371,6 @@ impl Adapter for RuntimeDiagnosticsAdapter {
 }
 
 impl ToolFactory for RuntimeDiagnosticsTools {
-    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
-        is_kira_character(&ctx.character).then(|| "Settings has an Errors tab; kira_console_logs returns the same list, and entries starting with 'screen:' were shown to the owner on screen. When asked about an error, read it and quote what it says; never guess.".to_owned())
-    }
-
     fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
         // Self-observation belongs to Kira. Ordinary turns and the other characters do not
         // receive diagnostic tools, extra system guidance, or a runtime read.
@@ -1464,7 +1460,7 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             .collect::<Vec<_>>()
             .join(", ");
         Some(format!(
-            "KIRA SELF-OBSERVATION (read-only, scoped to this turn). The only diagnostic sources exposed for this request are: {source_names}. Call only an exposed source that is needed. Each result is a schema_version 1 evidence envelope with source, observed_at_unix_ms, status, coverage, and payload or error. Interpret an empty collection with status available as a checked empty result; unavailable means the source could not be read; not-exposed means it was not checked. Preserve any payload in partial results and state its coverage/limitations. Report cancelled, timed_out, permission_denied, and failed explicitly. For telemetry, distinguish request_latency.done_ms (whole request), first_feedback_ms (first user-visible feedback), and turn_timing.duration_ms (model phase); do not invent missing clocks. Do not claim unexposed data, arbitrary files, or hosted Gemini/Google internals were inspected. This operational self-model is not evidence of consciousness or subjective experience."
+            "Settings has an Errors tab; kira_console_logs returns the same list, and entries starting with 'screen:' were shown to the owner on screen. Quote what it says; never guess.\n\nKIRA SELF-OBSERVATION (read-only, scoped to this turn). The only diagnostic sources exposed for this request are: {source_names}. Call only an exposed source that is needed. Each result is a schema_version 1 evidence envelope with source, observed_at_unix_ms, status, coverage, and payload or error. Interpret an empty collection with status available as a checked empty result; unavailable means the source could not be read; not-exposed means it was not checked. Preserve any payload in partial results and state its coverage/limitations. Report cancelled, timed_out, permission_denied, and failed explicitly. For telemetry, distinguish request_latency.done_ms (whole request), first_feedback_ms (first user-visible feedback), and turn_timing.duration_ms (model phase); do not invent missing clocks. Do not claim unexposed data, arbitrary files, or hosted Gemini/Google internals were inspected. This operational self-model is not evidence of consciousness or subjective experience."
         ))
     }
 
