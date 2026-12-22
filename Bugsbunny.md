@@ -131,6 +131,15 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - UI checks روی HEAD 2779b0b — run 50988440176: success؛ قراردادها، TypeScript/JavaScript، 204 تست و production build موفق.
 - **هنوز در انتظار:** Voice Live Transport Verification run 50988435373 روی commit cca4874 و Windows Desktop Installer run 50988440251 روی commit 2779b0b در حال اجرا هستند. این اصلاح فقط diagnostic visibility را تضمین می‌کند؛ تأیید اتصال واقعی Gemini و Eye/Audio روی Windows همچنان لازم است.
 
+**One-shot desktop screenshot vs continuous Eye Live — GPT-6، 2026-12-22**
+- علت دقیق پیام «Eye Vision is off» در مسیر ابزار `desktop_screenshot`: منبع Capture در `rust/kira_host/src/bootstrap.rs` پیش از `capture_frame`، تنظیم `desktop_vision_enabled` را بررسی می‌کرد و یک Snapshot صریح را به اشتباه به مجوز Continuous Eye گره زده بود. مسیر `vision.capture_attachment` نیز همین اشتباه را با `require_eye_mode_enabled` تکرار می‌کرد؛ درحالی‌که `capture.rs` برای هر درخواست Snapshot مجوز یک‌بارمصرف `Purpose::Snapshot` را صادر و سپس revoke می‌کند.
+- اصلاح Host: هر دو گیت وابسته به Eye از مسیرهای one-shot حذف شدند. `desktop_screenshot` همچنان فقط برای Kira ثبت است و Capture worker همچنان foreground-window، allowlist/blocklist و سیاست پنجره‌های حساس را اعمال می‌کند. IPC پیوست دستی نیز همچنان `user_confirmed=true` می‌خواهد. این تغییر Eye Mode را روشن نمی‌کند و Live sharing را شروع نمی‌کند.
+- راهنمای `ScreenshotTools` اکنون صریحاً می‌گوید درخواست صریح «اسکرین‌شات بگیر/بفرست/نشان بده» یک Snapshot واحد است و باید حتی با Eye خاموش یک‌بار اجرا شود؛ سؤال عمومی دربارهٔ صفحه به‌تنهایی مجوز Capture نیست. متن راهنما بین نمایش تصویر برای مالک و توانایی دیدن تصویر توسط Provider فعال تفاوت می‌گذارد.
+- تحویل تصویر به Chat: پس از موفقیت `desktop_screenshot`، Host یک رویداد scoped به Kira/session/request منتشر می‌کند. رویداد فقط PNG موفق، Base64 معتبر و محدودشده به ۴ MiB را می‌پذیرد؛ UI run، character و session فعال را دوباره اعتبارسنجی می‌کند و تصویر را به‌شکل پیام تصویری موقت در Chat نمایش می‌دهد. تصویر در transcript دائمی ذخیره نمی‌شود.
+- دکمهٔ Snapshot پایین Chat و IPC `vision.capture_attachment` نیز مستقل از Eye Live هستند؛ `captureAvailable` حالا فقط دسترسی سرویس Capture را نشان می‌دهد. وضعیت دکمه/حالت Live همچنان جداگانه از Eye setting استفاده می‌کند.
+- Regressionهای اضافه‌شده: جدایی Snapshot از Eye در ScreenshotTools guidance؛ رد خطا/ابزار غیرمرتبط/MIME نامعتبر/تصویر بیش‌ازحد در Host delivery؛ تطبیق request/character/session و اعتبار PNG در UI؛ نمایش inline تصویر در Chat.
+- **هنوز تأیید لازم است:** UI checks run `50990262786` و Windows Desktop Installer run `50990262779` روی کد نزدیک به HEAD `9b28e70` صف/درحال شروع‌اند؛ Commitهای بعدی نیز باید در CI بررسی شوند. اجرای واقعی روی Windows باید یک درخواست فارسی برای «اسکرین‌شات بگیر و بفرست» را با Eye خاموش، نمایش PNG در Chat، حفظ privacy refusal برای پنجرهٔ حساس و عدم روشن‌شدن Eye/Live تأیید کند.
+
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
