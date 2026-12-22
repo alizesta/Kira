@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+use sha2::{Digest, Sha256};
 
 const FILE_NAME: &str = "model_catalog.json";
 const GOOGLE_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -88,6 +89,11 @@ pub fn forget_key(dir: &Path, removed_index: usize) {
     let mut file = load(dir);
     file.forget_key(removed_index as u32);
     let _ = save(dir, &file);
+}
+
+fn credential_fingerprint(key: &str) -> String {
+    let digest = Sha256::digest(key.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn index_of(r: &Value, field: &str) -> Result<u32, IpcError> {
@@ -205,19 +211,35 @@ fn project_allows(file: &ModelCatalogFile, model: &str, project: &str) -> bool {
 }
 
 /// Installs the resolver the Gemini driver uses to group stored keys by owner-assigned project.
-pub fn install_key_project_resolver(data_dir: PathBuf) {
+pub fn install_key_project_resolver<A>(data_dir: PathBuf, settings: SettingsHandle<A>)
+where
+    A: SettingsAuthorizer + 'static,
+{
     let gate_dir = data_dir.clone();
     kira_chat::failover::set_model_gate(std::sync::Arc::new(move |model, project| {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         project_allows(&load(&gate_dir), model, project)
     }));
-    kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move || {
+    kira_providers::gemini::set_key_project_resolver(std::sync::Arc::new(move |keys| {
         let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let file = load(&data_dir);
-        let last = file.key_projects.keys().next_back().copied().unwrap_or(0);
-        (1..=last)
-            .map(|index| file.project_for(index).to_owned())
-            .collect()
+        let mut file = load(&data_dir);
+        let mut migrated = false;
+        let projects = keys.iter().map(|(position, key)| {
+            let fingerprint = credential_fingerprint(key);
+            if let Some(project) = file.project_for_fingerprint(&fingerprint) {
+                return project.to_owned();
+            }
+            let project = file.project_for(*position as u32).to_owned();
+            if project != kira_providers::model_catalog::DEFAULT_PROJECT
+                && file.set_key_fingerprint(&fingerprint, &project) {
+                migrated = true;
+            }
+            project
+        }).collect();
+        if migrated {
+            let _ = save(&data_dir, &file);
+        }
+        projects
     }));
 }
 
@@ -239,6 +261,7 @@ where
     )?;
 
     let dir = data_dir.clone();
+    let project_settings = settings.clone();
     d.register(
         "providers.set_key_project",
         Box::new(move |r| {
@@ -248,9 +271,14 @@ where
                 .get("project")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            let lines = stored_google_lines(&project_settings)?;
+            let key = lines.get(index as usize - 1).map(|line| key_text(line.as_str()))
+                .filter(|key| !key.is_empty())
+                .ok_or_else(|| IpcError::new("invalid_payload", "no stored key has that index", false))?;
+            let fingerprint = credential_fingerprint(key);
             let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let mut file = load(&dir);
-            if !file.set_key_project(index, label) {
+            if !file.set_key_project(index, label) || !file.set_key_fingerprint(&fingerprint, label) {
                 return Err(IpcError::new(
                     "invalid_payload",
                     "project label is not valid",
