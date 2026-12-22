@@ -122,6 +122,15 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - **UI CI روی آخرین کد commit `e94cddbe` — run 50986665257: success.** Bridge contracts check موفق، TypeScript و JavaScript typecheck موفق (JS typecheck: صفر خطای جدید)، تست‌های UI: **204 passed / 0 failed** و production Vite build موفق؛ شامل helper تست‌شده و import عمومی از `@kira/settings`.
 - **هنوز باز و تأییدنشده:** Windows Desktop Installer run `50986665209` و Dependency Direction Gate run `50986665211` روی commit `e94cddbe` pending هستند و در آخرین بررسی هنوز Job نداشتند. راه‌اندازی واقعی میکروفن، provider handshake، دریافت فریم و نمایش نتیجه روی Windows مالک نیز باید انجام شود. این تغییر را به‌عنوان رفع‌شده یا Windows-verified علامت نزنید.
  
+**Startup diagnostic loss — GPT-6، 2026-12-22**
+- علت پیام عمومی «Gemini Live could not be initialized» در سورس تأیید شد: rust/kira_host/src/voice_live.rs::start_transport خطاهای آخرین تلاش WebSocket/Setup/Audio را در last_error جمع می‌کرد، ولی با let _ = last_error دور می‌ریخت و فقط VoiceError::LiveInitializationFailed را برمی‌گرداند. در نتیجه HTTP/API code و دلیل رد Setup/Audio به voice.status نمی‌رسید.
+- اصلاح: خطای نهایی به LiveInitializationFailedWithDetail تبدیل می‌شود؛ متن خطا از کلید خام redact، نویسه‌های کنترلی حذف و به 512 نویسه محدود می‌شود و مدل/slot کلید به‌صورت metadata غیرمحرمانه همراه آن ثبت می‌شود.
+- kira_app::VoiceRuntimeStatus یک last_error_detail جداگانه نگه می‌دارد؛ IPC voice.status آن را expose می‌کند. پیام عمومی و code پایدار voice.live_initialization_failed تغییر نکرده‌اند.
+- UI helper مشترک و صفحه‌های Voice/Eye اکنون last_error_detail را بر پیام عمومی ترجیح می‌دهند؛ اگر Provider، WebSocket یا Audio initialization رد شود، دلیل امن و دقیق نمایش داده می‌شود.
+- Regressionهای جدید: Host detail redaction/bounds/model identity؛ App runtime status propagation؛ UI detail precedence.
+- UI checks روی HEAD 2779b0b — run 50988440176: success؛ قراردادها، TypeScript/JavaScript، 204 تست و production build موفق.
+- **هنوز در انتظار:** Voice Live Transport Verification run 50988435373 روی commit cca4874 و Windows Desktop Installer run 50988440251 روی commit 2779b0b در حال اجرا هستند. این اصلاح فقط diagnostic visibility را تضمین می‌کند؛ تأیید اتصال واقعی Gemini و Eye/Audio روی Windows همچنان لازم است.
+
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
