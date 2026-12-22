@@ -883,7 +883,7 @@ fn create_tool_setup(
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
         let last_shot = cfg.data_dir.join("last_screenshot.png");
-        tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move || {
+        tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move |window_only: bool| {
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
             };
@@ -903,6 +903,11 @@ fn create_tool_setup(
                 .trim()
                 .to_owned();
             let _aside = crate::capture::StepAside::own_window();
+            let monitor_id = if window_only {
+                format!("{}{monitor_id}", crate::capture::WINDOW_ONLY_PREFIX)
+            } else {
+                monitor_id
+            };
             shot_capture
                 .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
                 .and_then(|frame| {

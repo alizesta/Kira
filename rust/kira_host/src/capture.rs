@@ -582,6 +582,10 @@ impl Service for CaptureWorkerService {
     }
 }
 
+/// Prefix on the requested monitor id that asks for the front window only. Without it the whole
+/// monitor is captured.
+pub const WINDOW_ONLY_PREFIX: &str = "window:";
+
 /// The owner approves a one-shot screenshot inside Kira, so Kira itself is the foreground window
 /// at that moment and would be the only thing captured. While this guard lives, Kira's window is
 /// minimized so the window the owner was actually using is in front; dropping it brings Kira back.
@@ -644,7 +648,11 @@ fn capture_approved_foreground_window(
     allowlist: &[String],
     blocklist: &[String],
 ) -> Result<CaptureFrame, CaptureError> {
-    let (window, hwnd) = foreground_window_info()?;
+    let (window_only, monitor_id) = match monitor_id.strip_prefix(WINDOW_ONLY_PREFIX) {
+        Some(rest) => (true, rest),
+        None => (false, monitor_id),
+    };
+    let (mut window, hwnd) = foreground_window_info()?;
     let actual_monitor = monitor_device_name(hwnd)?;
     if !monitor_id.trim().is_empty() {
         let normalize = |value: &str| {
@@ -680,6 +688,16 @@ fn capture_approved_foreground_window(
         Verdict::Allowed | Verdict::AllowedByException => {}
         Verdict::Denied(_) => return Err(CaptureError::PrivacyDenied),
     }
+    if !window_only {
+        // the whole monitor shows other windows too, so none of them may be a blocked one
+        if other_windows_on_monitor(hwnd)
+            .iter()
+            .any(|other| matches!(policy.evaluate(Some(other)), Verdict::Denied(_)))
+        {
+            return Err(CaptureError::PrivacyDenied);
+        }
+        window.rect = Some(monitor_rect(hwnd)?);
+    }
     let rect = window.rect.ok_or(CaptureError::PrivacyDenied)?;
     let captured = capture_window_rect(rect, profile)?;
     // Abort if focus changed while the frame was being copied from the desktop DC.
@@ -705,24 +723,31 @@ fn capture_approved_foreground_window(
 
 #[cfg(windows)]
 fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundation::HWND), CaptureError> {
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
+
+    // SAFETY: the handle is checked before use.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() || unsafe { IsWindowVisible(hwnd) } == 0 {
+        return Err(CaptureError::PrivacyDenied);
+    }
+    Ok((window_info(hwnd)?, hwnd))
+}
+
+#[cfg(windows)]
+fn window_info(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<WindowInfo, CaptureError> {
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-        IsWindowVisible,
+        GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
     };
 
     // SAFETY: all buffers (`rect`, UTF-16 title/path vectors) are valid for the duration of
     // the calls, the foreground/process HANDLEs are checked before use, and `CloseHandle` is
     // called only on the process handle returned by `OpenProcess`.
     unsafe {
-        let hwnd: HWND = GetForegroundWindow();
-        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 {
-            return Err(CaptureError::PrivacyDenied);
-        }
         let mut rect = std::mem::zeroed();
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return Err(CaptureError::PrivacyDenied);
@@ -756,15 +781,67 @@ fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundatio
             return Err(CaptureError::PrivacyDenied);
         }
         let path = String::from_utf16_lossy(&path_buffer[..path_len as usize]);
-        Ok((WindowInfo {
+        Ok(WindowInfo {
             hwnd: hwnd as usize as u64,
             pid,
             rect: Some((rect.left, rect.top, rect.right, rect.bottom)),
             exe: path.clone(),
             title,
             path,
-        }, hwnd))
+        })
     }
+}
+
+#[cfg(windows)]
+fn monitor_rect(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Result<(i32, i32, i32, i32), CaptureError> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    };
+    // SAFETY: `info` is a correctly sized, writable MONITORINFO for the duration of the call.
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if monitor.is_null() || GetMonitorInfoW(monitor, &mut info) == 0 {
+            return Err(CaptureError::CaptureFailed);
+        }
+        let r = info.rcMonitor;
+        Ok((r.left, r.top, r.right, r.bottom))
+    }
+}
+
+/// Visible, titled, non-minimized top-level windows on the same monitor as `front`.
+#[cfg(windows)]
+fn other_windows_on_monitor(front: windows_sys::Win32::Foundation::HWND) -> Vec<WindowInfo> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, IsIconic, IsWindowVisible};
+
+    unsafe extern "system" fn collect(hwnd: HWND, out: LPARAM) -> i32 {
+        // SAFETY: `out` is the address of the Vec that outlives the synchronous EnumWindows call.
+        let out = unsafe { &mut *(out as *mut Vec<HWND>) };
+        out.push(hwnd);
+        1
+    }
+
+    let mut handles: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only runs during this call and receives the Vec's address.
+    unsafe { EnumWindows(Some(collect), &mut handles as *mut Vec<HWND> as LPARAM) };
+    // SAFETY: read-only queries; a window that vanished simply fails them.
+    let monitor = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY) };
+    handles
+        .into_iter()
+        .filter(|&hwnd| unsafe {
+            hwnd != front
+                && IsWindowVisible(hwnd) != 0
+                && IsIconic(hwnd) == 0
+                && MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) == monitor
+        })
+        .filter_map(|hwnd| window_info(hwnd).ok())
+        .filter(|window| !window.title.is_empty())
+        .collect()
 }
 
 #[cfg(windows)]
