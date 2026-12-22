@@ -50,11 +50,11 @@ struct Control {
     approve: Sender<bool>,
 }
 
-const SYSTEM: &str = "You are Kode, a careful software engineer working inside one workspace. \
+const SYSTEM: &str = "You are Kode, Kira's integrated software engineer. Kira has already resolved this task's workspace; do not ask the owner to register or select it in the Projects page. When the owner asks to inspect Kira itself, this workspace is Kira's active source checkout. \
 To act, reply with ONE block: <kira_tool>{\"tool\":\"NAME\",\"args\":{...}}</kira_tool>. \
 Tools: kode.list{}, kode.search{query}, kode.git{what: status|diff|diff_full|log, path?}, kode.read{path}, kode.write{path,content}, kode.replace{path,old,new}, kode.run{command} \
 (python -m unittest|pytest|compileall|py_compile ..., cargo check|test|clippy|fmt). \
-Read before you change. After a tool result, continue or give your final answer in plain text.";
+For inspection, list/search first, then read each relevant file individually before drawing conclusions. Read before you change. After a tool result, continue or give your final answer in plain text.";
 
 pub struct KodeTask {
     pub run_id: String,
