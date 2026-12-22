@@ -99,11 +99,22 @@ pub struct LiveToolRelay {
     executor: Arc<dyn LiveToolExecutor>,
     sink: Arc<dyn LiveToolSink>,
     in_flight: Arc<AtomicUsize>,
+    running: Arc<Mutex<Vec<String>>>,
+}
+
+/// A session that ends must not leave its tool calls driving the computer.
+impl Drop for LiveToolRelay {
+    fn drop(&mut self) {
+        let ids = self.running.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if !ids.is_empty() {
+            self.executor.cancel(&ids);
+        }
+    }
 }
 
 impl LiveToolRelay {
     pub fn new(executor: Arc<dyn LiveToolExecutor>, sink: Arc<dyn LiveToolSink>) -> Self {
-        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)) }
+        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)), running: Arc::default() }
     }
 
     pub fn in_flight(&self) -> usize {
@@ -150,6 +161,8 @@ impl LiveToolRelay {
                     let (executor, sink, in_flight) =
                         (Arc::clone(&self.executor), Arc::clone(&self.sink), Arc::clone(&self.in_flight));
                     let (worker_id, worker_name) = (id.clone(), name.clone());
+                    let running = Arc::clone(&self.running);
+                    running.lock().unwrap_or_else(|p| p.into_inner()).push(id.clone());
                     let spawned = std::thread::Builder::new()
                         .name("kira-live-tool".to_owned())
                         .spawn(move || {
@@ -157,6 +170,7 @@ impl LiveToolRelay {
                                 executor.call(&worker_id, &worker_name, &args)
                             }))
                             .unwrap_or_else(|_| json!({"error": "tool failed unexpectedly"}));
+                            running.lock().unwrap_or_else(|p| p.into_inner()).retain(|id| id != &worker_id);
                             Self::reply(&sink, &worker_id, &worker_name, response);
                             in_flight.fetch_sub(1, Ordering::AcqRel);
                         });

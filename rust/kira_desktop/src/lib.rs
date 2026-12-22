@@ -6,6 +6,7 @@ pub mod capabilities;
 pub mod controller;
 pub mod dpi;
 pub mod fake;
+pub mod lease;
 pub mod raw;
 pub mod resolve;
 #[cfg(windows)]

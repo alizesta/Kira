@@ -95,6 +95,16 @@ fn p<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a Value> {
     r.payload.get(k)
 }
 
+/// The owner's screen allow and block lists. Every capture path reads them through here.
+pub(crate) fn screen_rules<E>(
+    get: impl Fn(&str) -> Result<Value, E>,
+) -> Result<(Vec<String>, Vec<String>), E> {
+    Ok((
+        parse_vision_rules(get("desktop_vision_allowlist")?),
+        parse_vision_rules(get("desktop_vision_blocklist")?),
+    ))
+}
+
 pub(crate) fn parse_vision_rules(value: Value) -> Vec<String> {
     fn add_entry(entry: Value, output: &mut Vec<String>) {
         match entry {
@@ -953,8 +963,7 @@ where
                     false,
                 ));
             }
-            let allowlist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_allowlist")?);
-            let blocklist = parse_vision_rules(setting_value(&capture_settings, "desktop_vision_blocklist")?);
+            let (allowlist, blocklist) = screen_rules(|key| setting_value(&capture_settings, key))?;
             let profile = setting_string(&capture_settings, "eye_mode_profile")
                 .unwrap_or_else(|_| "economic".to_owned());
             let monitor_id = setting_string(&capture_settings, "desktop_vision_monitor_id")?;

@@ -813,8 +813,7 @@ fn create_tool_setup(
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
             };
-            let allowlist = crate::device::parse_vision_rules(get("desktop_vision_allowlist")?);
-            let blocklist = crate::device::parse_vision_rules(get("desktop_vision_blocklist")?);
+            let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
             let profile = get("eye_mode_profile")
                 .ok()
                 .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
@@ -868,6 +867,8 @@ fn create_tool_setup(
         }))));
     }
     let desktop_kill = kira_desktop::controller::KillSwitch::default();
+    // Chat, Live and desktop_task share one pointer and keyboard.
+    let input_lease = kira_desktop::lease::InputLease::default();
     {
         let look_settings = settings_handle.clone();
         let look_capture = capture.clone();
@@ -875,8 +876,7 @@ fn create_tool_setup(
             let get = |key: &str| {
                 look_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
             };
-            let allowlist = crate::device::parse_vision_rules(get("desktop_vision_allowlist")?);
-            let blocklist = crate::device::parse_vision_rules(get("desktop_vision_blocklist")?);
+            let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
             let monitor_id = get("desktop_vision_monitor_id")?.as_str().unwrap_or_default().trim().to_owned();
             // The "fast" profile is the sharpest (960x540); the loop paces itself.
             let frame = look_capture
@@ -903,6 +903,7 @@ fn create_tool_setup(
             keys,
             backend,
             desktop_kill.clone(),
+            input_lease.clone(),
         )));
     }
     let desktop_settings = settings_handle.clone();
@@ -922,7 +923,7 @@ fn create_tool_setup(
         ),
         desktop_kill.clone(),
         desktop_pointer_tolerance,
-    )));
+    ).with_input_lease(input_lease)));
     ToolSetup { console, diagnostics_files, tool_factories, desktop_kill }
 }
 

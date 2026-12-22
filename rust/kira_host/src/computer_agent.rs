@@ -9,6 +9,7 @@ use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
 use kira_desktop::controller::KillSwitch;
 use kira_desktop::dpi::ScreenRect;
+use kira_desktop::lease::InputLease;
 use kira_desktop::raw::{RawInput, ScreenBackend};
 use kira_providers::computer_use::{self as cu, Action, Call};
 use serde_json::{json, Value};
@@ -34,11 +35,12 @@ pub struct ComputerAgentTools {
     keys: KeySource,
     backend: BackendSource,
     kill: KillSwitch,
+    lease: InputLease,
 }
 
 impl ComputerAgentTools {
-    pub fn new(screen: ScreenSource, keys: KeySource, backend: BackendSource, kill: KillSwitch) -> Self {
-        Self { screen, keys, backend, kill }
+    pub fn new(screen: ScreenSource, keys: KeySource, backend: BackendSource, kill: KillSwitch, lease: InputLease) -> Self {
+        Self { screen, keys, backend, kill, lease }
     }
 
     fn look(&self) -> Result<(String, ScreenRect), String> {
@@ -216,6 +218,11 @@ impl ToolPort for Port {
         if !(self.approve)(&format!("Let Kira use the mouse and keyboard, and send screenshots to Google, for this task: {goal}")) {
             return error("The owner did not approve this task.".into());
         }
+        // Taken after approval, so an unanswered prompt never blocks other input.
+        let _input = match self.agent.lease.try_acquire("a running desktop_task") {
+            Ok(guard) => guard,
+            Err(holder) => return error(format!("the mouse and keyboard are in use by {holder}; wait for it to finish")),
+        };
         match self.agent.run(goal, &self.approve, cancel) {
             Ok(report) => ToolResult { text: report, is_error: false },
             Err(reason) => error(format!("desktop_task did not finish: {reason}")),

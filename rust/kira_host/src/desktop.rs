@@ -6,6 +6,7 @@
 //! offers to stop asking for desktop actions. While granted, the approval callback of every desktop
 //! tool port answers from the grant. The grant is process-local, never persisted, and is revoked
 //! as soon as the kill switch is seen tripped (which also re-arms the offer).
+use kira_desktop::lease::{needs_input_lease, InputLease};
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::ToolResult;
 use serde_json::Value;
@@ -42,6 +43,7 @@ pub struct DesktopTools {
     kill: KillSwitch,
     standing: Arc<AtomicBool>,
     offered: Arc<AtomicBool>,
+    lease: InputLease,
 }
 
 impl DesktopTools {
@@ -69,7 +71,14 @@ impl DesktopTools {
             kill: tripwire,
             standing: Arc::new(AtomicBool::new(false)),
             offered: Arc::new(AtomicBool::new(false)),
+            lease: InputLease::default(),
         }
+    }
+
+    /// Share the input lease with the other things that drive the mouse and keyboard.
+    pub fn with_input_lease(mut self, lease: InputLease) -> Self {
+        self.lease = lease;
+        self
     }
 
     /// True while the owner's standing desktop access is granted.
@@ -110,6 +119,7 @@ struct RiskGate {
     ordinary: CapabilityToolPort,
     strict: CapabilityToolPort,
     controller: Arc<Controller>,
+    lease: InputLease,
 }
 
 impl ToolPort for RiskGate {
@@ -118,6 +128,19 @@ impl ToolPort for RiskGate {
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        let _input = if needs_input_lease(&call.name) {
+            match self.lease.try_acquire("another desktop action") {
+                Ok(guard) => Some(guard),
+                Err(holder) => {
+                    return ToolResult {
+                        text: format!("the mouse and keyboard are in use by {holder}; wait for it to finish"),
+                        is_error: true,
+                    }
+                }
+            }
+        } else {
+            None
+        };
         let title = || self.controller.foreground_title().unwrap_or_default();
         if is_risky(&call.name, &call.arguments, title) {
             self.strict.execute(call, cancel)
@@ -282,7 +305,8 @@ impl ToolFactory for DesktopTools {
         );
         let ordinary = self.capability_port(controller, ctx.clone(), standing)?;
         let strict = self.capability_port(controller, ctx, approve)?;
-        Some(Box::new(RiskGate { ordinary, strict, controller: Arc::clone(controller) }))
+        let lease = self.lease.clone();
+        Some(Box::new(RiskGate { ordinary, strict, controller: Arc::clone(controller), lease }))
     }
 }
 
