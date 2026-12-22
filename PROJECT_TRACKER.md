@@ -35,8 +35,9 @@
 
 ## Verification context
 
-- Current HEAD is `de82dfaf507b08fcf2f6fa359f955595c88a9e39`. The current Windows Installer run is still in progress; the completed Emotion Persistence Boundary run is green. Do not report the complete Windows suite as green until run 51184470515 finishes successfully.
-- Previous successful Windows Installer runs are SHA-scoped historical evidence only. Run 51177090480 passed on `86b380a3`, before the on-screen error reporting and final diagnostics-guidance changes.
+- Latest source-code HEAD is `de82dfaf507b08fcf2f6fa359f955595c88a9e39`; current branch tip is `5fd6b331a8bf71b7879c3d0d93d94f6948015eb0` after documentation-only tracker updates.
+- Windows Desktop Installer run `51184470515` succeeded on source HEAD `de82dfaf`; Emotion Persistence Boundary run `51184470526` also succeeded.
+- Newer Windows Desktop Installer run `51187629832` failed on docs-only parent `4379d865` in `kira-app --lib`: `memory_emotion::tests::memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical` (assertion at `memory_emotion.rs:932`). The latest full Windows CI is therefore red; this failure is outside BUG-112/OPT-093/OPT-094, but must be resolved/reproduced before local acceptance begins.
 - Linux-only vault limitation remains: `kira-host --test memory`, test `provider_registry_crud_persists_and_protects_built_ins`; `remove_provider` fails closed because Linux has no Windows vault. Verify this case on Windows.
  
 ## Debugging checklist (Windows)
