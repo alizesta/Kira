@@ -299,6 +299,33 @@ fn wait_for_live_ready(
     }
 }
 
+fn live_model_label(payload: &str) -> String {
+    serde_json::from_str::<Value>(payload)
+        .ok()
+        .and_then(|value| value.get("setup")?.get("model")?.as_str().map(str::to_owned))
+        .map(|model| model.trim_start_matches("models/").chars().take(80).collect())
+        .filter(|model: &String| !model.is_empty())
+        .unwrap_or_else(|| "configured Live model".to_owned())
+}
+
+fn safe_live_startup_detail(detail: &str, key: &SecretLease) -> String {
+    let mut safe = detail.to_owned();
+    if let Ok(secret) = key.as_str() {
+        if !secret.is_empty() {
+            safe = safe.replace(secret, "[REDACTED]");
+        }
+    }
+    let bounded: String = safe.chars()
+        .filter(|character| !character.is_control())
+        .take(512)
+        .collect();
+    if bounded.trim().is_empty() {
+        "Gemini Live did not provide diagnostic details.".to_owned()
+    } else {
+        bounded
+    }
+}
+
 fn start_transport(
     config: GeminiLiveConfig,
     cancel: Arc<AtomicBool>,
@@ -316,7 +343,9 @@ fn start_transport(
     } = config;
     let setup_payload = match &executor {
         Some(executor) => setup_with_tools(&setup_payload, executor.declarations(), executor.guidance())
-            .map_err(|_| VoiceError::LiveInitializationFailed)?,
+            .map_err(|_| VoiceError::LiveInitializationFailedWithDetail(
+                "Could not prepare the desktop tool declarations for Gemini Live.".to_owned()
+            ))?,
         None => setup_payload,
     };
 
@@ -328,13 +357,16 @@ fn start_transport(
     let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
 
     let mut last_error = String::new();
-    for model_payload in setup_payloads {
-        for key in &keys {
+    for (model_index, model_payload) in setup_payloads.iter().enumerate() {
+        let model_label = live_model_label(model_payload);
+        for (key_index, key) in keys.iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
                 return Err(VoiceError::NotReady);
             }
             let attempt_key = SecretLease::new(key.as_bytes().to_vec())
-                .map_err(|_| VoiceError::LiveInitializationFailed)?;
+                .map_err(|_| VoiceError::LiveInitializationFailedWithDetail(
+                    "Could not create a short-lived Google API key lease.".to_owned()
+                ))?;
             let transport = match GeminiLiveTransport::start(
                 attempt_key,
                 model_payload.clone(),
@@ -348,14 +380,22 @@ fn start_transport(
             ) {
                 Ok(transport) => Arc::new(transport),
                 Err(error) => {
-                    last_error = error;
+                    last_error = format!(
+                        "{model_label} · Google key slot {}: {}",
+                        key_index + 1,
+                        safe_live_startup_detail(&error, key),
+                    );
                     continue;
                 }
             };
             let pending_events = match wait_for_live_ready(&transport, &cancel) {
                 Ok(events) => events,
                 Err(error) => {
-                    last_error = error;
+                    last_error = format!(
+                        "{model_label} · Google key slot {}: {}",
+                        key_index + 1,
+                        safe_live_startup_detail(&error, key),
+                    );
                     drop(transport);
                     continue;
                 }
@@ -374,8 +414,12 @@ fn start_transport(
         }
     }
 
-    let _ = last_error;
-    Err(VoiceError::LiveInitializationFailed)
+    let detail = if last_error.is_empty() {
+        "No Gemini Live startup attempt returned a diagnostic result.".to_owned()
+    } else {
+        last_error
+    };
+    Err(VoiceError::LiveInitializationFailedWithDetail(detail))
 }
 
 impl LiveVoiceTransport for HostGeminiLiveTransport {
@@ -471,6 +515,25 @@ mod tests {
 
     fn call_event(calls: Value) -> String {
         json!({"type": "tool_call", "details": {"functionCalls": calls}}).to_string()
+    }
+
+    #[test]
+    fn startup_diagnostics_redact_credentials_bound_length_and_keep_model_identity() {
+        let key = SecretLease::new(b"private-google-key".to_vec()).expect("test key");
+        let detail = safe_live_startup_detail(
+            "Gemini rejected setup with private-google-key and HTTP 401",
+            &key,
+        );
+        assert!(!detail.contains("private-google-key"));
+        assert!(detail.contains("[REDACTED]"));
+        assert!(detail.contains("HTTP 401"));
+
+        let long = "x".repeat(700);
+        assert_eq!(safe_live_startup_detail(&long, &key).len(), 512);
+        assert_eq!(
+            live_model_label(r#"{\"setup\":{\"model\":\"models/gemini-live-1\"}}"#),
+            "gemini-live-1"
+        );
     }
 
     #[test]
