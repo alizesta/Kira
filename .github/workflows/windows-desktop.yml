@@ -326,7 +326,7 @@ jobs:
           retention-days: 14
 
       - name: Run product Rust security, storage and Host tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
 
       - name: Build local speech recognition host

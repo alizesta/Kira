@@ -407,14 +407,17 @@ fn call_lifecycle_backend_switch_and_mute_semantics() {
 }
 
 #[test]
-fn eye_stream_is_removed_and_game_audio_requires_explicit_consent() {
+fn eye_stream_and_game_audio_are_removed() {
     let (_d, h, mut rt) = host();
-    for command in ["eye_stream.start", "eye_stream.state", "eye_stream.stop"] {
-        assert_eq!(call(&h, command, json!({})) ["ok"], false, "{command} must not exist");
+    for command in [
+        "eye_stream.start",
+        "eye_stream.state",
+        "eye_stream.stop",
+        "game_audio.start",
+        "game_audio.level",
+    ] {
+        assert_eq!(call(&h, command, json!({}))["ok"], false, "{command} must not exist");
     }
-    let denied = call(&h, "game_audio.start", json!({"user_confirmed": false}));
-    assert_eq!(denied["ok"], false, "{denied}");
-    assert_eq!(call(&h, "game_audio.level", json!({}))["payload"]["running"], false);
     h.close();
     rt.shutdown();
 }
