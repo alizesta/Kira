@@ -5,6 +5,7 @@ import {
 import type { SettingGroup } from "./index";
 import type { SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
+import { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-session.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
 import { KeysPanel } from "./KeysPanel";
 import { activateCharacter } from "./activate-character.js";
@@ -515,10 +516,14 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     setStatus("");
     const snapshot = asRecord(await client.call("vision.get_state"));
     const next = normalizeVisionState(snapshot);
-    const liveStatus = asRecord(await client.call("vision.live_status"));
-    const gameMode = asRecord(await client.call("game_mode.permissions", {
-      profile: String(next.profile || "competitive_safe")
-    }));
+    const [liveValue, gameModeValue, voiceValue] = await Promise.all([
+      client.call("vision.live_status"),
+      client.call("game_mode.permissions", { profile: String(next.profile || "competitive_safe") }),
+      client.call("voice.status")
+    ]);
+    const liveStatus = asRecord(liveValue);
+    const gameMode = asRecord(gameModeValue);
+    const voiceStatus = asRecord(voiceValue);
     const permissions = {
       ...asRecord(next.permissions),
       ...gameMode,
@@ -529,6 +534,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       permissions,
       live_streaming: liveStatus.running === true,
       live_error: typeof liveStatus.last_error === "string" ? liveStatus.last_error : "",
+      voice_status: voiceStatus,
       game_mode_available: gameMode.allowed === true
     };
     setState(resolved);
@@ -602,6 +608,14 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   const monitors = Array.isArray(state?.monitors) ? state.monitors.map(asRecord) : [];
   const permissions = asRecord(state?.permissions);
+  const voiceStatus = asRecord(state?.voice_status);
+  const voiceStatusLabel = isGeminiLiveReady(voiceStatus)
+    ? (fa ? "فعال" : "Active")
+    : voiceStatus.opening === true
+      ? (fa ? "در حال اتصال" : "Connecting")
+      : voiceStatus.active_route === "local"
+        ? (fa ? "نشست محلی فعال است" : "Local session active")
+        : (fa ? "متوقف" : "Stopped");
   const monitorOptions = [
     { value: "", label: fa ? "انتخاب خودکار" : "Automatic" },
     ...monitors.map(monitor => ({
@@ -639,11 +653,43 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   };
   const startLiveVision = () => {
     if (!liveConsent) {
-      setStatus(fa ? "برای ارسال تصویر به Gemini Live ابتدا رضایت صریح بده." : "Explicit consent is required before sending screen frames to Gemini Live.");
+      setStatus(fa
+        ? "برای شروع اشتراک، رضایت ارسال تصویر و فعال‌شدن میکروفن در نشست Gemini Live لازم است."
+        : "Consent is required to share screen frames and start the Gemini Live microphone session.");
       return;
     }
-    void apply("vision.start_live", { user_confirmed: true },
-      fa ? "اشتراک امن تصویر با Gemini Live شروع شد." : "Consented screen sharing to Gemini Live started.");
+    void run(async () => {
+      const session = await ensureGeminiLiveSession(
+        (command, payload = {}) => client.call(command, payload)
+      );
+      try {
+        const result = asRecord(await client.call("vision.start_live", { user_confirmed: true }));
+        if (result.running !== true) throw new Error("Host did not confirm that screen sharing started.");
+        const nextVoiceStatus = asRecord(await client.call("voice.status"));
+        setState(current => ({
+          ...(current || {}),
+          voice_status: nextVoiceStatus,
+          live_streaming: true,
+          live_error: ""
+        }));
+        setLiveConsent(false);
+        setStatus(fa
+          ? "اشتراک زندهٔ صفحه با Gemini Live فعال شد."
+          : "Live screen sharing to Gemini Live is active.");
+      } catch (error) {
+        if (session.started) {
+          try {
+            await client.call("voice.command", { operation: "stop_primary" });
+          } catch (stopError) {
+            const detail = stopError instanceof Error ? stopError.message : String(stopError);
+            throw new Error((error instanceof Error ? error.message : String(error)) + " · " + (fa
+              ? "توقف نشست صوتیِ تازه‌شروع‌شده ناموفق بود: " + detail
+              : "Could not stop the newly started Voice session: " + detail));
+          }
+        }
+        throw error;
+      }
+    });
   };
   const stopLiveVision = () => {
     void apply("vision.stop_live", {},
@@ -683,6 +729,12 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         <strong>{state.capture_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
       </div>
       <div className="kira-domain-stat">
+        <small>{fa ? "نشست Gemini Live" : "Gemini Live session"}</small>
+        <strong>{voiceStatusLabel}</strong>
+        {voiceStatus.last_error_message && !isGeminiLiveReady(voiceStatus) &&
+          <small>{String(voiceStatus.last_error_message)}</small>}
+      </div>
+      <div className="kira-domain-stat">
         <small>Game Mode</small>
         <strong>{state.game_mode_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
       </div>
@@ -697,7 +749,9 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
         ? "فقط پنجرهٔ فعال و تأییدشده با نرخ محدود ارسال می‌شود. رمزها و پنجره‌های مسدودشده وارد جریان نمی‌شوند. با توقف Voice یا خاموش‌شدن Eye Mode ارسال خودکار قطع می‌شود."
         : "Only the verified foreground window is sent at a bounded rate. Blocked/private windows are excluded. Sharing stops automatically when Gemini Live or Eye Mode stops."}</p>
       <GlassSwitch checked={liveConsent} disabled={busy || state.eye_mode_enabled !== true || state.capture_available !== true}
-        label={fa ? "تأیید می‌کنم فریم‌های صفحه به Gemini Live ارسال شوند." : "I explicitly consent to sending screen frames to Gemini Live."}
+        label={fa
+           ? "تأیید می‌کنم میکروفن و فریم‌های صفحه در نشست Gemini Live به Google ارسال شوند."
+           : "I consent to sending microphone audio and screen frames to Google through Gemini Live."}
         onChange={setLiveConsent} />
       <div className="kira-domain-actions">
         <GlassButton disabled={busy || !liveConsent || state.live_streaming === true || state.eye_mode_enabled !== true || state.capture_available !== true}
