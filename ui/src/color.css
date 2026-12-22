@@ -1,0 +1,30 @@
+/* Luxury accent: deep ink violet surfaces, one blue-to-pink neon for what is
+   primary or selected. Everything else stays quiet. */
+.kira-app{--kira-neon-blue:#4d8dff;--kira-neon-pink:#ff4fa3;
+  --kira-neon:linear-gradient(105deg,#2b63e8 0%,#7440de 52%,#cc2a7c 100%);
+  --kira-neon-glow:-6px 4px 18px rgba(61,123,255,.34),6px 4px 18px rgba(255,79,163,.32);
+  --kira-neon-edge:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.12)}
+
+/* Primary actions and the current choice */
+:root:not([data-kira-contrast="high"]) .kira-app :is(
+  .nav.kira-side>button.selected,
+  .kira-glass-button--accent,
+  .kira-send-button:not(.is-stop),
+  .kira-settings>.kira-glass-tabs button[aria-selected="true"],
+  .kira-help button[role="tab"][aria-selected="true"],
+  .kira-help__levels>button[aria-pressed="true"],
+  .kira-glass-segmented button[aria-pressed="true"],
+  .kkeys .kk-segments button[aria-selected="true"],
+  .kira-glass-switch input:checked+.kira-glass-switch__track){
+  color:#fff;background:var(--kira-neon);border-color:transparent;box-shadow:var(--kira-neon-edge),var(--kira-neon-glow)}
+
+/* Secondary buttons: dark glass with a thin blue-to-pink rim */
+:root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger){
+  border-color:transparent;
+  background:linear-gradient(#171134,#171134) padding-box,linear-gradient(105deg,rgba(77,141,255,.55),rgba(150,100,255,.3),rgba(255,79,163,.55)) border-box}
+:root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger):not(:disabled):hover{box-shadow:var(--kira-neon-glow)}
+
+/* Focus, sliders and checkboxes share the same two hues */
+.kira-app :focus-visible{outline-color:var(--kira-neon-blue)}
+.kira-app input:is([type="checkbox"],[type="radio"],[type="range"]){accent-color:#8b4fe0}
+.kira-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):focus{border-color:var(--kira-neon-blue);box-shadow:-3px 0 0 1px rgba(77,141,255,.28),3px 0 0 1px rgba(255,79,163,.28),var(--kira-neon-glow)}
