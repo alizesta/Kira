@@ -916,6 +916,7 @@ fn create_tool_setup(
                     if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
                         return Err(crate::capture::CaptureError::PrivacyDenied);
                     }
+                    // Library retrieval reads this archive; last_screenshot.png remains a compatibility copy.
                     let safe_frame_id: String = frame.observation_id.chars()
                         .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
                         .take(64)
