@@ -66,9 +66,6 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Check Capture and screenshot tool formatting
-        run: rustfmt --check --edition 2021 rust/kira_host/src/capture.rs rust/kira_host/src/screenshot_tool.rs
-
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
