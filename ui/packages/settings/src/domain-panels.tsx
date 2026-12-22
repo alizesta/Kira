@@ -5,7 +5,7 @@ import {
 import type { SettingGroup } from "./index";
 import type { DomainCommand, SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
-import { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-session.js";
+import { ensureGeminiLiveSession } from "./gemini-live-session.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
 import { KeysPanel } from "./KeysPanel";
 import { activateCharacter } from "./activate-character.js";
@@ -349,8 +349,6 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   const [state, setState] = useState<Dict | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [intervalDraft, setIntervalDraft] = useState("5");
-  const [framesDraft, setFramesDraft] = useState("6");
   const [allowKind, setAllowKind] = useState("exe");
   const [allowValue, setAllowValue] = useState("");
   const [liveConsent, setLiveConsent] = useState(false);
@@ -387,8 +385,6 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       game_mode_available: gameMode.allowed === true
     };
     setState(resolved);
-    setIntervalDraft(String(resolved.interval_seconds ?? 5));
-    setFramesDraft(String(resolved.frames_per_minute ?? 6));
   }, [client]);
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
@@ -456,15 +452,6 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
   };
 
   const monitors = Array.isArray(state?.monitors) ? state.monitors.map(asRecord) : [];
-  const permissions = asRecord(state?.permissions);
-  const voiceStatus = asRecord(state?.voice_status);
-  const voiceStatusLabel = isGeminiLiveReady(voiceStatus)
-    ? (fa ? "فعال" : "Active")
-    : voiceStatus.opening === true
-      ? (fa ? "در حال اتصال" : "Connecting")
-      : voiceStatus.active_route === "local"
-        ? (fa ? "نشست محلی فعال است" : "Local session active")
-        : (fa ? "متوقف" : "Stopped");
   const monitorOptions = [
     { value: "", label: fa ? "انتخاب خودکار" : "Automatic" },
     ...monitors.map(monitor => ({
@@ -472,27 +459,6 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       label: String(monitor.name || monitor.id || "Monitor") + (monitor.primary === true ? (fa ? " · اصلی" : " · Primary") : "")
     })).filter(option => option.value)
   ];
-  const profileOptions = [
-    { value: "competitive_safe", label: fa ? "ایمن رقابتی" : "Competitive safe" },
-    { value: "story", label: fa ? "داستانی" : "Story" }
-  ];
-  const modeOptions = [
-    { value: "economic", label: fa ? "اقتصادی · بار پردازشی کمتر" : "Economic · lower processing load" },
-    { value: "smart", label: fa ? "هوشمند · متعادل" : "Smart · balanced" },
-    { value: "fast", label: fa ? "سریع · کمترین تأخیر" : "Fast · lowest latency" }
-  ];
-
-  const saveBudget = () => {
-    const interval = Number(intervalDraft);
-    const frames = Number(framesDraft);
-    if (!Number.isFinite(interval) || interval < 1 || interval > 60 ||
-        !Number.isInteger(frames) || frames < 1 || frames > 60) {
-      setStatus(fa ? "مقادیر Frame Budget معتبر نیستند." : "Frame budget values are invalid.");
-      return;
-    }
-    void apply("vision.set_budget", { interval_seconds: interval, frames_per_minute: frames },
-      fa ? "محدودیت پردازش Vision ذخیره شد." : "Vision frame budget saved.");
-  };
 
   const addAllowRule = () => {
     if (!allowValue.trim()) return;
@@ -574,38 +540,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
         <p>{fa ? "این بخش تنظیمات Eye Mode و حریم خصوصی را ذخیره می‌کند. تصویربرداری تک‌فریم فقط با فعال‌بودن Eye Mode و سرویس Host انجام می‌شود؛ Game Mode تا تعیین مالک و سیاست مجوز غیرفعال می‌ماند." : "This panel saves Eye Mode and privacy preferences. One-shot capture requires Eye Mode and the Host capture service; Game Mode stays disabled until an owner permission policy exists."}</p>
       </div>
-      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بازخوانی وضعیت" : "Refresh status"}</GlassButton>
     </div>
-    <div className="kira-domain-two-col">
-      <div className="kira-domain-stat">
-        <small>{fa ? "وضعیت Eye Mode" : "Eye Mode"}</small>
-        <strong>{state.eye_mode_enabled === true ? (state.capture_available === false ? (fa ? "تنظیم‌شده · Capture ناموجود" : "Configured · capture unavailable") : (fa ? "فعال" : "Enabled")) : (fa ? "خاموش" : "Off")}</strong>
-      </div>
-      <div className="kira-domain-stat">
-        <small>{fa ? "مجوز Vision Capture" : "Vision capture permission"}</small>
-        <strong>{permissions.vision_capture === true ? (fa ? "مجاز" : "Allowed") : permissions.vision_capture === false ? (fa ? "محدود" : "Restricted") : (fa ? "نامشخص" : "Unavailable")}</strong>
-      </div>
-      <div className="kira-domain-stat">
-        <small>{fa ? "سرویس دریافت تصویر" : "Capture service"}</small>
-        <strong>{state.capture_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
-      </div>
-      <div className="kira-domain-stat">
-        <small>{fa ? "نشست Gemini Live" : "Gemini Live session"}</small>
-        <strong>{voiceStatusLabel}</strong>
-        {typeof (voiceStatus.last_error_detail || voiceStatus.last_error_message) === "string" &&
-          String(voiceStatus.last_error_detail || voiceStatus.last_error_message).length > 0 &&
-          !isGeminiLiveReady(voiceStatus) &&
-          <small>{String(voiceStatus.last_error_detail || voiceStatus.last_error_message)}</small>}
-      </div>
-      <div className="kira-domain-stat">
-        <small>Game Mode</small>
-        <strong>{state.game_mode_available === true ? (fa ? "در دسترس" : "Available") : (fa ? "در دسترس نیست" : "Unavailable")}</strong>
-      </div>
-    </div>
-    <GlassSwitch checked={state.eye_mode_enabled === true} disabled={busy}
-      label={fa ? "فعال‌سازی Eye Mode" : "Enable Eye Mode"}
-      onChange={enabled => void apply("vision.set_eye_enabled", { enabled, user_confirmed: true },
-        enabled ? (fa ? "Eye Mode فعال شد." : "Eye Mode enabled.") : (fa ? "Eye Mode خاموش شد." : "Eye Mode disabled."))} />
     <div className="kira-domain-form">
       <h4>{fa ? "اشتراک زندهٔ صفحه با Gemini Live" : "Live screen sharing to Gemini Live"}</h4>
       <p className="kira-domain-hint">{fa
@@ -627,43 +562,10 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     </div>
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
-        <span>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</span>
-        <GlassSelect label={fa ? "پروفایل Eye Mode" : "Eye Mode profile"} value={String(state.profile || "competitive_safe")} options={profileOptions} disabled={busy}
-          onChange={profile => void apply("vision.set_profile", { profile }, fa ? "پروفایل Eye Mode ذخیره شد." : "Eye Mode profile saved.")} />
-      </label>
-      <label className="kira-domain-field">
-        <span>{fa ? "حالت پردازش Vision" : "Vision processing mode"}</span>
-        <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"} value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy || state.capture_available !== true || permissions.vision_capture !== true}
-          onChange={mode => void apply("vision.set_mode", { mode }, fa ? "حالت پردازش Vision ذخیره شد." : "Vision processing mode saved.")} />
-      </label>
-      <label className="kira-domain-field">
         <span>{fa ? "مانیتور" : "Monitor"}</span>
         <GlassSelect label={fa ? "مانیتور" : "Monitor"} value={String(state.monitor_id || "")} options={monitorOptions} disabled={busy}
           onChange={monitor_id => void apply("vision.set_monitor", { monitor_id }, fa ? "مانیتور انتخاب شد." : "Monitor selected.")} />
       </label>
-    </div>
-    <div className="kira-domain-two-col">
-      <label className="kira-domain-field">
-        <span>{fa ? "حداقل فاصله فریم (ثانیه)" : "Minimum frame interval (seconds)"}</span>
-        <GlassField type="number" min="1" max="60" step="1" value={intervalDraft} disabled={busy}
-          onChange={event => setIntervalDraft(event.target.value)} />
-      </label>
-      <label className="kira-domain-field">
-        <span>{fa ? "حداکثر فریم در دقیقه" : "Maximum frames per minute"}</span>
-        <GlassField type="number" min="1" max="60" step="1" value={framesDraft} disabled={busy}
-          onChange={event => setFramesDraft(event.target.value)} />
-      </label>
-    </div>
-    <div className="kira-domain-form">
-      <h4>Game Mode</h4>
-      <p className="kira-domain-hint">{fa ? "Game Mode فعلاً فقط وضعیت را نمایش می‌دهد. تا زمانی که مالک و سیاست مجوز مستقل تعریف نشده، دریافت تصویر، OCR و توضیح زنده مسدود است." : "Game Mode is status-only for now. Capture, OCR and live commentary stay blocked until a dedicated owner and permission policy are defined."}</p>
-      <div className="kira-domain-two-col">
-        <div className="kira-domain-stat"><small>{fa ? "وضعیت Game Mode" : "Game Mode status"}</small>
-          <strong>{permissions.allowed === true ? (fa ? "مجاز" : "Allowed") : (fa ? "غیرفعال" : "Disabled")}</strong></div>
-      </div>
-    </div>
-    <div className="kira-domain-actions">
-      <GlassButton disabled={busy} onClick={saveBudget}>{fa ? "ذخیره Frame Budget" : "Save frame budget"}</GlassButton>
     </div>
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
