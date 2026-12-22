@@ -43,7 +43,7 @@ type I18nProviderProps = {
 
 export function I18nProvider({
   children,
-  initialLocale = "fa",
+  initialLocale = "en",
   highContrast: initialHighContrast,
   reduceTransparency: initialReduceTransparency,
   reduceMotion: initialReduceMotion,
