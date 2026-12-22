@@ -11,6 +11,8 @@ on:
       - "docs/**"
       - "ARCHITECTURE.md"
       - "scripts/check-architecture-links.mjs"
+      - "scripts/request-kira-shutdown.ps1"
+      - "update_kira.bat"
       - ".github/workflows/windows-desktop.yml"
   workflow_dispatch:
 
@@ -30,6 +32,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate and compile updater shutdown helper
+        shell: pwsh
+        run: |
+          $helper = "scripts/request-kira-shutdown.ps1"
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $helper).Path, [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count -gt 0) { throw "Updater shutdown helper has PowerShell syntax errors: $($parseErrors -join '; ')" }
+          & $helper
+          if ($LASTEXITCODE -ne 0) { throw "Updater shutdown helper failed its no-running-Kira smoke test or C# compilation." }
+          $markerBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }
+          $marker = Join-Path (Join-Path $markerBase "ProjectKira") "updater-shutdown.request"
+          if (Test-Path -LiteralPath $marker) { throw "Updater shutdown smoke test left a stale marker." }
+          $updater = Get-Content -Raw "update_kira.bat"
+          if ($updater -notmatch "request-kira-shutdown\.ps1" -or $updater -notmatch "GEQ 15") {
+            throw "Updater is missing the graceful-close helper or bounded shutdown timeout."
+          }
+          if ($updater -match "(?im)^\s*taskkill\b.*\s/F(?:\s|$)") {
+            throw "Updater must never force-kill Kira."
+          }
 
       - name: Validate architecture documentation links
         run: node scripts/check-architecture-links.mjs
