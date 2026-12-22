@@ -182,6 +182,11 @@ function AppContent() {
     void callCore("settings.set", { key: "ui_font_scale", value }).catch(() => {});
   }, [setFontScale]);
 
+  const changeLocale = useCallback(value => {
+    setLocale(value);
+    void callCore("settings.set", { key: "ui_lang", value }).catch(() => {});
+  }, [setLocale]);
+
   useEffect(() => {
     let active = true;
     const client = createSettingsBridgeClient((command, payload, characterId) =>
@@ -287,7 +292,7 @@ function AppContent() {
         activePage === "gallery" ? <Suspense fallback={<PageLoading fa={fa} />}><GalleryPage lang={locale} /></Suspense> :
         activePage === "settings" ? <Suspense fallback={<PageLoading fa={fa} />}><div className="kira-settings-wrap">
           <div className="kira-ui-prefs">
-            <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={setLocale} />
+            <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={changeLocale} />
             <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => changeFontScale(Number(value))} />
           </div>
           <div className="kira-settings-memory">
@@ -304,7 +309,7 @@ const isCompanionWindow = typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("window") === "companion";
 
 export default function App() {
-  return <I18nProvider initialLocale="fa">
+  return <I18nProvider initialLocale="en">
     <ShellErrorBoundary>{isCompanionWindow ? <Suspense fallback={null}><CompanionWindow /></Suspense> : <AppContent />}</ShellErrorBoundary>
   </I18nProvider>;
 }
