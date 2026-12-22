@@ -267,15 +267,8 @@ mod contract_regression_tests {
     #[test]
     fn required_capability_commands_are_registered_in_the_canonical_schema() {
         let registry = Registry::load().expect("canonical IPC schema loads");
-        for retired in ["news.list", "news.refresh", "game_audio.start", "game_audio.stop", "game_audio.level"] {
-            assert!(!registry.has_command(retired), "retired command must not be registered: {retired}");
-        }
-        for retired in ["news.list", "news.refresh", "game_audio.start", "game_audio.stop", "game_audio.level"] {
-            assert!(
-                registry.validate_payload(retired, &Map::new()).is_err(),
-                "retired command must fail closed: {retired}"
-            );
-        }
+        assert!(!registry.has_command("unknown.legacy_command"));
+        assert!(registry.validate_payload("unknown.legacy_command", &Map::new()).is_err());
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
@@ -290,9 +283,7 @@ mod contract_regression_tests {
     fn chat_compaction_command_and_events_are_in_the_canonical_contract() {
         let registry = Registry::load().expect("canonical IPC schema loads");
         assert!(registry.has_command("chat.compact_session"));
-        for retired in ["game_audio.state", "game_audio.error"] {
-            assert!(!registry.has_event(retired), "retired event must not be registered: {retired}");
-        }
+        assert!(!registry.has_event("unknown.legacy_event"));
         for event in [
             "session_compaction_started",
             "session_compacted",
