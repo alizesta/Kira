@@ -6,9 +6,8 @@
 
 use kira_app::mcp_client::{McpError, Transport, PROTOCOL};
 use kira_app::mcp_config::ServerConfig;
-use kira_app::research::netguard::{
-    NetworkLimits, ResearchNetworkPolicy, SystemResearchResolver,
-};
+use kira_app::netguard::{self, HostVerdict};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{self, Read};
@@ -23,6 +22,65 @@ const MAX_TIMEOUT: Duration = Duration::from_secs(40);
 
 fn fail(message: &'static str) -> McpError {
     McpError(message.to_owned())
+}
+
+/// A network-policy result whose exact DNS answers are passed to ureq's resolver.
+/// This keeps HTTP MCP from performing a second, unvalidated DNS lookup.
+struct ValidatedTarget {
+    url: String,
+    host: String,
+    port: u16,
+    addresses: Vec<SocketAddr>,
+}
+
+fn prepare_target_with_resolver(
+    endpoint: &str,
+    resolver: impl FnOnce(&str, u16) -> io::Result<Vec<SocketAddr>>,
+) -> Result<ValidatedTarget, McpError> {
+    // MCP endpoints must be explicit HTTP(S) URLs; do not silently turn a typo into HTTPS.
+    let supplied = url::Url::parse(endpoint.trim())
+        .map_err(|_| fail("HTTP MCP server destination is not a valid URL"))?;
+    if !matches!(supplied.scheme(), "http" | "https") {
+        return Err(fail("HTTP MCP server destination must use HTTP or HTTPS"));
+    }
+
+    let cleaned = netguard::safe_url(endpoint, &[])
+        .map_err(|_| fail("HTTP MCP server destination was rejected by network policy"))?;
+    let verdict = netguard::check_static(&cleaned)
+        .map_err(|_| fail("HTTP MCP server destination was rejected by network policy"))?;
+    let host = cleaned.host.clone();
+    let port = cleaned.effective_port();
+
+    let addresses = match verdict {
+        HostVerdict::LiteralAllowed => {
+            let ip = host
+                .parse::<IpAddr>()
+                .map_err(|_| fail("HTTP MCP server destination contains an invalid IP address"))?;
+            vec![SocketAddr::new(ip, port)]
+        }
+        HostVerdict::NeedsDns => resolver(&host, port)
+            .map_err(|_| fail("HTTP MCP server destination could not be resolved"))?,
+    };
+    if addresses.is_empty() {
+        return Err(fail("HTTP MCP server destination resolved to no addresses"));
+    }
+
+    let resolved_ips: Vec<IpAddr> = addresses.iter().map(SocketAddr::ip).collect();
+    netguard::check_resolved(&resolved_ips, false)
+        .map_err(|_| fail("HTTP MCP server destination resolved to a private or blocked address"))?;
+
+    Ok(ValidatedTarget {
+        url: cleaned.text,
+        host,
+        port,
+        addresses,
+    })
+}
+
+fn prepare_target(endpoint: &str) -> Result<ValidatedTarget, McpError> {
+    prepare_target_with_resolver(endpoint, |host, port| {
+        (host, port).to_socket_addrs().map(|addresses| addresses.collect())
+    })
 }
 
 fn valid_header_name(value: &str) -> bool {
@@ -187,19 +245,11 @@ impl HttpTransport {
         }
         let timeout = Duration::from_secs(u64::from(server.timeout_secs.clamp(1, 40)))
             .min(MAX_TIMEOUT);
-        let policy = ResearchNetworkPolicy::new(NetworkLimits {
-            max_redirects: 0,
-            max_response_bytes: MAX_RESPONSE_BYTES,
-            connect_timeout: Duration::from_secs(8).min(timeout),
-            total_timeout: timeout,
-        });
-        let target = policy
-            .prepare(&server.url, &SystemResearchResolver)
-            .map_err(|_| fail("HTTP MCP server destination was rejected by network policy"))?;
-        let url = target.url().as_str().to_owned();
-        let host = target.host().to_owned();
-        let port = target.port();
-        let addresses = target.addresses().to_vec();
+        let target = prepare_target(&server.url)?;
+        let url = target.url;
+        let host = target.host;
+        let port = target.port;
+        let addresses = target.addresses;
         let headers = configured_headers(server)?;
         Ok(Self {
             url,
@@ -397,6 +447,40 @@ mod tests {
             max_tools: 8,
             keywords: Vec::new(),
         }
+    }
+
+    #[test]
+    fn validates_and_pins_every_dns_answer_before_connecting() {
+        let target = prepare_target_with_resolver("https://example.com/mcp", |host, port| {
+            assert_eq!(host, "example.com");
+            Ok(vec![SocketAddr::new("93.184.216.34".parse().unwrap(), port)])
+        })
+        .expect("a public DNS answer should be accepted");
+        assert_eq!(target.host, "example.com");
+        assert_eq!(target.port, 443);
+        assert_eq!(target.addresses, vec![SocketAddr::new("93.184.216.34".parse().unwrap(), 443)]);
+
+        let mixed = prepare_target_with_resolver("https://example.com/mcp", |_, port| {
+            Ok(vec![
+                SocketAddr::new("93.184.216.34".parse().unwrap(), port),
+                SocketAddr::new("127.0.0.1".parse().unwrap(), port),
+            ])
+        });
+        assert!(mixed.is_err(), "one private DNS answer must reject the entire destination");
+    }
+
+    #[test]
+    fn rejects_sensitive_urls_unsupported_ports_and_non_http_schemes() {
+        let unused_resolver = |_: &str, _: u16| -> io::Result<Vec<SocketAddr>> {
+            panic!("static URL violations must be rejected before DNS resolution");
+        };
+        assert!(prepare_target_with_resolver(
+            "https://example.com/mcp?access_token=secret-value",
+            unused_resolver,
+        )
+        .is_err());
+        assert!(prepare_target_with_resolver("https://example.com:22/mcp", unused_resolver).is_err());
+        assert!(prepare_target_with_resolver("file:///etc/passwd", unused_resolver).is_err());
     }
 
     #[test]
