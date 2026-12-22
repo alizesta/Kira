@@ -204,6 +204,17 @@ fn setup_payload_for_model(payload: &str, model: &str) -> Result<String, VoiceEr
 const PRIMARY_GEMINI_LIVE_MODEL: &str = "gemini-live-1";
 /// Owner-chosen startup order after Live 1: tried only when the one before it cannot connect.
 const LIVE_FALLBACK_MODELS: [&str; 2] = ["gemini-4-live", "gemini-3.8-live"];
+/// Total wall-clock budget for the entire startup chain, not per key/model attempt.
+const LIVE_STARTUP_BUDGET: Duration = Duration::from_secs(75);
+
+fn remaining_live_startup_budget_at(now: Instant, deadline: Instant) -> Option<Duration> {
+    let remaining = deadline.checked_duration_since(now)?;
+    (!remaining.is_zero()).then_some(remaining)
+}
+
+fn remaining_live_startup_budget(deadline: Instant) -> Option<Duration> {
+    remaining_live_startup_budget_at(Instant::now(), deadline)
+}
 
 /// Resolve the model chain once, before opening a session. The active WebSocket and
 /// its automatic reconnects retain the same setup/model; model fallback is startup-only.
@@ -257,8 +268,8 @@ fn setup_payloads_for_live_models(
 fn wait_for_live_ready(
     transport: &GeminiLiveTransport,
     cancel: &AtomicBool,
+    deadline: Instant,
 ) -> Result<Vec<String>, String> {
-    let deadline = Instant::now() + Duration::from_secs(35);
     let mut pending = Vec::new();
     loop {
         if cancel.load(Ordering::Acquire) {
@@ -293,7 +304,7 @@ fn wait_for_live_ready(
             return Err("Gemini Live stopped before connecting".to_owned());
         }
         if Instant::now() >= deadline {
-            return Err("Gemini Live initial connection timed out".to_owned());
+            return Err("Gemini Live startup budget expired before the connection became ready".to_owned());
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -355,14 +366,18 @@ fn start_transport(
     keys.push(api_key);
     keys.extend(fallback_api_keys);
     let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
+    let startup_deadline = Instant::now() + LIVE_STARTUP_BUDGET;
 
     let mut last_error = String::new();
-    for model_payload in setup_payloads {
+    'models: for model_payload in setup_payloads {
         let model_label = live_model_label(&model_payload);
         for (key_index, key) in keys.iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
                 return Err(VoiceError::NotReady);
             }
+            let Some(remaining_budget) = remaining_live_startup_budget(startup_deadline) else {
+                break 'models;
+            };
             let attempt_key = SecretLease::new(key.as_bytes().to_vec())
                 .map_err(|_| VoiceError::LiveInitializationFailedWithDetail(
                     "Could not create a short-lived Google API key lease.".to_owned()
@@ -375,6 +390,7 @@ fn start_transport(
                 mic_gain,
                 output_gain,
                 Duration::from_secs(15),
+                remaining_budget,
                 Arc::clone(&cancel),
                 Arc::new(|event| kira_app::telemetry_runtime::record(event)),
             ) {
@@ -388,7 +404,7 @@ fn start_transport(
                     continue;
                 }
             };
-            let pending_events = match wait_for_live_ready(&transport, &cancel) {
+            let pending_events = match wait_for_live_ready(&transport, &cancel, startup_deadline) {
                 Ok(events) => events,
                 Err(error) => {
                     last_error = format!(
@@ -414,10 +430,16 @@ fn start_transport(
         }
     }
 
+    let budget_exhausted = remaining_live_startup_budget(startup_deadline).is_none();
     let detail = if last_error.is_empty() {
         "No Gemini Live startup attempt returned a diagnostic result.".to_owned()
     } else {
         last_error
+    };
+    let detail = if budget_exhausted {
+        format!("{detail} · the 75-second startup budget expired; remaining configured model/key attempts were skipped")
+    } else {
+        detail
     };
     Err(VoiceError::LiveInitializationFailedWithDetail(detail))
 }
@@ -740,5 +762,29 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
         );
         assert!(matches!(result, Err(VoiceError::LiveInitializationFailed)));
+    }
+}
+
+#[cfg(test)]
+mod live_startup_budget_tests {
+    use super::*;
+
+    #[test]
+    fn remaining_startup_budget_is_shared_and_expires_at_the_deadline() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(75);
+        assert_eq!(
+            remaining_live_startup_budget_at(now, deadline),
+            Some(Duration::from_secs(75)),
+        );
+        assert_eq!(
+            remaining_live_startup_budget_at(now + Duration::from_secs(30), deadline),
+            Some(Duration::from_secs(45)),
+        );
+        assert_eq!(remaining_live_startup_budget_at(deadline, deadline), None);
+        assert_eq!(
+            remaining_live_startup_budget_at(deadline + Duration::from_millis(1), deadline),
+            None,
+        );
     }
 }

@@ -564,9 +564,9 @@ where
         (legacy_key()?, Vec::new())
     };
 
-    // The current Live path is Gemini Live 1. Never silently route a failed Live 1
-    // session through legacy Gemini 4/3.8 WebSocket models; the outer Voice route
-    // handles the configured local cascade instead.
+    // Gemini Live 1 is primary. The Host transport applies the owner-approved
+    // Gemini 4/3.8 startup-only fallback chain when initial connection fails;
+    // an established session never changes models.
     let model = configured_live_model(setting_string(settings, "gemini_live_model").ok());
     let voice_name = setting_string(settings, "gemini_voice").ok()
         .filter(|value| !value.is_empty())

@@ -1,4 +1,4 @@
-const DEFAULT_TIMEOUT_MS = 36_000;
+const DEFAULT_TIMEOUT_MS = 90_000;
 const DEFAULT_POLL_INTERVAL_MS = 200;
 
 const record = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};

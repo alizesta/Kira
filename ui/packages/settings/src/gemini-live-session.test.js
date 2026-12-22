@@ -101,3 +101,19 @@ test("an opening session times out within the supplied budget", async () => {
     /did not become ready within 1 second/
   );
 });
+
+test("the default UI deadline allows the Host's bounded startup fallback chain to finish", async () => {
+  let now = 0;
+  const result = await waitForGeminiLiveReady(async () => {
+    if (now >= 80_000) return ready;
+    return { phase: "ready", opening: true, active_route: null };
+  }, {
+    pollIntervalMs: 1000,
+    now: () => now,
+    sleep: async ms => { now += ms; }
+  });
+
+  assert.deepEqual(result, ready);
+  assert.ok(now >= 80_000);
+  assert.ok(now < 90_000);
+});

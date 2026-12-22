@@ -213,6 +213,7 @@ impl GeminiLiveTransport {
         mic_gain: f32,
         output_gain: f32,
         warm_idle_timeout: Duration,
+        startup_timeout: Duration,
         startup_stop: Arc<AtomicBool>,
         telemetry: LiveTelemetryObserver,
     ) -> Result<Self, String> {
@@ -228,6 +229,10 @@ impl GeminiLiveTransport {
         if setup.get("setup").and_then(Value::as_object).is_none() {
             return Err("Live setup payload must contain a top-level setup object".to_owned());
         }
+        if startup_timeout.is_zero() {
+            return Err("Gemini Live startup budget is exhausted".to_owned());
+        }
+        let startup_deadline = Instant::now() + startup_timeout;
         // Complete the authenticated WebSocket setup before opening audio devices. No media
         // is sent until setup completes and the audio runtime is handed to the session worker.
         let worker_stop = Arc::clone(&startup_stop);
@@ -252,7 +257,7 @@ impl GeminiLiveTransport {
                     let connect = async {
                         match api_key.as_str() {
                             Ok(key) => connect_live_session(
-                                &worker_stop, key, &setup, &mut resume_handle,
+                                &worker_stop, key, &setup, &mut resume_handle, Some(startup_deadline),
                             ).await,
                             Err(_) => Err(SessionExit::Fatal(
                                 "Gemini Live credential is not valid UTF-8".to_owned(),
@@ -276,8 +281,11 @@ impl GeminiLiveTransport {
                             return None;
                         }
                     };
+                    let activation_timeout = bounded_phase_timeout(
+                        Instant::now(), Some(startup_deadline), warm_idle_timeout,
+                    ).unwrap_or(Duration::ZERO);
                     let Some((audio, control)) = wait_for_activation(
-                        session_rx, warm_idle_timeout, &worker_stop,
+                        session_rx, activation_timeout, &worker_stop,
                     ).await else {
                         if let Ok(socket) = initial_session {
                             let (mut writer, _reader) = socket.split();
@@ -330,7 +338,10 @@ impl GeminiLiveTransport {
             let _ = worker.join();
             return Err("Gemini Live startup was cancelled".to_owned());
         }
-        match startup_result_rx.recv_timeout(CONNECT_TIMEOUT + SETUP_TIMEOUT + Duration::from_secs(5)) {
+        let remaining_startup = bounded_phase_timeout(
+            Instant::now(), Some(startup_deadline), startup_timeout,
+        ).unwrap_or(Duration::ZERO);
+        match startup_result_rx.recv_timeout(remaining_startup.saturating_add(Duration::from_secs(5))) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 drop(runtime);
@@ -450,7 +461,7 @@ async fn run_transport(
             ).await,
             Some(Err(exit)) => exit,
             None => match connect_live_session(
-                &control.stopped, api_key_text, &base_setup, &mut resume_handle,
+                &control.stopped, api_key_text, &base_setup, &mut resume_handle, None,
             ).await {
                 Ok(socket) => run_one_session(
                     &audio, &control, api_key_text, socket, &mut resume_handle, &telemetry,
@@ -559,11 +570,20 @@ impl PcmPacketAssembler {
     }
 }
 
+fn bounded_phase_timeout(now: Instant, deadline: Option<Instant>, phase_limit: Duration) -> Option<Duration> {
+    let remaining = match deadline {
+        Some(deadline) => deadline.checked_duration_since(now)?,
+        None => phase_limit,
+    };
+    (!remaining.is_zero()).then_some(phase_limit.min(remaining))
+}
+
 async fn connect_live_session(
     stopped: &AtomicBool,
     api_key: &str,
     base_setup: &Value,
     resume_handle: &mut Option<String>,
+    startup_deadline: Option<Instant>,
 ) -> Result<LiveWebSocket, SessionExit> {
     let setup = setup_with_resumption(base_setup, resume_handle.as_deref())
         .map_err(SessionExit::Fatal)?;
@@ -571,9 +591,11 @@ async fn connect_live_session(
     let websocket_config = WebSocketConfig::default()
         .max_message_size(Some(MAX_SERVER_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_SERVER_MESSAGE_BYTES));
+    let connect_timeout = bounded_phase_timeout(Instant::now(), startup_deadline, CONNECT_TIMEOUT)
+        .ok_or_else(|| SessionExit::Reconnect("Gemini Live startup budget expired before WebSocket connect".to_owned()))?;
     let connected = tokio::select! {
         result = timeout(
-            CONNECT_TIMEOUT,
+            connect_timeout,
             connect_async_with_config(endpoint.as_str(), Some(websocket_config), false),
         ) => result,
         _ = wait_for_stopped(stopped) => return Err(SessionExit::Stopped),
@@ -595,8 +617,10 @@ async fn connect_live_session(
     if send_message(&mut writer, Message::Text(setup.to_string().into())).await.is_err() {
         return Err(SessionExit::Reconnect("Could not send Live setup message".to_owned()));
     }
+    let setup_timeout = bounded_phase_timeout(Instant::now(), startup_deadline, SETUP_TIMEOUT)
+        .ok_or_else(|| SessionExit::Reconnect("Gemini Live startup budget expired before setup completed".to_owned()))?;
     let setup_deadline = tokio::select! {
-        result = timeout(SETUP_TIMEOUT, async {
+        result = timeout(setup_timeout, async {
             loop {
                 let message = match reader.next().await {
                     Some(Ok(message)) => message,
@@ -1394,5 +1418,26 @@ mod close_detail_tests {
         assert_eq!(detail, " (code 1008: bad key [redacted] more)");
         assert_eq!(close_detail(Some((1011, String::new())), "SECRET"), " (code 1011)");
         assert_eq!(close_detail(None, "SECRET"), " (no close code)");
+    }
+}
+
+#[cfg(test)]
+mod startup_budget_tests {
+    use super::*;
+
+    #[test]
+    fn startup_deadline_caps_each_phase_and_does_not_change_reconnect_policy() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(40);
+        assert_eq!(
+            bounded_phase_timeout(now, Some(deadline), CONNECT_TIMEOUT),
+            Some(CONNECT_TIMEOUT),
+        );
+        assert_eq!(
+            bounded_phase_timeout(deadline - Duration::from_secs(3), Some(deadline), SETUP_TIMEOUT),
+            Some(Duration::from_secs(3)),
+        );
+        assert_eq!(bounded_phase_timeout(deadline, Some(deadline), CONNECT_TIMEOUT), None);
+        assert_eq!(bounded_phase_timeout(now, None, SETUP_TIMEOUT), Some(SETUP_TIMEOUT));
     }
 }
