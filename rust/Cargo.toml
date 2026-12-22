@@ -1,4 +1,6 @@
 [workspace]
+# One integrated product runtime: Vision, Voice, and Desktop Action share the Host.
+# Supporting crates live here; separate feature prototypes are not product runtimes.
 members = ["kira-core", "kira_sqlite", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_live_bridge", "kira_harness_core", "kira_app", "kira_chat", "kira_capability", "kira_kode", "kira_vision", "kira_ipc", "kira_host", "kira_providers", "kira_dev_checks", "kira_desktop"]
 resolver = "2"
 default-members = ["kira-core", "kira_sqlite", "emotional_engine", "memory_engine", "kira_voice_runtime", "kira_voice_text", "kira_voice_ezafe_host", "kira_voice_asr_host", "kira_voice_asr_protocol", "kira_voice_live_bridge", "kira_harness_core", "kira_app", "kira_chat", "kira_capability", "kira_kode", "kira_vision", "kira_ipc", "kira_host", "kira_providers", "kira_dev_checks", "kira_desktop"]

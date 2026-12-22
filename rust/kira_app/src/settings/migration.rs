@@ -426,7 +426,9 @@ mod gemini_live_model_migration_tests {
             "web_read_max_mb": 2.5,
             "web_max_redirects": 4,
             "web_search": true,
-            "web_fallback": true
+            "web_fallback": true,
+            "gemini_live_model": "gemini-live-1",
+            "character_voice": {"kira": {"voice": "voice-kira"}}
         });
 
         migrate_v16_to_v17(&mut settings);
@@ -441,6 +443,8 @@ mod gemini_live_model_migration_tests {
         }
         assert_eq!(settings["web_search"], true);
         assert_eq!(settings["web_fallback"], true);
+        assert_eq!(settings["gemini_live_model"], "gemini-live-1");
+        assert_eq!(settings["character_voice"]["kira"]["voice"], "voice-kira");
     }
 
     #[test]
