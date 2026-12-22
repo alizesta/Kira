@@ -288,6 +288,19 @@ impl KodeService {
                 format!("{}-{n}", std::process::id())
             }),
         };
+        let allowed = if is_read_only_inspection_task(&t.task) {
+            vec!["kode.read", "kode.list", "kode.search", "kode.git"]
+        } else {
+            vec![
+                "kode.read",
+                "kode.list",
+                "kode.search",
+                "kode.git",
+                "kode.write",
+                "kode.replace",
+                "kode.run",
+            ]
+        };
         let req = RunRequest {
             run_id: t.run_id.clone(),
             character: t.character.clone(),
@@ -296,15 +309,7 @@ impl KodeService {
             session: t.session.clone(),
             conversation: String::new(),
             profile: "kode".into(),
-            allowed: Some(vec![
-                "kode.read".into(),
-                "kode.list".into(),
-                "kode.search".into(),
-                "kode.git".into(),
-                "kode.write".into(),
-                "kode.replace".into(),
-                "kode.run".into(),
-            ]),
+            allowed: Some(allowed.into_iter().map(str::to_owned).collect()),
             triage: false,
             escalate_on: vec![],
         };
@@ -472,6 +477,24 @@ fn cancel_control(control: &Control) {
     control.cancel.store(true, Ordering::Release);
     // The approval receiver is an unbounded channel; a pending `recv_timeout` wakes with false.
     let _ = control.approve.send(false);
+}
+
+/// Clearly inspection-only requests receive a read-only capability set. A request that
+/// also asks for a fix, edit, test or execution keeps the normal approval-gated write/run tools.
+fn is_read_only_inspection_task(task: &str) -> bool {
+    let text = task.to_lowercase();
+    let inspect = [
+        "read", "inspect", "review", "audit", "analy", "explain", "summarize", "list", "find",
+        "بخوان", "بخون", "بخونه", "مطالعه", "بررسی", "برسی", "تحلیل", "توضیح", "خلاصه", "پیدا کن",
+    ];
+    let mutate = [
+        "fix", "repair", "change", "modify", "edit", "write", "create", "delete", "remove",
+        "implement", "refactor", "run", "execute", "test", "build", "complete",
+        "درست کن", "فیکس", "اصلاح", "تغییر", "ویرایش", "بنویس", "بساز", "حذف", "پیاده",
+        "اجرا", "تست", "تکمیل", "انجام بده",
+    ];
+    inspect.iter().any(|word| text.contains(word))
+        && !mutate.iter().any(|word| text.contains(word))
 }
 
 /// A recognized project directory is a safe implicit workspace only after the owner asks Kode
@@ -726,6 +749,16 @@ mod workspace_discovery_tests {
         std::fs::create_dir_all(temp.path().join(".git")).unwrap();
         std::fs::write(temp.path().join("Cargo.toml"), "[package]\nname='other'\n").unwrap();
         assert_eq!(discover_kira_source_root_from(temp.path()), None);
+    }
+
+    #[test]
+    fn inspection_requests_are_strictly_read_only_but_fix_requests_keep_write_tools() {
+        use super::is_read_only_inspection_task;
+
+        assert!(is_read_only_inspection_task("فایل‌های سورس Kira را تک‌تک بخوان و بررسی کن"));
+        assert!(is_read_only_inspection_task("Read the source files and explain the architecture"));
+        assert!(!is_read_only_inspection_task("فایل‌ها را بررسی کن و BUG-12 را اصلاح کن"));
+        assert!(!is_read_only_inspection_task("Inspect the project and fix the failing test"));
     }
 
     #[test]
