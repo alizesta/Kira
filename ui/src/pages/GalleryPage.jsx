@@ -3,6 +3,10 @@ import { GlassDialog } from "@kira/glass";
 import { Icon } from "../components/Icon.jsx";
 import { call as callCore, isTauriAvailable } from "../bridge/call.js";
 
+/** @typedef {{ id: string, captured_at_ms: number, size_bytes: number }} LibraryScreenshot */
+/** @typedef {{ items?: LibraryScreenshot[] }} ScreenshotListResponse */
+/** @typedef {{ b64?: unknown, mime?: unknown }} ScreenshotImageResponse */
+
 const PORTRAITS = [
   { id: "kira", name: "Kira", src: "./avatars/kira.jpg", description: "Kira character portrait" },
   { id: "ren", name: "Ren", src: "./avatars/ren.jpg", description: "Ren character portrait" },
@@ -25,7 +29,7 @@ function formatCaptureDate(value, fa) {
 export default function GalleryPage({ lang }) {
   const fa = lang === "fa";
   const [selected, setSelected] = useState(null);
-  const [screenshots, setScreenshots] = useState([]);
+  const [screenshots, setScreenshots] = useState(/** @type {LibraryScreenshot[]} */ ([]));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -37,7 +41,10 @@ export default function GalleryPage({ lang }) {
     }
     void callCore("library.list_screenshots", {}, "kira")
       .then(result => {
-        if (active) setScreenshots(Array.isArray(result?.items) ? result.items : []);
+        if (active) {
+          const payload = /** @type {ScreenshotListResponse} */ (result);
+          setScreenshots(Array.isArray(payload?.items) ? payload.items : []);
+        }
       })
       .catch(() => {
         if (active) setError(fa ? "بارگذاری کتابخانه ناموفق بود." : "Could not load the screenshot library.");
@@ -52,14 +59,15 @@ export default function GalleryPage({ lang }) {
     setError("");
     try {
       const result = await callCore("library.get_screenshot", { id: item.id }, "kira");
-      if (typeof result?.b64 !== "string" || result.mime !== "image/png") {
+      const payload = /** @type {ScreenshotImageResponse} */ (result);
+      if (typeof payload?.b64 !== "string" || payload.mime !== "image/png") {
         throw new Error("Invalid screenshot response");
       }
       setSelected({
         id: item.id,
         name: fa ? "اسکرین‌شات ذخیره‌شده" : "Saved screenshot",
         description: formatCaptureDate(item.captured_at_ms, fa),
-        src: "data:image/png;base64," + result.b64
+        src: "data:image/png;base64," + payload.b64
       });
     } catch {
       setError(fa ? "باز کردن تصویر ناموفق بود." : "Could not open this screenshot.");
