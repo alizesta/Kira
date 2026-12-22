@@ -9,6 +9,13 @@ on:
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/lib.rs"
       - "rust/kira_host/src/capture.rs"
+      - "rust/kira_host/src/screenshot_tool.rs"
+      - "rust/kira_host/src/chat/worker.rs"
+      - "rust/kira_chat/src/tools.rs"
+      - "ui/src/chat/ChatWorkspace.jsx"
+      - "ui/src/chat/screenshot-delivery.js"
+      - "ui/src/chat/screenshot-delivery.test.js"
+      - "ui/src/styles.css"
       - "rust/kira_app/src/voice.rs"
       - "rust/kira_vision/src/gate.rs"
       - "rust/Cargo.toml"
@@ -70,3 +77,9 @@ jobs:
 
       - name: Run Eye Vision runtime state regressions
         run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib vision_runtime::tests -- --test-threads=1 --nocapture
+
+      - name: Run one-shot screenshot and visible Chat delivery regressions
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib screenshot_delivery_tests -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib one_shot_screenshot_is_separate_from_continuous_eye_mode -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p kira-chat --lib -- --test-threads=1
