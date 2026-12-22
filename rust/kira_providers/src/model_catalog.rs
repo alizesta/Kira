@@ -205,6 +205,8 @@ pub struct ModelCatalogFile {
     /// Stable SHA-256 fingerprints of credential values mapped to owner-assigned projects.
     /// Fingerprints are identifiers only; raw credentials are never persisted here.
     pub key_fingerprints: BTreeMap<String, String>,
+    /// 0 means the legacy positional assignments have not yet been migrated.
+    pub key_identity_version: u32,
     pub projects: BTreeMap<String, ProjectCatalog>,
 }
 
@@ -263,6 +265,7 @@ impl ModelCatalogFile {
             "version": 1,
             "key_projects": self.key_projects.iter().map(|(i, l)| (i.to_string(), Value::String(l.clone()))).collect::<serde_json::Map<_, _>>(),
             "key_fingerprints": self.key_fingerprints.iter().map(|(fingerprint, label)| (fingerprint.clone(), Value::String(label.clone()))).collect::<serde_json::Map<_, _>>(),
+            "key_identity_version": self.key_identity_version,
             "projects": self.projects.values().map(ProjectCatalog::to_json).collect::<Vec<_>>(),
         })
     }
@@ -282,6 +285,8 @@ impl ModelCatalogFile {
                 file.set_key_fingerprint(fingerprint, label);
             }
         }
+        file.key_identity_version = value["key_identity_version"].as_u64()
+            .and_then(|version| u32::try_from(version).ok()).unwrap_or(0);
         for item in value["projects"].as_array().into_iter().flatten() {
             let catalog = ProjectCatalog::from_json(item);
             if valid_project_label(&catalog.project) {
