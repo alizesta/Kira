@@ -180,6 +180,7 @@ mod tests {
         assert!(guidance.contains("exactly once even when Eye Vision is off"));
         assert!(guidance.contains("attaches the PNG visibly in Chat"));
         assert!(guidance.contains("does not enable Eye Mode"));
+        assert!(guidance.contains("do not scroll, navigate, resize, change zoom, switch tabs"));
         assert!(!guidance.contains("do not call or retry desktop_screenshot"));
     }
 
