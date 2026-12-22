@@ -568,7 +568,7 @@ pub fn set_key_project_resolver(resolver: KeyProjectResolver) {
     let _ = KEY_PROJECTS.set(resolver);
 }
 
-fn key_projects(keys: &[(usize, &str)]) -> Vec<String> {
+fn key_projects(keys: &[(u32, &str)]) -> Vec<String> {
     KEY_PROJECTS.get().map(|resolve| resolve(keys)).unwrap_or_default()
 }
 
