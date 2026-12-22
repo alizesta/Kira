@@ -54,7 +54,7 @@ jobs:
           $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close Kira and continue updating?', $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
           $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
           $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
-          $cancelIndex = $updater.IndexOf(":kira_cancel_force_close", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
+          $cancelIndex = $updater.IndexOf("`n:kira_cancel_force_close", $forceIndex, [StringComparison]::OrdinalIgnoreCase)
           if ($timeoutIndex -lt 0 -or $approvalIndex -lt $timeoutIndex -or $declineIndex -lt $approvalIndex -or $forceIndex -lt $declineIndex -or $cancelIndex -lt $forceIndex) {
             throw "Updater force-close is not guarded by an explicit Y/N approval and decline path."
           }
