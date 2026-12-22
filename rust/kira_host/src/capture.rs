@@ -59,6 +59,11 @@ pub enum CaptureError {
     Busy,
     Timeout,
     PrivacyDenied,
+    MonitorMismatch,
+    ForegroundWindowBlocked,
+    OtherWindowBlocked,
+    ForegroundChanged,
+    WindowIdentityUnavailable,
     CaptureFailed,
     InvalidFrame,
     FrameBudget,
@@ -71,6 +76,11 @@ impl CaptureError {
             Self::Busy => "vision.capture_busy",
             Self::Timeout => "vision.capture_timeout",
             Self::PrivacyDenied => "vision.privacy_denied",
+            Self::MonitorMismatch => "vision.capture_monitor_mismatch",
+            Self::ForegroundWindowBlocked => "vision.foreground_window_blocked",
+            Self::OtherWindowBlocked => "vision.other_window_blocked",
+            Self::ForegroundChanged => "vision.capture_focus_changed",
+            Self::WindowIdentityUnavailable => "vision.window_identity_unavailable",
             Self::CaptureFailed => "vision.capture_failed",
             Self::InvalidFrame => "vision.invalid_frame",
             Self::FrameBudget => "vision.frame_budget_exhausted",
@@ -82,7 +92,12 @@ impl CaptureError {
             Self::Unavailable => "Screen capture is unavailable on this platform.",
             Self::Busy => "A screen capture is already in progress.",
             Self::Timeout => "Screen capture did not finish in time.",
-            Self::PrivacyDenied => "The foreground window is blocked by the privacy policy.",
+            Self::PrivacyDenied => "Screen capture was denied by the privacy policy.",
+            Self::MonitorMismatch => "The selected monitor does not match the foreground window's monitor.",
+            Self::ForegroundWindowBlocked => "The foreground window is blocked by the privacy policy.",
+            Self::OtherWindowBlocked => "A protected window is present on this monitor. Close or minimize it before a full-screen screenshot.",
+            Self::ForegroundChanged => "The foreground window changed during capture. Try the screenshot again.",
+            Self::WindowIdentityUnavailable => "The foreground window could not be identified safely.",
             Self::CaptureFailed => "The approved foreground window could not be captured.",
             Self::InvalidFrame => "The captured frame is invalid or exceeds the size limit.",
             Self::FrameBudget => "Screen capture rate limit reached; wait before capturing another frame.",
@@ -604,7 +619,7 @@ fn capture_approved_foreground_window(
             value.trim().trim_start_matches(r"\\.\").to_ascii_lowercase()
         };
         if normalize(&actual_monitor) != normalize(monitor_id) {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::MonitorMismatch);
         }
     }
     let mut extra_block = Vec::new();
@@ -631,7 +646,7 @@ fn capture_approved_foreground_window(
     }
     match policy.evaluate(Some(&window)) {
         Verdict::Allowed | Verdict::AllowedByException => {}
-        Verdict::Denied(_) => return Err(CaptureError::PrivacyDenied),
+        Verdict::Denied(_) => return Err(CaptureError::ForegroundWindowBlocked),
     }
     if !window_only {
         // the whole monitor shows other windows too, so none of them may be a blocked one
@@ -639,18 +654,18 @@ fn capture_approved_foreground_window(
             .iter()
             .any(|other| matches!(policy.evaluate(Some(other)), Verdict::Denied(_)))
         {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::OtherWindowBlocked);
         }
         window.rect = Some(monitor_rect(hwnd)?);
     }
-    let rect = window.rect.ok_or(CaptureError::PrivacyDenied)?;
+    let rect = window.rect.ok_or(CaptureError::WindowIdentityUnavailable)?;
     let captured = capture_window_rect(rect, profile)?;
     // Abort if focus changed while the frame was being copied from the desktop DC.
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     // SAFETY: `GetForegroundWindow` takes no arguments and returns either null or a valid
     // window handle for comparison; no pointer is dereferenced here.
     if unsafe { GetForegroundWindow() } != hwnd {
-        return Err(CaptureError::PrivacyDenied);
+        return Err(CaptureError::ForegroundChanged);
     }
     Ok(CaptureFrame {
         image: captured.image,
@@ -673,7 +688,7 @@ fn foreground_window_info() -> Result<(WindowInfo, windows_sys::Win32::Foundatio
     // SAFETY: the handle is checked before use.
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_null() || unsafe { IsWindowVisible(hwnd) } == 0 {
-        return Err(CaptureError::PrivacyDenied);
+        return Err(CaptureError::WindowIdentityUnavailable);
     }
     Ok((window_info(hwnd)?, hwnd))
 }
@@ -695,23 +710,23 @@ fn window_info(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<WindowInfo,
     unsafe {
         let mut rect = std::mem::zeroed();
         if GetWindowRect(hwnd, &mut rect) == 0 {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::WindowIdentityUnavailable);
         }
         let width = rect.right.saturating_sub(rect.left);
         let height = rect.bottom.saturating_sub(rect.top);
         if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::WindowIdentityUnavailable);
         }
         let mut pid = 0u32;
         if GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid == 0 {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::WindowIdentityUnavailable);
         }
         let mut title_buffer = vec![0u16; 1024];
         let title_len = GetWindowTextW(hwnd, title_buffer.as_mut_ptr(), title_buffer.len() as i32);
         let title = String::from_utf16_lossy(&title_buffer[..title_len.max(0) as usize]);
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::WindowIdentityUnavailable);
         }
         let mut path_buffer = vec![0u16; 32768];
         let mut path_len = path_buffer.len() as u32;
@@ -723,7 +738,7 @@ fn window_info(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<WindowInfo,
         ) != 0;
         let _ = CloseHandle(process);
         if !path_ok || path_len == 0 {
-            return Err(CaptureError::PrivacyDenied);
+            return Err(CaptureError::WindowIdentityUnavailable);
         }
         let path = String::from_utf16_lossy(&path_buffer[..path_len as usize]);
         Ok(WindowInfo {
@@ -1034,6 +1049,32 @@ mod tests {
                 height: 432,
             })
         }
+    }
+
+    #[test]
+    fn capture_denials_identify_the_safe_failure_class() {
+        assert_eq!(
+            CaptureError::MonitorMismatch.safe_message(),
+            "The selected monitor does not match the foreground window's monitor."
+        );
+        assert_eq!(
+            CaptureError::ForegroundWindowBlocked.code(),
+            "vision.foreground_window_blocked"
+        );
+        assert!(CaptureError::OtherWindowBlocked
+            .safe_message()
+            .contains("protected window is present on this monitor"));
+        assert!(CaptureError::ForegroundChanged
+            .safe_message()
+            .contains("changed during capture"));
+        assert_eq!(
+            CaptureError::WindowIdentityUnavailable.code(),
+            "vision.window_identity_unavailable"
+        );
+        assert_eq!(
+            CaptureError::PrivacyDenied.safe_message(),
+            "Screen capture was denied by the privacy policy."
+        );
     }
 
     #[test]
