@@ -3,7 +3,6 @@ use kira_chat::gateway::{ModelProvider, ModelRequest};
 use kira_chat::route::{Kind, Route};
 use kira_providers::credential::{CredentialAvailability, SecretLease};
 use kira_providers::gemini::*;
-use kira_providers::ollama::OllamaProvider;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
@@ -83,23 +82,6 @@ fn run(p: &dyn ModelProvider) -> (Result<String, kira_chat::retry::ProviderError
     (r, chunks)
 }
 
-const NDJSON: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n{\"message\":{\"content\":\"He\"},\"done\":false}\n{\"message\":{\"content\":\"llo\"},\"done\":false}\n{\"message\":{\"content\":\"\"},\"done\":true}\n";
-
-#[test]
-fn ollama_streams_ndjson_and_sends_neutral_messages() {
-    let (url, seen) = serve(NDJSON);
-    let (r, chunks) = run(&OllamaProvider::new(&url));
-    assert_eq!(r.unwrap(), "Hello");
-    assert_eq!(chunks, ["He", "llo"]);
-    let raw = seen.lock().unwrap().clone();
-    assert!(
-        raw.starts_with("POST /api/chat") && raw.contains("\"stream\":true") && raw.contains("SYS")
-    );
-    assert!(
-        !raw.contains("\"content\":\"  \""),
-        "blank messages are dropped"
-    );
-}
 
 struct Key(Option<&'static str>);
 impl KeySource for Key {
@@ -151,6 +133,10 @@ fn missing_key_is_a_permanent_auth_error_without_network() {
     assert_eq!((e.kind.as_str(), e.retryable), ("credential_not_configured", false));
 }
 
+fn oai(url: &str) -> kira_providers::openai::OpenAiProvider {
+    kira_providers::openai::OpenAiProvider::new(url, Arc::new(Key(Some("k"))), true)
+}
+
 #[test]
 fn http_statuses_map_to_typed_errors_without_leaking_bodies() {
     for (status, kind, retry) in [
@@ -161,7 +147,7 @@ fn http_statuses_map_to_typed_errors_without_leaking_bodies() {
     ] {
         let resp: &'static str = Box::leak(format!("HTTP/1.1 {status}\r\nContent-Length: 20\r\nConnection: close\r\n\r\nSECRET-BODY-CONTENT!").into_boxed_str());
         let (url, _) = serve(resp);
-        let (r, _) = run(&OllamaProvider::new(&url));
+        let (r, _) = run(&oai(&url));
         let e = r.unwrap_err();
         assert_eq!((e.kind.as_str(), e.retryable), (kind, retry), "{status}");
         assert!(!e.message.contains("SECRET"));
@@ -170,7 +156,7 @@ fn http_statuses_map_to_typed_errors_without_leaking_bodies() {
 
 #[test]
 fn unreachable_server_is_retryable_unavailable() {
-    let (r, _) = run(&OllamaProvider::new("http://127.0.0.1:1"));
+    let (r, _) = run(&oai("http://127.0.0.1:1"));
     let e = r.unwrap_err();
     assert_eq!((e.kind.as_str(), e.retryable), ("provider_unreachable", true));
 }
@@ -185,10 +171,10 @@ fn gemini_block_reason_is_permanent() {
 
 #[test]
 fn cancelled_stream_stops_without_error() {
-    let (url, _) = serve(NDJSON);
+    let (url, _) = serve(OAI);
     let mut got = Vec::new();
     let r =
-        OllamaProvider::new(&url).stream(&route("m"), &req(), &AtomicBool::new(true), &mut |c| {
+        oai(&url).stream(&route("m"), &req(), &AtomicBool::new(true), &mut |c| {
             got.push(c.to_string())
         });
     assert!(r.is_ok() && got.is_empty());
@@ -318,10 +304,6 @@ fn every_driver_sends_inline_images_and_skips_non_images() {
     let raw = seen.lock().unwrap().clone();
     assert!(raw.contains("inlineData") && raw.contains("\"mimeType\":\"image/png\""));
 
-    let (url, seen) = serve(NDJSON);
-    one(&OllamaProvider::new(&url)).unwrap();
-    let raw = seen.lock().unwrap().clone();
-    assert!(raw.contains("\"images\":[\"QUJD\"]"));
 }
 
 fn spec() -> kira_chat::gateway::ToolSpec {
@@ -397,7 +379,7 @@ fn anthropic_tool_use_turn_roundtrip() {
 }
 
 #[test]
-fn gemini_and_ollama_tool_call_turns() {
+fn gemini_tool_call_turns() {
     let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_time\",\"args\":{\"tz\":\"UTC\"}}}]},\"finishReason\":\"STOP\"}]}\n\n";
     let (url, seen) = serve(resp);
     let out = turn(&GeminiProvider::new(&url, Arc::new(Key(Some("k")))), &[]);
@@ -410,13 +392,6 @@ fn gemini_and_ollama_tool_call_turns() {
     );
     assert!(seen.lock().unwrap().contains("functionResponse"));
 
-    let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"get_time\",\"arguments\":{\"tz\":\"UTC\"}}}]},\"done\":true}\n";
-    let (url, _) = serve(resp);
-    let out = turn(&OllamaProvider::new(&url), &[]);
-    assert_eq!(out.calls[0].arguments, serde_json::json!({"tz": "UTC"}));
-    let (url, seen) = serve(NDJSON);
-    turn(&OllamaProvider::new(&url), &[exchange()]);
-    assert!(seen.lock().unwrap().contains("\"role\":\"tool\""));
 }
 
 #[test]
@@ -436,7 +411,7 @@ fn gemini_echoes_thought_signature_on_function_call_in_history() {
 fn cancelled_turn_returns_no_tool_calls() {
     let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"x\",\"arguments\":{}}}]},\"done\":true}\n";
     let (url, _) = serve(resp);
-    let out = OllamaProvider::new(&url)
+    let out = oai(&url)
         .stream_turn(
             &route("m"),
             &req(),
