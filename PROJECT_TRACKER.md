@@ -7,53 +7,36 @@
 ## Status key
 `[ ]` open · `[~]` claimed · `[a]` owner-waived but **not verified** · `[d]` deferred/inactive (must not be claimed or started) · `[x]` completed with relevant tests run.
 
-## Project progress snapshot — 2026-12-22 (source-audited)
+## Project progress snapshot — 2026-12-22 (source/CI audit)
 
-**Code baseline:** `new-main` source HEAD `7627244e01ed864a2effb5182dd7f5b77f02de01`; commits after this code baseline in this documentation pass change only docs/tracker files. The code baseline is 164 commits beyond prior BUG audit baseline `01de728fcd0473f6184367d559c0d8d0560821c1`; the intervening commits include substantial production-code changes, not documentation-only updates. Current source includes Settings, Memory/Emotion, Chat/SQLite, Brain, Diagnostics/Crash and Telemetry module extraction; Host Vision runtime guidance; model catalogue/Keys UI commands; key/project-aware Gemini failover; Live startup-chain changes; and an Eye UI rollback when Live sharing fails to start.
+**Current code HEAD:** `new-main` = `f92b7b4c4fd1c51d2b9ae7881e6e39e79a7efeb7`. The previous snapshot at `7627244` is stale. Recent source changes after that baseline include MCP process-tree ownership work, desktop capture changes, removal of obsolete parity-test coverage, and IPC schema/test cleanup. The Rust workspace currently contains the integrated Core/App/Host, Chat, Voice, Vision, Desktop, Capability and provider crates; retired News/Research/KSE packages are not present in the workspace list. The retirement guard workflow exists, but its latest result must be checked before calling the cleanup fully CI-verified.
 
-| وضعیت بر اساس سورس فعلی | تعداد / تخمین |
-|---|---:|
-| Workstreamهای بهبود که هنوز کار کدنویسی دارند | 9 |
-| Refactorهای BUG-032/033/037/038/039/040/041/042 که بخش اصلی استخراج ماژول آن‌ها در سورس موجود است؛ تأیید نهایی هنوز لازم است | 8 |
-| قابلیت‌های سورس‌کامل یا نزدیک به کامل با پذیرش/CI باز | چند مورد؛ جزئیات در Bugsbunny و LOCAL_TESTER |
-| Deferred / inactive | طبق درخواست مالک؛ اجرا نشوند |
+**Current architecture/source status:** Rust remains the production core and Host composition root. Memory/Emotion, Chat/SQLite, Brain, Diagnostics/Crash and Telemetry have responsibility-oriented module boundaries. Vision has separate one-shot capture and consented continuous Eye/Gemini Live paths. Desktop actions use the shared capability/approval path. Source presence does not establish live Windows acceptance.
 
-**۹ workstream فعال کدنویسی:** OPT-062/084 (فریم هوشمند)، OPT-066 (مختصات/DPI/layer)، OPT-067 (بررسی اثر)، OPT-073 (grounding فریم)، OPT-086 (ریسک ابزار و دادهٔ غیرقابل‌اعتماد)، OPT-088 (گروه‌بندی ابزار)، OPT-090 (routing/cooldown)، OPT-091 (catalogue و eligibility)، OPT-092 (orchestration مدل/کلید). تخمین درصدی هرکدام صرفاً میزان پوشش معیارهای فنی در سورس است، نه درصد تست یا تضمین کیفیت:
+**Active coding workstreams (keep merged IDs merged):** OPT-062/084 (frame intelligence), OPT-066 (coordinate/DPI/layer transforms), OPT-067 (effect verification), OPT-073 (frame/action grounding), OPT-086 (tool-risk and taint policy), OPT-088 (per-turn tool grouping), OPT-090 (provider routing/cooldown), OPT-091 (model catalogue/eligibility end-to-end), and OPT-092 (model/key orchestration and user-visible recovery). Percentages in older entries are estimates of source coverage, not test completion; do not treat them as verified progress.
 
-| تسک | پیشرفت تخمینی سورس | باقی‌ماندهٔ اصلی |
-|---|---:|---|
-| OPT-062 + OPT-084 | 25% | grayscale/diff/crop، تشخیص تغییر، cadence تطبیقی و اندازه‌گیری |
-| OPT-066 | 30% | transform کامل frame→screen، DPI/layer و mixed-monitor validation |
-| OPT-067 | 20% | UIA state/value و pixel before/after به orchestration متصل نیست |
-| OPT-073 | 45% | bind کردن Action به frame/window/monitor generation و رد stale target |
-| OPT-086 | 10% | طبقه‌بندی همهٔ ابزارها و taint policy یکپارچه هنوز کامل نیست |
-| OPT-088 | 0% | grouping و فیلتر ابزار در هر Turn هنوز پیاده نشده |
-| OPT-090 | 70% | cooldown/key rotation موجود؛ اتصال candidateهای catalogue و سازگاری policy مدل/Live ناقص |
-| OPT-091 | 75% | ListModels، Host commands، project labels و Keys UI موجود؛ planner هنوز از `ProjectCatalog::fallback_candidates` استفاده نمی‌کند |
-| OPT-092 | 85% | Host در bootstrap از `chat_fallback_models()` و `ProjectCatalog::fallback_candidates("generateContent")` برای ساخت routeهای fallback استفاده می‌کند؛ owner priority/enablement به Chat Gateway وصل شده. باقی‌مانده: نمایش recovery/exhausted notice در UI، یک منبع واحد score و تکمیل آزمون‌های end-to-end/Windows |
+**Current CI evidence on HEAD `f92b7b4`:**
+- Emotion Persistence Boundary [51098616323](https://github.com/alizesta/Kira/actions/runs/51098616323): **failure on Windows and Ubuntu**. Windows: 339 passed, 1 failed. Ubuntu: 340 passed, 1 failed. Both fail at `settings::tests::generated_schema_projection_matches_v13_sensitive_and_default_contracts`; the failure reports `generated v13 schema: InvalidSchema`. This is a current cross-platform blocker, not a Windows-only acceptance item.
+- Windows Desktop Installer [51098616268](https://github.com/alizesta/Kira/actions/runs/51098616268): **failure** during Rust test compilation. `rust/kira_ipc/src/schema.rs:271` references `Map::new()` without `Map` being in scope; compiler error E0433. This prevents the full Windows installer workflow from completing.
+- Therefore, **there is no successful full Windows Installer CI result on the current HEAD**. The older successful run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) was on `abc81c12` and does not verify the later source changes.
+- UI and focused subsystem successes from older SHAs are historical evidence only; do not present them as current-HEAD green checks.
+- Owner-machine acceptance (real microphone/audio, Eye capture reaching Gemini Live, Desktop UIA/input, app launch and process/window operations) remains separate and cannot be inferred from CI.
 
-**وضعیت Refactorهای Bugsbunny:** Settings دارای submoduleهای contracts/migration/schema/secret/validation و Adapterهای فایل/DPAPI در Host است؛ Memory/Emotion، Brain، Diagnostics/Crash و Chat/SQLite نیز submoduleهای مسئولیت‌محور دارند. Profile repository/cleanup از App خارج شده و Telemetry به قرارداد خنثی در Core، Queue در App و File sink در Host تفکیک شده است. با این حال BUG-029/031 و BUG-034/035/036/043 هنوز شکاف واقعی دارند؛ جزئیات و درصد هر BUG در Bugsbunny ثبت شده است.
+**Immediate CI blockers to track and resolve:**
+1. Restore/fix the generated v13 schema projection contract so the Emotion Persistence test passes on both Windows and Ubuntu; first establish whether the fixture/assertion is stale or the schema projection regressed.
+2. Fix the missing `Map` test import/type in `rust/kira_ipc/src/schema.rs` (or use the correct existing JSON map type), then rerun the Windows Desktop Installer workflow.
+3. Re-run the complete current-HEAD workflows after both fixes; do not close either blocker based only on source edits.
 
-**Live policy — تأیید مالک، 2026-12-22:** زنجیرهٔ `gemini-live-1 → gemini-4-live → gemini-3.8-live` همان ترتیب مورد تأیید مالک است؛ fallback فقط هنگام ایجاد/re-establish کردن Session بررسی می‌شود، نه وسط WebSocket فعال. این مورد اختلاف سیاست نیست و نیازی به تغییر زنجیره ندارد. تست startup cancellation در commit `b2152ca9` نیز همسو شد: pre-cancelled start باید `VoiceError::NotReady` بدهد؛ نتیجهٔ CI روی HEAD جدید هنوز در انتظار است.
+**Branch topology:** `main` and `new-main` are diverged. Compared with `main`, `new-main` is 17 commits ahead and 7 commits behind (merge-base comparison reports `diverged`). Do not assume a fast-forward or merge these branches as part of tracker maintenance.
 
-**آخرین شواهد CI روی HEAD فعلی:**
-- Desktop Pointer Regression [50896930506](https://github.com/alizesta/Kira/actions/runs/50896930506): **success**؛ شامل تست‌های desktop، Settings schema/migration و Host desktop wiring؛ این Run روی commit قبلی `766686e` است، نه HEAD فعلی.
-- Secret Lifecycle Verification [50896930618](https://github.com/alizesta/Kira/actions/runs/50896930618): **success**؛ شامل مالکیت/zeroization، revocation حین Live startup، Credential Manager و slot-aware backup/restore؛ این Run روی commit قبلی `766686e` است.
-- UI checks [50899047756](https://github.com/alizesta/Kira/actions/runs/50899047756): **success** روی commit فعلی `7627244`.
-- Dependency Direction Gate [50899047757](https://github.com/alizesta/Kira/actions/runs/50899047757): در آخرین بررسی **in progress**.
-- Windows Desktop Installer [50901642619](https://github.com/alizesta/Kira/actions/runs/50901642619) روی HEAD فعلی `4d20acb` در آخرین بررسی **pending و بدون Job شروع‌شده** است؛ Full Host/Product/UI/Installer هنوز تأیید نشده. Run قبلی `50896930609` با 293 passed و یک failure در assertion قدیمی cancellation شکست خورده بود؛ commit `b2152ca9` تست را اصلاح کرد تا `NotReady` را انتظار داشته باشد. نتیجهٔ اجرای جدید هنوز نیامده است.
-- اجرای قبلی Windows Installer [50896893442](https://github.com/alizesta/Kira/actions/runs/50896893442) در تست‌های `kira-app` به‌علت سه fixture/test قدیمی schema شکست خورد (371 passed, 3 failed). اصلاحات بعدی در `440fd89` و `766686e` تست‌ها را به schema جاری v16 متصل کرده‌اند؛ Run جدید باید نتیجهٔ واقعی آن را تأیید کند.
-- Eye Vision Runtime Verification [50842079556](https://github.com/alizesta/Kira/actions/runs/50842079556): Job ویندوز **success**؛ Job Ubuntu به‌علت نبود `libasound2-dev` شکست خورد. Workflow فعلی مرحلهٔ نصب `pkg-config libasound2-dev` را دارد، اما هنوز اجرای تازه‌ای پس از این اصلاح مشاهده نشده است.
-- Commit `7627244` UI را اصلاح می‌کند تا اگر شروع Screen Sharing شکست خورد، Eye به حالت خاموش برگردد؛ UI checks آن سبز است. رفتار زنده هنوز پذیرش Windows می‌خواهد.
-- هیچ‌کدام از این CIها جای پذیرش واقعی روی Windows مالک (میکروفون، Eye capture زنده، Live، UIA و رفتار برنامه‌های نصب‌شده) را نمی‌گیرند.
-
-**CI blocker جدید در Live startup:** Run 50896930609 نشان داد pre-cancelled startup از start_transport با `VoiceError::NotReady` خارج می‌شود، درحالی‌که تست `startup_cancellation_is_forwarded_to_the_live_bridge` هنوز `LiveInitializationFailed` را انتظار دارد. این تست در حال حاضر blocker ویندوز است؛ هنوز ثابت نشده که رفتار Production نادرست است. قرارداد cancellation و انتظار تست باید با هم سازگار شوند.
-
-**ادغام و اصلاح:** OPT-062 و OPT-084 یک workstream هستند؛ OPT-071 زیر BUG-095 ادغام شده؛ OPT-074 به OPT-066/067/073 تعلق دارد؛ BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند. OPT-062 و OPT-084، OPT-071 و OPT-074 را دوباره به‌عنوان تسک مستقل ایجاد نکنید.
+**Scope consolidation:** OPT-062 and OPT-084 remain one workstream; OPT-071 is under BUG-095; OPT-074 belongs with OPT-066/067/073; BUG-097 is inside BUG-044; BUG-099 and BUG-105 are inside BUG-095. Do not recreate these as independent tasks.
 
 ## Verification context
-Linux evidence (Claude 3; ONNX and Sherpa crates excluded): Rust tests pass except the documented Linux-only vault case; UI, typecheck, contracts and build passed. **Windows evidence:** Full Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) on code commit `abc81c12` passed every stage: desktop formatting/build/tests, focused Host IPC, full Rust security/storage/Host tests, ASR host build, Tauri bridge tests, UI contracts/typecheck/tests/build and NSIS installer. Bootstrap passed **19/19** with no `0xc0000005`; BUG-044 latency measurements were recorded. At audit start, `new-main` HEAD was `5d871d0c`; all commits after `abc81c12` through that HEAD are documentation/tracker-only, so the Windows run covers the current code. Owner-only hardware/runtime acceptance remains separate and is not counted as coding work.
 
+- The older full Windows Installer success [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) is valid only for code commit `abc81c12`; it is not evidence for current HEAD `f92b7b4`.
+- Current HEAD CI failures are recorded above. Do not label any task as Windows-verified or hand it to LOCAL_TESTER while a related build/test/CI blocker remains.
+- Linux-only vault limitation remains: `kira-host --test memory`, test `provider_registry_crud_persists_and_protects_built_ins`; `remove_provider` fails closed because Linux has no Windows vault. Verify this case on Windows.
+ 
 - [d] OPT-033 — unverified: Windows junction/reparse tests کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
 - [d] SEC-003 — unverified: Credential Manager contract, migration and rollback on the owner profile کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
 - [d] SEC-018 — unverified: Windows کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
