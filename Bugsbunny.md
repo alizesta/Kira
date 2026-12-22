@@ -17,16 +17,16 @@
 
 ## خلاصه مدیریتی
 
-**۱۸ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۱۹ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
-| Major | 3 | ███ | BUG-095، BUG-109، BUG-110 |
+| Major | 4 | ████ | BUG-095، BUG-109، BUG-110، BUG-111 |
 | Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-040، BUG-042، BUG-043 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **18** | **18** | |
+| **جمع یافته‌های فعال** | **19** | **19** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
@@ -150,7 +150,7 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 - **Installer:** Windows Desktop Installer run `50991272275` هنوز pending و بدون Job شروع‌شده است؛ یک Installer قدیمی‌تر در run `50990731774` هنوز روی commit قبلی در حال اجرا بود. Compile و تست‌های هدفمند Windows سبز شده‌اند، اما نصب/اجرای واقعی Kira روی دستگاه مالک هنوز تأیید نشده است.
 - **Owner acceptance باقی‌مانده:** پس از دریافت build نصب‌شده، یک بار درخواست «اسکرین‌شات بگیر و بفرست» را با Eye خاموش اجرا و نمایش واقعی PNG در Chat را بررسی کن؛ پنجرهٔ حساس باید همچنان طبق Privacy رد شود و Eye/Live نباید خودکار روشن شود.
 ### BUG-111 — Screenshot attachment event is not registered in the canonical UI Bridge
-**Severity: Major | Status: [x] source fix + regression added; CI and owner Windows reproduction pending | 2026-12-22**
+**Severity: Major | Status: [~] schema/type/test fix committed; CI and owner Windows reproduction pending | 2026-12-22**
 
 **Observed behavior**
 The `desktop_screenshot` tool completed capture, but the resulting PNG did not appear correctly in Chat. The owner also reported unexpected page movement before the capture; that movement must be correlated with the actual tool-call trace separately and must not be assumed to be caused by the screenshot source.
