@@ -5,6 +5,7 @@
 ## مراجع اصلی
 
 - [مرجع معماری](ARCHITECTURE_REFERENCE.md) — ساختار Production، مالکیت پلتفرم و قواعد دامنه‌ها.
+- [قواعد اتصال زیرساخت](WIRING.md) — مالکیت واحد ورودی ماوس/کیبورد، حریم خصوصی صفحه و لغو ابزارهای Live.
 - [راهنمای کاربر و عملیات](OPERATIONS_GUIDE.md) — نصب، تنظیمات و راهبری ویندوز.
 - [معماری Chat](CHAT_ARCHITECTURE_REFERENCE.md) — چرخهٔ درخواست، Streaming، ذخیره‌سازی و پیوست‌ها.
 - [مرجع Runtime](RUNTIME_REFERENCE.md) — صوت، Voice، Emotion، Vision و ابزارها.
