@@ -43,3 +43,43 @@ fn start_aborts_when_the_chat_database_has_an_unknown_layout() {
         .expect("column count");
     assert_eq!(columns, 2, "the unusable database must stay untouched");
 }
+
+#[test]
+fn startup_runs_every_phase_in_the_load_bearing_order() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let mut config = headless_config(directory.path().to_path_buf());
+    config.news_offline = true;
+    let (host, mut runtime) = Host::start(config).expect("headless start");
+    // Settings secret recovery stays before provider reconciliation (SEC-003/SEC-014), and the
+    // Runtime starts before the chat store opens.
+    assert_eq!(
+        host.startup_phases(),
+        [
+            "open_credential_vault",
+            "open_research_store",
+            "create_safety_services",
+            "create_profile_session_diagnostics",
+            "create_settings_service",
+            "create_media_services",
+            "create_memory_emotion_domain",
+            "build_and_start_runtime",
+            "recover_settings_secrets",
+            "open_chat_store",
+            "load_provider_routing",
+            "build_gateway_and_planner",
+            "create_presence_prompt_news",
+            "open_kode",
+            "install_live_memory_provider",
+            "open_projects",
+            "create_chat_service",
+            "create_tool_setup",
+            "attach_chat_runtime",
+            "register_host_ipc",
+            "register_skills_and_mcp",
+            "install_composite_tools",
+            "register_settings_and_brain_ipc",
+        ]
+    );
+    host.close();
+    runtime.shutdown();
+}
