@@ -270,6 +270,12 @@ mod contract_regression_tests {
         for retired in ["news.list", "news.refresh", "game_audio.start", "game_audio.stop", "game_audio.level"] {
             assert!(!registry.has_command(retired), "retired command must not be registered: {retired}");
         }
+        for retired in ["news.list", "news.refresh", "game_audio.start", "game_audio.stop", "game_audio.level"] {
+            assert!(
+                registry.validate_payload(retired, &Map::new()).is_err(),
+                "retired command must fail closed: {retired}"
+            );
+        }
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
