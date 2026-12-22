@@ -86,6 +86,24 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Verify retired capabilities stay outside the product dependency graph
+        shell: pwsh
+        run: |
+          $retired = @('kira-news', 'kira-research', 'kse-supervisor')
+          $desktopTree = cargo tree --manifest-path ui/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          $hostTree = cargo tree --manifest-path rust/Cargo.toml -p kira-host --target x86_64-pc-windows-msvc
+          $lock = Get-Content rust/Cargo.lock -Raw
+          foreach ($name in $retired) {
+            if ($desktopTree -match [regex]::Escape($name)) { throw "Retired capability dependency found in Tauri tree: $name" }
+            if ($hostTree -match [regex]::Escape($name)) { throw "Retired capability dependency found in Host tree: $name" }
+            if ($lock -match [regex]::Escape($name)) { throw "Retired capability package remains in Cargo.lock: $name" }
+          }
+          $metadata = cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
+          $members = @($metadata.workspace_members | ForEach-Object { (($_ -split '#')[-1] -split '@')[0] })
+          foreach ($name in $retired) {
+            if ($members -contains $name) { throw "Retired capability remains in the Rust workspace: $name" }
+          }
+
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
