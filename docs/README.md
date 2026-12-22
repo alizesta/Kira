@@ -5,6 +5,7 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 ## Start here
 
 - [Architecture Reference](ARCHITECTURE_REFERENCE.md) — production structure, platform ownership and cross-domain invariants.
+- [Wiring Rules](WIRING.md) — single owners for input, screen privacy, Live tool cancellation and cross-layer paths.
 - [Operations and User Guide](OPERATIONS_GUIDE.md) — installation, configuration and Windows operations.
 - [Chat Architecture](CHAT_ARCHITECTURE_REFERENCE.md) — request lifecycle, streaming, persistence and attachments.
 - [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision and tools.
