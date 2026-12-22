@@ -6,7 +6,7 @@
 //! offers to stop asking for desktop actions. While granted, the approval callback of every desktop
 //! tool port answers from the grant. The grant is process-local, never persisted, and is revoked
 //! as soon as the kill switch is seen tripped (which also re-arms the offer).
-use kira_desktop::lease::{needs_input_lease, InputLease};
+use kira_desktop::lease::{needs_input_lease, InputGuard, InputLease};
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::ToolResult;
 use serde_json::Value;
@@ -122,24 +122,27 @@ struct RiskGate {
     lease: InputLease,
 }
 
+impl RiskGate {
+    fn claim_input(&self, tool: &str) -> Result<Option<InputGuard>, ToolResult> {
+        if !needs_input_lease(tool) {
+            return Ok(None);
+        }
+        self.lease.try_acquire("another desktop action").map(Some).map_err(|holder| {
+            let text = format!("the mouse and keyboard are in use by {holder}; wait for it to finish");
+            ToolResult { text, is_error: true }
+        })
+    }
+}
+
 impl ToolPort for RiskGate {
     fn specs(&self) -> Vec<ToolSpec> {
         self.ordinary.specs()
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
-        let _input = if needs_input_lease(&call.name) {
-            match self.lease.try_acquire("another desktop action") {
-                Ok(guard) => Some(guard),
-                Err(holder) => {
-                    return ToolResult {
-                        text: format!("the mouse and keyboard are in use by {holder}; wait for it to finish"),
-                        is_error: true,
-                    }
-                }
-            }
-        } else {
-            None
+        let _input = match self.claim_input(&call.name) {
+            Ok(guard) => guard,
+            Err(refusal) => return refusal,
         };
         let title = || self.controller.foreground_title().unwrap_or_default();
         if is_risky(&call.name, &call.arguments, title) {
