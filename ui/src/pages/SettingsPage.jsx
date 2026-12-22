@@ -30,7 +30,10 @@ const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "active_character_id", "google_api_key", "tavily_api_key", "desktop_pointer_tolerance_px",
   "local_asr_partial_preview", "realtime_asr_enabled", "whisper_model", "default_tts_backend", "kitten_model",
   "follow_strength", "motion_strength", "body_control", "memory_context_limit", "memory_top_k",
-  "embedding_backend", "embedding_model", "embedding_provider", "model_filter_mode", "model_prices", "usage_limits"]);
+  "embedding_backend", "embedding_model", "embedding_provider", "model_filter_mode", "model_prices", "usage_limits",
+  "active_modes", "brain_mode", "brain_reflection", "brain_memory_writer", "minimal_thinking",
+  "role_minimal_thinking.surface", "role_minimal_thinking.deep", "role_minimal_thinking.reflection",
+  "role_minimal_thinking.memory", "mcp_mode", "tools_max_rounds", "agent_max_steps", "agent_max_replans"]);
 const REGROUP = {
   start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance"
 };
