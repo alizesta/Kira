@@ -450,8 +450,11 @@ fn build_gemini_live_setup_payload(
     json!({
         "setup": {
             "model": format!("models/{}", model.trim_start_matches("models/")),
-            "responseModalities": ["AUDIO"],
-            "speechConfig": speech_config,
+            // The Bidi setup message only accepts these under generationConfig.
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": speech_config
+            },
             "inputAudioTranscription": input_transcription,
             "outputAudioTranscription": {},
             "realtimeInputConfig": {
@@ -627,9 +630,11 @@ mod voice_config_tests {
         let value: Value = serde_json::from_str(&payload).unwrap();
         let setup = &value["setup"];
         assert_eq!(setup["model"], "models/gemini-live-1");
-        assert_eq!(setup["responseModalities"][0], "AUDIO");
-        assert_eq!(setup["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
-        assert_eq!(setup["speechConfig"]["languageCode"], "fa");
+        let generation = &setup["generationConfig"];
+        assert_eq!(generation["responseModalities"][0], "AUDIO");
+        assert_eq!(generation["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
+        assert_eq!(generation["speechConfig"]["languageCode"], "fa");
+        assert!(setup.get("responseModalities").is_none() && setup.get("speechConfig").is_none());
         assert_eq!(setup["inputAudioTranscription"]["languageCodes"][0], "fa");
         assert_eq!(setup["realtimeInputConfig"]["automaticActivityDetection"]["silenceDurationMs"], 480);
         assert_eq!(setup["systemInstruction"]["parts"][0]["text"], "پاسخ طبیعی و فارسی");
