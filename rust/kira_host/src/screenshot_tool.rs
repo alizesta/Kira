@@ -59,7 +59,7 @@ impl ToolFactory for ScreenshotTools {
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
         (ctx.character == "kira").then(|| {
-            "Eye Vision is the continuous live-screen input for a Gemini Live session. The microphone button starts live voice only; it does not enable Eye Vision. To share the screen live, tell the owner to turn on the Eye button beneath the character portrait. When the owner is asking about the current live screen and Eye Vision is off, do not call or retry desktop_screenshot: explain that the Eye button must be enabled first. Only use desktop_screenshot when the owner explicitly requests a separate one-time screenshot; it runs without an approval prompt and captures the whole screen. Pass target=\"window\" only when the owner explicitly asks for one app or window (open or focus that app first). You receive one image plus a trusted frame_id, HWND, PID, monitor and frame-to-screen transform. Before named UIA actions, call desktop_snapshot with the returned expected_hwnd and expected_pid; the Host rejects mismatches. For coordinates, use the supplied transform rather than assuming 1:1 pixels. After every mutation, obtain a fresh screenshot or UIA snapshot and compare the requested postcondition; a dispatch result alone is not proof of success. If capture is refused or fails, say so and do not describe a screen you have not seen.".to_owned()
+            "Eye Vision is continuous live-screen input for a Gemini Live session; turning it on is required only for continuous sharing. A one-time desktop_screenshot is a separate, owner-requested snapshot: when the owner explicitly asks you to take, send, or show a screenshot, call desktop_screenshot exactly once even when Eye Vision is off. This one-shot Snapshot does not enable Eye Mode, start live sharing, or change any setting. Do not take a screenshot for a general question about the screen unless the owner explicitly asks for a fresh screenshot. The microphone button starts live voice only; it does not enable Eye Vision. To share the screen continuously, the owner must turn on the Eye button beneath the character portrait. desktop_screenshot returns the PNG both to your vision context and as a visible screenshot attachment in Chat. It runs without an extra approval prompt because the owner explicitly requested the one-shot capture; the Host still applies foreground-window, allowlist/blocklist and sensitive-window privacy checks. Capture the whole screen by default; pass target=\"window\" only when the owner explicitly asks for one app or window (open or focus that app first). You receive a trusted frame_id, HWND, PID, monitor and frame-to-screen transform. Before named UIA actions, call desktop_snapshot with the returned expected_hwnd and expected_pid; the Host rejects mismatches. For coordinates, use the supplied transform rather than assuming 1:1 pixels. After every mutation, obtain a fresh screenshot or UIA snapshot and compare the requested postcondition; a dispatch result alone is not proof of success. If capture is refused or fails, say so and do not describe a screen you have not seen.".to_owned()
         })
     }
 }
@@ -164,6 +164,23 @@ mod tests {
         assert!(r.is_error && split_image(&r.text).1.is_none() && r.text.contains("privacy"));
         let p = port(Arc::new(|_| Ok((vec![1], 1, 1, observation()))));
         assert!(p.execute(&call(), &AtomicBool::new(true)).is_error);
+    }
+
+    #[test]
+    fn one_shot_screenshot_is_separate_from_continuous_eye_mode() {
+        let tools = ScreenshotTools::new(Arc::new(|_| Err("not used".into())));
+        let context = ToolContext::new(
+            "kira".into(),
+            "session".into(),
+            "request".into(),
+            String::new(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let guidance = tools.system_guidance(&context).expect("Kira gets screenshot guidance");
+        assert!(guidance.contains("exactly once even when Eye Vision is off"));
+        assert!(guidance.contains("visible screenshot attachment in Chat"));
+        assert!(guidance.contains("does not enable Eye Mode"));
+        assert!(!guidance.contains("do not call or retry desktop_screenshot"));
     }
 
     #[test]
