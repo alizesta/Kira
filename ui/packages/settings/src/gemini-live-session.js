@@ -42,7 +42,9 @@ export async function waitForGeminiLiveReady(call, options = {}) {
     await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - now())));
   }
 
-  throw startupError(latest, "Gemini Live did not become ready within 36 seconds.");
+  const seconds = Math.max(1, Math.ceil(timeoutMs / 1000));
+  const unit = seconds === 1 ? "second" : "seconds";
+  throw startupError(latest, `Gemini Live did not become ready within ${seconds} ${unit}.`);
 }
 
 /**
