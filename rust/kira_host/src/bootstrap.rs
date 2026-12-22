@@ -884,6 +884,8 @@ fn create_tool_setup(
         let shot_settings = settings_handle.clone();
         let shot_capture = capture.clone();
         let last_shot = data_dir.join("last_screenshot.png");
+        // This is an owner-requested, one-shot Snapshot capability. Its temporary Snapshot
+        // consent is separate from desktop_vision_enabled, which gates continuous Eye Live only.
         tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move |window_only: bool| {
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
