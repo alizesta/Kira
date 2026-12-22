@@ -81,8 +81,6 @@ Kira has two distinct capture paths. Neither implies that the Eye stream is curr
 - Long-session context compression/resumption, GoAway and reconnect acceptance must be checked against the actual Live transport and API limits; a short successful connection does not prove long-session stability.
 - The source wiring and focused Windows Eye runtime tests exist, but final Windows Desktop Installer CI and owner-machine live capture/Live acceptance are still separate gates. Do not describe continuous Vision as owner-verified until those gates pass.
 
-Game Mode/audio loopback remains denied unless a dedicated owner and policy explicitly enable it.
-
 ## 7. Tools and system access
 
 Tools are registered capabilities, not free-form model instructions.
@@ -94,7 +92,7 @@ Tools are registered capabilities, not free-form model instructions.
 - Host owns process, window, audio, Bluetooth and filesystem adapters. Use argument arrays, allowlisted child environments, bounded output and cancellation; never build a shell command from model text.
 - A successful request submission is not proof that the OS action occurred. Verify the resulting process/window/device state before reporting success.
 
-See [MCP Server Integration](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md) for capability-specific procedures.
+See [MCP Server Integration](MCP_AGENTS.md) for capability-specific procedures.
 
 ## 8. Verification
 
