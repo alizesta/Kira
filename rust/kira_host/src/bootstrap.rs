@@ -888,9 +888,6 @@ fn create_tool_setup(
             let get = |key: &str| {
                 shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
             };
-            if get("desktop_vision_enabled")?.as_bool() != Some(true) {
-                return Err("Eye Vision is off. Turn on the Eye button beneath the character portrait to enable live screen sharing; the microphone button alone only starts live voice.".to_owned());
-            }
             let allowlist = crate::device::parse_vision_rules(get("desktop_vision_allowlist")?);
             let blocklist = crate::device::parse_vision_rules(get("desktop_vision_blocklist")?);
             let profile = get("eye_mode_profile")
