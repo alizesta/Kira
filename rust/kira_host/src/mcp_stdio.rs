@@ -470,6 +470,9 @@ impl Transport for StdioTransport {
 }
 
 /// Terminates the configured server and any descendants while keeping shutdown bounded.
+///
+/// Unix children are isolated in a process group at spawn; Windows uses taskkill's tree mode.
+/// Reader joins are separately bounded so inherited pipe handles cannot hang Host shutdown.
 fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     {
