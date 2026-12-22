@@ -18,7 +18,7 @@ const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
 const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
-const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
+const VoicePage = lazy(() => import("./pages/VoiceControlPage.jsx"));
 
 function readStoredPage() {
   try {
