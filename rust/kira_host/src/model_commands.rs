@@ -375,15 +375,31 @@ where
             let lines = stored_google_lines(&settings)?;
             // Snapshot key-to-project assignments briefly. Network I/O must not hold FILE_LOCK:
             // the resolver and preference writes remain available while ListModels paginates.
-            let groups: std::collections::BTreeMap<String, Vec<(usize, u32)>> = {
+            let groups: std::collections::BTreeMap<String, Vec<(usize, u32, String)>> = {
                 let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-                let file = load(&dir);
-                let mut groups: std::collections::BTreeMap<String, Vec<(usize, u32)>> = Default::default();
+                let mut file = load(&dir);
+                let migrate_legacy = file.key_identity_version == 0;
+                let mut groups: std::collections::BTreeMap<String, Vec<(usize, u32, String)>> = Default::default();
                 for (position, line) in lines.iter().enumerate() {
-                    if !is_disabled(line.as_str()) && !key_text(line.as_str()).trim().is_empty() {
+                    let key = key_text(line.as_str()).trim();
+                    if !is_disabled(line.as_str()) && !key.is_empty() {
                         let index = position as u32 + 1;
-                        groups.entry(file.project_for(index).to_owned()).or_default().push((position, index));
+                        let fingerprint = credential_fingerprint(key);
+                        let project = file.project_for_fingerprint(&fingerprint).map(str::to_owned)
+                            .unwrap_or_else(|| if migrate_legacy {
+                                file.project_for(index).to_owned()
+                            } else {
+                                kira_providers::model_catalog::DEFAULT_PROJECT.to_owned()
+                            });
+                        if migrate_legacy && project != kira_providers::model_catalog::DEFAULT_PROJECT {
+                            file.set_key_fingerprint(&fingerprint, &project);
+                        }
+                        groups.entry(project).or_default().push((position, index, fingerprint));
                     }
+                }
+                if migrate_legacy {
+                    file.key_identity_version = 1;
+                    save(&dir, &file)?;
                 }
                 groups
             };
@@ -402,9 +418,9 @@ where
                 });
                 let mut aggregate = kira_providers::model_catalog::Discovery::default();
                 let mut completed = false;
-                let mut key_indices = Vec::new();
-                for (tried, (position, index)) in positions.iter().take(MAX_KEYS_PER_PROJECT).enumerate() {
-                    key_indices.push(*index);
+                let mut key_fingerprints = Vec::new();
+                for (tried, (position, _index, fingerprint)) in positions.iter().take(MAX_KEYS_PER_PROJECT).enumerate() {
+                    key_fingerprints.push(fingerprint.clone());
                     let key = key_text(lines[*position].as_str()).trim();
                     let found = discover_all(|token| {
                         fetch_models_page(GOOGLE_MODELS_URL, key, token, PAGE_TIMEOUT, false, true)
@@ -439,7 +455,7 @@ where
                 outcome["ok"] = json!(completed);
                 outcome["partial"] = json!(!completed && !aggregate.models.is_empty());
                 outcome["error"] = json!(aggregate.error);
-                discovered.push((project.clone(), key_indices, aggregate));
+                discovered.push((project.clone(), key_fingerprints, aggregate));
                 summary.push(outcome);
             }
 
@@ -447,8 +463,8 @@ where
             // A key whose label/index changed mid-refresh is not merged into its old project.
             let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let mut file = load(&dir);
-            for (project, key_indices, discovery) in discovered {
-                let assignment_still_matches = key_indices.iter().any(|index| file.project_for(*index) == project);
+            for (project, key_fingerprints, discovery) in discovered {
+                let assignment_still_matches = key_fingerprints.iter().any(|fingerprint| file.project_for_fingerprint(fingerprint) == Some(project.as_str()));
                 if assignment_still_matches {
                     file.catalog_mut(&project).merge(&discovery);
                 } else if let Some(result) = summary.iter_mut().find(|result| result["project"] == project) {
