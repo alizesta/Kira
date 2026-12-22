@@ -2,7 +2,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-const MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS: usize = 4 * 1024 * 1024;
+const MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS: usize = kira_chat::tools::MAX_IMAGE_B64_CHARS;
 
 fn screenshot_attachment_payload(
     call: &ToolCall,
