@@ -526,6 +526,11 @@ impl Controller {
         }
     }
 
+    /// Title of the focused window, when the platform can tell.
+    pub fn foreground_title(&self) -> Option<String> {
+        self.backend.foreground().ok().map(|window| window.title)
+    }
+
     /// Unified application launcher: discover the requested installed app, reject ambiguity,
     /// then launch the single trusted target. The capability boundary obtains owner approval
     /// before this method runs; the legacy fixed launcher remains a fallback for its six entries.
