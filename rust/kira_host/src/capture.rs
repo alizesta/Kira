@@ -61,7 +61,6 @@ pub enum CaptureError {
     PrivacyDenied,
     MonitorMismatch,
     ForegroundWindowBlocked,
-    OtherWindowBlocked,
     ForegroundChanged,
     WindowIdentityUnavailable,
     CaptureFailed,
@@ -78,7 +77,6 @@ impl CaptureError {
             Self::PrivacyDenied => "vision.privacy_denied",
             Self::MonitorMismatch => "vision.capture_monitor_mismatch",
             Self::ForegroundWindowBlocked => "vision.foreground_window_blocked",
-            Self::OtherWindowBlocked => "vision.other_window_blocked",
             Self::ForegroundChanged => "vision.capture_focus_changed",
             Self::WindowIdentityUnavailable => "vision.window_identity_unavailable",
             Self::CaptureFailed => "vision.capture_failed",
@@ -95,7 +93,6 @@ impl CaptureError {
             Self::PrivacyDenied => "Screen capture was denied by the privacy policy.",
             Self::MonitorMismatch => "The selected monitor does not match the foreground window's monitor.",
             Self::ForegroundWindowBlocked => "The foreground window is blocked by the privacy policy.",
-            Self::OtherWindowBlocked => "A protected window is present on this monitor. Close or minimize it before a full-screen screenshot.",
             Self::ForegroundChanged => "The foreground window changed during capture. Try the screenshot again.",
             Self::WindowIdentityUnavailable => "The foreground window could not be identified safely.",
             Self::CaptureFailed => "The approved foreground window could not be captured.",
@@ -649,13 +646,6 @@ fn capture_approved_foreground_window(
         Verdict::Denied(_) => return Err(CaptureError::ForegroundWindowBlocked),
     }
     if !window_only {
-        // the whole monitor shows other windows too, so none of them may be a blocked one
-        if other_windows_on_monitor(hwnd)
-            .iter()
-            .any(|other| matches!(policy.evaluate(Some(other)), Verdict::Denied(_)))
-        {
-            return Err(CaptureError::OtherWindowBlocked);
-        }
         window.rect = Some(monitor_rect(hwnd)?);
     }
     let rect = window.rect.ok_or(CaptureError::WindowIdentityUnavailable)?;
@@ -770,57 +760,6 @@ fn monitor_rect(
         let r = info.rcMonitor;
         Ok((r.left, r.top, r.right, r.bottom))
     }
-}
-
-/// Visible, titled, non-minimized top-level windows on the same monitor as `front`.
-#[cfg(windows)]
-fn other_windows_on_monitor(front: windows_sys::Win32::Foundation::HWND) -> Vec<WindowInfo> {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTOPRIMARY};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, IsIconic, IsWindowVisible};
-
-    unsafe extern "system" fn collect(hwnd: HWND, out: LPARAM) -> i32 {
-        // SAFETY: `out` is the address of the Vec that outlives the synchronous EnumWindows call.
-        let out = unsafe { &mut *(out as *mut Vec<HWND>) };
-        out.push(hwnd);
-        1
-    }
-
-    let mut handles: Vec<HWND> = Vec::new();
-    // SAFETY: the callback only runs during this call and receives the Vec's address.
-    unsafe { EnumWindows(Some(collect), &mut handles as *mut Vec<HWND> as LPARAM) };
-    // SAFETY: read-only queries; a window that vanished simply fails them.
-    let monitor = unsafe { MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY) };
-    handles
-        .into_iter()
-        .filter(|&hwnd| unsafe {
-            hwnd != front
-                && IsWindowVisible(hwnd) != 0
-                && IsIconic(hwnd) == 0
-                && !is_cloaked(hwnd)
-                && MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY) == monitor
-        })
-        .filter_map(|hwnd| window_info(hwnd).ok())
-        .filter(|window| !window.title.is_empty())
-        .collect()
-}
-
-/// Windows keeps suspended Store apps (Settings, for one) and other virtual desktops' windows
-/// "visible" but cloaked: they are not on screen, so they cannot leak into a screenshot.
-#[cfg(windows)]
-fn is_cloaked(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
-    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-    let mut cloaked = 0u32;
-    // SAFETY: `cloaked` is a valid u32 buffer of the size passed; a failed query leaves it 0.
-    let result = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_CLOAKED as u32,
-            (&mut cloaked as *mut u32).cast(),
-            std::mem::size_of::<u32>() as u32,
-        )
-    };
-    result == 0 && cloaked != 0
 }
 
 #[cfg(windows)]
@@ -1080,9 +1019,6 @@ mod tests {
             CaptureError::ForegroundWindowBlocked.code(),
             "vision.foreground_window_blocked"
         );
-        assert!(CaptureError::OtherWindowBlocked
-            .safe_message()
-            .contains("protected window is present on this monitor"));
         assert!(CaptureError::ForegroundChanged
             .safe_message()
             .contains("changed during capture"));

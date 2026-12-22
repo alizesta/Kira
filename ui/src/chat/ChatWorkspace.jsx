@@ -1291,63 +1291,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
   const closeNewsSheet = useCallback(() => setNewsSheetOpen(false), []);
 
-  const captureScreen = async () => {
-    if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
-    setAttachmentBusy(true);
-    setError("");
-    try {
-      if (attachments.length >= MAX_ATTACHMENT_COUNT) throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
-      const visionState = await call("vision.get_state", {}, activeCharacterRef.current);
-      const captureReady = visionState?.capture_available === true;
-      setCaptureAvailable(captureReady);
-      if (!captureReady) throw new Error(text.captureUnavailable);
-      const nativeWindow = window.__TAURI__?.window?.getCurrentWindow?.();
-      let captured;
-      let hidden = false;
-      try {
-        if (nativeWindow) {
-          await nativeWindow.hide();
-          hidden = true;
-          await new Promise(resolve => window.setTimeout(resolve, 120));
-        }
-        captured = await call("vision.capture_attachment", { user_confirmed: true }, activeCharacterRef.current);
-      } finally {
-        if (nativeWindow && hidden) {
-          try { await nativeWindow.show(); }
-          finally { await nativeWindow.setFocus(); }
-        }
-      }
-      const b64 = String(captured?.b64 || "");
-      const size = Number(captured?.size || 0);
-      const total = attachments.reduce((sum, item) => sum + item.size, 0);
-      if (!b64 || !size || size > MAX_IMAGE_ATTACHMENT_BYTES || total + size > MAX_ATTACHMENT_TOTAL_BYTES
-        || new TextEncoder().encode(JSON.stringify([...attachments, { kind: "image", b64 }])).byteLength > MAX_ATTACHMENT_WIRE_BYTES) {
-        throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
-      }
-      setAttachments(current => [...current, {
-        id: nextLocalId("capture"),
-        name: String(captured.name || "screen-capture.png"),
-        kind: "image",
-        b64,
-        size,
-        mime: String(captured.mime || "image/png")
-      }]);
-      setStatusMessage(text.captureScreenDone);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      const localized = fa ? ({
-        "The foreground window is blocked by the privacy policy.": "پنجره فعال طبق سیاست حریم خصوصی مجاز به تصویربرداری نیست.",
-        "Screen capture rate limit reached; wait before capturing another frame.": "به محدودیت دفعات تصویربرداری رسیدی؛ کمی صبر کن و دوباره تلاش کن.",
-        "Screen capture did not finish in time.": "تصویربرداری در زمان مجاز کامل نشد.",
-        "Screen capture is unavailable on this platform.": "قابلیت تصویربرداری در این محیط در دسترس نیست.",
-        "The approved foreground window could not be captured.": "گرفتن تصویر از پنجره فعال ممکن نشد.",
-        "A screen capture is already in progress.": "یک تصویربرداری دیگر در حال انجام است."
-      })[message] || message : message;
-      setError(localized);
-    } finally {
-      setAttachmentBusy(false);
-    }
-  };
 
   const submit = async event => {
     event?.preventDefault?.();
@@ -2125,8 +2068,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}><Icon name="plus" /></button>
-            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current || !captureAvailable}
-              title={captureAvailable ? text.captureScreen : text.captureUnavailable} aria-label={captureAvailable ? text.captureScreen : text.captureUnavailable} onClick={() => void captureScreen()}><Icon name="eye" /></button>
+            <button className={eyeEnabled ? "kira-composer-tool is-on" : "kira-composer-tool"} type="button" aria-pressed={eyeEnabled} disabled={!bridgeReady || loading || liveBusy}
+              title="Eye Vision" aria-label="Eye Vision" onClick={() => void toggleEye()}><Icon name="eye" /></button>
             <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {

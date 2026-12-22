@@ -156,3 +156,4 @@ html,body{background:#070418}
   color: rgba(164, 164, 178, .58);
   font-weight: 400;
 }
+.kira-app .kira-composer-tool.is-on{background:#4a3398;border-color:#2ee6ff;color:#fff}
