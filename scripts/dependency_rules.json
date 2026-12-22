@@ -22,12 +22,15 @@
       ],
       "adapter": [
         "kira-providers",
+        "kira-news",
+        "kira-research",
         "kira-sqlite",
         "kira-kode",
         "kira-voice-runtime",
         "kira-voice-live-bridge",
         "kira-voice-asr-host",
         "kira-voice-ezafe-host",
+        "kse-supervisor",
         "kira-dev-checks",
         "kira-desktop"
       ],
@@ -131,33 +134,11 @@
       }
     ],
     "source_rules": {
-      "roots": [
-        "src"
-      ],
-      "extensions": [
-        ".rs"
-      ],
+      "roots": ["src"],
+      "extensions": [".rs"],
       "forbidden_by_layer": {
-        "kernel": [
-          "std::fs",
-          "std::thread",
-          "std::net",
-          "std::process::Command",
-          "windows::",
-          "windows_sys",
-          "rusqlite",
-          "cpal"
-        ],
-        "domain": [
-          "std::fs",
-          "std::thread",
-          "std::net",
-          "std::process::Command",
-          "windows::",
-          "windows_sys",
-          "rusqlite",
-          "cpal"
-        ]
+        "kernel": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"],
+        "domain": ["std::fs", "std::thread", "std::net", "std::process::Command", "windows::", "windows_sys", "rusqlite", "cpal"]
       },
       "exceptions": [
         {

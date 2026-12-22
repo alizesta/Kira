@@ -58,9 +58,10 @@ export default function HomePage({ onSelectCharacter }) {
       const characters = await Promise.all(listOf(characterResult).map(async character => {
         const id = characterIdOf(character);
         if (!id) return null;
-        const [emotionResult, conversationResult] = await Promise.allSettled([
+        const [emotionResult, conversationResult, newsResult] = await Promise.allSettled([
           homeClient.currentEmotion(id),
-          homeClient.listConversations(id)
+          homeClient.listConversations(id),
+          homeClient.listNews(id, 3)
         ]);
         return {
           ...character,
@@ -68,6 +69,7 @@ export default function HomePage({ onSelectCharacter }) {
           name: String(character.name || character.display_name || id),
           mood: emotionResult.status === "fulfilled" ? moodSummary(emotionResult.value) : null,
           conversationCount: conversationResult.status === "fulfilled" ? listOf(conversationResult.value).length : null,
+          news: newsResult.status === "fulfilled" ? listOf(newsResult.value).slice(0, 3) : [],
           hasSession: sessions.some(session => characterIdOf(session) === id)
         };
       }));
@@ -118,7 +120,7 @@ export default function HomePage({ onSelectCharacter }) {
       <div>
         <p className="kira-home-eyebrow">{fa ? "وضعیت زنده هسته" : "LIVE CORE OVERVIEW"}</p>
         <h1 id="kira-home-title">{fa ? "خانه کیرا" : "Kira Home"}</h1>
-        <p>{fa ? "وضعیت شخصیت‌ها از هسته" : "Character state from Core"}</p>
+        <p>{fa ? "وضعیت شخصیت‌ها و محتوای ثبت‌شده از هسته" : "Character state and published content from Core"}</p>
       </div>
       <GlassButton tone="neutral" onClick={() => void load()} disabled={state.loading}>
         <Icon name="refresh" size={16} /> {fa ? "به‌روزرسانی" : "Refresh"}
@@ -158,7 +160,14 @@ export default function HomePage({ onSelectCharacter }) {
             <Icon name="speaker" size={16} /> {fa ? "خواندن آخرین پاسخ" : "Read latest"}
           </GlassButton>
         </div>
-
+        {character.news.length > 0 && <section className="kira-home-news" aria-label={fa ? "خبرهای ثبت‌شده" : "Published updates"}>
+          <h3>{fa ? "تازه‌ها" : "Latest updates"}</h3>
+          {character.news.map((item, index) => <article key={item.id || item.url || character.id + "-" + index}>
+            <strong>{String(item.title || (fa ? "بدون عنوان" : "Untitled"))}</strong>
+            {item.summary && <p>{String(item.summary)}</p>}
+            {item.source && <small>{String(item.source)}</small>}
+          </article>)}
+        </section>}
       </GlassPanel>)}
     </div>}
     {!state.loading && !state.error && state.characters.length === 0 &&

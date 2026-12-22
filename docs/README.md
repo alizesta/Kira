@@ -10,6 +10,7 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 - [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision and tools.
 - [UI Reference](UI_REFERENCE.md) — UI structure and performance.
 - [Character Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [KSE Engineering](KSE_ENGINEERING_REFERENCE.md) · [KSE Operations](KSE_OPERATIONS_REFERENCE.md)
 - [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [Platform Migration History](PLATFORM_MIGRATION_HISTORY.md)
 - [Host Startup Phases](BOOTSTRAP_PHASES.md) — named composition phases, ordering invariants and startup timing evidence.
@@ -19,7 +20,7 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 ## Other maintained references
 
 - [MCP Server Integration](MCP_AGENTS.md)
-- [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md)
+- [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md) · [Web Research](WEB_RESEARCH.md)
 - [Shared Skills](SHARED_SKILLS.md)
 
 ## Historical and evidence rules
