@@ -131,7 +131,23 @@ fn model_id(payload: &serde_json::Map<String, Value>) -> Result<String, IpcError
         .ok_or_else(|| IpcError::new("invalid_payload", "model is required", false))
 }
 
-fn catalog_reply(file: &ModelCatalogFile) -> Value {
+fn catalog_reply(file: &ModelCatalogFile, lines: Option<&[crate::provider_test::ProtectedKeyLine]>) -> Value {
+    let key_projects_by_index: std::collections::BTreeMap<u32, String> = if let Some(lines) = lines {
+        lines.iter().enumerate().filter_map(|(position, line)| {
+            let key = key_text(line.as_str()).trim();
+            if key.is_empty() {
+                return None;
+            }
+            let fingerprint = credential_fingerprint(key);
+            let project = file.project_for_fingerprint(&fingerprint).map(str::to_owned)
+                .or_else(|| (file.key_identity_version == 0)
+                    .then(|| file.project_for(position as u32 + 1).to_owned()))?;
+            (project != kira_providers::model_catalog::DEFAULT_PROJECT)
+                .then_some((position as u32 + 1, project))
+        }).collect()
+    } else {
+        file.key_projects.clone()
+    };
     let projects: Vec<Value> = file
         .projects
         .values()
@@ -174,8 +190,7 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
                     })
                 })
                 .collect();
-            let keys: Vec<u32> = file
-                .key_projects
+            let keys: Vec<u32> = key_projects_by_index
                 .iter()
                 .filter(|(_, label)| label.as_str() == catalog.project)
                 .map(|(index, _)| *index)
@@ -183,8 +198,7 @@ fn catalog_reply(file: &ModelCatalogFile) -> Value {
             json!({"project": catalog.project, "keys": keys, "models": models})
         })
         .collect();
-    let key_projects: serde_json::Map<String, Value> = file
-        .key_projects
+    let key_projects: serde_json::Map<String, Value> = key_projects_by_index
         .iter()
         .map(|(index, label)| (index.to_string(), Value::String(label.clone())))
         .collect();
@@ -289,11 +303,13 @@ where
     A: SettingsAuthorizer + 'static,
 {
     let dir = data_dir.clone();
+    let list_settings = settings.clone();
     d.register(
         "providers.list_models",
         Box::new(move |_| {
+            let lines = stored_google_lines(&list_settings).ok();
             let _guard = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            Ok(catalog_reply(&load(&dir)))
+            Ok(catalog_reply(&load(&dir), lines.as_deref()))
         }),
     )?;
 
@@ -323,14 +339,16 @@ where
                 ));
             }
             save(&dir, &file)?;
-            Ok(catalog_reply(&file))
+            Ok(catalog_reply(&file, Some(&lines)))
         }),
     )?;
 
     let dir = data_dir.clone();
+    let pref_settings = settings.clone();
     d.register(
         "providers.set_model_pref",
         Box::new(move |r| {
+            let lines = stored_google_lines(&pref_settings).ok();
             let project = r
                 .payload
                 .get("project")
@@ -383,7 +401,7 @@ where
                 return Err(IpcError::new("invalid_payload", "unknown model", false));
             }
             save(&dir, &file)?;
-            Ok(catalog_reply(&file))
+            Ok(catalog_reply(&file, lines.as_deref()))
         }),
     )?;
 
@@ -486,7 +504,7 @@ where
                 }
             }
             save(&dir, &file)?;
-            let mut reply = catalog_reply(&file);
+            let mut reply = catalog_reply(&file, Some(&lines));
             reply["refresh"] = Value::Array(summary);
             Ok(reply)
         }),
