@@ -90,6 +90,7 @@ export default function GalleryPage({ lang }) {
         <div className="kira-gallery-grid">
           {screenshots.map(item => <button key={item.id} type="button"
             className="kira-gallery-card" onClick={() => void openScreenshot(item)}
+            title={formatCaptureDate(item.captured_at_ms, fa)}
             aria-label={(fa ? "نمایش اسکرین‌شات " : "View screenshot ") + formatCaptureDate(item.captured_at_ms, fa)}
             aria-haspopup="dialog">
             <span className="kira-library-image-placeholder"><Icon name="image" size={30} /></span>
