@@ -137,12 +137,6 @@ fn unavailable_reads_are_honest_and_game_mode_denies() {
             .as_array()
             .is_some()
     );
-    assert!(
-        call(&h, "news.list", json!({"character_id":"kira"}))["payload"]["posts"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
     assert_eq!(
         call(&h, "game_mode.permissions", json!({"profile":""}))["payload"]["allowed"],
         false

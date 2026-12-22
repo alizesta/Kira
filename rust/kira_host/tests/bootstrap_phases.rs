@@ -47,7 +47,7 @@ fn start_aborts_when_the_chat_database_has_an_unknown_layout() {
 #[test]
 fn startup_runs_every_phase_in_the_load_bearing_order() {
     let directory = tempfile::tempdir().expect("temporary directory");
-    let mut config = headless_config(directory.path().to_path_buf());
+    let config = headless_config(directory.path().to_path_buf());
     let (host, mut runtime) = Host::start(config).expect("headless start");
     // Settings secret recovery stays before provider reconciliation (SEC-003/SEC-014), and the
     // Runtime starts before the chat store opens.
@@ -55,7 +55,6 @@ fn startup_runs_every_phase_in_the_load_bearing_order() {
         host.startup_phases(),
         [
             "open_credential_vault",
-            "open_research_store",
             "create_safety_services",
             "create_profile_session_diagnostics",
             "create_settings_service",
@@ -66,7 +65,7 @@ fn startup_runs_every_phase_in_the_load_bearing_order() {
             "open_chat_store",
             "load_provider_routing",
             "build_gateway_and_planner",
-            "create_presence_prompt_news",
+            "create_presence_prompt",
             "open_kode",
             "install_live_memory_provider",
             "open_projects",

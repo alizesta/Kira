@@ -1,20 +1,12 @@
 use kira_app::brain::{BrainDecision, UserNameLookupUnavailable, UserNameReader};
 use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
-use kira_app::cancel::CancelToken;
 use kira_app::session::{IdentityError, SessionContext, SessionManager};
 use kira_app::settings::{SecretStore, SettingsAuthorizer, SettingsError, SettingsOperation, SettingsSchema, SettingsService};
 use kira_host::settings_runtime::{JsonFileSettingsRepository};
 use kira_app::RuntimeBuilder;
-use kira_app::research::{
-    ResearchError, ResearchLimits, ResearchScope, ResearchStatus, ResearchStore, SearchHit,
-    SearchKind,
-};
-use kira_host::research_store::SqliteResearchRepository;
 use kira_app::skills::{SharedSkillService, SkillSettings};
-use kira_core::kernel::{
-    Clock, ConversationId, ManualClock, MonotonicClock, RequestId, SessionId,
-};
+use kira_core::kernel::{ConversationId, ManualClock, RequestId, SessionId};
 use kira_core::CharacterId;
 use kira_emotional_engine::{CharacterProfile, EmotionCheckpointStore, SelfAwarenessRuntime};
 use serde_json::json;
@@ -50,33 +42,6 @@ impl Drop for TempDir {
     }
 }
 
-fn scope(character: &str, session: &str) -> ResearchScope {
-    ResearchScope::new(
-        CharacterId::new(character).unwrap(),
-        SessionId::new(session).unwrap(),
-    )
-}
-
-fn research_store(path: &Path, clock: &ManualClock) -> ResearchStore {
-    let repository = Arc::new(SqliteResearchRepository::open(path).unwrap());
-    let wall: Arc<dyn Clock> = Arc::new(clock.clone());
-    let monotonic: Arc<dyn MonotonicClock> = Arc::new(clock.clone());
-    ResearchStore::new(repository, wall, monotonic)
-}
-
-fn search_hit(url: &str, title: &str) -> SearchHit {
-    SearchHit {
-        title: title.to_owned(),
-        url: url.to_owned(),
-        snippet: format!("Source evidence for {title}"),
-        published_at: "2026-12-10".into(),
-        publisher: "Parity fixture".into(),
-        source_kind: "web".into(),
-        credibility: Some(90),
-        stale: false,
-    }
-}
-
 fn install_skill(service: &SharedSkillService, root: &Path, id: &str, body: &str) {
     let source = root.join(format!("source-{id}"));
     fs::create_dir_all(&source).unwrap();
@@ -93,78 +58,6 @@ fn install_skill(service: &SharedSkillService, root: &Path, id: &str, body: &str
     .unwrap();
     fs::write(source.join("SKILL.md"), body).unwrap();
     service.install(&source).unwrap();
-}
-
-#[test]
-fn research_success_failure_and_character_session_isolation_cover_kira_ren_mika() {
-    let temp = TempDir::new();
-    let database = temp.path().join("research.sqlite3");
-    let clock = ManualClock::new(10_000);
-    let store = research_store(&database, &clock);
-
-    let kira = scope("kira", "shared-session-name");
-    let ren = scope("ren", "shared-session-name");
-    let mika = scope("mika", "shared-session-name");
-    let kira_second_session = scope("kira", "different-session");
-
-    for (scope, topic) in [
-        (&kira, "Kira private research"),
-        (&ren, "Ren private research"),
-        (&mika, "Mika private research"),
-        (&kira_second_session, "Kira second session"),
-    ] {
-        store.start(scope, topic, None, None).unwrap();
-    }
-
-    let sources = [
-        ("https://example.com/kira", "Kira source"),
-        ("https://example.com/ren", "Ren source"),
-        ("https://example.com/mika", "Mika source"),
-        ("https://example.com/kira-session-2", "Second Kira source"),
-    ];
-    for (scope, (url, title)) in [
-        (&kira, sources[0]),
-        (&ren, sources[1]),
-        (&mika, sources[2]),
-        (&kira_second_session, sources[3]),
-    ] {
-        store
-            .record_search(scope, title, SearchKind::Web, "fixture", false, &[search_hit(url, title)])
-            .unwrap();
-    }
-
-    // A bad provider result is rejected before it can mutate the successful session.
-    assert_eq!(
-        store.record_search(
-            &ren,
-            "invalid source",
-            SearchKind::Web,
-            "fixture",
-            false,
-            &[search_hit("file:///etc/passwd", "invalid")]
-        ),
-        Err(ResearchError::InvalidInput("search result URL"))
-    );
-
-    for (scope, expected_topic, own_url) in [
-        (&kira, "Kira private research", sources[0].0),
-        (&ren, "Ren private research", sources[1].0),
-        (&mika, "Mika private research", sources[2].0),
-        (&kira_second_session, "Kira second session", sources[3].0),
-    ] {
-        let snapshot = store.snapshot(scope).unwrap().unwrap();
-        assert_eq!(snapshot.topic, expected_topic);
-        assert_eq!(snapshot.status, ResearchStatus::Running);
-        assert!(store.can_open_url(scope, own_url).unwrap());
-        for (other_url, _) in sources.iter().filter(|(url, _)| *url != own_url) {
-            assert!(!store.can_open_url(scope, other_url).unwrap());
-        }
-    }
-
-    let ren_snapshot = store.snapshot(&ren).unwrap().unwrap();
-    assert!(ren_snapshot.searches.values().all(|entry| {
-        entry.results.iter().all(|hit| hit.url != "file:///etc/passwd")
-    }));
 }
 
 #[test]
@@ -236,90 +129,6 @@ fn shared_skills_keep_character_enablement_and_prompt_content_isolated() {
 
     // The installed library is shared; character policy never duplicates the files.
     assert_eq!(service.list_installed().len(), 3);
-}
-
-#[test]
-fn timeout_cancellation_and_restart_recovery_preserve_research_outcomes() {
-    let temp = TempDir::new();
-    let database = temp.path().join("research.sqlite3");
-    let clock = ManualClock::new(20_000);
-    let timeout_scope = scope("kira", "timeout-session");
-    let cancellation_scope = scope("ren", "cancellation-session");
-    let recovery_scope = scope("mika", "recovery-session");
-
-    let limits = ResearchLimits {
-        max_searches: 3,
-        max_pages: 3,
-        max_seconds: 15,
-        max_chars: 2_500,
-    };
-
-    {
-        let store = research_store(&database, &clock);
-        store
-            .start(&timeout_scope, "Timeout research", Some(limits), None)
-            .unwrap();
-        clock.advance(std::time::Duration::from_secs(16));
-        assert_eq!(
-            store.begin_search(&timeout_scope, None),
-            Err(ResearchError::BudgetExceeded("time"))
-        );
-        let timed_out = store.snapshot(&timeout_scope).unwrap().unwrap();
-        assert_eq!(timed_out.status, ResearchStatus::Paused);
-        assert_eq!(timed_out.stop_reason, "time_budget");
-        assert!(timed_out.usage.elapsed_seconds >= 16);
-
-        store
-            .start(&cancellation_scope, "Cancelled research", Some(limits), None)
-            .unwrap();
-        let cancellation = CancelToken::new();
-        cancellation.cancel();
-        assert_eq!(
-            store.begin_search(&cancellation_scope, Some(&cancellation)),
-            Err(ResearchError::Cancelled)
-        );
-        let cancelled = store.snapshot(&cancellation_scope).unwrap().unwrap();
-        assert_eq!(cancelled.status, ResearchStatus::Paused);
-        assert_eq!(cancelled.stop_reason, "cancelled");
-
-        store
-            .start(&recovery_scope, "Recover after restart", Some(limits), None)
-            .unwrap();
-    }
-
-    // A fresh repository instance simulates process restart and cannot reuse the old monotonic
-    // instant. Previously Running work is recovered as Paused; terminal/error states survive.
-    let recovered_store = research_store(&database, &clock);
-    let timed_out = recovered_store.snapshot(&timeout_scope).unwrap().unwrap();
-    assert_eq!(timed_out.status, ResearchStatus::Paused);
-    assert_eq!(timed_out.stop_reason, "time_budget");
-
-    let cancelled = recovered_store.snapshot(&cancellation_scope).unwrap().unwrap();
-    assert_eq!(cancelled.status, ResearchStatus::Paused);
-    assert_eq!(cancelled.stop_reason, "cancelled");
-
-    let recovered = recovered_store.snapshot(&recovery_scope).unwrap().unwrap();
-    assert_eq!(recovered.status, ResearchStatus::Paused);
-    assert_eq!(recovered.stop_reason, "recovered_after_restart");
-
-    assert_eq!(
-        recovered_store.resume(&cancellation_scope).unwrap().status,
-        ResearchStatus::Running
-    );
-    assert_eq!(
-        recovered_store.complete(&cancellation_scope).unwrap().status,
-        ResearchStatus::Done
-    );
-    let already_cancelled = CancelToken::new();
-    already_cancelled.cancel();
-    assert_eq!(
-        recovered_store.begin_search(&cancellation_scope, Some(&already_cancelled)),
-        Err(ResearchError::Finished)
-    );
-    assert_eq!(
-        recovered_store.snapshot(&cancellation_scope).unwrap().unwrap().status,
-        ResearchStatus::Done
-    );
 }
 
 struct NoNameMemory;
