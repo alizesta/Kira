@@ -200,7 +200,11 @@ pub fn fetch_models_page(
 /// the same index the Google key commands use) and one catalogue per project.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ModelCatalogFile {
+    /// Legacy position mapping, retained for migration and UI compatibility.
     pub key_projects: BTreeMap<u32, String>,
+    /// Stable SHA-256 fingerprints of credential values mapped to owner-assigned projects.
+    /// Fingerprints are identifiers only; raw credentials are never persisted here.
+    pub key_fingerprints: BTreeMap<String, String>,
     pub projects: BTreeMap<String, ProjectCatalog>,
 }
 
@@ -217,6 +221,19 @@ pub fn valid_project_label(label: &str) -> bool {
 impl ModelCatalogFile {
     pub fn project_for(&self, key_index: u32) -> &str {
         self.key_projects.get(&key_index).map(String::as_str).unwrap_or(DEFAULT_PROJECT)
+    }
+
+    pub fn project_for_fingerprint(&self, fingerprint: &str) -> Option<&str> {
+        self.key_fingerprints.get(fingerprint).map(String::as_str)
+    }
+
+    pub fn set_key_fingerprint(&mut self, fingerprint: &str, label: &str) -> bool {
+        if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !valid_project_label(label) {
+            return false;
+        }
+        self.key_fingerprints.insert(fingerprint.to_ascii_lowercase(), label.trim().to_owned());
+        true
     }
 
     pub fn set_key_project(&mut self, key_index: u32, label: &str) -> bool {
@@ -245,6 +262,7 @@ impl ModelCatalogFile {
         serde_json::json!({
             "version": 1,
             "key_projects": self.key_projects.iter().map(|(i, l)| (i.to_string(), Value::String(l.clone()))).collect::<serde_json::Map<_, _>>(),
+            "key_fingerprints": self.key_fingerprints.iter().map(|(fingerprint, label)| (fingerprint.clone(), Value::String(label.clone()))).collect::<serde_json::Map<_, _>>(),
             "projects": self.projects.values().map(ProjectCatalog::to_json).collect::<Vec<_>>(),
         })
     }
@@ -257,6 +275,11 @@ impl ModelCatalogFile {
         for (index, label) in value["key_projects"].as_object().into_iter().flatten() {
             if let (Ok(index), Some(label)) = (index.parse::<u32>(), label.as_str()) {
                 file.set_key_project(index, label);
+            }
+        }
+        for (fingerprint, label) in value["key_fingerprints"].as_object().into_iter().flatten() {
+            if let Some(label) = label.as_str() {
+                file.set_key_fingerprint(fingerprint, label);
             }
         }
         for item in value["projects"].as_array().into_iter().flatten() {
