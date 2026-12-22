@@ -512,6 +512,36 @@ pub(crate) fn discover_workspace_from(start: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(root).ok().filter(|path| path.is_dir())
 }
 
+/// A Kira source checkout has the root tracker and the Host/Kode workspace manifests.
+/// This avoids mistaking an unrelated current working directory for Kira itself.
+fn is_kira_source_root(path: &Path) -> bool {
+    path.join("PROJECT_TRACKER.md").is_file()
+        && path.join("rust").join("Cargo.toml").is_file()
+        && path.join("rust").join("kira_host").join("Cargo.toml").is_file()
+        && path.join("rust").join("kira_kode").join("Cargo.toml").is_file()
+}
+
+pub(crate) fn discover_kira_source_root_from(start: &Path) -> Option<PathBuf> {
+    let ancestors: Vec<PathBuf> = start.ancestors().take(24).map(Path::to_path_buf).collect();
+    let root = ancestors.iter().find(|candidate| is_kira_source_root(candidate))?;
+    std::fs::canonicalize(root).ok().filter(|path| path.is_dir())
+}
+
+/// Resolve Kira's own source tree from the embedded Host manifest location first, then the
+/// process working directory and executable path. No user-maintained project selection is needed.
+pub(crate) fn discover_kira_source_root() -> Option<PathBuf> {
+    let mut starts = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR"))];
+    if let Ok(current) = std::env::current_dir() {
+        starts.push(current);
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            starts.push(parent.to_path_buf());
+        }
+    }
+    starts.iter().find_map(|start| discover_kira_source_root_from(start))
+}
+
 /// Find the active source/project checkout from the process working directory or executable
 /// location. This works both for `cargo run` (target/debug is below the checkout) and a shell
 /// launched with the repository as its working directory; no persisted project selection is used.
@@ -664,7 +694,39 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod workspace_discovery_tests {
-    use super::{discover_workspace_from, is_project_workspace};
+    use super::{discover_kira_source_root_from, discover_workspace_from, is_project_workspace};
+
+    #[test]
+    fn recognizes_kiras_own_source_root_from_the_host_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Kira");
+        let host = root.join("rust").join("kira_host");
+        std::fs::create_dir_all(&host).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for file in [
+            "PROJECT_TRACKER.md",
+            "rust/Cargo.toml",
+            "rust/kira_host/Cargo.toml",
+            "rust/kira_kode/Cargo.toml",
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+
+        assert_eq!(
+            discover_kira_source_root_from(&host),
+            Some(std::fs::canonicalize(&root).unwrap())
+        );
+    }
+
+    #[test]
+    fn unrelated_git_repositories_are_not_mistaken_for_kira_source() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp.path().join(".git")).unwrap();
+        std::fs::write(temp.path().join("Cargo.toml"), "[package]\nname='other'\n").unwrap();
+        assert_eq!(discover_kira_source_root_from(temp.path()), None);
+    }
 
     #[test]
     fn discovers_the_git_root_from_a_nested_package_directory() {
