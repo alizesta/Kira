@@ -37,6 +37,12 @@ jobs:
         with:
           workspaces: rust -> rust/target
 
+      - name: Install Linux audio build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libasound2-dev pkg-config
+
       - name: Check Host MCP lifecycle Rust formatting
         run: rustfmt --check --edition 2021 rust/kira_host/src/mcp_stdio.rs
 
