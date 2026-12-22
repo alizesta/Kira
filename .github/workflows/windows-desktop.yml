@@ -47,14 +47,14 @@ jobs:
           $marker = Join-Path (Join-Path $markerBase "ProjectKira") "updater-shutdown.request"
           if (Test-Path -LiteralPath $marker) { throw "Updater shutdown smoke test left a stale marker." }
           $updater = Get-Content -Raw "update_kira.bat"
-          if ($updater -notmatch "request-kira-shutdown\\.ps1" -or $updater -notmatch "GEQ 15") {
+          if (-not $updater.Contains("request-kira-shutdown.ps1") -or -not $updater.Contains("GEQ 15")) {
             throw "Updater is missing the graceful-close helper or bounded shutdown timeout."
           }
-          $timeoutIndex = $updater.IndexOf(":kira_close_timeout", [StringComparison]::OrdinalIgnoreCase)
-          $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close Kira and continue updating?', $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
-          $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
-          $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [StringComparison]::OrdinalIgnoreCase)
-          $cancelIndex = $updater.IndexOf("`n:kira_cancel_force_close", $forceIndex, [StringComparison]::OrdinalIgnoreCase)
+          $timeoutIndex = $updater.IndexOf(":kira_close_timeout", [System.StringComparison]::OrdinalIgnoreCase)
+          $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close Kira and continue updating?', $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $cancelIndex = $updater.IndexOf("`n:kira_cancel_force_close", $forceIndex, [System.StringComparison]::OrdinalIgnoreCase)
           if ($timeoutIndex -lt 0 -or $approvalIndex -lt $timeoutIndex -or $declineIndex -lt $approvalIndex -or $forceIndex -lt $declineIndex -or $cancelIndex -lt $forceIndex) {
             throw "Updater force-close is not guarded by an explicit Y/N approval and decline path."
           }
