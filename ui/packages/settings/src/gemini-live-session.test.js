@@ -97,6 +97,6 @@ test("an opening session times out within the supplied budget", async () => {
         sleep: async ms => { now += ms; }
       }
     ),
-    /did not become ready within 36 seconds/
+    /did not become ready within 1 second/
   );
 });
