@@ -1422,6 +1422,20 @@ mod tests {
         }
     }
 
+    struct FailingLiveTransportFactory;
+
+    impl LiveVoiceTransportFactory for FailingLiveTransportFactory {
+        fn start(
+            &self,
+            _config: GeminiLiveConfig,
+            _cancel: Arc<AtomicBool>,
+        ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+            Err(VoiceError::LiveInitializationFailedWithDetail(
+                "gemini-live-1 · Google key slot 1: HTTP 503 UNAVAILABLE".to_owned()
+            ))
+        }
+    }
+
     fn valid_live_config() -> GeminiLiveConfig {
         GeminiLiveConfig {
             api_key: SecretLease::new(b"test-key".to_vec()).expect("test secret lease"),
@@ -1482,6 +1496,27 @@ mod tests {
             handle.status().unwrap().last_error_code,
             Some("voice.live_initialization_failed")
         );
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn voice_status_preserves_the_safe_gemini_live_startup_diagnostic() {
+        let service = VoiceRuntimeService::new()
+            .with_live_transport_factory(Arc::new(FailingLiveTransportFactory));
+        let handle = service.handle();
+        let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
+        runtime.start().unwrap();
+
+        let error = handle.open_gemini_live(valid_live_config())
+            .expect_err("the fake transport intentionally fails");
+        assert_eq!(error.code(), "voice.live_initialization_failed");
+        let status = handle.status().unwrap();
+        assert_eq!(status.last_error_code, Some("voice.live_initialization_failed"));
+        assert_eq!(
+            status.last_error_detail.as_deref(),
+            Some("gemini-live-1 · Google key slot 1: HTTP 503 UNAVAILABLE")
+        );
+
         runtime.shutdown();
     }
 
