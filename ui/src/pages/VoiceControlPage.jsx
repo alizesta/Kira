@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { GlassButton, GlassPanel, GlassSelect } from "@kira/glass";
-import { ensureGeminiLiveSession, isGeminiLiveReady } from "../../packages/settings/src/gemini-live-session.js";
+import { ensureGeminiLiveSession, isGeminiLiveReady } from "@kira/settings";
 import { call as callCore } from "../bridge/call.js";
 import { useI18n } from "@kira/i18n";
 
