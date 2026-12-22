@@ -139,3 +139,9 @@
 .kira-app .kira-help__update{padding:.8rem 1.1rem}
 .kira-app .kira-help__update h3{margin:0 0 .4rem;font-size:.85rem;color:#d8c2ff}
 .kira-app .kira-help__update ul{margin:0;padding-inline-start:1.1rem;line-height:2}
+@media(min-width:861px){
+[dir="rtl"] .kira-app .kira-settings{grid-template-columns:minmax(0,1fr) 10.5rem}
+[dir="rtl"] .kira-app .kira-settings>*{grid-column:1}
+[dir="rtl"] .kira-app .kira-settings>.kira-settings__header{grid-column:1/-1}
+[dir="rtl"] .kira-app .kira-settings>.kira-glass-tabs{grid-column:2}
+}
