@@ -8,6 +8,7 @@
 //! `bootstrap::Host` and its typed command/event surface instead of depending on an adapter module.
 pub use kira_app::telemetry_runtime;
 pub mod telemetry_file;
+pub mod capability_guidance;
 pub mod capture;
 pub mod character_profile_store;
 pub mod bootstrap;
