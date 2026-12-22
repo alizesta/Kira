@@ -31,7 +31,7 @@
 | وضعیت واقعی | تعداد |
 |---|---:|
 | یافته‌های دارای دامنهٔ کدنویسی/معماری | 16 (۱۵ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
-| فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 2 |
+| فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
 | **جمع موارد طبقه‌بندی‌شده** | **18** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
@@ -185,7 +185,7 @@ The `desktop_screenshot` attempt visibly minimized Kira and restored it again, t
 - On the owner's Windows install, request one screenshot with Eye off; verify that Kira remains visible, the screen is not scrolled or switched, the PNG renders in Chat and Library, no Eye/Live/microphone state is enabled, and genuinely sensitive-window capture remains denied.
   
 ### BUG-112 — Updater cannot gracefully close Kira before updating
-**Severity: Major | Status: [~] GPT-6, 2026-12-22 — Windows helper smoke and Tauri marker tests passed; full Installer CI and owner reproduction pending**
+**Severity: Major | Status: [a] — source + Windows helper/Tauri CI verified; only owner-installed Windows acceptance remains (2026-12-23)**
 
 **Observed behavior**
 The updater detected `kira-desktop.exe` but only asked the owner to close Kira manually, then waited in an unbounded loop. Closing the main window could also hide Kira to the tray instead of exiting the process.
@@ -204,9 +204,13 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 **Verification still required**
 - Windows updater smoke validation in run `51005829044` (commit `ef32751`) passed: PowerShell parser, C# Win32 helper compile, no-running-Kira helper path, timeout, explicit Y/N approval order, decline route and exactly one force-close command. Full Installer run is still in progress.
 - Windows Tauri/IPC verification run `51004083143` succeeded; its Windows job passed `updater_shutdown_tests::updater_shutdown_requires_the_exact_owner_marker` with 26 tests passed, 0 failed.
-- Windows Desktop Installer run `51005349244` on `c2a82d6` first failed due to a false-negative regex in the new CI assertion; the assertion was replaced with literal line matching in `ef32751` and the latest run `51005829044` has passed the updater validation step.
-- Run the updater on the owner's Windows installation with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close gracefully and the updater proceeds.
+- Windows helper smoke run `51005829044` passed: PowerShell parser, Win32 helper compile, no-running-Kira path, timeout, explicit Y/N approval order, decline route and exactly one force-close command.
+- Windows Tauri marker regression passed in Installer run `51184470515` on source HEAD `de82dfaf`: `updater_shutdown_requires_the_exact_owner_marker`, 26 passed / 0 failed. The same full Windows Installer run completed successfully.
+- Newer full Installer run `51187629832` failed in a separate `kira-app` memory-embedding test (`memory_embedding_provider_indexes_and_query_failure_falls_back_to_lexical`), not in updater code. Keep the latest full-CI status red until that failure is resolved/reproduced; it does not invalidate the successful updater-specific evidence above.
+- Owner Windows acceptance only: run the updater with both `close_to_tray=false` and `close_to_tray=true`; verify the main and Companion windows close gracefully and the updater proceeds.
 - Simulate an unresponsive/older build: decline force-close and verify Kira remains running and the update is cancelled; separately approve force-close and verify the process tree exits before update continues.
+
+کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
 
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
