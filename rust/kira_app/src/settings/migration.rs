@@ -206,6 +206,41 @@ pub(super) fn migrate_v7_to_v8(
     warnings.push("Untouched factory network policy migrated to cloud_permitted.".into());
 }
 
+/// OWN-006: the Voice profile bucket has one key, `character_voice`. A legacy
+/// `character_tts_profiles` object is merged in (existing `character_voice` fields win), then retired.
+pub(super) fn migrate_v11_to_v12(settings: &mut Value) {
+    let Some(object) = settings.as_object_mut() else {
+        return;
+    };
+    let Some(legacy) = object.remove("character_tts_profiles") else {
+        return;
+    };
+    let Some(legacy) = legacy.as_object() else {
+        return;
+    };
+    let target = object
+        .entry("character_voice")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(target) = target.as_object_mut() else {
+        return;
+    };
+    for (character, profile) in legacy {
+        match (target.get_mut(character), profile.as_object()) {
+            (None, _) => {
+                target.insert(character.clone(), profile.clone());
+            }
+            (Some(Value::Object(existing)), Some(old)) => {
+                for (field, value) in old {
+                    existing
+                        .entry(field.clone())
+                        .or_insert_with(|| value.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn migrate_v9_to_v10(settings: &mut Value, schema: &SettingsSchema) {
     for key in UI_ACCESSIBILITY_KEYS {
         if read_path(settings, key).is_none() {
