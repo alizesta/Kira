@@ -109,7 +109,8 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     ))?;
     cat.register(cap("desktop.mouse_path", Permission::Elevated, vec![s("path", true)], &[]))?;
     cat.register(cap("desktop.key_combo", Permission::Elevated, vec![s("keys", true)], &[]))?;
-    cat.register(cap("desktop.type_text", Permission::Elevated, vec![s("text", true)], &[]))
+    cat.register(cap("desktop.type_text", Permission::Elevated, vec![s("text", true)], &[]))?;
+    cat.register(cap("desktop.open_and_type", Permission::Elevated, vec![s("app", true), s("text", true)], &[]))
 }
 
 pub struct DesktopAdapter {
@@ -196,6 +197,16 @@ impl Adapter for DesktopAdapter {
                 self.ctl.scroll(need("direction")?, amount, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
             "desktop.open_app" => self.ctl.open_app(need("app")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.open_and_type" => {
+                let (app, text) = (need("app")?, need("text")?);
+                let raw = self.raw()?;
+                self.ctl.open_app(app, cancel).map_err(|error| AdapterError::Failed(error.message()))?;
+                let result = self.ctl.wait_for_app_foreground(app, std::time::Duration::from_secs(8), cancel)
+                    .and_then(|()| raw.type_text(text, cancel))
+                    .map_err(|error| AdapterError::Failed(format!("{app} was opened, but: {}", error.message())));
+                self.ctl.invalidate_observation();
+                result
+            }
             "desktop.processes" => self.ctl.processes(cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.windows" => self.ctl.windows(cancel).map_err(|error| AdapterError::Failed(error.message())),
             "desktop.activate_window" => self.ctl.activate_window(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),

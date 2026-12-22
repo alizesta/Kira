@@ -466,6 +466,7 @@ mod tests {
             "desktop_mouse_drag",
             "desktop_mouse_path",
             "desktop_mouse_move",
+            "desktop_open_and_type",
             "desktop_open_app",
             "desktop_processes",
             "desktop_scan",
