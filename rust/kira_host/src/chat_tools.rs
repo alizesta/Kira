@@ -7,7 +7,7 @@ use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
 use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
 use crate::device::ConsoleLog;
-use crate::kode::{KodeOutcome, KodeService, KodeTask};
+use crate::kode::{discover_workspace_root, is_project_workspace, KodeOutcome, KodeService, KodeTask};
 use crate::project::ProjectStore;
 use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -159,6 +159,159 @@ fn is_kira_character(character: &str) -> bool {
     character == "kira"
 }
 
+
+fn looks_like_absolute_workspace_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    Path::new(value).is_absolute()
+        || (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/'))
+        || value.starts_with("\\\\")
+}
+
+fn clean_path_candidate(value: &str) -> &str {
+    value.trim().trim_matches(|ch: char| {
+        matches!(ch, '"' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '،' | '؛' | '؟' | '!' | '.')
+    })
+}
+
+fn canonical_project_path(value: &str) -> Option<PathBuf> {
+    let candidate = clean_path_candidate(value);
+    if candidate.is_empty() || !looks_like_absolute_workspace_path(candidate) {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(candidate).ok()?;
+    (canonical.is_dir() && is_project_workspace(&canonical)).then_some(canonical)
+}
+
+/// Honor a path explicitly supplied in the user's request, including quoted paths with spaces.
+/// Unquoted Windows/Unix paths are tried with progressively shorter token spans.
+fn explicit_workspace_from_task(task: &str) -> Option<PathBuf> {
+    let mut candidates = Vec::<String>::new();
+    let quote = '"';
+    let mut rest = task;
+    while let Some(start) = rest.find(quote) {
+        let after = &rest[start + quote.len_utf8()..];
+        let Some(end) = after.find(quote) else { break };
+        let value = clean_path_candidate(&after[..end]);
+        if looks_like_absolute_workspace_path(value) {
+            candidates.push(value.to_owned());
+        }
+        rest = &after[end + quote.len_utf8()..];
+    }
+
+    let words: Vec<&str> = task.split_whitespace().collect();
+    for start in 0..words.len() {
+        let first = clean_path_candidate(words[start]);
+        if !looks_like_absolute_workspace_path(first) {
+            continue;
+        }
+        let last = (start + 12).min(words.len().saturating_sub(1));
+        for end in (start..=last).rev() {
+            candidates.push(words[start..=end].join(" "));
+        }
+    }
+
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
+    candidates.dedup();
+    candidates.iter().find_map(|candidate| canonical_project_path(candidate))
+}
+
+fn is_self_inspection_request(task: &str) -> bool {
+    let normalized = task.to_lowercase();
+    normalized.contains("kira")
+        || [
+            "خودت",
+            "خودتو",
+            "خودش",
+            "خودشو",
+            "فایل های خود",
+            "فایل‌های خود",
+            "سورس خود",
+        ]
+        .iter()
+        .any(|needle| normalized.contains(needle))
+}
+
+/// Match a registered project by its name in the request, without requiring that it be selected.
+/// The longest unique name wins so a short generic name cannot steal a more specific match.
+fn registered_workspace_named(projects: &ProjectStore, task: &str) -> Result<Option<PathBuf>, String> {
+    let state = projects.list();
+    let Some(entries) = state.get("projects").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let normalized = task.to_lowercase();
+    let mut matches = Vec::<(usize, String, String)>::new();
+    for entry in entries {
+        let name = entry.get("name").and_then(Value::as_str).unwrap_or_default().trim();
+        let path = entry.get("path").and_then(Value::as_str).unwrap_or_default().trim();
+        if name.chars().count() >= 2 && !path.is_empty() && normalized.contains(&name.to_lowercase()) {
+            matches.push((name.chars().count(), name.to_owned(), path.to_owned()));
+        }
+    }
+    let Some(best_len) = matches.iter().map(|item| item.0).max() else {
+        return Ok(None);
+    };
+    matches.retain(|item| item.0 == best_len);
+    if matches.len() != 1 {
+        return Err("The request matches more than one registered project; include its folder path.".to_owned());
+    }
+    let Some((_, name, path)) = matches.pop() else {
+        return Ok(None);
+    };
+    let canonical = std::fs::canonicalize(&path)
+        .map_err(|_| format!("The registered project folder '{name}' is unavailable."))?;
+    if !canonical.is_dir() {
+        return Err(format!("The registered project folder '{name}' is unavailable."));
+    }
+    Ok(Some(canonical))
+}
+
+fn unique_registered_workspace(projects: &ProjectStore) -> Result<Option<PathBuf>, String> {
+    let state = projects.list();
+    let Some(entries) = state.get("projects").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    if entries.len() != 1 {
+        return Ok(None);
+    }
+    let path = entries[0].get("path").and_then(Value::as_str).unwrap_or_default();
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|_| "The only registered project folder is unavailable.".to_owned())?;
+    if !canonical.is_dir() {
+        return Err("The only registered project folder is unavailable.".to_owned());
+    }
+    Ok(Some(canonical))
+}
+
+/// The Chat agent resolves its workspace from explicit intent, project names, the existing
+/// selection, or the active source checkout. Project registration is optional for this path.
+fn resolve_kode_workspace(projects: &ProjectStore, task: &str) -> Result<PathBuf, String> {
+    if let Some(path) = explicit_workspace_from_task(task) {
+        return Ok(path);
+    }
+    if let Some(path) = registered_workspace_named(projects, task)? {
+        return Ok(path);
+    }
+    if is_self_inspection_request(task) {
+        return discover_workspace_root().ok_or_else(|| {
+            "Kira's source workspace could not be located from the application directory. Include its folder path in the request.".to_owned()
+        });
+    }
+    match projects.selected_workspace() {
+        Ok(path) => return Ok(path),
+        Err(reason) if reason == "No project is selected" => {}
+        Err(reason) => return Err(reason),
+    }
+    if let Some(path) = unique_registered_workspace(projects)? {
+        return Ok(path);
+    }
+    discover_workspace_root().ok_or_else(|| {
+        "No project workspace was found automatically. Include the project folder path in the request; the Projects page is not required.".to_owned()
+    })
+}
+
 const KODE_AGENT_TOOL_NAME: &str = "kode_agent_run";
 const MAX_KODE_TASK_BYTES: usize = 16 * 1024;
 static CHAT_KODE_RUN_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -198,7 +351,7 @@ impl ToolFactory for KodeAgentTools {
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
         is_kira_character(&ctx.character).then(|| {
-            "For software engineering requests, use kode_agent_run to execute the task through Kode. It operates only in the owner's currently selected registered project. Its capability actions use the existing Authorizer and ExecutionBroker; every elevated operation still requires owner approval. Do not claim code changes unless the tool reports completion.".to_owned()
+            "For software engineering requests, use kode_agent_run to execute the task through Kode. Do not require the owner to open the Projects page or register/select a folder for ordinary Chat work: resolve an explicit folder path first, then a named registered project, an existing selection, or the active source checkout discovered from the process directory/executable. When asked to inspect Kira itself, use Kira's discovered source checkout. Inspect repositories by listing/searching and reading relevant files individually before conclusions. If no workspace can be discovered or a project name is ambiguous, report that exact workspace issue; never label it as a provider/network failure. All file/process actions still use the existing Authorizer and ExecutionBroker, and elevated actions still require owner approval. Do not claim code changes unless the tool reports completion.".to_owned()
         })
     }
 }
@@ -207,7 +360,7 @@ impl ToolPort for KodeAgentToolPort {
     fn specs(&self) -> Vec<ToolSpec> {
         vec![ToolSpec {
             name: KODE_AGENT_TOOL_NAME.to_owned(),
-            description: "Run Kode, Kira's coding agent, on a task in the currently selected registered project. File and command actions use the normal capability authorization and owner-approval flow.".to_owned(),
+            description: "Run Kode, Kira's coding agent, on a task in the project resolved from the request, current selection or active source checkout. Project registration is not required for recognized workspaces; file and command actions use the normal authorization and owner-approval flow.".to_owned(),
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -215,7 +368,7 @@ impl ToolPort for KodeAgentToolPort {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": MAX_KODE_TASK_BYTES,
-                        "description": "The coding task to execute in the selected project."
+                        "description": "The coding task to execute in the resolved project workspace. You may include an explicit folder path; a project does not need to be registered or selected first."
                     }
                 },
                 "required": ["task"],
@@ -244,7 +397,7 @@ impl ToolPort for KodeAgentToolPort {
         if task.len() > MAX_KODE_TASK_BYTES {
             return err("task is too large");
         }
-        let workspace = match self.projects.selected_workspace() {
+        let workspace = match resolve_kode_workspace(&self.projects, task) {
             Ok(path) => path,
             Err(reason) => return err(&reason),
         };
@@ -258,7 +411,7 @@ impl ToolPort for KodeAgentToolPort {
             task: task.to_owned(),
             cancel: Arc::clone(&self.context.cancel),
         };
-        match self.service.run_registered_project(&request, &mut |summary| (self.approve)(summary)) {
+        match self.service.run_chat_workspace(&request, &mut |summary| (self.approve)(summary)) {
             KodeOutcome::Completed(output) => ToolResult { text: output, is_error: false },
             KodeOutcome::Declined => err("The owner declined a Kode action."),
             KodeOutcome::Cancelled => err("The Kode task was cancelled."),
@@ -2134,6 +2287,46 @@ mod observation_cancellation_tests {
 
 #[cfg(test)]
 mod kode_agent_scope_tests {
+    use super::{explicit_workspace_from_task, is_kira_character, registered_workspace_named, resolve_kode_workspace};
+    use crate::project::ProjectStore;
+
+    #[test]
+    fn only_kira_receives_the_kode_agent_tool_surface() {
+        assert!(is_kira_character("kira"));
+        assert!(!is_kira_character("ren"));
+        assert!(!is_kira_character("mika"));
+        assert!(!is_kira_character("unknown"));
+    }
+
+    #[test]
+    fn explicit_absolute_project_path_is_resolved_without_registration() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("Project With Spaces");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        let task = format!("در این پروژه کار کن: \"{}\"", project.display());
+        assert_eq!(explicit_workspace_from_task(&task), Some(std::fs::canonicalize(project).unwrap()));
+    }
+
+    #[test]
+    fn project_name_resolves_even_when_that_project_is_not_selected() {
+        let data = tempfile::tempdir().unwrap();
+        let alpha = data.path().join("alpha");
+        let beta = data.path().join("beta");
+        std::fs::create_dir_all(&alpha).unwrap();
+        std::fs::create_dir_all(&beta).unwrap();
+        let projects = ProjectStore::open(data.path()).unwrap();
+        let first = projects.add(alpha.to_str().unwrap(), Some("Alpha workspace")).unwrap();
+        projects.add(beta.to_str().unwrap(), Some("Beta workspace")).unwrap();
+        let first_id = first["project"]["id"].as_str().unwrap();
+        projects.remove(first_id).unwrap();
+
+        let resolved = registered_workspace_named(&projects, "روی Beta workspace کار کن")
+            .unwrap()
+            .expect("named registered project should resolve");
+        assert_eq!(resolved, std::fs::canonicalize(beta).unwrap());
+        assert!(resolve_kode_workspace(&projects, "روی Beta workspace کار کن").is_ok());
+    }
+} {
     use super::is_kira_character;
 
     #[test]
