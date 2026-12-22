@@ -26,7 +26,11 @@ const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion", "ui_engine", "window_effect",
   "assistant_name", "ollama_url", "model", "persona", "web_fallback", "web_depth",
   "character_notes", "character_resources",
-  "desktop_vision_ocr_enabled", "vision_ocr_in_game_mode"]);
+  "desktop_vision_ocr_enabled", "vision_ocr_in_game_mode",
+  "active_character_id", "google_api_key", "tavily_api_key", "desktop_pointer_tolerance_px",
+  "local_asr_partial_preview", "realtime_asr_enabled", "whisper_model", "default_tts_backend", "kitten_model",
+  "follow_strength", "motion_strength", "body_control", "memory_context_limit", "memory_top_k",
+  "embedding_backend", "embedding_model", "embedding_provider", "model_filter_mode", "model_prices", "usage_limits"]);
 const REGROUP = {
   start_with_windows: "appearance", always_on_top: "appearance", minimize_to_tray: "appearance", close_to_tray: "appearance"
 };
