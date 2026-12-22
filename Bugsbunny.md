@@ -114,6 +114,14 @@ Windows Installer run `50896930609` روی commit `766686e` در تست‌های
 4. در نسخه نصب‌شده Windows، Eye روشن/خاموش، allowlist و شروع/توقف stream واقعی با وضعیت Runtime تطبیق داده شود.
 5. Full Windows Installer و تست‌های Host جاری سبز شوند.
 
+**تکمیل مسیر Eye و ساده‌سازی Voice UI — GPT-6، 2026-12-22**
+- Helper مشترک `ui/packages/settings/src/gemini-live-session.js` وضعیت را فقط با `phase=ready`، `active_route=gemini_live` و `opening=false` Ready می‌شناسد؛ نشست آماده را reuse می‌کند، نشست درحال‌راه‌اندازی را دوباره Start نمی‌کند، نشست Local را بی‌اجازه قطع/جایگزین نمی‌کند و پیام واقعی `voice.status` را در خطاها نشان می‌دهد.
+- `ui/packages/settings/src/domain-panels.tsx`: Eye panel پیش از `vision.start_live`، نشست Gemini Live را از همان Voice Host lifecycle شروع/منتظر می‌ماند؛ رضایت UI صریحاً شامل میکروفن و فریم‌های صفحه است. اگر شروع Capture شکست بخورد، نشست Voice که همین عملیات ساخته بود rollback می‌شود و Voice/Vision state دوباره از Host خوانده می‌شود. نشست Live موجودِ کاربر در rollback بسته نمی‌شود.
+- صفحهٔ اصلی Voice اکنون از `ui/src/pages/VoiceControlPage.jsx` استفاده می‌کند: وضعیت واقعی Live، Start/Stop و انتخاب میکروفن/بلندگو. صفحهٔ پیشین `VoicePage.jsx` دست‌نخورده و فقط در بخش Advanced، بسته و on-demand mount می‌شود؛ بنابراین Local ASR/TTS، WAV، پروفایل‌ها و Diagnostics حذف فیزیکی نشده‌اند و از صفحهٔ روزمره کنار رفته‌اند. `ui/src/App.jsx` مسیر را به صفحهٔ ساده‌شده وصل می‌کند.
+- `ui/packages/settings/src/gemini-live-session.test.js`: هفت Regression برای readiness، reuse، startup، already-opening، Local-active refusal، propagation خطای واقعی و timeout افزوده شد.
+- **UI CI روی commit `ca02eab4` — run 50986404362: success.** Bridge contracts check موفق، TypeScript/JavaScript typecheck موفق (JS typecheck: صفر خطای جدید)، تست‌های UI: **204 passed / 0 failed** و production Vite build موفق.
+- **هنوز باز و تأییدنشده:** Windows Desktop Installer و Dependency Direction Gate روی همان revision در آخرین بررسی pending بودند؛ راه‌اندازی واقعی میکروفن، provider handshake، دریافت فریم و نمایش نتیجه روی Windows مالک نیز باید انجام شود. این تغییر را به‌عنوان رفع‌شده یا Windows-verified علامت نزنید.
+ 
 ### BUG-110 — مدل وضعیت واقعی Eye Vision / Gemini Live را نمی‌شناسد و قابلیت موجود را انکار می‌کند
 **شدت: Major | وضعیت: [~] Runtime truth در سورس پیاده شده؛ تأیید کامل CI و Windows Runtime باقی است | 2026-12-22**
 
