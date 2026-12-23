@@ -54,7 +54,15 @@ pub fn with_fallback_models(mut plan: Vec<Route>, chosen: &[String]) -> Vec<Rout
     } else {
         chosen.iter().map(String::as_str).collect()
     };
+    let mut picked = None;
     for model in models {
+        let model = match model.strip_prefix('!') {
+            Some(name) => {
+                picked = Some(name);
+                name
+            }
+            None => model,
+        };
         if plan.iter().any(|r| r.is_google && r.model.eq_ignore_ascii_case(model)) {
             continue;
         }
@@ -63,7 +71,10 @@ pub fn with_fallback_models(mut plan: Vec<Route>, chosen: &[String]) -> Vec<Rout
         route.model = model.to_owned();
         plan.push(route);
     }
-    plan
+    match picked {
+        Some(model) => prefer_model(plan, model),
+        None => plan,
+    }
 }
 
 #[cfg(test)]
@@ -596,6 +607,23 @@ mod vision_model_tests {
 
 #[cfg(test)]
 mod prefer_model_tests {
+    #[test]
+    fn a_marked_fallback_model_leads_the_plan() {
+        let base = super::Route {
+            minimal_thinking: false,
+            id: "gemini".into(),
+            provider: "google".into(),
+            model: "gemini-a".into(),
+            kind: super::Kind::Cloud,
+            is_google: true,
+            supports_vision: true,
+            vision_enabled: true,
+        };
+        let plan = super::with_fallback_models(vec![base], &["!gemini-b".to_owned()]);
+        let models: Vec<&str> = plan.iter().map(|route| route.model.as_str()).collect();
+        assert_eq!(models, ["gemini-b", "gemini-a"]);
+    }
+
     use super::*;
 
     fn route(model: &str) -> Route {
