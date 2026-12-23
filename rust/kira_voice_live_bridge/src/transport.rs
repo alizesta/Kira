@@ -623,7 +623,7 @@ async fn connect_live_session(
         result = timeout(setup_timeout, async {
             loop {
                 let message = match reader.next().await {
-                    Some(Ok(message)) => message,
+                    Some(Ok(message)) => text_frame(message),
                     Some(Err(_)) => return Err("retryable: WebSocket failed before setup completed".to_owned()),
                     None => return Err("retryable: WebSocket closed before setup completed".to_owned()),
                 };
@@ -675,6 +675,17 @@ async fn connect_live_session(
         Ok(Ok(())) => Ok(reader.reunite(writer).map_err(|_| {
             SessionExit::Reconnect("Could not restore the Gemini Live WebSocket after setup".to_owned())
         })?),
+    }
+}
+
+/// The Live API sends its JSON in binary frames; read them like text frames.
+fn text_frame(message: Message) -> Message {
+    match message {
+        Message::Binary(bytes) => match std::str::from_utf8(&bytes) {
+            Ok(text) => Message::Text(text.to_owned().into()),
+            Err(_) => Message::Binary(bytes),
+        },
+        other => other,
     }
 }
 
@@ -781,7 +792,7 @@ async fn run_one_session(
             }
             incoming = reader.next() => {
                 let message = match incoming {
-                    Some(Ok(message)) => message,
+                    Some(Ok(message)) => text_frame(message),
                     Some(Err(_)) => return SessionExit::Reconnect("WebSocket receive failed".to_owned()),
                     None => return SessionExit::Reconnect("Gemini Live WebSocket closed".to_owned()),
                 };
@@ -1439,5 +1450,12 @@ mod startup_budget_tests {
         );
         assert_eq!(bounded_phase_timeout(deadline, Some(deadline), CONNECT_TIMEOUT), None);
         assert_eq!(bounded_phase_timeout(now, None, SETUP_TIMEOUT), Some(SETUP_TIMEOUT));
+    }
+
+    #[test]
+    fn binary_json_frames_are_read_as_text() {
+        let frame = Message::Binary(br#"{"setupComplete":{}}"#.to_vec().into());
+        assert!(matches!(super::text_frame(frame), Message::Text(t) if t.as_str().contains("setupComplete")));
+        assert!(matches!(super::text_frame(Message::Binary(vec![0xff].into())), Message::Binary(_)));
     }
 }
