@@ -9,7 +9,6 @@ import { ensureGeminiLiveSession } from "./gemini-live-session.js";
 import { mcpRuntimeDescription } from "./mcp-state.js";
 import { KeysPanel } from "./KeysPanel";
 import { HelpPanel } from "./HelpPanel";
-import { activateCharacter } from "./activate-character.js";
 import { createLatestLoad } from "./latest-load.js";
 
 type Dict = Record<string, unknown>;
@@ -20,16 +19,8 @@ interface DomainPanelProps {
   characterId?: string;
   values: Dict;
   fa: boolean;
-  onCharacterChange?: (characterId: string) => void;
 }
 
-interface CharacterProfile {
-  id: string;
-  name: string;
-  description?: string;
-  prompt?: string;
-  [key: string]: unknown;
-}
 
 const text = (value: unknown, fallback = ""): string =>
   typeof value === "string" ? value : fallback;
@@ -53,208 +44,6 @@ function TextArea({
     <textarea rows={rows} value={value} disabled={disabled}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)} />
   </label>;
-}
-
-function CharacterProfilesPanel({
-  client, characterId, fa, onCharacterChange
-}: Omit<DomainPanelProps, "group" | "values">) {
-  const [profiles, setProfiles] = useState<CharacterProfile[]>([]);
-  const [selectedId, setSelectedId] = useState(characterId || "kira");
-  const [draft, setDraft] = useState({ name: "", description: "", prompt: "" });
-  const [createDraft, setCreateDraft] = useState({ name: "", description: "", prompt: "" });
-  const [creating, setCreating] = useState(false);
-  const [deletePending, setDeletePending] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const current = profiles.find(profile => profile.id === selectedId);
-  const locked = selectedId === "kira";
-
-  useEffect(() => setSelectedId(characterId || "kira"), [characterId]);
-
-  const load = useCallback(async () => {
-    const payload = await client.call("character.list");
-    const snapshot = asRecord(payload);
-    const source = Array.isArray(payload)
-      ? payload
-      : Array.isArray(snapshot.characters)
-        ? snapshot.characters
-        : Object.entries(snapshot).map(([id, value]) => ({ id, ...asRecord(value) }));
-    const normalized = source.flatMap(item => {
-      const row = asRecord(item);
-      const id = text(row.id);
-      if (!id) return [];
-      return [{
-        ...row,
-        id,
-        name: text(row.name, id),
-        description: text(row.description),
-        prompt: text(row.prompt, text(row.system_prompt))
-      } as CharacterProfile];
-    });
-    setProfiles(normalized);
-  }, [client]);
-
-  useEffect(() => {
-    let active = true;
-    void load().catch(error => { if (active) setStatus(errorMessage(error, fa)); });
-    return () => { active = false; };
-  }, [load, fa]);
-
-  useEffect(() => {
-    if (!current) return;
-    setDraft({
-      name: current.name,
-      description: text(current.description),
-      prompt: text(current.prompt)
-    });
-    setDeletePending(false);
-  }, [current]);
-
-  const save = async () => {
-    if (!draft.name.trim() || !current) return;
-    setBusy(true);
-    setStatus("");
-    try {
-      const result = await client.call("character.update", {
-        character_id: selectedId,
-        name: draft.name.trim(),
-        description: draft.description,
-        prompt: draft.prompt
-      });
-      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core ذخیره پروفایل را نپذیرفت." : "Core rejected the profile update.");
-      await load();
-      setStatus(fa ? "پروفایل ذخیره شد." : "Profile saved.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const activate = async () => {
-    setBusy(true);
-    setStatus("");
-    try {
-      const { secondaryError } = await activateCharacter(
-        (command, payload) => client.call(command, payload), selectedId,
-        fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
-      onCharacterChange?.(selectedId);
-      setStatus(secondaryError
-        ? `${fa ? "شخصیت فعال تغییر کرد، اما آماده‌سازی احساسات ناموفق بود: " : "Active character changed, but emotion setup failed: "}${errorMessage(secondaryError, fa)}`
-        : (fa ? "شخصیت فعال تغییر کرد." : "Active character changed."));
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const create = async () => {
-    if (!createDraft.name.trim()) return;
-    setBusy(true);
-    setStatus("");
-    try {
-      const created = asRecord(await client.call("character.create", {
-        name: createDraft.name.trim(),
-        description: createDraft.description,
-        prompt: createDraft.prompt
-      }));
-      await load();
-      const id = text(created.id, text(created.character_id));
-      if (id) {
-        setSelectedId(id);
-        onCharacterChange?.(id);
-      }
-      setCreateDraft({ name: "", description: "", prompt: "" });
-      setCreating(false);
-      setStatus(fa ? "شخصیت ساخته شد." : "Character created.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    setStatus("");
-    try {
-      const deleted = await client.call("character.delete", { character_id: selectedId });
-      if (deleted === false || asRecord(deleted).deleted === false || asRecord(deleted).success === false) {
-        throw new Error(fa ? "حذف شخصیت از هسته تأیید نشد." : "Core did not confirm character deletion.");
-      }
-      await load();
-      setSelectedId("kira");
-      onCharacterChange?.("kira");
-      setDeletePending(false);
-      setStatus(fa ? "شخصیت حذف شد." : "Character deleted.");
-    } catch (error) {
-      setStatus(errorMessage(error, fa));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const options = useMemo(
-    () => profiles.map(profile => ({ value: profile.id, label: profile.name + " · " + profile.id })),
-    [profiles]
-  );
-
-  return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
-      <div>
-        <h3>{fa ? "مدیریت پروفایل شخصیت‌ها" : "Character profiles"}</h3>
-        <p>{fa ? "پروفایل هر شخصیت جدا نگه داشته می‌شود؛ تنظیمات وابسته به شخصیت با انتخاب فعال همگام می‌شوند." : "Each profile stays independent; character-scoped settings follow the active selection."}</p>
-      </div>
-      <GlassButton disabled={busy} onClick={() => setCreating(value => !value)}>
-        {creating ? (fa ? "لغو ساخت" : "Cancel") : (fa ? "شخصیت جدید" : "New character")}
-      </GlassButton>
-    </div>
-    {profiles.length > 0 && <GlassSelect
-      label={fa ? "انتخاب پروفایل" : "Select profile"}
-      value={selectedId} options={options} disabled={busy}
-      onChange={next => { setSelectedId(next); setDeletePending(false); }}
-    />}
-    {current && <>
-      <div className="kira-domain-form">
-        <GlassField aria-label={fa ? "نام شخصیت" : "Character name"} value={draft.name}
-          disabled={busy || locked}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => setDraft(value => ({ ...value, name: event.target.value }))} />
-        <TextArea label={fa ? "توضیحات" : "Description"} value={draft.description} disabled={busy || locked}
-          onChange={value => setDraft(currentDraft => ({ ...currentDraft, description: value }))} />
-        <TextArea label={fa ? "دستورالعمل شخصیت" : "Character prompt"} value={draft.prompt}
-          rows={5} disabled={busy || locked}
-          onChange={value => setDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
-      </div>
-      {locked && <p className="kira-domain-hint">{fa ? "هویت اصلی کیرا توسط هسته محافظت می‌شود." : "Kira's core identity is protected by the Core."}</p>}
-      <div className="kira-domain-actions">
-        <GlassButton disabled={busy || locked || !draft.name.trim()} onClick={() => void save()}>
-          {fa ? "ذخیره پروفایل" : "Save profile"}
-        </GlassButton>
-        <GlassButton disabled={busy} onClick={() => void activate()}>
-          {fa ? "فعال‌کردن شخصیت" : "Set active"}
-        </GlassButton>
-        {!locked && (deletePending
-          ? <><GlassButton disabled={busy} onClick={() => void remove()}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
-              <GlassButton disabled={busy} onClick={() => setDeletePending(false)}>{fa ? "انصراف" : "Keep"}</GlassButton></>
-          : <GlassButton disabled={busy} onClick={() => setDeletePending(true)}>{fa ? "حذف..." : "Delete…"}</GlassButton>)}
-      </div>
-    </>}
-    {creating && <div className="kira-domain-create">
-      <h4>{fa ? "پروفایل تازه" : "New profile"}</h4>
-      <GlassField aria-label={fa ? "نام شخصیت جدید" : "New character name"}
-        value={createDraft.name} disabled={busy}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => setCreateDraft(value => ({ ...value, name: event.target.value }))} />
-      <TextArea label={fa ? "توضیحات" : "Description"} value={createDraft.description} disabled={busy}
-        onChange={value => setCreateDraft(currentDraft => ({ ...currentDraft, description: value }))} />
-      <TextArea label={fa ? "دستورالعمل" : "Prompt"} value={createDraft.prompt} disabled={busy} rows={5}
-        onChange={value => setCreateDraft(currentDraft => ({ ...currentDraft, prompt: value }))} />
-      <GlassButton disabled={busy || !createDraft.name.trim()} onClick={() => void create()}>
-        {fa ? "ساخت شخصیت" : "Create character"}
-      </GlassButton>
-    </div>}
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
-  </GlassPanel>;
 }
 
 function SkillsPanel({
@@ -695,8 +484,6 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
 
 export function DomainSettingsPanel(props: DomainPanelProps) {
   switch (props.group) {
-    case "characters":
-      return <CharacterProfilesPanel client={props.client} characterId={props.characterId} fa={props.fa} onCharacterChange={props.onCharacterChange} />;
     case "connections":
       return <KeysPanel client={props.client} fa={props.fa} />;
     case "eye":

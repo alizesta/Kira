@@ -9,7 +9,7 @@ export { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-sessio
 import "./settings.css";
 
 export type SettingGroup =
-  | "appearance" | "assistant" | "characters" | "connections"
+  | "appearance" | "assistant" | "connections"
   | "eye" | "preferences" | "skills" | "voice";
 
 export interface SettingSpec {
@@ -58,7 +58,6 @@ export interface SettingsClient {
 const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
   { id: "appearance", en: "Appearance", fa: "ظاهر" },
   { id: "assistant", en: "Assistant / AI", fa: "دستیار و هوش مصنوعی" },
-  { id: "characters", en: "Characters", fa: "شخصیت‌ها" },
   { id: "connections", en: "Keys", fa: "کلیدها" },
   { id: "eye", en: "Eye / Vision", fa: "چشم و بینایی" },
   { id: "preferences", en: "Preferences", fa: "ترجیحات" },
@@ -78,7 +77,6 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
   ui_font_scale: ["اندازه متن", "Text scale"],
   desktop_pointer_tolerance_px: ["آستانه تشخیص دخالت کاربر (پیکسل)", "Pointer takeover threshold (px)"],
-  active_character_id: ["شخصیت فعال", "Active character"],
   google_api_key: ["کلید API گوگل / Gemini", "Google / Gemini API key"],
   temperature: ["خلاقیت پاسخ", "Response temperature"],
   assistant_name: ["نام دستیار", "Assistant name"],
@@ -363,14 +361,6 @@ function SettingEditor({
   const [draft, setDraft] = useState(String(value ?? ""));
   const [secretDraft, setSecretDraft] = useState("");
   useEffect(() => setDraft(String(value ?? "")), [value]);
-
-  if (spec.key === "active_character_id") {
-    return <div className="kira-setting-row">
-      <strong>{fieldLabel(spec, fa)}</strong>
-      <code>{String(value ?? spec.default)}</code>
-      <small>{fa ? "این مقدار فقط از انتخابگر شخصیت تغییر می‌کند." : "This value is controlled by the character selector."}</small>
-    </div>;
-  }
 
   if (spec.key === "tavily_api_key") {
     return <div className="kira-setting-row">

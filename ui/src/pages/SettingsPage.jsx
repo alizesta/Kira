@@ -19,7 +19,7 @@ const copy = {
 };
 
 // Every schema group is visible; dedicated pages may provide shortcuts but must not hide settings.
-const VISIBLE_GROUPS = ["appearance", "assistant", "characters", "connections", "eye", "skills", "voice", "help"];
+const VISIBLE_GROUPS = ["appearance", "assistant", "connections", "eye", "skills", "voice", "help"];
 // Language and text size live in the slim bar above the settings, so they are not repeated in the list.
 const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "appearance.background_color", "appearance.brightness", "appearance.glow", "appearance.transparency", "appearance.glass_tier",
@@ -27,7 +27,7 @@ const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "assistant_name", "ollama_url", "model", "persona", "web_fallback", "web_depth",
   "character_notes", "character_resources",
   "desktop_vision_ocr_enabled", "vision_ocr_in_game_mode",
-  "active_character_id", "google_api_key", "tavily_api_key", "desktop_pointer_tolerance_px",
+  "google_api_key", "tavily_api_key", "desktop_pointer_tolerance_px",
   "local_asr_partial_preview", "realtime_asr_enabled", "whisper_model", "default_tts_backend", "kitten_model",
   "follow_strength", "motion_strength", "body_control", "memory_context_limit", "memory_top_k",
   "embedding_backend", "embedding_model", "embedding_provider", "model_filter_mode", "model_prices", "usage_limits",
@@ -48,7 +48,6 @@ const simplifyClient = client => ({
 export default function SettingsPage({ lang = "en" }) {
   const [client, setClient] = useState(null);
   const [domainClient, setDomainClient] = useState(null);
-  const [characterId, setCharacterId] = useState(undefined);
   const [error, setError] = useState("");
   const { setLocale } = useI18n();
   const t = copy[lang] ?? copy.en;
@@ -76,10 +75,8 @@ export default function SettingsPage({ lang = "en" }) {
       else stop();
     }).catch(() => {});
 
-    void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
+    void settingsClient.get(["ui_lang"]).then(snapshot => {
       if (!active) return;
-      const value = snapshot.active_character_id;
-      setCharacterId(typeof value === "string" && value.trim() ? value : "kira");
       if (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en") setLocale(snapshot.ui_lang);
     }).catch(() => {
       if (active) setError(t.connectionFailed);
@@ -102,6 +99,6 @@ export default function SettingsPage({ lang = "en" }) {
 
   return <section className="settings-page">
     {error && <p className="settings-page__error" role="alert">{error}</p>}
-    <SettingsWorkspace client={simpleClient} domainClient={domainClient} characterId={characterId} visibleGroups={/** @type {any} */ (VISIBLE_GROUPS)} initialGroup="appearance" />
+    <SettingsWorkspace client={simpleClient} domainClient={domainClient} characterId="kira" visibleGroups={/** @type {any} */ (VISIBLE_GROUPS)} initialGroup="appearance" />
   </section>;
 }
