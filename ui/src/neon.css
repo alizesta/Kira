@@ -83,7 +83,7 @@ html,body{background:#070418}
 .kira-hero-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:#e9ddff;background:#271a49;border:1px solid #34235c}
 .kira-hero-actions button .kira-icon{width:16px;height:16px}
 .kira-hero-actions button:first-child span{display:none}
-.kira-hero-actions button:nth-child(2){background:#3a2390;border-color:#6d4bc2;color:#fff;box-shadow:0 0 14px rgba(109,75,194,.45)}
+.kira-hero-actions button.is-on{background:#3a2390;border-color:#6d4bc2;color:#fff;box-shadow:0 0 14px rgba(109,75,194,.45)}
 .kira-hero-actions button:hover:not(:disabled){border-color:#a78bfa;box-shadow:0 0 14px rgba(139,92,246,.4)}
 
 /* --- selected nav item / active rows (reference gradient) --- */
