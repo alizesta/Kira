@@ -190,7 +190,7 @@ fn legacy_profile_seeds_internal(
         if name.is_empty() { continue; }
         let description = object.get("description").and_then(Value::as_str).unwrap_or("").trim();
         let prompt = object.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
-        let is_builtin = matches!(id, "ren" | "mika");
+        let is_builtin = false;
         let legacy_metadata = legacy_profile_metadata(object);
         let profile_traits = traits
             .and_then(|bucket| bucket.get(id))
