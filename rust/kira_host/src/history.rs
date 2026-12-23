@@ -20,7 +20,7 @@ fn text<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> Result<&'a st
 }
 
 fn character(r: &CommandRequest) -> Result<&str, IpcError> {
-    let id = character(r)?;
+    let id = text(r, "character_id")?;
     if id != "kira" {
         return Err(IpcError::new(
             "unknown_character",
