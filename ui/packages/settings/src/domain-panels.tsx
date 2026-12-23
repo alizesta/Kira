@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
 } from "@kira/glass";
@@ -31,19 +31,6 @@ const asRecord = (value: unknown): Dict =>
 
 function errorMessage(error: unknown, fa: boolean): string {
   return error instanceof Error ? error.message : fa ? "درخواست ناموفق بود." : "Request failed.";
-}
-
-function TextArea({
-  value, label, disabled, rows = 3, onChange
-}: {
-  value: string; label: string; disabled?: boolean; rows?: number;
-  onChange: (value: string) => void;
-}) {
-  return <label className="kira-domain-field">
-    <span>{label}</span>
-    <textarea rows={rows} value={value} disabled={disabled}
-      onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)} />
-  </label>;
 }
 
 function SkillsPanel({
