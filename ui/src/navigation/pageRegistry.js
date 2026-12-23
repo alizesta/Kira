@@ -10,7 +10,6 @@ export const PAGE_REGISTRY = Object.freeze({
 export const NAVIGATION_ITEMS = Object.freeze([
   Object.freeze({ id: "chat", kind: "page", icon: "chat", label: PAGE_REGISTRY.chat.label }),
   Object.freeze({ id: "gallery", kind: "page", icon: "gallery", label: PAGE_REGISTRY.gallery.label }),
-  Object.freeze({ id: "voice", kind: "page", icon: "voice", label: PAGE_REGISTRY.voice.label }),
   Object.freeze({ id: "settings", kind: "page", icon: "settings", label: PAGE_REGISTRY.settings.label })
 ]);
 
