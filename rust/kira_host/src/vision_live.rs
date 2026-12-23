@@ -578,7 +578,7 @@ fn run_live_worker(
                 vision.finish(&frame_id);
             }
             Admission::Dropped(reason) => {
-                if privacy_drop_invalidates_live_frame(reason) {
+                if privacy_drop_invalidates_live_frame(&reason) {
                     clear_live_frame_cache(latest_frame);
                 }
                 if reason == "vision_mode_off"
