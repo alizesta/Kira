@@ -77,16 +77,15 @@
 .kira-app .kira-chat-main .kira-message--assistant :is(.kira-message__body p,.kira-message__meta,.kira-message__foot){text-align:left}
 .kira-app .kira-chat-main .kira-message--assistant>.kira-mark{display:none!important}
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__body{max-width:92%}
-.kira-app .kira-chat-main .kira-message--assistant .kira-message__bubble{border:0;background:transparent;box-shadow:none;padding:.1rem .25rem;translate:none;color:#fff}
 .kira-app .kira-chat-main .kira-message--assistant time{display:none}
-.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.95}
+.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.8}
 .kira-app .kira-chat-main .kira-message.is-streaming .kira-message__bubble{animation:none}
 
 /* Status lines, like a running command: four dots, grey words, elapsed seconds */
 @property --kira-sec{syntax:"<integer>";initial-value:0;inherits:false}
 .kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot)){display:flex;align-items:center;justify-content:flex-start;gap:.5rem;width:max-content;max-width:100%;font-size:.84rem;color:#a9a7b0;--kira-shine-base:#a9a7b0;--kira-shine:#fff}
-.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot))::before{content:"";flex:none;width:4px;height:4px;margin:0 14px 8px 0;border-radius:50%;background:#e27a52;box-shadow:8px 0 #e27a52,0 8px #e27a52,8px 8px #e27a52}
-.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item.is-running)::before{animation:kira-dots 1.2s linear infinite}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot))::before{content:"";flex:none;width:20px;height:20px;background:#b78cff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V4.2c0-.8.9-1.1 1.4-.6L9 6.4c1.9-.5 4.1-.5 6 0l3.6-2.8c.5-.5 1.4-.2 1.4.6V11c0 4.9-3.4 8.6-8 8.6S4 15.9 4 11z'/%3E%3Cpath d='M9 11v1.4M15 11v1.4' stroke-width='2.6'/%3E%3Cpath d='M10.3 15.3c.6.7 1.2.6 1.7-.1.5.7 1.1.8 1.7.1'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11V4.2c0-.8.9-1.1 1.4-.6L9 6.4c1.9-.5 4.1-.5 6 0l3.6-2.8c.5-.5 1.4-.2 1.4.6V11c0 4.9-3.4 8.6-8 8.6S4 15.9 4 11z'/%3E%3Cpath d='M9 11v1.4M15 11v1.4' stroke-width='2.6'/%3E%3Cpath d='M10.3 15.3c.6.7 1.2.6 1.7-.1.5.7 1.1.8 1.7.1'/%3E%3C/svg%3E") center/contain no-repeat;transform-origin:50% 85%}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item.is-running)::before{animation:kira-cat 2.6s ease-in-out infinite}
 .kira-app .kira-chat-main .kira-chat-tool-progress__dot{display:none}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#a9a7b0;font-size:inherit}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running :is(.kira-chat-tool-progress__name,small){color:transparent}
@@ -105,6 +104,20 @@
 .kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error)) .kira-message__body p,
 .kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{color:#fff;background:none;animation:none}
 @keyframes kira-seconds{to{--kira-sec:3600}}
-@keyframes kira-dots{0%,100%{box-shadow:8px 0 #e27a52,0 8px #e27a5266,8px 8px #e27a52}25%{box-shadow:8px 0 #e27a5266,0 8px #e27a52,8px 8px #e27a52}50%{box-shadow:8px 0 #e27a52,0 8px #e27a52,8px 8px #e27a5266}}
 .kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){align-self:flex-start;justify-self:start;margin-left:0;margin-right:auto;padding-left:.5rem}
 .kira-app .kira-chat-main .kira-chat-error.kira-chat-error{--kira-shine-base:#ff8095;color:#ff8095}
+
+/* Her messages are framed, her tasks are bare lines; every row is spaced alike */
+.kira-app .kira-chat-main .kira-message{padding:6px 8px;margin:0}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble{padding:.55rem 1rem}
+.kira-app .kira-chat-main .kira-message__body{position:relative}
+.kira-app .kira-chat-main .kira-message__body p{margin:0}
+.kira-app .kira-chat-main .kira-message__foot{position:absolute;z-index:2;bottom:-12px;right:10px;min-height:0;margin:0;padding:0 6px;gap:6px;border-radius:9px;background:#22104a;opacity:0;pointer-events:none;transition:opacity .2s}
+.kira-app .kira-chat-main .kira-message--user .kira-message__foot{right:auto;left:10px}
+.kira-app .kira-chat-main .kira-message:is(:hover,:focus-within) .kira-message__foot{opacity:1;pointer-events:auto}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{width:fit-content;max-width:100%;padding:.55rem 1rem;border:1px solid rgba(157,92,255,.55);border-radius:5px 18px 18px 18px;background:#17092f;box-shadow:0 0 14px rgba(138,66,255,.22)}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot,.kira-message-kind--error,.kira-message-kind--system,.kira-message-kind--local){padding:0}
+.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot){margin:10px 0 0;padding:0}
+.kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){margin-top:6px;margin-bottom:6px;padding:0 8px}
+.kira-app .kira-chat-main .kira-chat-tool-progress__items{gap:12px;margin:0;padding:0}
+@keyframes kira-cat{0%,100%{rotate:0deg;translate:0 0}15%{rotate:-14deg}30%{rotate:12deg}42%{rotate:0deg;translate:0 0}52%{translate:0 -4px}62%{translate:0 0;scale:1.12 .9}72%{translate:0 0;scale:1}86%{rotate:8deg}}
