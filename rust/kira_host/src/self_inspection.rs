@@ -164,9 +164,14 @@ fn source_inspection_requested(text: &str) -> bool {
     let normalized = text.to_lowercase();
     let self_reference = ["kira", "yourself", "your own", "خودت", "خودتو", "خودت رو", "کیرا"]
         .iter().any(|term| normalized.contains(term));
-    let source_reference = ["source", "code", "implementation", "architecture", "file", "files",
-        "سورس", "کد", "پیاده سازی", "پیاده‌سازی", "معماری", "فایل", "فایل‌ها", "ساختار"]
-        .iter().any(|term| normalized.contains(term));
+    let source_reference = [
+        "source", "code", "implementation", "architecture", "file", "files", "inspect",
+        "review", "check", "diagnose", "debug", "error", "bug", "issue", "diagnostic",
+        "crash", "freeze", "hang", "slow", "latency", "failure", "trace", "stack", "log",
+        "سورس", "کد", "پیاده سازی", "پیاده‌سازی", "معماری", "فایل", "فایل‌ها", "ساختار",
+        "بررسی", "چک", "بازبینی", "عیب‌یابی", "تشخیص", "تحلیل", "خطا", "باگ", "ایراد",
+        "مشکل", "کرش", "فریز", "هنگ", "کندی", "تاخیر", "تأخیر", "خرابی", "علت", "لاگ",
+    ].iter().any(|term| normalized.contains(term));
     self_reference && source_reference
 }
 
@@ -461,6 +466,15 @@ mod tests {
         assert!(result.text.contains("bootstrap.rs"));
         assert!(result.text.contains("\"line\":1"));
         assert!(result.text.contains("\"read_only\":true"));
+    }
+
+    #[test]
+    fn source_intent_detector_covers_kira_self_diagnostics_only() {
+        assert!(source_inspection_requested("Kira keeps crashing; inspect your own source and logs"));
+        assert!(source_inspection_requested("کیرا چرا خطا میده؟ لاگ‌ها رو بررسی کن"));
+        assert!(source_inspection_requested("خودت رو از نظر معماری چک کن"));
+        assert!(!source_inspection_requested("Write a Rust program that sorts numbers"));
+        assert!(!source_inspection_requested("Hello, how are you?"));
     }
 
     #[test]
