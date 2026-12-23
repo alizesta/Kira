@@ -10,10 +10,6 @@ license = "LicenseRef-Proprietary"
 name = "kira_harness_core"
 crate-type = ["rlib"]
 
-[features]
-default = ["store"]
-store = ["dep:rusqlite", "dep:sha2", "dep:serde_json"]
-
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
 sha2 = { version = "0.10", optional = true }
