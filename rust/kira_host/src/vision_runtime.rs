@@ -6,12 +6,16 @@
 
 use crate::capture::CaptureHandle;
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
-use crate::vision_live::{VisionLiveController, VisionLiveStatus};
+use crate::vision_live::{LiveFrameSnapshot, VisionLiveController, VisionLiveStatus};
+use base64::Engine;
 use kira_app::voice::{VoiceHandle, VoicePhase, VoiceRuntimeStatus};
-use kira_chat::tools::ToolPort;
+use kira_chat::gateway::{ToolCall, ToolSpec};
+use kira_chat::tools::{split_image, with_image, ToolPort, ToolResult};
 use kira_voice_runtime::routing::VoiceRoute;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Read-only projection of the existing protected Eye Mode setting.
 pub type EyeModeEnabledReader = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
@@ -85,11 +89,74 @@ impl VisionRuntimeGuidance {
     }
 }
 
+struct LiveVisionFramePort {
+    vision: VisionLiveController,
+    cancel: Arc<AtomicBool>,
+}
+
+const LIVE_FRAME_TOOL_NAME: &str = "desktop_live_frame";
+
+fn live_frame_tool_result(frame: &LiveFrameSnapshot, now_ms: u64) -> ToolResult {
+    let age_ms = now_ms.saturating_sub(frame.accepted_at_unix_ms);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&frame.image);
+    ToolResult {
+        text: with_image(
+            &format!(
+                "Latest frame already accepted by the active Eye Vision stream; no new capture was made. Frame age: {age_ms} ms. Use these pixels to answer the current-screen question."
+            ),
+            frame.mime_type,
+            &b64,
+        ),
+        is_error: false,
+    }
+}
+
+impl ToolPort for LiveVisionFramePort {
+    fn specs(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: LIVE_FRAME_TOOL_NAME.to_owned(),
+            description: "Read the newest fresh frame already captured and accepted by the active Eye Vision stream. This is read-only and never takes a new screenshot or starts sharing.".to_owned(),
+            schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        }]
+    }
+
+    fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
+        if call.name != LIVE_FRAME_TOOL_NAME {
+            return ToolResult { text: "unknown tool".to_owned(), is_error: true };
+        }
+        if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
+            return ToolResult { text: "cancelled".to_owned(), is_error: true };
+        }
+        let status = self.vision.status();
+        if !status.running || status.last_error.is_some() || status.expected_frame_interval_ms == 0 {
+            return ToolResult {
+                text: "No active Eye Vision frame is available. Do not call desktop_screenshot as a fallback; report that the live frame is unavailable.".to_owned(),
+                is_error: true,
+            };
+        }
+        let freshness_ms = status.expected_frame_interval_ms.saturating_mul(2).clamp(1_000, 30_000);
+        let Some(frame) = self.vision.latest_frame(Duration::from_millis(freshness_ms)) else {
+            return ToolResult {
+                text: "The active Eye Vision stream has no fresh accepted frame. Do not capture a replacement screenshot; report that the live frame is stale or unavailable.".to_owned(),
+                is_error: true,
+            };
+        };
+        if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
+            return ToolResult { text: "cancelled".to_owned(), is_error: true };
+        }
+        live_frame_tool_result(&frame, unix_now_ms())
+    }
+}
+
 impl ToolFactory for VisionRuntimeGuidance {
-    fn open(&self, _ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
-        // No model-callable mutation or extra capability is needed. The live status is
-        // sampled by system_guidance for every Kira turn before the model request is built.
-        None
+    fn open(&self, ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
+        if !ctx.character.eq_ignore_ascii_case("kira") {
+            return None;
+        }
+        Some(Box::new(LiveVisionFramePort {
+            vision: self.vision.clone(),
+            cancel: Arc::clone(&ctx.cancel),
+        }))
     }
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
@@ -111,10 +178,13 @@ impl ToolFactory for VisionRuntimeGuidance {
                 "is older than that freshness budget; never call a stalled stream active. ",
                 "'starting_no_frame_yet' means the worker has started but no frame has yet been accepted. ",
                 "Report disabled, unavailable, waiting, not-started, and error states distinctly; if a ",
-                "source is unknown, say its status could not be read instead of guessing. This metadata ",
-                "proves runtime/transport state only; do not describe screen contents unless visual pixels ",
-                "are actually present in the current model input. The stream is routed to the Gemini Live ",
-                "Voice session and is not necessarily attached as pixels to a separate text-chat request. ",
+                "source is unknown, say its status could not be read instead of guessing. For a question ",
+                "about what is visible now, call desktop_live_frame exactly once when this snapshot is active; ",
+                "it returns the newest accepted Eye frame as pixels and does not capture a new screenshot. ",
+                "If desktop_live_frame reports stale or unavailable, do not call desktop_screenshot as a fallback. ",
+                "For a follow-up about a previously captured screenshot, use desktop_previous_screenshot to ",
+                "reuse that exact recent image; never capture again unless the owner explicitly requests a new ",
+                "screenshot. Call desktop_screenshot only for an explicit new one-shot capture request. ",
                 "An HTTP 503 is a provider/transport failure, not proof that Eye Mode is disabled or ",
                 "that Vision is unsupported."
             ),
@@ -213,6 +283,21 @@ mod tests {
             last_frame_sent_unix_ms: Some(1_800_000_000_000),
             expected_frame_interval_ms: 10_000,
         }
+    }
+
+    #[test]
+    fn live_frame_tool_result_carries_the_exact_accepted_image_without_capture() {
+        let frame = LiveFrameSnapshot {
+            image: vec![1, 2, 3],
+            mime_type: "image/png",
+            accepted_at_unix_ms: 1_800_000_000_000,
+        };
+        let result = live_frame_tool_result(&frame, 1_800_000_000_250);
+        assert!(!result.is_error);
+        let (text, image) = split_image(&result.text);
+        assert!(text.contains("250 ms"));
+        assert!(text.contains("no new capture was made"));
+        assert_eq!(image, Some(("image/png", "AQID")));
     }
 
     #[test]
