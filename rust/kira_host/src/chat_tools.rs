@@ -30,6 +30,7 @@ pub type ObservationCache = Arc<Mutex<HashMap<String, CachedObservationResult>>>
 pub struct ToolContext {
     pub character: String,
     pub session: String,
+    pub conversation_id: String,
     pub run_id: String,
     pub user_text: String,
     pub cancel: Arc<AtomicBool>,
@@ -42,6 +43,7 @@ impl ToolContext {
     pub fn new(
         character: String,
         session: String,
+        conversation_id: String,
         run_id: String,
         user_text: String,
         cancel: Arc<AtomicBool>,
@@ -49,6 +51,7 @@ impl ToolContext {
         Self {
             character,
             session,
+            conversation_id,
             run_id,
             user_text,
             cancel,
@@ -1226,6 +1229,7 @@ mod runtime_diagnostics_tool_tests {
         ToolContext::new(
             "kira".to_owned(),
             "session-diagnostics-test".to_owned(),
+            "conversation-diagnostics-test".to_owned(),
             "run-diagnostics-test".to_owned(),
             user_text.to_owned(),
             Arc::new(AtomicBool::new(false)),
@@ -1938,6 +1942,7 @@ mod observation_cancellation_tests {
         ToolContext::new(
             "kira".to_owned(),
             "session-cancel-test".to_owned(),
+            "conversation-cancel-test".to_owned(),
             "run-cancel-test".to_owned(),
             user_text.to_owned(),
             Arc::new(AtomicBool::new(true)),
