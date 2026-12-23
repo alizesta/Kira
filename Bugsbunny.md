@@ -805,3 +805,31 @@ Hosted provider server logs (for example Google/Gemini API infrastructure) are n
 - **Still open:** final latest-head Windows CI, plus owner-machine verification that Store/UWP and portable apps are discovered, owner approval gates launch, and actual UIA named clicks work on a live foreground window. Keep BUG-095 active until those acceptance checks pass.
 
 **به‌روزرسانی وضعیت نهایی CI — 2026-12-20:** Windows Desktop Pointer Regression و Full Windows Installer run [50646387060](https://github.com/alizesta/Kira/actions/runs/50646387060) روی آخرین revision کد موفق‌اند؛ مرحلهٔ کامل Desktop/Host و تست‌های محصول نیز سبز شدند. این نتیجه، وضعیت‌های قدیمی «Installer pending» و runهای قدیمی شکست‌خورده را supersede می‌کند. Discovery مربوط به App Paths، UWP/AppX و portable، Memory alias با شرط مشاهدهٔ هم‌هویت، و اصلاح foreground snapshot برای named click در سورس موجودند. **مانع کدنویسی/CI فعلی ثبت نشده؛ فقط پذیرش زندهٔ مالک (Steam/Paint، Approval/Denial، Alias و UIA click) باقی است** و طبق درخواست مالک در `LOCAL_TESTER.md` غیرفعال است.
+
+### BUG-113 — React shell Error Boundary discards the original UI exception
+**Severity: Moderate | Priority: P2 | Status: [~] GPT-6, 2026-12-23 | Confidence: Confirmed from production UI source**
+
+**Affected paths**
+- `ui/src/App.jsx` — `ShellErrorBoundary` renders the generic fatal screen.
+- `ui/src/platform/error-report.js` — the MutationObserver reports only rendered alert text.
+- `rust/kira_host/src/device.rs` — `console.report` is the existing local diagnostic sink.
+
+**Root cause**
+`ShellErrorBoundary` implements `getDerivedStateFromError` but has no `componentDidCatch`. The existing reporter watches the fallback `[role="alert"]` node and records its user-facing text; it does not receive the thrown exception or React component stack. Consequently the console records only the generic Persian/English fallback and loses the information needed to identify the failing component.
+
+**Impact**
+A render-time exception replaces the whole shell with the retry screen, while the current diagnostics path cannot identify which component threw or why. The screenshot alone cannot establish whether the source is Chat, Settings, Voice, or another child component. This finding is separate from Emotion Engine: the recent Emotion change executes in the Rust chat worker and does not itself throw a React render exception.
+
+**Required repair**
+1. Add `componentDidCatch` and report a bounded exception summary plus React component stack through the existing `console.report` IPC.
+2. Keep the on-screen fallback generic; do not render raw exception details to the user.
+3. Preserve the existing report redaction and bounded console capacity; reporting must never throw a second UI error.
+4. Add/adjust focused tests for diagnostic formatting and verify that a controlled render exception creates a useful local console entry while the user-facing screen remains generic.
+5. Separate CI blocker discovered during diagnosis: UI checks run `51270345041` failed before UI tests/build because `ui/src/chat/screenshot-viewer.js` has three fresh TypeScript errors (`tabIndex` on `Element`; `closest` and `matches` on `EventTarget`). Resolve those type errors before claiming UI verification. They are not established as the cause of the displayed runtime exception.
+
+**Acceptance**
+- A real Error Boundary catch is recorded through `console.snapshot` with exception name/message and a useful component stack.
+- No raw details appear on the fatal screen.
+- Clicking retry still attempts rendering.
+- UI typecheck, tests and production build pass; Windows Installer remains subject to its own result.
+
