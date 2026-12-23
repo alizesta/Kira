@@ -19,7 +19,7 @@ const copy = {
 };
 
 // Every schema group is visible; dedicated pages may provide shortcuts but must not hide settings.
-const VISIBLE_GROUPS = ["appearance", "assistant", "connections", "eye", "skills", "voice", "help"];
+const VISIBLE_GROUPS = ["appearance", "assistant", "connections", "eye", "skills", "voice", "shortcuts", "help"];
 // Language and text size live in the slim bar above the settings, so they are not repeated in the list.
 const HIDDEN_KEYS = new Set(["ui_font_scale", "ui_lang",
   "appearance.background_color", "appearance.brightness", "appearance.glow", "appearance.transparency", "appearance.glass_tier",

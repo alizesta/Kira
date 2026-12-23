@@ -470,6 +470,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [statusMessage, setStatusMessage] = useState("");
   const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
+  // Messages typed while a reply is still running; sent one by one afterwards.
+  const [queue, setQueue] = useState([]);
+  const cancelWantedRef = useRef(false);
+  const lastSentRef = useRef("");
   const supplementalMessages = useMemo(
     () => [...localMessages],
     [localMessages]
@@ -736,6 +740,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (stream.character_id && activeCharacterRef.current && stream.character_id !== activeCharacterRef.current) return;
         if (stream.session_id && activeSessionRef.current && stream.session_id !== activeSessionRef.current) return;
         if (stream.request_id && requestIdRef.current && stream.request_id !== requestIdRef.current) return;
+        if (stream.request_id && !requestIdRef.current && !stream.done) {
+          requestIdRef.current = stream.request_id;
+          setActiveRequestId(stream.request_id);
+        }
         if (Number(stream.sequence || 0) <= streamSequence.current) return;
         streamSequence.current = Number(stream.sequence || 0);
         if (stream.truncated === true) streamTruncatedRef.current = true;
@@ -1078,12 +1086,29 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const closeDeleteDialog = useCallback(() => setDeleteTarget(""), []);
 
 
-  const submit = async event => {
+  const submit = async (event, queuedText) => {
     event?.preventDefault?.();
-    const messageText = draft.trim();
-    if ((!messageText && attachments.length === 0) || isBusy || attachmentBusy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    const fromQueue = typeof queuedText === "string";
+    const messageText = (fromQueue ? queuedText : draft).trim();
+    const files = fromQueue ? [] : attachments;
+    if ((!messageText && files.length === 0) || !activeCharacterRef.current || !activeSessionRef.current) return;
+    if (isBusy) {
+      if (!messageText || files.length || messageText.startsWith("/")) {
+        setStatusMessage(fa ? "هنگام پاسخ فقط پیام متنی در صف می‌رود." : "Only plain text can be queued while a reply is running.");
+        return;
+      }
+      setQueue(current => [...current, {
+        id: nextLocalId("queued"), text: messageText,
+        characterId: activeCharacterRef.current, conversationId: activeConversationRef.current
+      }]);
+      setDraft("");
+      return;
+    }
+    if (attachmentBusy) return;
+    cancelWantedRef.current = false;
+    lastSentRef.current = messageText;
     if (/^\/compact$/i.test(messageText)) {
-      if (attachments.length) {
+      if (files.length) {
         setError(fa ? "برای اجرای /compact ابتدا پیوست‌ها را حذف کن." : "Remove attachments before running /compact.");
         return;
       }
@@ -1128,14 +1153,14 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActiveConversationId(conversationId);
         activeConversationRef.current = conversationId;
       }
-      replacementTurnId = pendingEditTurn
+      replacementTurnId = !fromQueue && pendingEditTurn
         && pendingEditTurn.characterId === activeCharacterRef.current
         && pendingEditTurn.conversationId === conversationId
         ? pendingEditTurn.turnId : "";
       if (replacementTurnId && !messages.some(item => item.role === "user" && item.turnId === replacementTurnId)) {
         throw new Error(fa ? "نوبت موردنظر دیگر در تاریخچهٔ فعلی نیست." : "The turn being edited is no longer in the current history.");
       }
-      const submittedAttachments = attachments.map(({ kind, name, b64, text, mime }) => ({
+      const submittedAttachments = files.map(({ kind, name, b64, text, mime }) => ({
         kind, name, ...(typeof b64 === "string" ? { b64 } : {}),
         ...(typeof text === "string" ? { text } : {}),
         ...(typeof mime === "string" ? { mime } : {})
@@ -1143,7 +1168,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const optimistic = {
         id: "pending-" + Date.now(), role: "user", text: messageText,
         createdAt: new Date().toISOString(), pending: true,
-        attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
+        attachmentCount: files.length, attachments: files.map(item => ({ name: item.name, kind: item.kind }))
       };
       setMessages(current => {
         const targetIndex = replacementTurnId
@@ -1152,7 +1177,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const retained = targetIndex >= 0 ? current.slice(0, targetIndex) : current;
         return [...retained, optimistic];
       });
-      setDraft("");
+      if (!fromQueue) setDraft("");
       streamGenerationRef.current += 1;
       setBusy(true);
       setToolProgress([]);
@@ -1171,8 +1196,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
         ...(replacementTurnId ? { metadata: replacementMetadata("edit", replacementTurnId) } : {})
       }, activeCharacterRef.current);
       if (result?.accepted === false) throw new Error(fa ? "هسته پیام یا پیوست‌ها را نپذیرفت." : "Core rejected the message or attachments.");
-      setAttachments([]);
-      setPendingEditTurn(null);
+      if (!fromQueue) {
+        setAttachments([]);
+        setPendingEditTurn(null);
+      }
       const requestId = String(result?.request_id || result?.requestId || "");
       if (requestId) {
         setActiveRequestId(requestId);
@@ -1190,7 +1217,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setToolProgressRequestId("");
       setToolProgress(current => finishToolProgress(current, "failed"));
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
-      setDraft(messageText);
+      setDraft(current => current || messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
       if (replacementTurnId && activeConversationRef.current === conversationId) {
         try { await loadMessages(activeCharacterRef.current, conversationId); } catch { /* Keep the original submission error visible. */ }
@@ -1489,12 +1516,36 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const cancel = async () => {
     try {
       const id = activeRequestId || requestIdRef.current;
-      if (!id) return;
+      if (!id) {
+        // Still thinking: the request id is not known yet, so cancel as soon as it arrives.
+        cancelWantedRef.current = true;
+        setStatusMessage(fa ? "در حال توقف..." : "Stopping...");
+        return;
+      }
+      if (!queue.length) setDraft(current => current || lastSentRef.current);
       await call("chat.cancel_request", { request_id: id, partial_status: "cancelled" }, activeCharacterRef.current);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
+
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  useEffect(() => {
+    if (!activeRequestId || !cancelWantedRef.current) return;
+    cancelWantedRef.current = false;
+    void cancelRef.current();
+  }, [activeRequestId]);
+  useEffect(() => {
+    if (isBusy || loading) return;
+    const next = queue.find(item => item.conversationId === activeConversationRef.current
+      && item.characterId === activeCharacterRef.current);
+    if (!next) return;
+    setQueue(current => current.filter(item => item.id !== next.id));
+    void submitRef.current(null, next.text);
+  }, [isBusy, loading, queue, activeConversationId]);
 
   const selectedConversation = id => conversations.find(item => conversationIdOf(item) === id);
 
@@ -1802,6 +1853,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
             </div>)}
             <small>{text.attachmentLimit}</small>
           </div>}
+          {queue.some(item => item.conversationId === activeConversationId) && <div className="kira-queue" aria-label={fa ? "صف پیام" : "Message queue"}>
+            {queue.filter(item => item.conversationId === activeConversationId).map((item, index) => <div className="kira-queue__item" key={item.id}>
+              <b>{index + 1}</b><span dir="auto">{item.text}</span>
+              <button type="button" title={fa ? "حذف از صف" : "Remove from queue"} aria-label={fa ? "حذف از صف" : "Remove from queue"}
+                onClick={() => setQueue(current => current.filter(row => row.id !== item.id))}>×</button>
+            </div>)}
+          </div>}
           <form className="kira-composer" onSubmit={submit}
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
@@ -1812,7 +1870,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}><Icon name="plus" /></button>
             <button className={eyeEnabled ? "kira-composer-tool is-on" : "kira-composer-tool"} type="button" aria-pressed={eyeEnabled} disabled={!bridgeReady || loading || liveBusy}
               title="Eye Vision" aria-label="Eye Vision" onClick={() => void toggleEye()}><Icon name="eye" /></button>
-            <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
+            <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -1827,8 +1885,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
                   void addFiles(pastedFiles);
                 }
               }} />
-            {isBusy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button> :
-              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || busy || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
+            {isBusy && <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button>}
+            {(!isBusy || draft.trim()) && <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>
           {(statusMessage || pendingEditTurn || restorableId) && <div className="kira-composer-footer">
             <span>{statusMessage}</span>

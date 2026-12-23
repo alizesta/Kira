@@ -8,6 +8,7 @@ import type { SettingsDomainClient } from "./domain-client";
 export { ensureGeminiLiveSession, isGeminiLiveReady } from "./gemini-live-session.js";
 import "./settings.css";
 
+import { ShortcutsPanel } from "./ShortcutsPanel";
 export type SettingGroup =
   | "appearance" | "assistant" | "connections"
   | "eye" | "preferences" | "skills" | "voice";
@@ -62,6 +63,7 @@ const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
   { id: "eye", en: "Eye / Vision", fa: "چشم و بینایی" },
   { id: "preferences", en: "Preferences", fa: "ترجیحات" },
   { id: "skills", en: "Skills", fa: "مهارت‌ها" },
+  { id: "shortcuts" as SettingGroup, en: "Shortcuts", fa: "کلیدهای میانبر" },
   { id: "help", en: "Help / About", fa: "راهنما و درباره" }
 ];
 
@@ -753,7 +755,10 @@ export function SettingsWorkspace({
       onChange={next => setGroup(next as SettingGroup | "help")}
       items={tabs} />
 
-    {group === "help" ? <>
+    {(group as string) === "shortcuts" ? <GlassPanel className="kira-settings__panel">
+      <h2>{fa ? "کلیدهای میانبر" : "Keyboard shortcuts"}</h2>
+      <ShortcutsPanel fa={fa} />
+    </GlassPanel> : group === "help" ? <>
       <GlassPanel className="kira-settings__panel">
         <h2>{fa ? "راهنما و درباره" : "Help & About"}</h2>
         <p>{fa ? "تنظیمات هر صفحه به‌صورت بخش‌بندی‌شده ذخیره می‌شوند. کلیدهای API در خروجی قرار نمی‌گیرند." : "Settings are organized by section. API credentials are never included in settings exports."}</p>
