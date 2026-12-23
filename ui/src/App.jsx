@@ -96,7 +96,6 @@ const perfStripStyle = {
   margin: 0
 };
 
-// Short status line under each character's name. It rotates every three hours. Memory-based lines come later.
 // Pulls the sidebar up so it starts at the top edge of the window, above the old header row.
 const sidebarStyle = { marginTop: -30 };
 
@@ -192,12 +191,12 @@ function AppContent() {
     }
   };
 
-  return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
+  return <main className="app kira-app" dir={fa ? "rtl" : "ltr"} data-kira-character="kira">
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
     <div style={perfStripStyle} className="kira-perf-strip"><PerformanceProbe locale={locale} /></div>
     <ShellFeedbackRegion locale={locale} />
-    <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
+    <div className={"layout kira-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" style={sidebarStyle} role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
         <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
         {NAVIGATION_ITEMS.map(item =>

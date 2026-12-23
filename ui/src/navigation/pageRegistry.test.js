@@ -11,9 +11,9 @@ test("resolves only own registered page identifiers", () => {
   assert.equal(resolvePage(null), null);
 });
 
-test("navigation exposes the Library page exactly once while Projects remains hidden", () => {
+test("navigation exposes only the active standalone Kira pages", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["home", "chat", "gallery", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["chat", "gallery", "voice", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
   assert.equal(PAGE_REGISTRY.gallery.label.en, "Library");
 });

@@ -23,8 +23,6 @@ function idOf(character) {
 
 export default function CompanionWindow() {
   const fa = document.documentElement.lang !== "en";
-  const [character, setCharacter] = useState({ id: "kira", name: "Kira" });
-  const [mood, setMood] = useState(null);
   const [voice, setVoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -35,21 +33,8 @@ export default function CompanionWindow() {
     if (refreshInFlight.current) return;
     refreshInFlight.current = true;
     try {
-      const settingsResult = await callHost("settings.get", { keys: ["active_character_id"] });
-      const charactersResult = await callHost("character.list", {});
       const voiceResult = await callHost("voice.status", {});
       if (!mountedRef.current) return;
-      const settings = /** @type {any} */ (settingsResult)?.values || settingsResult || {};
-      const characters = listOf(charactersResult);
-      const activeId = String(settings.active_character_id || "kira").toLowerCase();
-      const active = characters.find(item => idOf(item) === activeId);
-      const selected = active
-        ? { id: activeId, name: String(active.name || active.display_name || activeId) }
-        : { id: activeId, name: activeId.charAt(0).toUpperCase() + activeId.slice(1) };
-      const currentMood = await callHost("emotion.current", { character_id: activeId }, activeId).catch(() => null);
-      if (!mountedRef.current) return;
-      setCharacter(selected);
-      setMood(currentMood);
       setVoice(voiceResult);
       setError("");
     } catch (cause) {
@@ -59,7 +44,6 @@ export default function CompanionWindow() {
       if (mountedRef.current) setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
@@ -102,14 +86,13 @@ export default function CompanionWindow() {
     }
   };
 
-  const moodLabel = String(mood?.behavior || mood?.label || mood?.mood || mood?.state || (loading ? (fa ? "در حال بارگذاری…" : "Loading…") : (fa ? "آماده‌ام" : "Ready")));
   const voiceLabel = voice?.phase === "ready"
     ? (fa ? "مکالمه صوتی متصل" : "Voice connected")
     : voice?.phase === "opening"
       ? (fa ? "در حال اتصال صوت…" : "Connecting voice…")
       : (fa ? "آماده گفتگو" : "Ready to chat");
 
-  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character={character.id || "kira"}>
+  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character="kira">
     <section className="kira-companion-card">
       <header className="kira-companion-header" onMouseDown={beginDrag}>
         <div className="kira-companion-brand"><Icon name="sparkles" /><span>KIRA</span><small>{fa ? "همراه شناور" : "COMPANION"}</small></div>
@@ -120,8 +103,7 @@ export default function CompanionWindow() {
       </header>
       <div className="kira-companion-content">
         <AvatarSlot size="large" label={character.name} />
-        <h1>{character.name}</h1>
-        <p className="kira-companion-mood">{moodLabel}</p>
+        <h1>Kira</h1>
         <div className="kira-companion-presence"><span className="kira-companion-presence-dot" /><span>{voiceLabel}</span></div>
         {error && <p className="kira-companion-error" role="status">{error}</p>}
       </div>
