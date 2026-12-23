@@ -33,10 +33,8 @@ html,body,#root{height:100%;margin:0;overflow:hidden}
 .kira-app .kira-message-viewport{direction:ltr}
 .kira-app .kira-message__body p{unicode-bidi:plaintext}
 .kira-app .kira-side-brand span{font-size:26px}
-.kira-side-card small{display:block;color:#4ade80}.kira-side-card p{grid-column:1/-1;margin:0;font-size:12px;opacity:.75}.kira-side-card .avatar-slot{width:44px;height:44px}
 .kira-app .kira-chat-stats article{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border:1px solid #6d28d955;background:#120a2c}.kira-chat-stats article span,.kira-chat-stats article small{display:block;opacity:.75}
 .kira-ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:none;background:radial-gradient(#120a2c 58%,transparent 60%),conic-gradient(#c084fc var(--p),#2e1a5e 0);font-style:normal;font-size:12px}
-.kira-wave{width:120px;height:24px;fill:none;stroke:#c084fc;stroke-width:2}.kira-vibe{font-size:34px;font-style:normal}
 .kira-header-native-action.has-dot{position:relative}.kira-header-native-action.has-dot:after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#f472b6}
 body.kira-dim{filter:brightness(.78)}
 .kira-chat-toolbar{display:flex;gap:8px;align-items:center;padding:8px}.kira-today{margin-inline:auto;padding:3px 16px;border-radius:99px;background:#2e1a5e;font-size:12px}.kira-chat-toolbar button,.kira-emoji button{background:none;border:0;color:inherit;cursor:pointer;font-size:17px}
@@ -58,7 +56,7 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
 .kira-app .nav.kira-side{direction:ltr}.kira-app .nav.kira-side>button{min-height:40px}
 #kira-side-conversations{flex:1;min-height:110px;display:flex;flex-direction:column;overflow:hidden}
 .kira-app #kira-side-conversations .kira-conversation-rail{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;background:none;border:0;box-shadow:none;padding:6px 0}
-#kira-side-conversations .kira-search,#kira-side-conversations .kira-character-picker,#kira-side-conversations .kira-eyebrow,#kira-side-conversations .kira-conversation-glyph{display:none}
+#kira-side-conversations .kira-search,#kira-side-conversations .kira-eyebrow,#kira-side-conversations .kira-conversation-glyph{display:none}
 #kira-side-conversations h2{font-size:13px;margin:0}#kira-side-conversations .kira-rail-heading{display:flex;justify-content:space-between;align-items:center}
 .kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{grid-template-columns:minmax(0,1fr) 250px}
 .kira-app .kira-chat-header{padding:0}.kira-app .kira-chat-side-rail{display:flex;flex-direction:column;gap:8px;padding:0}
