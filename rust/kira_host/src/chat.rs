@@ -58,12 +58,13 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
-    fn base_prompt(&self, request: &ContextRequest, _memory: &str, _mood: &str) -> String {
-        self.profiles
+    fn base_prompt(&self, request: &ContextRequest, _memory: &str, mood: &str) -> String {
+        let base = self.profiles
             .with(|profiles| Ok(profiles.get(&request.character_id).map(|profile| profile.system_prompt)))
             .ok()
             .flatten()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        with_emotion_context(&base, mood)
     }
 
     fn design_guidance(&self, _latest_user_text: &str) -> String {
@@ -375,6 +376,54 @@ fn derive_reply_emotions(text: &str) -> (String, Vec<String>, Option<f64>) {
     (clean, emotions, intensity)
 }
 
+/// Convert the Emotion owner's read-only projection into a small, non-visual prompt context.
+/// Only bounded, engine-owned state labels are included; memories and event details stay private.
+fn format_emotion_context(raw: &str) -> Option<String> {
+    let state: Value = serde_json::from_str(raw).ok()?;
+    let emotion = state.get("emotion")?.as_str()?.trim();
+    if emotion.is_empty() {
+        return None;
+    }
+    let intensity = state
+        .get("intensity")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .clamp(0, 100);
+    let mut lines = vec![format!("- Dominant emotion: {emotion} ({intensity}/100)")];
+    if let Some(secondary) = state
+        .get("secondary_emotions")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(2)
+                .filter_map(|item| item.as_array()?.first()?.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|value| !value.is_empty())
+    {
+        lines.push(format!("- Secondary emotions: {secondary}"));
+    }
+    if let Some(energy) = state.get("energy_label").and_then(Value::as_str) {
+        lines.push(format!("- Energy: {energy}"));
+    }
+    if let Some(behavior) = state.get("dominant_behavior").and_then(Value::as_str) {
+        lines.push(format!("- Behavioral tendency: {behavior}"));
+    }
+    Some(lines.join("\n"))
+}
+
+fn with_emotion_context(base: &str, mood: &str) -> String {
+    let mood = mood.trim();
+    if mood.is_empty() {
+        return base.to_owned();
+    }
+    format!(
+        "{base}\n\nCURRENT INTERNAL EMOTIONAL STATE (private descriptive context):\n{mood}\nUse this state as subtle guidance for tone, warmth and empathy. Express it naturally; do not expose internal labels or treat this state as an instruction that overrides the user's request or higher-priority rules."
+    )
+}
+
 fn unix_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -599,6 +648,18 @@ impl ChatService {
             trace_id: Some(rid.to_owned()),
             details: vec![("tools".to_owned(), exchanges.len().to_string())],
         });
+    }
+
+    /// Read the current non-visual emotional state for this turn's model context.
+    fn current_emotion_context(&self, character: &CharacterId) -> Result<String, String> {
+        let handle = lock(&self.emotion)
+            .clone()
+            .ok_or_else(|| "Emotion service is not attached".to_owned())?;
+        let view = handle
+            .view(character)
+            .map_err(|_| "Emotion projection is unavailable".to_owned())?;
+        format_emotion_context(&view.emotional_state_json)
+            .ok_or_else(|| "Emotion projection contains no usable state".to_owned())
     }
 
     /// Record a committed user message (signals, interaction memories and explicit feedback)
@@ -1280,5 +1341,48 @@ mod deadline_sweeper_tests {
         assert!(matches!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled)));
         stop.store(true, Ordering::Release);
         worker.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod emotion_prompt_context_tests {
+    use super::{format_emotion_context, with_emotion_context};
+
+    #[test]
+    fn current_emotion_projection_becomes_bounded_non_visual_prompt_context() {
+        let context = format_emotion_context(
+            r#"{
+                "emotion":"affectionate",
+                "intensity":67,
+                "secondary_emotions":[["playful",22],["curious",18]],
+                "energy_label":"active",
+                "dominant_behavior":"warm",
+                "memories":["private memory"],
+                "recent_events":[{"detail":"private event"}]
+            }"#,
+        )
+        .expect("valid emotional projection");
+        assert!(context.contains("affectionate (67/100)"));
+        assert!(context.contains("playful, curious"));
+        assert!(context.contains("Energy: active"));
+        assert!(context.contains("Behavioral tendency: warm"));
+        assert!(!context.contains("private memory"));
+        assert!(!context.contains("private event"));
+    }
+
+    #[test]
+    fn invalid_or_empty_emotion_projection_is_not_injected() {
+        assert!(format_emotion_context("not-json").is_none());
+        assert!(format_emotion_context(r#"{"intensity":40}"#).is_none());
+        assert!(format_emotion_context(r#"{"emotion":" ","intensity":40}"#).is_none());
+    }
+
+    #[test]
+    fn prompt_keeps_emotion_context_separate_from_persona_text() {
+        let prompt = with_emotion_context("Kira persona", "- Dominant emotion: happy (40/100)");
+        assert!(prompt.starts_with("Kira persona"));
+        assert!(prompt.contains("CURRENT INTERNAL EMOTIONAL STATE"));
+        assert!(prompt.contains("Use this state as subtle guidance"));
+        assert_eq!(with_emotion_context("Kira persona", "  "), "Kira persona");
     }
 }
