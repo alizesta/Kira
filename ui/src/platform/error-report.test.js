@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createErrorReporter, errorText } from "./error-report.js";
+import { createErrorReporter, errorText, formatBoundaryError } from "./error-report.js";
 
 test("an on-screen error is reported once per window, with its detail text", async () => {
   const sent = [];
@@ -13,4 +13,22 @@ test("an on-screen error is reported once per window, with its detail text", asy
   assert.equal(report(errorText(banner)), true);
   await Promise.resolve();
   assert.deepEqual(sent[0], ["console.report", { level: "error", message: "Live failed" }]);
+});
+
+test("React boundary diagnostics include the exception and bounded component stack", () => {
+  const detail = formatBoundaryError(
+    new TypeError("Cannot read properties of undefined"),
+    { componentStack: "\\n    at ChatWorkspace (ChatWorkspace.jsx:42)\\n    at AppContent (App.jsx:80)" }
+  );
+  assert.match(detail, /react-boundary/);
+  assert.match(detail, /TypeError: Cannot read properties of undefined/);
+  assert.match(detail, /ChatWorkspace/);
+  assert.ok(detail.length <= 500);
+});
+
+test("React boundary diagnostics do not stringify arbitrary thrown values", () => {
+  const detail = formatBoundaryError({ toString() { throw new Error("must not execute"); } }, {});
+  assert.match(detail, /UnknownError/);
+  assert.match(detail, /non-Error value/);
+  assert.ok(detail.length <= 500);
 });
