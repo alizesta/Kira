@@ -36,34 +36,6 @@ fn signals(v: &[kira_emotional_engine::events::UserSignal]) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Array(vec![]))
 }
 
-/// RFC 3339 UTC timestamp from epoch seconds (Howard Hinnant civil-from-days).
-fn rfc3339_utc(epoch: f64) -> String {
-    let secs = if epoch.is_finite() && epoch > 0.0 { epoch as i64 } else { 0 };
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
-fn top_entry(map: Option<&serde_json::Map<String, Value>>, prefer: Option<&str>) -> Option<(String, f64)> {
-    let map = map?;
-    let mut ranked: Vec<(String, f64)> = map
-        .iter()
-        .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n)))
-        .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    prefer
-        .and_then(|p| ranked.iter().find(|e| e.0 == p).cloned())
-        .or_else(|| ranked.first().cloned())
-}
-
 pub fn register(d: &mut Dispatcher, h: EmotionHandle) -> Result<(), String> {
     let hh = h.clone();
     d.register(
