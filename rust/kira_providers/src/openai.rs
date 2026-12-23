@@ -2,6 +2,7 @@
 use crate::common::*;
 use crate::gemini::KeySource;
 use kira_chat::gateway::{ModelProvider, ModelRequest, ToolExchange, ToolSpec, TurnOutput};
+use kira_chat::tools::split_image;
 use kira_chat::retry::ProviderError;
 use kira_chat::route::Route;
 use serde_json::{json, Value};
@@ -46,6 +47,39 @@ fn user_content(m: &kira_chat::context::Message) -> Value {
             .map(|i| json!({"type": "image_url", "image_url": {"url": i.data_url()}})),
     );
     Value::Array(parts)
+}
+
+fn tool_history_messages(history: &[ToolExchange]) -> Vec<Value> {
+    let mut messages = Vec::with_capacity(history.len().saturating_add(1));
+    let mut image_content = Vec::new();
+    for exchange in history {
+        let (body, image) = split_image(&exchange.result);
+        messages.push(json!({
+            "role": "tool",
+            "tool_call_id": exchange.call.id,
+            "content": body
+        }));
+        if !exchange.is_error {
+            if let Some((mime, data)) = image {
+                image_content.push(json!({
+                    "type": "text",
+                    "text": format!("Image returned by tool {}:", exchange.call.name)
+                }));
+                image_content.push(json!({
+                    "type": "image_url",
+                    "image_url": {
+                        "url": format!("data:{mime};base64,{data}")
+                    }
+                }));
+            }
+        }
+    }
+    // Keep all tool responses contiguous for Chat Completions, then attach returned
+    // visual evidence as a user multimodal message before the next model turn.
+    if !image_content.is_empty() {
+        messages.push(json!({"role": "user", "content": image_content}));
+    }
+    messages
 }
 
 impl ModelProvider for OpenAiProvider {
@@ -114,11 +148,7 @@ impl ModelProvider for OpenAiProvider {
                 })
                 .collect();
             msgs.push(json!({"role": "assistant", "content": null, "tool_calls": calls}));
-            msgs.extend(
-                history.iter().map(
-                    |h| json!({"role": "tool", "tool_call_id": h.call.id, "content": h.result}),
-                ),
-            );
+            msgs.extend(tool_history_messages(history));
         }
         let mut body = json!({"model": route.model, "messages": msgs, "stream": true});
         if !tools.is_empty() {
@@ -182,3 +212,47 @@ impl ModelProvider for OpenAiProvider {
         Ok(TurnOutput { text: full, calls })
     }
 }
+
+#[cfg(test)]
+mod tool_image_history_tests {
+    use super::*;
+    use kira_chat::gateway::ToolCall;
+    use kira_chat::tools::with_image;
+    use serde_json::json;
+
+    fn exchange(result: String, is_error: bool, name: &str) -> ToolExchange {
+        ToolExchange {
+            call: ToolCall {
+                id: format!("{name}-call"),
+                name: name.to_owned(),
+                arguments: json!({}),
+            },
+            result,
+            is_error,
+        }
+    }
+
+    #[test]
+    fn tool_images_are_forwarded_as_a_user_multimodal_message_after_tool_results() {
+        let history = [exchange(with_image("fresh frame", "image/png", "AQID"), false, "desktop_live_frame")];
+        let messages = tool_history_messages(&history);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "tool");
+        assert_eq!(messages[0]["content"], "fresh frame");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[1]["content"][1]["type"], "image_url");
+        assert_eq!(
+            messages[1]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AQID"
+        );
+    }
+
+    #[test]
+    fn failed_tool_results_never_forward_image_pixels() {
+        let history = [exchange(with_image("capture refused", "image/png", "AQID"), true, "desktop_live_frame")];
+        let messages = tool_history_messages(&history);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["content"], "capture refused");
+    }
+}
+
