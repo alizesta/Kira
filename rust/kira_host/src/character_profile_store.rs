@@ -38,7 +38,11 @@ impl JsonFileCharacterProfileRepository {
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
         let sequence = PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles.json");
+        let name = self
+            .path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("profiles.json");
         self.path.with_file_name(format!(
             "{name}.corrupt-{stamp}-{}-{sequence}",
             std::process::id()
@@ -64,19 +68,25 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
         if schema > u64::from(PROFILE_SCHEMA_VERSION) {
             return Err(ProfileError::FutureSchema);
         }
-        let active_id = object.get("active_id")
+        let active_id = object
+            .get("active_id")
             .and_then(Value::as_str)
             .unwrap_or(DEFAULT_CHARACTER_ID)
             .to_owned();
         let profiles = match object.get("profiles") {
             Some(Value::Array(values)) => values.clone(),
-            Some(Value::Object(values)) => values.iter().map(|(id, value)| {
-                let mut profile = value.clone();
-                if let Some(profile) = profile.as_object_mut() {
-                    profile.entry("id".to_owned()).or_insert_with(|| Value::String(id.clone()));
-                }
-                profile
-            }).collect(),
+            Some(Value::Object(values)) => values
+                .iter()
+                .map(|(id, value)| {
+                    let mut profile = value.clone();
+                    if let Some(profile) = profile.as_object_mut() {
+                        profile
+                            .entry("id".to_owned())
+                            .or_insert_with(|| Value::String(id.clone()));
+                    }
+                    profile
+                })
+                .collect(),
             None => Vec::new(),
             _ => return Err(ProfileError::CorruptRegistry),
         };
@@ -105,7 +115,10 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
         if let Some(bytes) = current_bytes.as_deref() {
             let backup = self.path.with_file_name(format!(
                 "{}.backup-{current_revision:016x}",
-                self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles.json")
+                self.path
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or("profiles.json")
             ));
             if !backup.exists() {
                 write_new_synced(&backup, bytes)?;
@@ -120,11 +133,15 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
             "active_id": active_id,
             "profiles": profiles,
         });
-        let serialized = serde_json::to_vec_pretty(&document).map_err(|_| ProfileError::Serialization)?;
+        let serialized =
+            serde_json::to_vec_pretty(&document).map_err(|_| ProfileError::Serialization)?;
         let sequence = PROFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp = self.path.with_file_name(format!(
             ".{}.{}.{}.tmp",
-            self.path.file_name().and_then(|value| value.to_str()).unwrap_or("profiles"),
+            self.path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or("profiles"),
             std::process::id(),
             sequence
         ));
@@ -135,7 +152,9 @@ impl CharacterProfileRepository for JsonFileCharacterProfileRepository {
         }
         #[cfg(unix)]
         if let Ok(directory) = fs::File::open(parent) {
-            directory.sync_all().map_err(|_| ProfileError::Persistence)?;
+            directory
+                .sync_all()
+                .map_err(|_| ProfileError::Persistence)?;
         }
         Ok(revision_of(&serialized))
     }
@@ -160,7 +179,9 @@ pub struct FileSystemProfileDataCleaner {
 
 impl FileSystemProfileDataCleaner {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
-        Self { characters_dir: data_dir.into().join("characters") }
+        Self {
+            characters_dir: data_dir.into().join("characters"),
+        }
     }
 }
 
@@ -182,7 +203,8 @@ fn write_new_synced(path: &Path, bytes: &[u8]) -> Result<(), ProfileError> {
         .create_new(true)
         .open(path)
         .map_err(|_| ProfileError::Persistence)?;
-    file.write_all(bytes).map_err(|_| ProfileError::Persistence)?;
+    file.write_all(bytes)
+        .map_err(|_| ProfileError::Persistence)?;
     file.sync_all().map_err(|_| ProfileError::Persistence)?;
     Ok(())
 }
@@ -199,7 +221,11 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
     const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
     let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
-    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
     let result = unsafe {
         MoveFileExW(
             source_wide.as_ptr(),
@@ -207,7 +233,11 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
     };
-    if result == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+    if result == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
@@ -246,7 +276,9 @@ mod tests {
             name: "Kira Updated".into(),
             ..default_kira()
         }];
-        repository.commit(first_revision, &second, "kira").expect("replace");
+        repository
+            .commit(first_revision, &second, "kira")
+            .expect("replace");
         let loaded = repository.load().expect("load").expect("snapshot");
         assert_eq!(loaded.profiles[0]["name"], "Kira Updated");
         let backup = path.with_file_name(format!("profiles.json.backup-{first_revision:016x}"));

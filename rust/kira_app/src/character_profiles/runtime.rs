@@ -18,7 +18,9 @@ pub struct CharacterProfileHandle<R, C> {
 
 impl<R, C> Clone for CharacterProfileHandle<R, C> {
     fn clone(&self) -> Self {
-        Self { shared: Arc::clone(&self.shared) }
+        Self {
+            shared: Arc::clone(&self.shared),
+        }
     }
 }
 
@@ -48,7 +50,13 @@ where
         default_kira: CharacterProfile,
         requested_active: Option<String>,
     ) -> Self {
-        Self::new_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+        Self::new_with_builtins(
+            repository,
+            cleaner,
+            default_kira,
+            Vec::new(),
+            requested_active,
+        )
     }
 
     pub fn new_with_builtins(
@@ -58,7 +66,13 @@ where
         default_builtins: Vec<CharacterProfile>,
         requested_active: Option<String>,
     ) -> Self {
-        Self::new_with_seed_profiles(repository, cleaner, default_kira, default_builtins, requested_active)
+        Self::new_with_seed_profiles(
+            repository,
+            cleaner,
+            default_kira,
+            default_builtins,
+            requested_active,
+        )
     }
 
     pub fn new_with_seed_profiles(
@@ -79,7 +93,9 @@ where
     }
 
     pub fn handle(&self) -> CharacterProfileHandle<R, C> {
-        CharacterProfileHandle { shared: Arc::clone(&self.shared) }
+        CharacterProfileHandle {
+            shared: Arc::clone(&self.shared),
+        }
     }
 }
 
@@ -93,12 +109,21 @@ where
     }
 
     fn recover(&mut self) -> Result<(), String> {
-        if self.shared.lock().map_err(|_| "character profile lock is poisoned".to_owned())?.is_some() {
+        if self
+            .shared
+            .lock()
+            .map_err(|_| "character profile lock is poisoned".to_owned())?
+            .is_some()
+        {
             return Ok(());
         }
-        let repository = self.repository.take()
+        let repository = self
+            .repository
+            .take()
             .ok_or_else(|| "character profile repository is unavailable".to_owned())?;
-        let cleaner = self.cleaner.take()
+        let cleaner = self
+            .cleaner
+            .take()
             .ok_or_else(|| "character profile cleaner is unavailable".to_owned())?;
         let store = CharacterProfileStore::open_with_seed_profiles(
             repository,
@@ -108,14 +133,17 @@ where
             self.requested_active.as_deref(),
         )
         .map_err(|error| error.to_string())?;
-        let mut guard = self.shared.lock()
+        let mut guard = self
+            .shared
+            .lock()
             .map_err(|_| "character profile lock is poisoned".to_owned())?;
         *guard = Some(store);
         Ok(())
     }
 
     fn start(&mut self) -> Result<(), String> {
-        self.shared.lock()
+        self.shared
+            .lock()
             .map_err(|_| "character profile lock is poisoned".to_owned())?
             .as_ref()
             .map(|_| ())

@@ -61,14 +61,18 @@ impl IntoEnvelope for ProfileError {
 
     fn safe_message(&self) -> &'static str {
         match self {
-            Self::InvalidProfile | Self::InvalidDefaultProfile => "The character profile is invalid.",
+            Self::InvalidProfile | Self::InvalidDefaultProfile => {
+                "The character profile is invalid."
+            }
             Self::NotReady => "Character profiles are not ready yet.",
             Self::LockPoisoned => "Character profiles are temporarily unavailable.",
             Self::UnknownProfile => "The requested character profile is not available.",
             Self::CannotDeleteBuiltIn => "The built-in character cannot be deleted.",
             Self::CorruptRegistry => "Character profiles could not be loaded safely.",
             Self::FutureSchema => "Character profiles were created by a newer application version.",
-            Self::ConcurrentUpdate => "Character profiles changed in another operation; reload before retrying.",
+            Self::ConcurrentUpdate => {
+                "Character profiles changed in another operation; reload before retrying."
+            }
             Self::CleanupPending => "The profile was removed; its private data cleanup is pending.",
             _ => "Character profiles could not be saved safely.",
         }

@@ -41,7 +41,10 @@ fn fake_gemini_for_parity(
     listener
         .set_nonblocking(true)
         .expect("nonblocking fake Gemini listener");
-    let url = format!("http://{}", listener.local_addr().expect("fake Gemini address"));
+    let url = format!(
+        "http://{}",
+        listener.local_addr().expect("fake Gemini address")
+    );
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = Arc::clone(&stop);
     let request_received = Arc::new((Mutex::new(false), Condvar::new()));
@@ -96,9 +99,8 @@ fn fake_gemini_for_parity(
                     } else {
                         let message = serde_json::to_string(&response_text)
                             .unwrap_or_else(|_| "\"provider failure\"".to_owned());
-                        let body = format!(
-                            "{{\"error\":{{\"code\":{status},\"message\":{message}}}}}"
-                        );
+                        let body =
+                            format!("{{\"error\":{{\"code\":{status},\"message\":{message}}}}}");
                         ("application/json", body, "Service Unavailable")
                     };
                     let response = format!(
@@ -117,8 +119,8 @@ fn fake_gemini_for_parity(
 
     let vault = kira_host::credential_vault::MemoryCredentialVault::new();
     let marker = kira_app::credentials::CredentialTarget::google_keyset_marker();
-    let slot = kira_app::credentials::CredentialTarget::google_key_slot(1)
-        .expect("Google key slot");
+    let slot =
+        kira_app::credentials::CredentialTarget::google_key_slot(1).expect("Google key slot");
     kira_app::credentials::CredentialVault::store(
         &vault,
         &marker,
@@ -151,8 +153,7 @@ fn call(host: &Host, command: &str, payload: Value) -> Value {
         "command": command,
         "payload": payload
     });
-    serde_json::from_str(&host.handle(&request.to_string()))
-        .expect("Host returns a JSON response")
+    serde_json::from_str(&host.handle(&request.to_string())).expect("Host returns a JSON response")
 }
 
 fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Value) -> Value {
@@ -163,8 +164,7 @@ fn scoped_call(host: &Host, command: &str, envelope_character: &str, payload: Va
         "character_id": envelope_character,
         "payload": payload
     });
-    serde_json::from_str(&host.handle(&request.to_string()))
-        .expect("Host returns a JSON response")
+    serde_json::from_str(&host.handle(&request.to_string())).expect("Host returns a JSON response")
 }
 
 /// Blocks on the Host event condvar until `done` matches the accumulated parsed events.
@@ -179,10 +179,8 @@ where
         if remaining.is_zero() {
             return events;
         }
-        let chunk = host.drain_events_wait(
-            "domain-parity",
-            remaining.min(Duration::from_millis(250)),
-        );
+        let chunk =
+            host.drain_events_wait("domain-parity", remaining.min(Duration::from_millis(250)));
         events.extend(
             chunk
                 .iter()
@@ -226,7 +224,9 @@ fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
         .as_array()
         .expect("Kira memory")
         .iter()
-        .any(|item| item["text"].as_str().is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
+        .any(|item| item["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
 
     for retired in ["ren", "mika"] {
         for (command, payload) in [
@@ -241,7 +241,11 @@ fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
             ),
         ] {
             let response = call(&host, command, payload);
-            assert_eq!(response["ok"], json!(false), "{retired} {command}: {response}");
+            assert_eq!(
+                response["ok"],
+                json!(false),
+                "{retired} {command}: {response}"
+            );
             assert_eq!(response["error"]["code"], json!("unknown_character"));
         }
     }
@@ -270,7 +274,9 @@ fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
         .as_array()
         .expect("recovered Kira memory")
         .iter()
-        .any(|item| item["text"].as_str().is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
+        .any(|item| item["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
     for retired in ["ren", "mika"] {
         let rejected = call(
             &restarted_host,
@@ -334,7 +340,11 @@ fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations(
             ),
         ] {
             let response = call(&host, command, payload);
-            assert_eq!(response["ok"], json!(false), "{retired} {command}: {response}");
+            assert_eq!(
+                response["ok"],
+                json!(false),
+                "{retired} {command}: {response}"
+            );
             assert_eq!(response["error"]["code"], json!("unknown_character"));
         }
         let session = call(&host, "session.create", json!({"character_id": retired}));
@@ -500,11 +510,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     config.network_policy = Some("cloud_permitted".into());
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
-    let session = call(
-        &host,
-        "session.create",
-        json!({"character_id": "kira"}),
-    );
+    let session = call(&host, "session.create", json!({"character_id": "kira"}));
     assert_eq!(session["ok"], json!(true), "{session}");
     let session_id = session["payload"]["session_id"]
         .as_str()
@@ -549,15 +555,13 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
 
     let events = wait_for_events(&host, Duration::from_secs(8), |events| {
         events.iter().any(|event| {
-            event["event_type"] == "request_failed"
-                && event["payload"]["request_id"] == request_id
+            event["event_type"] == "request_failed" && event["payload"]["request_id"] == request_id
         })
     });
     let failure = events
         .into_iter()
         .find(|event| {
-            event["event_type"] == "request_failed"
-                && event["payload"]["request_id"] == request_id
+            event["event_type"] == "request_failed" && event["payload"]["request_id"] == request_id
         })
         .expect("invalid provider response produces a terminal failure");
     assert_eq!(failure["character_id"], json!("kira"));
@@ -576,7 +580,9 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     assert!(messages.iter().any(|message| {
         message["role"] == "user" && message["content"] == "KIRA-KEEP-USER-ON-FAILURE"
     }));
-    assert!(!messages.iter().any(|message| message["role"] == "assistant"));
+    assert!(!messages
+        .iter()
+        .any(|message| message["role"] == "assistant"));
 
     host.close();
     runtime.shutdown();
@@ -593,11 +599,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     config.network_policy = Some("cloud_permitted".into());
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
-    let session = call(
-        &host,
-        "session.create",
-        json!({"character_id": "kira"}),
-    );
+    let session = call(&host, "session.create", json!({"character_id": "kira"}));
     assert_eq!(session["ok"], json!(true), "{session}");
     let session_id = session["payload"]["session_id"]
         .as_str()
@@ -641,14 +643,12 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         .to_owned();
     let start_events = wait_for_events(&host, Duration::from_secs(2), |events| {
         events.iter().any(|event| {
-            event["event_type"] == "request_started"
-                && event["payload"]["request_id"] == request_id
+            event["event_type"] == "request_started" && event["payload"]["request_id"] == request_id
         })
     });
     assert!(
         start_events.iter().any(|event| {
-            event["event_type"] == "request_started"
-                && event["payload"]["request_id"] == request_id
+            event["event_type"] == "request_started" && event["payload"]["request_id"] == request_id
         }),
         "request reaches the provider before cancellation"
     );
@@ -693,8 +693,12 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let messages = history["payload"]["messages"]
         .as_array()
         .expect("Kira conversation messages");
-    assert!(messages.iter().any(|message| message["content"] == "KIRA-CANCEL-ME"));
-    assert!(!messages.iter().any(|message| message["content"] == "late reply"));
+    assert!(messages
+        .iter()
+        .any(|message| message["content"] == "KIRA-CANCEL-ME"));
+    assert!(!messages
+        .iter()
+        .any(|message| message["content"] == "late reply"));
 
     host.close();
     runtime.shutdown();
@@ -797,7 +801,9 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
         assert!(messages.iter().any(|message| message["content"] == *marker));
         assert!(messages.iter().any(|message| message["content"] == "Salam"));
         for (_, foreign_marker) in owned.iter().filter(|(_, other)| other != marker) {
-            assert!(!messages.iter().any(|message| message["content"] == *foreign_marker));
+            assert!(!messages
+                .iter()
+                .any(|message| message["content"] == *foreign_marker));
         }
     }
 
@@ -817,12 +823,12 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
         let messages = history["payload"]["messages"]
             .as_array()
             .expect("recovered Kira chat messages");
-        assert!(messages.iter().any(|message| {
-            message["role"] == "user" && message["content"] == *marker
-        }));
-        assert!(messages.iter().any(|message| {
-            message["role"] == "assistant" && message["content"] == "Salam"
-        }));
+        assert!(messages
+            .iter()
+            .any(|message| { message["role"] == "user" && message["content"] == *marker }));
+        assert!(messages
+            .iter()
+            .any(|message| { message["role"] == "assistant" && message["content"] == "Salam" }));
     }
     restarted_host.close();
     restarted_runtime.shutdown();
@@ -844,19 +850,29 @@ fn host_session_ownership_rejects_retired_characters() {
 
     for retired in ["ren", "mika"] {
         let create = call(&host, "session.create", json!({"character_id": retired}));
-        assert_eq!(create["ok"], json!(false), "{retired} session creation: {create}");
+        assert_eq!(
+            create["ok"],
+            json!(false),
+            "{retired} session creation: {create}"
+        );
 
         let close = call(
             &host,
             "session.close",
             json!({"character_id": retired, "session_id": session_id}),
         );
-        assert_eq!(close["ok"], json!(false), "{retired} foreign close: {close}");
+        assert_eq!(
+            close["ok"],
+            json!(false),
+            "{retired} foreign close: {close}"
+        );
     }
 
     let listed = call(&host, "session.list", json!({}));
     assert_eq!(listed["ok"], json!(true), "{listed}");
-    let live = listed["payload"]["sessions"].as_array().expect("live sessions");
+    let live = listed["payload"]["sessions"]
+        .as_array()
+        .expect("live sessions");
     assert_eq!(live.len(), 1);
     assert_eq!(live[0]["character_id"], json!("kira"));
     assert_eq!(live[0]["session_id"], json!(session_id));
@@ -876,4 +892,3 @@ fn host_session_ownership_rejects_retired_characters() {
     host.close();
     runtime.shutdown();
 }
-

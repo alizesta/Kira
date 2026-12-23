@@ -91,12 +91,8 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
         d.register(
             cmd,
             Box::new(move |r| {
-                s.set_status(
-                    character(r)?,
-                    text(r, "conversation_id")?,
-                    status,
-                )
-                .map_err(|_| bad("Unknown conversation"))?;
+                s.set_status(character(r)?, text(r, "conversation_id")?, status)
+                    .map_err(|_| bad("Unknown conversation"))?;
                 Ok(json!({"conversation_id": text(r, "conversation_id")?, "status": status}))
             }),
         )?;
@@ -107,13 +103,8 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
         Box::new(move |r| {
             let title = r.payload.get("title").and_then(Value::as_str);
             let pinned = r.payload.get("pinned").and_then(Value::as_bool);
-            s.update_conversation(
-                character(r)?,
-                text(r, "conversation_id")?,
-                title,
-                pinned,
-            )
-            .map_err(|_| bad("Unknown conversation"))?;
+            s.update_conversation(character(r)?, text(r, "conversation_id")?, title, pinned)
+                .map_err(|_| bad("Unknown conversation"))?;
             Ok(json!({"conversation_id": text(r, "conversation_id")?}))
         }),
     )?;
@@ -148,13 +139,18 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 .get("limit")
                 .and_then(Value::as_u64)
                 .unwrap_or(200)
-                .clamp(1, crate::sqlite_store::MAX_MESSAGE_PAGE as u64) as usize;
+                .clamp(1, crate::sqlite_store::MAX_MESSAGE_PAGE as u64)
+                as usize;
             let character = character(r)?;
             let conversation = text(r, "conversation_id")?;
             let msgs = (if let Some(before) = r.payload.get("before_id").and_then(Value::as_i64) {
                 store.messages_before(character, conversation, limit, before)
             } else {
-                let after = r.payload.get("after_id").and_then(Value::as_i64).unwrap_or(0);
+                let after = r
+                    .payload
+                    .get("after_id")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 store.messages(character, conversation, limit, after)
             })
             .map_err(|_| bad("Unknown conversation"))?;

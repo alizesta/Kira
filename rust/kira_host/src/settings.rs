@@ -1,8 +1,11 @@
 //! `settings.*` handlers over the single Settings owner in `kira_app`.
 use crate::chat::HostEvent;
+use crate::settings_runtime::SettingsHandle;
 use kira_app::events::EventHub;
-use kira_app::settings::{SettingsAuthorizer, SettingsChangeSink, SettingsChanged, SettingsError, SettingsOperation, MAX_SECRET_LEN};
-use crate::settings_runtime::{SettingsHandle};
+use kira_app::settings::{
+    SettingsAuthorizer, SettingsChangeSink, SettingsChanged, SettingsError, SettingsOperation,
+    MAX_SECRET_LEN,
+};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError, Scope};
@@ -34,7 +37,10 @@ impl HostSettingsAuthorizer {
         if !PROTECTED_KEYS.contains(&key) {
             return Err(SettingsError::Unauthorized);
         }
-        let mut grants = self.grants.lock().map_err(|_| SettingsError::LockPoisoned)?;
+        let mut grants = self
+            .grants
+            .lock()
+            .map_err(|_| SettingsError::LockPoisoned)?;
         grants.insert(key.to_owned());
         Ok(())
     }
@@ -51,7 +57,10 @@ impl SettingsChangeSink for HostSettingsChangeSink {
         };
         self.0.publish(HostEvent {
             event_type: "settings_changed",
-            scope: Scope { character_id: change.character_id, session_id: None },
+            scope: Scope {
+                character_id: change.character_id,
+                session_id: None,
+            },
             payload: serde_json::json!({
                 "key": change.key,
                 "apply_mode": apply_mode,
@@ -132,9 +141,8 @@ fn requested_character_scope(
     let Some(requested) = requested else {
         return Ok(None);
     };
-    let active = active_character().ok_or_else(|| {
-        IpcError::new("not_ready", "Active character is unavailable", true)
-    })?;
+    let active = active_character()
+        .ok_or_else(|| IpcError::new("not_ready", "Active character is unavailable", true))?;
     if requested != active {
         return Err(IpcError::new(
             "unknown_character",
@@ -175,9 +183,7 @@ where
                 })
                 .unwrap_or_default();
             let scope = requested_character_scope(r, &active_for_get)?;
-            let mut values = hh
-                .get_many(&keys, scope.as_deref())
-                .map_err(map)?;
+            let mut values = hh.get_many(&keys, scope.as_deref()).map_err(map)?;
             if keys.iter().any(|k| k == ACTIVE_CHARACTER_KEY) {
                 // fail closed: no registry answer means no stale second copy is served
                 let active = active_for_get().ok_or_else(|| {
@@ -256,21 +262,15 @@ where
     let export_handle = h.clone();
     d.register(
         "settings.export",
-        Box::new(move |_| {
-            Ok(json!({"document": export_handle.export().map_err(map)?}))
-        }),
+        Box::new(move |_| Ok(json!({"document": export_handle.export().map_err(map)?}))),
     )?;
     d.register(
         "settings.import",
         Box::new(move |r| {
-            let document = r
-                .payload
-                .get("document")
-                .cloned()
-                .ok_or_else(|| IpcError::new("invalid_argument", "Missing settings document", false))?;
-            let result = h
-                .import(&document)
-                .map_err(map)?;
+            let document = r.payload.get("document").cloned().ok_or_else(|| {
+                IpcError::new("invalid_argument", "Missing settings document", false)
+            })?;
+            let result = h.import(&document).map_err(map)?;
             Ok(json!({
                 "imported_keys": result.imported_keys,
                 "revision": result.revision,
@@ -280,7 +280,6 @@ where
         }),
     )
 }
-
 
 #[cfg(test)]
 mod authorization_tests {
@@ -294,7 +293,9 @@ mod authorization_tests {
             Err(SettingsError::Unauthorized)
         ));
         assert!(authorizer.grant_once("desktop_vision_enabled").is_ok());
-        assert!(authorizer.authorize("desktop_vision_enabled", SettingsOperation::Write).is_ok());
+        assert!(authorizer
+            .authorize("desktop_vision_enabled", SettingsOperation::Write)
+            .is_ok());
         assert!(matches!(
             authorizer.authorize("desktop_vision_enabled", SettingsOperation::Write),
             Err(SettingsError::Unauthorized)
@@ -310,7 +311,6 @@ mod authorization_tests {
         ));
     }
 }
-
 
 #[cfg(test)]
 mod owner_confirmed_settings_tests {
@@ -339,7 +339,9 @@ mod owner_confirmed_settings_tests {
             .set_with_owner_confirmation("desktop_vision_enabled", serde_json::json!(true), None)
             .expect("explicit owner action authorizes exactly one Eye setting write");
         assert_eq!(
-            handle.get("desktop_vision_enabled", None).expect("read Eye setting"),
+            handle
+                .get("desktop_vision_enabled", None)
+                .expect("read Eye setting"),
             serde_json::json!(true)
         );
         assert!(matches!(
@@ -362,7 +364,9 @@ mod owner_confirmed_settings_tests {
             )
             .expect("explicit owner action authorizes one privacy-rule write");
         assert_eq!(
-            handle.get("desktop_vision_allowlist", None).expect("read Vision allowlist"),
+            handle
+                .get("desktop_vision_allowlist", None)
+                .expect("read Vision allowlist"),
             serde_json::json!(["exe:game.exe"])
         );
     }

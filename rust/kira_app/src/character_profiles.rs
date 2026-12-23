@@ -15,7 +15,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const PROFILE_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_CHARACTER_ID: &str = "kira";
 
-
 mod error;
 mod normalization;
 mod runtime;
@@ -122,7 +121,13 @@ where
         default_kira: CharacterProfile,
         _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
-        Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), _requested_active)
+        Self::open_with_builtins(
+            repository,
+            cleaner,
+            default_kira,
+            Vec::new(),
+            _requested_active,
+        )
     }
 
     pub fn open_with_builtins(
@@ -132,7 +137,13 @@ where
         seed_profiles: Vec<CharacterProfile>,
         _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
-        Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, _requested_active)
+        Self::open_with_seed_profiles(
+            repository,
+            cleaner,
+            default_kira,
+            seed_profiles,
+            _requested_active,
+        )
     }
 
     pub fn open_with_seed_profiles(
@@ -171,7 +182,8 @@ where
                                 continue;
                             }
                             if profiles.insert(profile.id.clone(), profile).is_some() {
-                                warnings.push("A duplicate character profile ID was collapsed.".into());
+                                warnings
+                                    .push("A duplicate character profile ID was collapsed.".into());
                                 repaired = true;
                             }
                         }
@@ -196,13 +208,15 @@ where
                     profile.built_in = true;
                     changed = true;
                 }
-                if profile.description.is_empty() || profile.description == LEGACY_KIRA_DESCRIPTION {
+                if profile.description.is_empty() || profile.description == LEGACY_KIRA_DESCRIPTION
+                {
                     profile.description = default_kira.description.clone();
                     changed = true;
                 }
                 for (key, value) in &default_kira.traits {
                     let current = profile.traits.get(key).copied();
-                    let legacy_stock = LEGACY_KIRA_TRAITS.iter()
+                    let legacy_stock = LEGACY_KIRA_TRAITS
+                        .iter()
                         .chain(FRIENDSHIP_KIRA_TRAITS.iter())
                         .any(|(trait_key, stock)| {
                             *trait_key == key.as_str()
@@ -280,7 +294,8 @@ where
         profiles.sort_by(|left, right| {
             let left_active = left.id == self.active_id;
             let right_active = right.id == self.active_id;
-            right_active.cmp(&left_active)
+            right_active
+                .cmp(&left_active)
                 .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
         });
         profiles
@@ -291,7 +306,8 @@ where
     }
 
     pub fn active_profile(&self) -> Option<CharacterProfile> {
-        self.get(&self.active_id).or_else(|| self.get(DEFAULT_CHARACTER_ID))
+        self.get(&self.active_id)
+            .or_else(|| self.get(DEFAULT_CHARACTER_ID))
     }
 
     pub fn active_id(&self) -> &str {
@@ -306,22 +322,28 @@ where
         if profile_id != DEFAULT_CHARACTER_ID {
             return Err(ProfileError::UnknownProfile);
         }
-        let profile = self.profiles.get(DEFAULT_CHARACTER_ID).cloned().ok_or(ProfileError::UnknownProfile)?;
+        let profile = self
+            .profiles
+            .get(DEFAULT_CHARACTER_ID)
+            .cloned()
+            .ok_or(ProfileError::UnknownProfile)?;
         if self.active_id != profile_id {
             let next_active = profile_id.to_owned();
             let profiles = self.profile_values();
-            let revision = self.repository.commit(
-                self.revision,
-                &profiles,
-                &next_active,
-            )?;
+            let revision = self
+                .repository
+                .commit(self.revision, &profiles, &next_active)?;
             self.active_id = next_active;
             self.revision = revision;
         }
         Ok(profile)
     }
 
-    pub fn create(&mut self, name: &str, description: &str) -> Result<CharacterProfile, ProfileError> {
+    pub fn create(
+        &mut self,
+        name: &str,
+        description: &str,
+    ) -> Result<CharacterProfile, ProfileError> {
         self.create_with_prompt(name, description, None)
     }
 
@@ -350,11 +372,9 @@ where
         })?;
         let mut next = self.profile_values();
         next.push(profile.clone());
-        let revision = self.repository.commit(
-            self.revision,
-            &next,
-            &self.active_id,
-        )?;
+        let revision = self
+            .repository
+            .commit(self.revision, &next, &self.active_id)?;
         self.profiles.insert(id.clone(), profile.clone());
         self.revision = revision;
         Ok(profile)
@@ -365,7 +385,11 @@ where
         profile_id: &str,
         patch: CharacterProfilePatch,
     ) -> Result<CharacterProfile, ProfileError> {
-        let mut profile = self.profiles.get(profile_id).cloned().ok_or(ProfileError::UnknownProfile)?;
+        let mut profile = self
+            .profiles
+            .get(profile_id)
+            .cloned()
+            .ok_or(ProfileError::UnknownProfile)?;
         if let Some(value) = patch.name {
             profile.name = value;
         }
@@ -388,7 +412,9 @@ where
         } else {
             return Err(ProfileError::UnknownProfile);
         }
-        let revision = self.repository.commit(self.revision, &next, &self.active_id)?;
+        let revision = self
+            .repository
+            .commit(self.revision, &next, &self.active_id)?;
         self.profiles.insert(profile_id.to_owned(), profile.clone());
         self.revision = revision;
         Ok(profile)
@@ -431,7 +457,8 @@ where
 
     fn persist(&mut self) -> Result<u64, ProfileError> {
         let profiles = self.profile_values();
-        self.repository.commit(self.revision, &profiles, &self.active_id)
+        self.repository
+            .commit(self.revision, &profiles, &self.active_id)
     }
 
     fn new_profile_id(&self, name: &str) -> String {
@@ -465,7 +492,6 @@ where
     }
 }
 
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -492,7 +518,8 @@ pub(crate) mod tests {
             }
             self.revision = self.revision.wrapping_add(1).max(1);
             self.snapshot = Some(ProfileRegistrySnapshot {
-                profiles: profiles.iter()
+                profiles: profiles
+                    .iter()
                     .map(serde_json::to_value)
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|_| ProfileError::Serialization)?,
@@ -514,7 +541,9 @@ pub(crate) mod tests {
 
     impl ProfileDataCleaner for MemoryCleaner {
         fn remove_profile_data(&self, profile_id: &str) -> Result<(), ProfileError> {
-            self.0.lock().map_err(|_| ProfileError::CleanupPending)?
+            self.0
+                .lock()
+                .map_err(|_| ProfileError::CleanupPending)?
                 .push(profile_id.to_owned());
             Ok(())
         }
@@ -539,7 +568,8 @@ pub(crate) mod tests {
             MemoryCleaner::default(),
             default_kira(),
             None,
-        ).expect("profile store")
+        )
+        .expect("profile store")
     }
 
     #[test]
@@ -574,12 +604,16 @@ pub(crate) mod tests {
             ]),
         };
         let store = CharacterProfileStore::open_with_seed_profiles(
-            MemoryRepository { snapshot: Some(snapshot), revision: 1 },
+            MemoryRepository {
+                snapshot: Some(snapshot),
+                revision: 1,
+            },
             MemoryCleaner::default(),
             default_kira(),
             vec![seed.clone()],
             Some("custom"),
-        ).expect("idempotent profile migration");
+        )
+        .expect("idempotent profile migration");
         let migrated = store.get("custom").expect("custom profile");
         assert_eq!(migrated.extra["avatar"], "user-avatar.png");
         assert_eq!(migrated.extra["gender"], "female");
@@ -589,16 +623,19 @@ pub(crate) mod tests {
 
     #[test]
     fn retired_profiles_are_hidden_and_never_become_active() {
-        let mut stored = ["ren", "mika"].into_iter().map(|id| CharacterProfile {
-            id: id.into(),
-            name: id.into(),
-            description: "Retired profile".into(),
-            notes: String::new(),
-            system_prompt: "Retired identity".into(),
-            traits: BTreeMap::new(),
-            built_in: true,
-            extra: BTreeMap::new(),
-        }).collect::<Vec<_>>();
+        let mut stored = ["ren", "mika"]
+            .into_iter()
+            .map(|id| CharacterProfile {
+                id: id.into(),
+                name: id.into(),
+                description: "Retired profile".into(),
+                notes: String::new(),
+                system_prompt: "Retired identity".into(),
+                traits: BTreeMap::new(),
+                built_in: true,
+                extra: BTreeMap::new(),
+            })
+            .collect::<Vec<_>>();
         let custom = CharacterProfile {
             id: "custom_123".into(),
             name: "Legacy custom".into(),
@@ -611,19 +648,25 @@ pub(crate) mod tests {
         };
         stored.push(custom.clone());
         let snapshot = ProfileRegistrySnapshot {
-            profiles: stored.iter().cloned()
+            profiles: stored
+                .iter()
+                .cloned()
                 .map(|profile| serde_json::to_value(profile).expect("serialize stored profile"))
                 .collect(),
             active_id: "custom_123".into(),
             revision: 1,
         };
         let store = CharacterProfileStore::open_with_builtins(
-            MemoryRepository { snapshot: Some(snapshot), revision: 1 },
+            MemoryRepository {
+                snapshot: Some(snapshot),
+                revision: 1,
+            },
             MemoryCleaner::default(),
             default_kira(),
             stored,
             Some("ren"),
-        ).expect("single Kira profile store");
+        )
+        .expect("single Kira profile store");
 
         assert_eq!(store.active_id, DEFAULT_CHARACTER_ID);
         assert_eq!(store.list().len(), 2);
@@ -631,7 +674,10 @@ pub(crate) mod tests {
         assert!(store.get("custom_123").is_some());
         assert!(store.get("ren").is_none());
         assert!(store.get("mika").is_none());
-        assert!(store.warnings().iter().any(|warning| warning.contains("retired")));
+        assert!(store
+            .warnings()
+            .iter()
+            .any(|warning| warning.contains("retired")));
     }
 
     #[test]
@@ -680,12 +726,9 @@ pub(crate) mod tests {
             }),
             revision: 1,
         };
-        let store = CharacterProfileStore::open(
-            repository,
-            MemoryCleaner::default(),
-            default_kira(),
-            None,
-        ).expect("refresh");
+        let store =
+            CharacterProfileStore::open(repository, MemoryCleaner::default(), default_kira(), None)
+                .expect("refresh");
         let refreshed = store.get("kira").expect("Kira");
         assert_eq!(refreshed.description, default_kira().description);
         assert_eq!(refreshed.system_prompt, default_kira().system_prompt);
@@ -726,18 +769,25 @@ pub(crate) mod tests {
 
         let fail_next = Arc::new(AtomicBool::new(false));
         let mut store = CharacterProfileStore::open(
-            FlakyRepository { inner: MemoryRepository::default(), fail_next: Arc::clone(&fail_next) },
+            FlakyRepository {
+                inner: MemoryRepository::default(),
+                fail_next: Arc::clone(&fail_next),
+            },
             MemoryCleaner::default(),
             default_kira(),
             None,
-        ).expect("open store");
+        )
+        .expect("open store");
 
         fail_next.store(true, Ordering::SeqCst);
         let error = store
             .create_with_prompt("Orphan", "desc", Some("should roll back"))
             .expect_err("commit must fail");
         assert_eq!(error, ProfileError::Persistence);
-        assert!(store.get("orphan").is_none(), "failed create must not leave a profile");
+        assert!(
+            store.get("orphan").is_none(),
+            "failed create must not leave a profile"
+        );
         assert_eq!(store.list().len(), 1);
         assert_eq!(store.active_id(), "kira");
 
@@ -752,15 +802,25 @@ pub(crate) mod tests {
     #[test]
     fn custom_profiles_cannot_replace_the_active_kira_identity() {
         let mut store = open_store();
-        let created = store.create("Research Helper", "A custom profile").expect("create");
+        let created = store
+            .create("Research Helper", "A custom profile")
+            .expect("create");
         assert_ne!(created.id, "kira");
         assert_eq!(store.active_id(), DEFAULT_CHARACTER_ID);
-        assert!(matches!(store.set_active(&created.id), Err(ProfileError::UnknownProfile)));
-        let updated = store.update(&created.id, CharacterProfilePatch {
-            notes: Some("user notes".into()),
-            traits: Some(BTreeMap::from([("warmth".into(), 1.5)])),
-            ..CharacterProfilePatch::default()
-        }).expect("update");
+        assert!(matches!(
+            store.set_active(&created.id),
+            Err(ProfileError::UnknownProfile)
+        ));
+        let updated = store
+            .update(
+                &created.id,
+                CharacterProfilePatch {
+                    notes: Some("user notes".into()),
+                    traits: Some(BTreeMap::from([("warmth".into(), 1.5)])),
+                    ..CharacterProfilePatch::default()
+                },
+            )
+            .expect("update");
         assert_eq!(updated.notes, "user notes");
         assert_eq!(updated.traits.get("warmth"), Some(&1.0));
         assert_eq!(store.set_active("kira").expect("activate").id, "kira");
@@ -785,13 +845,22 @@ pub(crate) mod tests {
     #[test]
     fn stored_profile_ids_convert_to_the_shared_validated_character_id() {
         let profile = default_kira();
-        assert_eq!(profile.character_id().expect("character id").as_str(), "kira");
+        assert_eq!(
+            profile.character_id().expect("character id").as_str(),
+            "kira"
+        );
     }
 
     #[test]
     fn invalid_or_foreign_profile_ids_are_rejected() {
-        assert_eq!(validate_profile_id("../outside"), Err(ProfileError::InvalidProfile));
-        assert_eq!(validate_profile_id("a".repeat(81).as_str()), Err(ProfileError::InvalidProfile));
+        assert_eq!(
+            validate_profile_id("../outside"),
+            Err(ProfileError::InvalidProfile)
+        );
+        assert_eq!(
+            validate_profile_id("a".repeat(81).as_str()),
+            Err(ProfileError::InvalidProfile)
+        );
         assert!(validate_profile_id("custom_character-1").is_ok());
     }
 
@@ -820,7 +889,10 @@ pub(crate) mod tests {
         let mut raw = serde_json::json!({"id": "custom_2", "name": "Custom"});
         let object = raw.as_object_mut().unwrap();
         for index in 0..100 {
-            object.insert(format!("legacy_{index}"), serde_json::json!("x".repeat(2_000)));
+            object.insert(
+                format!("legacy_{index}"),
+                serde_json::json!("x".repeat(2_000)),
+            );
         }
         let profile = normalize_profile_value(raw, None).expect("bounded legacy profile");
         assert!(profile.extra.len() <= 64);
@@ -852,6 +924,4 @@ pub(crate) mod tests {
         assert_eq!(normalized.system_prompt.chars().count(), 30_000);
         assert!(!normalized.traits.contains_key("nan"));
     }
-
 }
-

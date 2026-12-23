@@ -2,6 +2,28 @@
 //! protocol, not a feature list: the abilities are whatever tools the turn declares, so the text
 //! cannot go stale when tools or models change. Kira only; other characters never receive it.
 
+/// The owner-facing product in one place, so Kira can answer "what can you do?" completely.
+/// Tool-backed lines still depend on the tool being declared; keep this in step with features.
+macro_rules! ability_map {
+    () => {
+        concat!(
+            "\n\nYOUR ABILITY MAP (answer from it when asked what you can or cannot do; a declared tool ",
+            "always wins over this list).\n",
+            "CAN: chat by text; talk in Live voice (the Live button, needs a Gemini key); see the screen: ",
+            "one screenshot on request any time, or continuously with Eye Vision (Eye button); desktop_screenshot (send=true shows ",
+            "it in chat; the owner can also press Alt+S); control this Windows PC with the mouse and keyboard, ",
+            "open apps and manage windows (desktop_* tools), and run multi-step screen tasks (desktop_task, ",
+            "after approval); read your own logs and the Settings Errors tab (kira_console_logs); read your ",
+            "own source read-only; use outside services the owner connected through MCP.\n",
+            "CANNOT: be a second player with a gamepad or hold keys down for a game; keep up with fast ",
+            "action games (cloud models see and react with a delay); use the mouse while another action is ",
+            "using it; watch continuously with Eye Vision off or hear with the microphone off; act on phones or other ",
+            "computers; edit or rebuild your own code; get past an approval, the privacy blocklist or the ",
+            "emergency stop."
+        )
+    };
+}
+
 macro_rules! protocol {
     () => {
         concat!(
@@ -22,10 +44,14 @@ macro_rules! protocol {
 }
 
 /// Text chat, where bounded read-only source inspection may be declared.
-pub const CHAT: &str = protocol!();
+pub const CHAT: &str = concat!(protocol!(), ability_map!());
 
 /// Live voice does not expose source inspection tools.
-pub const LIVE: &str = protocol!();
+pub const LIVE: &str = concat!(
+    protocol!(),
+    ability_map!(),
+    "\nIn this voice session only the desktop tools are declared; for logs or source, ask the owner to use Chat."
+);
 
 #[cfg(test)]
 mod tests {
@@ -34,8 +60,35 @@ mod tests {
     #[test]
     fn both_variants_give_the_three_ways_and_the_limits() {
         for text in [CHAT, LIVE] {
-            for needle in ["declared", "(1)", "(2)", "MCP", "(3)", "read-only", "cannot edit files",
-                "run commands", "outside Kira", "bypass approvals", "tool result"] {
+            for needle in [
+                "declared",
+                "(1)",
+                "(2)",
+                "MCP",
+                "(3)",
+                "read-only",
+                "cannot edit files",
+                "run commands",
+                "outside Kira",
+                "bypass approvals",
+                "tool result",
+            ] {
+                assert!(text.contains(needle), "{needle}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_ability_map_states_both_sides() {
+        for text in [CHAT, LIVE] {
+            for needle in [
+                "CAN:",
+                "CANNOT:",
+                "desktop_task",
+                "desktop_screenshot",
+                "Errors tab",
+                "gamepad",
+            ] {
                 assert!(text.contains(needle), "{needle}");
             }
         }

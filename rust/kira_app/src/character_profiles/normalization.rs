@@ -3,19 +3,29 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -> Result<CharacterProfile, ProfileError> {
+pub(super) fn normalize_profile_value(
+    value: Value,
+    fallback_id: Option<&str>,
+) -> Result<CharacterProfile, ProfileError> {
     let object = value.as_object().ok_or(ProfileError::InvalidProfile)?;
     let field = |key: &str| object.get(key).map(scalar_string).unwrap_or_default();
     let id = {
         let value = field("id");
-        if value.is_empty() { fallback_id.unwrap_or_default().to_owned() } else { value }
+        if value.is_empty() {
+            fallback_id.unwrap_or_default().to_owned()
+        } else {
+            value
+        }
     };
     let raw_traits = object.get("traits");
     let traits = match raw_traits {
-        Some(Value::Object(values)) => values.iter()
+        Some(Value::Object(values)) => values
+            .iter()
             .filter_map(|(key, value)| {
                 let number = value.as_f64().or_else(|| {
-                    value.as_str().and_then(|text| text.trim().parse::<f64>().ok())
+                    value
+                        .as_str()
+                        .and_then(|text| text.trim().parse::<f64>().ok())
                 })?;
                 number.is_finite().then_some((key.clone(), number))
             })
@@ -23,7 +33,13 @@ pub(super) fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -
         _ => BTreeMap::new(),
     };
     const KNOWN_FIELDS: &[&str] = &[
-        "id", "name", "description", "notes", "system_prompt", "traits", "built_in",
+        "id",
+        "name",
+        "description",
+        "notes",
+        "system_prompt",
+        "traits",
+        "built_in",
     ];
     let mut extra = BTreeMap::new();
     let mut extra_bytes = 0usize;
@@ -46,7 +62,10 @@ pub(super) fn normalize_profile_value(value: Value, fallback_id: Option<&str>) -
         notes: field("notes"),
         system_prompt: field("system_prompt"),
         traits,
-        built_in: object.get("built_in").and_then(Value::as_bool).unwrap_or(false),
+        built_in: object
+            .get("built_in")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         extra,
     })
 }
@@ -60,7 +79,9 @@ pub(super) fn scalar_string(value: &Value) -> String {
     }
 }
 
-pub(super) fn normalize_profile(mut profile: CharacterProfile) -> Result<CharacterProfile, ProfileError> {
+pub(super) fn normalize_profile(
+    mut profile: CharacterProfile,
+) -> Result<CharacterProfile, ProfileError> {
     validate_profile_id(&profile.id)?;
     profile.name = truncate_chars(profile.name.trim(), 80);
     if profile.name.is_empty() {
@@ -99,9 +120,9 @@ pub(super) fn normalize_profile(mut profile: CharacterProfile) -> Result<Charact
 pub fn validate_profile_id(profile_id: &str) -> Result<(), ProfileError> {
     if profile_id.is_empty()
         || profile_id.len() > 80
-        || !profile_id.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-        })
+        || !profile_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     {
         return Err(ProfileError::InvalidProfile);
     }
@@ -122,17 +143,29 @@ pub fn revision_of(bytes: &[u8]) -> u64 {
     hash
 }
 
-
-
 pub(super) const LEGACY_KIRA_DESCRIPTION: &str =
     "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
 pub(super) const LEGACY_KIRA_TRAITS: &[(&str, f64)] = &[
-    ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72), ("confidence", 0.78),
-    ("assertiveness", 0.62), ("teasing", 0.68), ("empathy", 0.84), ("independence", 0.58),
-    ("patience", 0.70), ("carefulness", 0.76),
+    ("playfulness", 0.78),
+    ("warmth", 0.76),
+    ("curiosity", 0.72),
+    ("confidence", 0.78),
+    ("assertiveness", 0.62),
+    ("teasing", 0.68),
+    ("empathy", 0.84),
+    ("independence", 0.58),
+    ("patience", 0.70),
+    ("carefulness", 0.76),
 ];
 pub(super) const FRIENDSHIP_KIRA_TRAITS: &[(&str, f64)] = &[
-    ("playfulness", 0.65), ("warmth", 0.98), ("curiosity", 0.78), ("confidence", 0.82),
-    ("assertiveness", 0.48), ("teasing", 0.10), ("empathy", 0.98), ("independence", 0.55),
-    ("patience", 0.96), ("carefulness", 0.82),
+    ("playfulness", 0.65),
+    ("warmth", 0.98),
+    ("curiosity", 0.78),
+    ("confidence", 0.82),
+    ("assertiveness", 0.48),
+    ("teasing", 0.10),
+    ("empathy", 0.98),
+    ("independence", 0.55),
+    ("patience", 0.96),
+    ("carefulness", 0.82),
 ];
