@@ -1,26 +1,5 @@
-/* Floating companion: Kira's ring is the one focal point. Blue while idle,
-   pink while a voice conversation is connecting or live. */
-html[data-kira-companion] .kira-companion-window[data-kira-character]{--ring:#2f6bff;--ring-glow:rgba(47,107,255,.55)}
-html[data-kira-companion] .kira-companion-window[data-kira-character]:is([data-phase="opening"],[data-phase="ready"]){--ring:#ff3d9a;--ring-glow:rgba(255,61,154,.55)}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-card{background:#120a2c;border:1px solid #2e2360;border-radius:28px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
-html[data-kira-companion] .kira-companion-window[data-kira-character] :is(.kira-companion-header,.kira-companion-footer){border:0}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-header{padding:4px 14px 0 18px}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-brand{color:#f1ecff;filter:none;font-size:.95rem;font-weight:700;letter-spacing:0}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-window-actions button{border:0;border-radius:50%;background:transparent;color:#8f82b8}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-window-actions button:hover{background:#251a52;color:#fff}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-content{gap:22px}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-content .kira-mark{width:148px;height:148px;margin:0;border:4px solid var(--ring);border-radius:50%!important;background:#1b1140;color:#fff;font-size:3.4rem;box-shadow:0 0 28px var(--ring-glow),inset 0 0 22px var(--ring-glow)}
-html[data-kira-companion] .kira-companion-window[data-kira-character][data-phase="opening"] .kira-mark{animation:kira-breathe 1.2s ease-in-out infinite}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-presence{margin:0;padding:0;border:0;background:none;color:#b9aedd;font-size:.8rem}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-presence-dot{background:var(--ring);box-shadow:0 0 9px var(--ring)}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-footer{align-self:stretch;width:auto;margin:0;padding:0 16px 16px}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-open{flex:1;width:100%;min-height:44px;border:0;border-radius:14px;background:#ff3d9a;color:#16061f;font-size:.85rem}
-html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-open:hover{box-shadow:0 0 18px rgba(255,61,154,.6)}
-@keyframes kira-breathe{50%{scale:1.05}}
-html[data-kira-companion] .kira-companion-window[data-kira-character]{height:100vh}
-
 /* Island reply: hangs from the top edge of the screen while another app has focus */
-html[data-kira-companion] .kira-companion-window--island[data-kira-character]{display:flex;justify-content:center;align-items:flex-start;padding:0}
+html[data-kira-companion] .kira-companion-window[data-kira-character]{display:flex;justify-content:center;align-items:flex-start;padding:0}
 html[data-kira-companion] .kira-island{display:flex;align-items:flex-start;gap:.6rem;width:100%;max-height:100%;overflow:hidden;padding:.6rem 1.1rem .75rem;border-radius:0 0 22px 22px;background:#05030d;color:#f1ecff;animation:kira-island-open .45s cubic-bezier(.34,1.4,.64,1) both}
 html[data-kira-companion] .kira-island p{margin:0;font:500 .8rem/1.65 var(--kira-font-body);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;animation:kira-island-text .25s .2s both}
 html[data-kira-companion] .kira-island-dot{flex:none;width:8px;height:8px;margin-top:.45rem;border-radius:50%;background:#ff3d9a;box-shadow:0 0 10px #ff3d9a}
@@ -28,3 +7,6 @@ html[data-kira-companion] .kira-island--leaving{animation:kira-island-close .26s
 @keyframes kira-island-open{from{width:28%;max-height:14px}to{width:100%;max-height:100%}}
 @keyframes kira-island-close{to{width:28%;max-height:0;padding-block:0;opacity:0}}
 @keyframes kira-island-text{from{opacity:0}}
+
+/* The floating companion was retired; hide its two chat entry points. */
+.kira-app :is(.kira-chat-companion-button,.kira-chat-toolbar button[aria-label="نمایش / مخفی‌کردن پنجره کیرا"],.kira-chat-toolbar button[aria-label="Toggle Kira window"]){display:none}
