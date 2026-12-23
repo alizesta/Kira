@@ -4,7 +4,7 @@
 
 Kira is a standalone Windows 11 desktop assistant built with React/TypeScript, Tauri 2 and a Rust Host/Application Runtime. The product has one identity: Kira. It provides chat, model routing, memory, voice, desktop interaction, vision, MCP tools and read-only self-inspection of its own source and runtime diagnostics.
 
-Kira is not an avatar platform or a coding environment. Ren and Mika, character switching, 2D/3D character models, dance/emote presentation, the Kira Code workspace, project workspaces and the code-writing agent have been retired. Existing legacy profile data is preserved on disk and is not exposed as selectable product identities.
+Kira is not an avatar platform or a coding environment. Ren and Mika, character switching, 2D/3D character models, dance/emote presentation, the Kira Code workspace, project workspaces and the code-writing agent have been retired. Ren and Mika are excluded from the active profile registry; their separate conversation and memory data directories are preserved and are not exposed as selectable identities.
 
 ## Install and launch
 
