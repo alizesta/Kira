@@ -1,0 +1,8 @@
+.kira-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; align-items: start; }
+.kira-shortcuts__card { padding: 16px 18px; border-radius: 18px; border: 1px solid rgba(160, 130, 255, .25); background: rgba(120, 90, 220, .08); }
+.kira-shortcuts__card h3 { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 1rem; }
+.kira-shortcuts__card ul { list-style: none; margin: 0; padding: 0; }
+.kira-shortcuts__card li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(160, 130, 255, .14); }
+.kira-shortcuts__keys { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.kira-shortcuts__keys i { font-style: normal; opacity: .5; font-size: .75rem; }
+.kira-shortcuts__keys kbd { min-width: 28px; padding: 3px 8px; text-align: center; font: 600 .78rem/1.4 Inter, system-ui, sans-serif; border-radius: 8px; border: 1px solid rgba(180, 155, 255, .45); border-bottom-width: 3px; background: rgba(140, 110, 240, .18); box-shadow: 0 0 10px rgba(150, 120, 255, .18); }
