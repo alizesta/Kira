@@ -1,4 +1,4 @@
-//! `emotion.*` handlers over the Rust Emotion owner. Scope-checked per character; the
+//! `emotion.*` handlers over the Rust Emotion owner. Kira-scoped and identity-checked; the
 //! request id is the idempotency event id so a replayed request cannot double-apply.
 use kira_app::memory_emotion::EmotionHandle;
 use kira_core::boundary::IntoEnvelope;
