@@ -1515,36 +1515,65 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const trashConversation = async id => {
-    if (!id || isBusy) return;
+    const characterId = activeCharacterRef.current;
+    if (!id || isBusy || !characterId) return;
     const wasActive = id === activeConversationRef.current;
     try {
-      if (wasActive) {
-        const created = await createConversation();
-        if (!created) throw new Error(fa ? "پیش از انتقال گفتگو، ساخت گفتگوی تازه ناموفق بود." : "Could not create a replacement chat before moving this conversation to trash.");
-      }
       const result = await call("chat.trash_conversation", {
-        character_id: activeCharacterRef.current,
+        character_id: characterId,
         conversation_id: id
-      }, activeCharacterRef.current);
-      if (result === false || result?.success === false) throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
+      }, characterId);
+      if (result === false || result?.success === false
+        || String(result?.conversation_id || "") !== id
+        || String(result?.status || "") !== "trashed") {
+        throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
+      }
+
+      // The Host has confirmed the status change. Remove it immediately; never create a
+      // replacement conversation just to keep the composer populated.
       setConversations(current => current.filter(item => conversationIdOf(item) !== id));
-      setStatusMessage(text.conversationTrashed);
       closeDeleteDialog();
-    } catch (cause) {
       if (wasActive) {
-        try {
+        setActiveConversationId("");
+        activeConversationRef.current = "";
+        setMessages([]);
+        setLocalMessages([]);
+        setHasMoreMessages(false);
+        setLoadingOlderMessages(false);
+        setPendingEditTurn(null);
+        setDraft("");
+        setAttachments([]);
+      }
+
+      // Re-read the authoritative active/closed list so a stale UI row cannot survive
+      // deletion. The trashed record remains recoverable in storage.
+      const listed = await call("chat.list_conversations", {
+        character_id: characterId,
+        statuses: ["active", "closed"]
+      }, characterId);
+      const remaining = listOf(listed).filter(item => conversationIdOf(item) !== id);
+      setConversations(remaining);
+
+      if (wasActive) {
+        const selected = remaining[0] || null;
+        const nextId = selected ? conversationIdOf(selected) : "";
+        if (nextId) {
           const bound = await call("session.activate", {
             session_id: activeSessionRef.current,
-            character_id: activeCharacterRef.current,
-            conversation_id: id
-          }, activeCharacterRef.current);
-          if (sessionActivationSucceeded(bound, activeSessionRef.current)) {
-            activeConversationRef.current = id;
-            setActiveConversationId(id);
-            await loadMessages(activeCharacterRef.current, id);
+            character_id: characterId,
+            conversation_id: nextId
+          }, characterId);
+          if (!sessionActivationSucceeded(bound, activeSessionRef.current)) {
+            throw new Error(fa ? "گفتگوی بعدی فعال نشد؛ از فهرست انتخابش کن." : "The next conversation could not be activated; select it from the list.");
           }
-        } catch { /* Preserve the original failure for the user. */ }
+        }
+        setActiveConversationId(nextId);
+        activeConversationRef.current = nextId;
+        await loadMessages(characterId, nextId);
       }
+
+      setStatusMessage(text.conversationTrashed);
+    } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
