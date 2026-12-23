@@ -588,6 +588,19 @@ async fn connect_live_session(
     let setup = setup_with_resumption(base_setup, resume_handle.as_deref())
         .map_err(SessionExit::Fatal)?;
     let endpoint = build_live_url(api_key);
+    connect_live_endpoint(endpoint, stopped, api_key, base_setup, resume_handle, startup_deadline).await
+}
+
+async fn connect_live_endpoint(
+    endpoint: SecretString,
+    stopped: &AtomicBool,
+    api_key: &str,
+    base_setup: &Value,
+    resume_handle: &mut Option<String>,
+    startup_deadline: Option<Instant>,
+) -> Result<LiveWebSocket, SessionExit> {
+    let setup = setup_with_resumption(base_setup, resume_handle.as_deref())
+        .map_err(SessionExit::Fatal)?;
     let websocket_config = WebSocketConfig::default()
         .max_message_size(Some(MAX_SERVER_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_SERVER_MESSAGE_BYTES));
@@ -1457,5 +1470,25 @@ mod startup_budget_tests {
         let frame = Message::Binary(br#"{"setupComplete":{}}"#.to_vec().into());
         assert!(matches!(super::text_frame(frame), Message::Text(t) if t.as_str().contains("setupComplete")));
         assert!(matches!(super::text_frame(Message::Binary(vec![0xff].into())), Message::Binary(_)));
+    }
+
+    /// The whole handshake against a local server that answers like Google does: binary JSON.
+    #[tokio::test]
+    async fn setup_completes_when_the_server_answers_in_binary_frames() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let url = format!("ws://{}", listener.local_addr().expect("addr"));
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.expect("accept");
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
+            let setup = socket.next().await.expect("setup").expect("frame");
+            socket.send(Message::Binary(br#"{"setupComplete":{}}"#.to_vec().into())).await.expect("reply");
+            setup.into_text().expect("text").to_string()
+        });
+        let connected = connect_live_endpoint(
+            SecretString::new(url), &AtomicBool::new(false), "key",
+            &json!({"setup": {"model": "models/m"}}), &mut None, None,
+        ).await;
+        assert!(connected.is_ok());
+        assert!(server.await.expect("server").contains("models/m"));
     }
 }

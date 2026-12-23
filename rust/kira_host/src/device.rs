@@ -465,14 +465,13 @@ fn build_gemini_live_setup_payload(
         }
         instruction.truncate(boundary);
     }
-    let mut speech_config = json!({
+    let speech_config = json!({
         "voiceConfig": {
             "prebuiltVoiceConfig": { "voiceName": voice_name }
         }
     });
     let mut input_transcription = json!({});
     if let Some(language) = language {
-        speech_config["languageCode"] = json!(language);
         input_transcription["languageCodes"] = json!([language]);
     }
     json!({
@@ -661,7 +660,8 @@ mod voice_config_tests {
         let generation = &setup["generationConfig"];
         assert_eq!(generation["responseModalities"][0], "AUDIO");
         assert_eq!(generation["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Zephyr");
-        assert_eq!(generation["speechConfig"]["languageCode"], "fa");
+        // Native-audio Live models pick the spoken language themselves and reject a code here.
+        assert!(generation["speechConfig"].get("languageCode").is_none());
         assert!(setup.get("responseModalities").is_none() && setup.get("speechConfig").is_none());
         assert_eq!(setup["inputAudioTranscription"]["languageCodes"][0], "fa");
         assert_eq!(setup["realtimeInputConfig"]["automaticActivityDetection"]["silenceDurationMs"], 480);
