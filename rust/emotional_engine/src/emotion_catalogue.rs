@@ -24,8 +24,8 @@ pub fn canonical_keyword_intensity() -> Value {
 #[cfg(test)]
 mod tests {
     use super::{canonical_emotions, canonical_keyword_intensity};
-    use serde_json::Value;
     use crate::{classifier::classify_reply_emotion, emotion_parser::parse_reply_tags};
+    use serde_json::Value;
 
     #[test]
     fn semantic_catalogue_has_no_avatar_presentation_payload() {
@@ -73,7 +73,10 @@ mod tests {
     fn classifier_configuration_is_complete() {
         let config = canonical_keyword_intensity();
         for key in ["base", "per_hit", "max", "min_hits"] {
-            assert!(config.get(key).is_some(), "missing classifier setting: {key}");
+            assert!(
+                config.get(key).is_some(),
+                "missing classifier setting: {key}"
+            );
         }
     }
 }
