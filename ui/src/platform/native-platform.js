@@ -12,7 +12,7 @@ const MAX_IMAGE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 
-function tauriApi() {
+export function tauriApi() {
   return typeof window === "undefined" ? null : /** @type {any} */ (window).__TAURI__ || null;
 }
 

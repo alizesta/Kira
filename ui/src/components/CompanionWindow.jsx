@@ -1,3 +1,4 @@
+import { tauriApi } from "../platform/native-platform.js";
 import React, { useEffect, useState } from "react";
 import { subscribeEvents } from "../bridge/call.js";
 import { createIslandReply, createReplyCollector } from "./island-reply.js";
@@ -7,7 +8,7 @@ export default function CompanionWindow() {
   const [island, setIsland] = useState(null);
 
   useEffect(() => {
-    const tauri = window.__TAURI__;
+    const tauri = tauriApi();
     if (!tauri?.window) return undefined;
     let active = true;
     let unlisten;
