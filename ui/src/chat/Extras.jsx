@@ -1,19 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { MoodString } from "./MoodString.jsx";
-
-/** emotion: canonical emotion id (sets how the string vibrates). level: intensity 0 (calm) to 1 (strong). */
-export function MoodCard({ fa, moodName, moodSub = "", level = 0.5, emotion = "" }) {
-  return <GlassSurface className="kira-info-card kira-mood-card">
-    <header className="kira-mood-head"><Icon name="cat" /><small>{fa ? "حال کیرا" : "Kira's Mood"}</small></header>
-    <div className="kira-mood-row">
-      <div className="kira-mood-text"><strong>{moodName}</strong>{moodSub && <span>{moodSub}</span>}</div>
-      <MoodString emotion={emotion} level={level} />
-    </div>
-  </GlassSurface>;
-}
-
 /** Pool of short sentences [en, fa]. One is shown per day; the pick changes at local midnight. */
 const QUOTES = [
   ["You don't have to be perfect to be important to me.", "لازم نیست بی‌نقص باشی تا برام مهم باشی."],
