@@ -8,7 +8,7 @@ The application lifecycle belongs to the single Rust Application Runtime. Host o
 
 Runtime domains covered here:
 - Voice and audio device lifecycle.
-- Emotion state and character-aware behavior.
+- Kira-scoped internal Emotion state and behavior continuity; no avatar or visual mood presentation.
 - Vision and desktop capture.
 - Capability-based tools and system access.
 
@@ -28,7 +28,7 @@ Audio device → capture/buffering → VAD/turn detection → ASR → Chat/Runti
 
 Local speech components may include the supported ASR backend, Piper TTS, Persian text/phonemization preparation and optional Ezafe processing. Availability depends on the packaged runtime and installed model assets.
 
-- Separate recognition language, synthesis voice, character voice profile and UI language.
+- Separate recognition language, Kira's configured synthesis voice and UI language.
 - Text normalization and Persian preparation must preserve meaning, names, numbers and punctuation.
 - Sentence-level playback may reduce perceived latency, but it is not equivalent to true provider audio-byte streaming.
 - TTS cache keys must include the normalized text and all voice-affecting parameters; cache growth and concurrent generation are bounded.
@@ -50,12 +50,12 @@ A protocol spike or opt-in transport is not proof of production enablement. Chec
 
 ## 5. Emotion and character continuity
 
-Emotion is domain state, not a UI animation. The owning engine validates state transitions and publishes typed snapshots. Keep Kira, Ren and Mika isolated by character identity.
+Emotion is internal domain state, not a UI animation. The owning engine validates Kira-scoped state transitions and publishes typed snapshots. No character model, dance, emote or visual mood controller is part of the product.
 
 - Preserve monotonic timestamps and reject or repair backward time before persistence.
 - Keep mood, relationship, behavior disposition and conversational energy as distinct concepts.
 - Chat/Brain may consume a read-only projection; UI must not invent missing fields or write emotional state directly.
-- Restart, snapshot restore and cross-character isolation require regression coverage.
+- Restart and snapshot-restore behavior require regression coverage.
 
 ## 6. Vision and desktop context
 
@@ -99,7 +99,7 @@ See [MCP Server Integration](MCP_AGENTS.md) for capability-specific procedures.
 Runtime acceptance must include:
 - Device ownership, hot-plug, cancellation, interruption and clean shutdown.
 - ASR/TTS output and actual audio playback on supported Windows hardware.
-- Kira/Ren/Mika isolation for voice profiles, emotion, settings and sessions.
+- Kira-only identity and state continuity for voice, emotion, settings and sessions.
 - Provider timeout, reconnect and secret-redaction tests.
 - Capture permission, freshness, bounds and denial paths.
 - Tool authorization, path/process/network containment and post-action verification.
@@ -108,4 +108,4 @@ A source audit, authored test or protocol spike is not a runtime pass. Record ex
 
 ## 9. خلاصهٔ فارسی
 
-چرخهٔ عمر Runtime فقط یک مالک دارد: Application Runtime. Host مالک Adapterهای سیستم‌عامل، دستگاه، فایل، Process و Provider است. مسیر صوت شامل Capture، VAD، ASR، Chat، آماده‌سازی متن، TTS و Playback است؛ صف‌ها باید محدود باشند و Callback صوتی نباید کار مسدودکننده انجام دهد. Gemini Live یک Session مستقل و بلادرنگ است، نه Route معمول Chat. وضعیت Emotion متعلق به Engine است و باید برای Kira، Ren و Mika جدا بماند. Vision دو مسیر متمایز دارد: Capture یک‌باره و Eye پیوستهٔ Gemini Live که فقط با رضایت صریح مالک شروع می‌شود. مسیر پیوسته در سورس Host سیم‌کشی شده، اما تا عبور Full Windows CI و پذیرش زنده روی دستگاه مالک نباید فعال‌بودن یا پایداری آن را قطعی فرض کرد. ابزارها فقط از Capabilityهای تایپ‌شده، محدود و مجوزدار اجرا می‌شوند. تست واقعی صدا، دستگاه، Capture و رفتار Windows باید روی سخت‌افزار پشتیبانی‌شده انجام شود.
+چرخهٔ عمر Runtime فقط یک مالک دارد: Application Runtime. Host مالک Adapterهای سیستم‌عامل، دستگاه، فایل، Process و Provider است. مسیر صوت شامل Capture، VAD، ASR، Chat، آماده‌سازی متن، TTS و Playback است؛ صف‌ها باید محدود باشند و Callback صوتی نباید کار مسدودکننده انجام دهد. Gemini Live یک Session مستقل و بلادرنگ است، نه Route معمول Chat. وضعیت Emotion فقط بخشی از شناخت داخلی Kira است؛ رابط کاربری مدل زنده، رقص یا ایموت نمایش نمی‌دهد. Vision دو مسیر متمایز دارد: Capture یک‌باره و Eye پیوستهٔ Gemini Live که فقط با رضایت صریح مالک شروع می‌شود. مسیر پیوسته در سورس Host سیم‌کشی شده، اما تا عبور Full Windows CI و پذیرش زنده روی دستگاه مالک نباید فعال‌بودن یا پایداری آن را قطعی فرض کرد. ابزارها فقط از Capabilityهای تایپ‌شده، محدود و مجوزدار اجرا می‌شوند. تست واقعی صدا، دستگاه، Capture و رفتار Windows باید روی سخت‌افزار پشتیبانی‌شده انجام شود.
