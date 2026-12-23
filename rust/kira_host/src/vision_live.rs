@@ -86,6 +86,16 @@ struct CachedLiveFrame {
 
 const MAX_LIVE_FRAME_CACHE_BYTES: usize = 4 * 1024 * 1024;
 
+fn cached_live_frame_is_fresh(accepted_at_unix_ms: u64, now_unix_ms: u64, max_age: Duration) -> bool {
+    now_unix_ms.saturating_sub(accepted_at_unix_ms)
+        <= max_age.as_millis().min(u128::from(u64::MAX)) as u64
+}
+
+fn clear_live_frame_cache(cache: &Mutex<Option<CachedLiveFrame>>) {
+    let mut cached = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *cached = None;
+}
+
 fn live_frame_mime(image: &[u8]) -> Option<&'static str> {
     if image.len() < 8 || image.len() > MAX_LIVE_FRAME_CACHE_BYTES {
         return None;
@@ -178,7 +188,7 @@ impl VisionLiveController {
         let cached = self.inner.latest_frame.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let frame = cached.as_ref()?;
-        if now_ms.saturating_sub(frame.accepted_at_unix_ms) > max_age_ms {
+        if !cached_live_frame_is_fresh(frame.accepted_at_unix_ms, now_ms, Duration::from_millis(max_age_ms)) {
             return None;
         }
         Some(LiveFrameSnapshot {
@@ -256,9 +266,7 @@ impl VisionLiveController {
         self.inner.frames_sent.store(0, Ordering::Release);
         self.inner.last_frame_sent_unix_ms.store(0, Ordering::Release);
         self.inner.stop_requested.store(false, Ordering::Release);
-        if let Ok(mut cached) = self.inner.latest_frame.lock() {
-            *cached = None;
-        }
+        clear_live_frame_cache(&self.inner.latest_frame);
         let policy = kira_vision::gate::policy_for(&config.cadence);
         let expected_interval = policy.heartbeat.max(policy.interval.max(config.min_interval));
         self.inner.expected_frame_interval_ms.store(
@@ -291,9 +299,7 @@ impl VisionLiveController {
                     }
                 }
                 let _ = worker_inner.voice.clear_live_video_frame();
-                if let Ok(mut cached) = worker_inner.latest_frame.lock() {
-                    *cached = None;
-                }
+                clear_live_frame_cache(&worker_inner.latest_frame);
                 worker_inner.stop_requested.store(true, Ordering::Release);
                 worker_inner.running.store(false, Ordering::Release);
                 let _ = done_tx.send(());
@@ -335,9 +341,7 @@ impl VisionLiveController {
         if let Some(stop) = stop {
             stop.store(true, Ordering::Release);
         }
-        if let Ok(mut cached) = self.inner.latest_frame.lock() {
-            *cached = None;
-        }
+        clear_live_frame_cache(&self.inner.latest_frame);
         let _ = self.inner.voice.clear_live_video_frame();
         if let Some(worker) = worker {
             let finished = done.is_some_and(|receiver| {
@@ -814,6 +818,34 @@ pub fn register_commands<A: SettingsAuthorizer + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_live_frame_requires_fresh_transport_acceptance_and_clears_on_stop() {
+        let max_age = Duration::from_secs(2);
+        assert!(cached_live_frame_is_fresh(1_000, 3_000, max_age));
+        assert!(!cached_live_frame_is_fresh(1_000, 3_001, max_age));
+
+        let cache = Mutex::new(Some(CachedLiveFrame {
+            image: vec![1, 2, 3],
+            mime_type: "image/png",
+            accepted_at_unix_ms: 1_000,
+        }));
+        clear_live_frame_cache(&cache);
+        assert!(cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_none());
+    }
+
+    #[test]
+    fn live_frame_cache_accepts_only_bounded_jpeg_or_complete_png_images() {
+        let png = [
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a,
+            b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82,
+        ];
+        let jpeg = [0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9];
+        assert_eq!(live_frame_mime(&png), Some("image/png"));
+        assert_eq!(live_frame_mime(&jpeg), Some("image/jpeg"));
+        assert_eq!(live_frame_mime(b"not-image"), None);
+        assert_eq!(live_frame_mime(&vec![0; MAX_LIVE_FRAME_CACHE_BYTES + 1]), None);
+    }
 
     #[test]
     fn live_window_rules_preserve_kind_and_reject_unknown_entries() {
