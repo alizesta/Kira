@@ -2188,6 +2188,35 @@
         "category"
       ],
       "additionalProperties": false
+    },
+    "chat.approve_tool": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "const": "kira"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "approved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "run_id",
+        "approved"
+      ],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
@@ -2225,7 +2254,8 @@
     "chat.screenshot_attachment",
     "session_compaction_started",
     "session_compacted",
-    "session_compaction_failed"
+    "session_compaction_failed",
+    "chat.tool_approval"
   ],
   "x-kira-decisions": {
     "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",

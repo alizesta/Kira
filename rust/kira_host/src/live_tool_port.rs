@@ -70,9 +70,8 @@ fn allowed(name: &str) -> bool {
     name.starts_with(TOOL_PREFIX)
 }
 
-/// Approver for live tool calls: asks the owner through the same `chat.code_output` approval
-/// event the UI already handles, answered by `coding.approve` on a real Kira session (the
-/// UI answers for the session named in the event). With no Kira session it refuses.
+/// Approver for Live tool calls. The owner answers the scoped `chat.tool_approval` event
+/// through `chat.approve_tool`; without an active Kira session, the action is refused.
 pub fn live_approver(
     hub: Arc<EventHub<HostEvent>>,
     board: Arc<ApprovalBoard>,
@@ -85,7 +84,7 @@ pub fn live_approver(
         let run_id = format!("live-{}", RUN_SEQ.fetch_add(1, Ordering::Relaxed));
         let rx = board.open(&run_id, &session);
         hub.publish(HostEvent {
-            event_type: "chat.code_output",
+            event_type: "chat.tool_approval",
             scope: Scope { character_id: Some(KIRA.into()), session_id: Some(session.clone()) },
             payload: json!({"run_id": run_id, "kind": "approval", "text": summary}),
         });

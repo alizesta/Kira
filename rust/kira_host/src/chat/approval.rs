@@ -2,8 +2,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Owner approvals the chat tool loop is waiting for, keyed by request id. `coding.approve`
-/// resolves them with the same command the Kode panel already uses.
+/// Owner approvals for chat and Live tool calls, keyed by request id and session.
 #[derive(Default)]
 pub struct ApprovalBoard {
     waiting: Mutex<HashMap<String, (String, Sender<bool>)>>,

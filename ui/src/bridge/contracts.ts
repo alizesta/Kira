@@ -5,7 +5,7 @@
 
 export const BRIDGE_PROTOCOL_VERSION = 1 as const;
 export type CharacterId = string;
-export type BridgeCommand = "chat.list_conversations" | "chat.get_messages" | "chat.create_conversation" | "chat.submit_message" | "chat.cancel_request" | "chat.compact_session" | "chat.archive_conversation" | "chat.restore_conversation" | "chat.trash_conversation" | "session.list" | "session.create" | "session.activate" | "session.close" | "character.list" | "character.get" | "emotion.user_message" | "emotion.model_user_states" | "emotion.reply" | "emotion.user_turn" | "emotion.memory_event" | "memory.list" | "memory.backfill_history" | "memory.add_note" | "memory.update_item" | "memory.delete_item" | "memory.forget_all" | "memory.forget_conversation" | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route" | "providers.set_routing_strategy" | "providers.set_routing_weights" | "providers.set_failover" | "providers.update_route" | "providers.update_provider" | "voice.status" | "voice.command" | "voice.settings_snapshot" | "voice.update_settings" | "voice.speak" | "vision.snapshot" | "vision.set_mode" | "game_mode.permissions" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall" | "settings.get" | "settings.set" | "settings.set_secret" | "diagnostics.snapshot" | "mcp.list" | "introspection.self_model" | "introspection.user_confirmed_capability" | "usage.summary" | "settings.catalog" | "settings.search" | "settings.reset" | "settings.export" | "settings.import" | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush" | "console.snapshot" | "providers.add_provider" | "providers.remove_provider" | "providers.test_connection" | "providers.add_route" | "providers.remove_route" | "providers.add_google_keys" | "providers.replace_google_keys" | "providers.list_google_keys" | "providers.remove_google_key" | "providers.set_google_key_enabled" | "providers.refresh_models" | "providers.list_models" | "providers.set_key_project" | "providers.set_model_pref" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile" | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "vision.capture_attachment" | "library.list_screenshots" | "library.get_screenshot" | "chat.activity_snapshot" | "chat.get_turn_attachments" | "console.report" | "console.clear" | "desktop.kill" | "chat.update_conversation" | "chat.export_transcript" | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog" | "voice.install_model" | "voice.cancel_model_install" | "voice.cancel_file_transcription" | "voice.transcribe_file" | "vision.live_status" | "vision.start_live" | "vision.stop_live" | "emotion.feedback";
+export type BridgeCommand = "chat.list_conversations" | "chat.get_messages" | "chat.create_conversation" | "chat.submit_message" | "chat.cancel_request" | "chat.compact_session" | "chat.archive_conversation" | "chat.restore_conversation" | "chat.trash_conversation" | "session.list" | "session.create" | "session.activate" | "session.close" | "character.list" | "character.get" | "emotion.user_message" | "emotion.model_user_states" | "emotion.reply" | "emotion.user_turn" | "emotion.memory_event" | "memory.list" | "memory.backfill_history" | "memory.add_note" | "memory.update_item" | "memory.delete_item" | "memory.forget_all" | "memory.forget_conversation" | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route" | "providers.set_routing_strategy" | "providers.set_routing_weights" | "providers.set_failover" | "providers.update_route" | "providers.update_provider" | "voice.status" | "voice.command" | "voice.settings_snapshot" | "voice.update_settings" | "voice.speak" | "vision.snapshot" | "vision.set_mode" | "game_mode.permissions" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall" | "settings.get" | "settings.set" | "settings.set_secret" | "diagnostics.snapshot" | "mcp.list" | "introspection.self_model" | "introspection.user_confirmed_capability" | "usage.summary" | "settings.catalog" | "settings.search" | "settings.reset" | "settings.export" | "settings.import" | "brain.status" | "brain.reset" | "telemetry.status" | "telemetry.flush" | "console.snapshot" | "providers.add_provider" | "providers.remove_provider" | "providers.test_connection" | "providers.add_route" | "providers.remove_route" | "providers.add_google_keys" | "providers.replace_google_keys" | "providers.list_google_keys" | "providers.remove_google_key" | "providers.set_google_key_enabled" | "providers.refresh_models" | "providers.list_models" | "providers.set_key_project" | "providers.set_model_pref" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile" | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "vision.capture_attachment" | "library.list_screenshots" | "library.get_screenshot" | "chat.activity_snapshot" | "chat.get_turn_attachments" | "console.report" | "console.clear" | "desktop.kill" | "chat.update_conversation" | "chat.export_transcript" | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog" | "voice.install_model" | "voice.cancel_model_install" | "voice.cancel_file_transcription" | "voice.transcribe_file" | "vision.live_status" | "vision.start_live" | "vision.stop_live" | "emotion.feedback" | "chat.approve_tool";
 
 export type BridgeEventType =
   "request_submitted" |
@@ -42,7 +42,8 @@ export type BridgeEventType =
   "chat.screenshot_attachment" |
   "session_compaction_started" |
   "session_compacted" |
-  "session_compaction_failed";
+  "session_compaction_failed" |
+  "chat.tool_approval";
 
 export interface BridgeError {
   code: string;
@@ -479,6 +480,12 @@ export interface CommandPayloadMap {
     "character_id": string;
     "category": "disliked_teasing" | "liked_teasing" | "liked_support" | "disliked_formality" | "liked_curiosity" | "accuracy_correction";
     "confidence"?: number;
+  };
+  "chat.approve_tool": {
+    "session_id": string;
+    "character_id": "kira";
+    "run_id": string;
+    "approved": boolean;
   };
 }
 

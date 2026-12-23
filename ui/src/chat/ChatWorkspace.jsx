@@ -6,6 +6,7 @@ import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 import { formatNativeFileError } from "../platform/native-file-errors.js";
 import { formatRequestFailure } from "./request-error.js";
+import { requestNativeConfirmation } from "../platform/native-platform.js";
 import { call as callCore, isTauriAvailable, subscribeEvents } from "../bridge/call.js";
 import { readTurnAttachments, replacementMetadata } from "./turn-edit-contract.js";
 import {
@@ -777,11 +778,38 @@ export default function ChatWorkspace({ locale = "fa" }) {
         });
         return;
       }
-      const eventCharacter = event.character_id || event.payload?.character_id;
-      if (eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
-      const eventSession = event.session_id || event.payload?.session_id;
-      if (eventSession && activeSessionRef.current && eventSession !== activeSessionRef.current) return;
       const type = event.event_type;
+      const eventCharacter = event.character_id || event.scope?.character_id || event.payload?.character_id;
+      const eventSession = event.session_id || event.scope?.session_id || event.payload?.session_id;
+      const isToolApproval = type === "chat.tool_approval";
+      if (!isToolApproval && eventCharacter && activeCharacterRef.current && eventCharacter !== activeCharacterRef.current) return;
+      if (!isToolApproval && eventSession && activeSessionRef.current && eventSession !== activeSessionRef.current) return;
+      if (isToolApproval) {
+        const payload = event.payload || {};
+        const runId = String(payload.run_id || "");
+        if (!runId) return;
+        const sessionId = String(eventSession || "live");
+        const summary = String(payload.text || "Kira requests permission to perform an action.");
+        void (async () => {
+          let approved = false;
+          try {
+            const native = await requestNativeConfirmation(summary);
+            approved = typeof native === "boolean"
+              ? native
+              : typeof window.confirm === "function" && window.confirm(summary);
+          } catch {
+            approved = false;
+          }
+          try {
+            await callCore("chat.approve_tool", {
+              session_id: sessionId, character_id: "kira", run_id: runId, approved
+            });
+          } catch {
+            // Fail closed: an unanswered approval must never become an implicit allow.
+          }
+        })();
+        return;
+      }
       if (type === "session_compacted") {
         const payload = event.payload || {};
         if (String(payload.conversation_id || "") !== activeConversationRef.current) return;
