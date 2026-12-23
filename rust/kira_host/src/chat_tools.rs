@@ -828,6 +828,10 @@ impl DiagnosticsFileAccess {
     }
 }
 
+fn is_kira_character(character: &str) -> bool {
+    character == "kira"
+}
+
 /// Read-only runtime introspection tools. They use the same Authorizer + ExecutionBroker as
 /// desktop actions; there is no direct model-to-filesystem path.
 pub struct RuntimeDiagnosticsTools {
