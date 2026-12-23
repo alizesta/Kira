@@ -828,8 +828,8 @@ impl DiagnosticsFileAccess {
     }
 }
 
-/// Read-only runtime introspection tools. They are registered for every character and use the
-/// same Authorizer + ExecutionBroker as Kode; there is no direct model-to-filesystem path.
+/// Read-only runtime introspection tools. They use the same Authorizer + ExecutionBroker as
+/// desktop actions; there is no direct model-to-filesystem path.
 pub struct RuntimeDiagnosticsTools {
     console: Arc<ConsoleLog>,
     diagnostics: DiagnosticsHandle,
