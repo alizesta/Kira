@@ -28,14 +28,14 @@ test("the app shell has one fixed Kira identity and no character selector", asyn
   assert.doesNotMatch(registry, /home:|projects:/);
 });
 
-test("character artwork and animated emotion presentation are absent from the UI", async () => {
+test("Kira product mark and animated emotion presentation are absent from the UI", async () => {
   const theme = await read("src/character-theme.css");
-  const avatar = await read("src/components/AvatarSlot.jsx");
+  const mark = await read("src/components/KiraMark.jsx");
   const chat = await read("src/chat/ChatWorkspace.jsx");
   assert.doesNotMatch(theme, /data-kira-character="(?:ren|mika)"|kira-character-tabs|kira-side-people|kira-mood-card/);
-  assert.doesNotMatch(avatar, /portraitFor|avatars\/|\.jpg|\.png/);
+  assert.doesNotMatch(mark, /portraitFor|avatars\/|\.jpg|\.png/);
   assert.doesNotMatch(chat, /MoodCard|MoodString|mood\.current|emotionKeyOf/);
-  assert.match(avatar, /aria-label="Kira"/);
+  assert.match(mark, /aria-label="Kira"/);
 });
 
 test("the shared Kira accent theme still reaches the desktop shell and chat", async () => {
