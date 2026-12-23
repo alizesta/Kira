@@ -96,6 +96,17 @@ fn clear_live_frame_cache(cache: &Mutex<Option<CachedLiveFrame>>) {
     *cached = None;
 }
 
+fn invalidate_live_frame_for_capture_error(error: CaptureError) -> bool {
+    !matches!(error, CaptureError::Busy | CaptureError::Timeout | CaptureError::FrameBudget)
+}
+
+fn privacy_drop_invalidates_live_frame(reason: &str) -> bool {
+    matches!(
+        reason,
+        "foreground_window_unidentified" | "foreground_window_identity_incomplete"
+    ) || reason.starts_with("blocked_")
+}
+
 fn live_frame_mime(image: &[u8]) -> Option<&'static str> {
     if image.len() < 8 || image.len() > MAX_LIVE_FRAME_CACHE_BYTES {
         return None;
@@ -474,6 +485,9 @@ fn run_live_worker(
                     );
                 }
                 last_capture_error = Some(error);
+                if invalidate_live_frame_for_capture_error(error) {
+                    clear_live_frame_cache(latest_frame);
+                }
                 if error == CaptureError::Unavailable {
                     return Err("screen_capture_unavailable".into());
                 }
@@ -564,6 +578,9 @@ fn run_live_worker(
                 vision.finish(&frame_id);
             }
             Admission::Dropped(reason) => {
+                if privacy_drop_invalidates_live_frame(reason) {
+                    clear_live_frame_cache(latest_frame);
+                }
                 if reason == "vision_mode_off"
                     || reason == "capture_consent_missing"
                     || reason == "cloud_consent_missing"
@@ -818,6 +835,23 @@ pub fn register_commands<A: SettingsAuthorizer + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_and_invalid_capture_failures_invalidate_cached_live_frames() {
+        assert!(invalidate_live_frame_for_capture_error(CaptureError::PrivacyDenied));
+        assert!(invalidate_live_frame_for_capture_error(CaptureError::ForegroundWindowBlocked));
+        assert!(invalidate_live_frame_for_capture_error(CaptureError::ForegroundChanged));
+        assert!(invalidate_live_frame_for_capture_error(CaptureError::WindowIdentityUnavailable));
+        assert!(invalidate_live_frame_for_capture_error(CaptureError::InvalidFrame));
+        assert!(!invalidate_live_frame_for_capture_error(CaptureError::Busy));
+        assert!(!invalidate_live_frame_for_capture_error(CaptureError::Timeout));
+        assert!(!invalidate_live_frame_for_capture_error(CaptureError::FrameBudget));
+
+        assert!(privacy_drop_invalidates_live_frame("blocked_exe"));
+        assert!(privacy_drop_invalidates_live_frame("foreground_window_unidentified"));
+        assert!(!privacy_drop_invalidates_live_frame("cadence_or_unchanged"));
+        assert!(!privacy_drop_invalidates_live_frame("frame_budget_exhausted"));
+    }
 
     #[test]
     fn cached_live_frame_requires_fresh_transport_acceptance_and_clears_on_stop() {
