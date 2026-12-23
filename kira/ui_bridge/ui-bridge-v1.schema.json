@@ -587,112 +587,6 @@
       ],
       "additionalProperties": false
     },
-    "character.create": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "description": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 2000
-        },
-        "prompt": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 12000
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    },
-    "character.update": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "description": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 2000
-        },
-        "prompt": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 12000
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
-    "character.delete": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
-    "emotion.set_traits": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "traits": {
-          "type": "object",
-          "additionalProperties": true
-        }
-      },
-      "required": [
-        "character_id",
-        "traits"
-      ],
-      "additionalProperties": false
-    },
-    "emotion.activate_character": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "traits": {
-          "type": "object",
-          "properties": {},
-          "required": [],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
     "emotion.user_message": {
       "type": "object",
       "properties": {
@@ -1400,20 +1294,6 @@
       ],
       "additionalProperties": false
     },
-    "presence.current": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
     "settings.get": {
       "type": "object",
       "properties": {
@@ -1492,20 +1372,6 @@
       "required": [],
       "additionalProperties": false
     },
-    "character.set_active": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
     "introspection.self_model": {
       "type": "object",
       "properties": {
@@ -1555,24 +1421,6 @@
     "usage.summary": {
       "type": "object",
       "properties": {},
-      "additionalProperties": false
-    },
-    "emotion.current": {
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "query": {
-          "type": "string",
-          "maxLength": 1000
-        }
-      },
-      "required": [
-        "character_id"
-      ],
       "additionalProperties": false
     },
     "settings.catalog": {
@@ -2142,25 +1990,6 @@
       },
       "additionalProperties": false
     },
-    "coding.stop": {
-      "description": "Stop the active Kode analysis or command for the Kira session only.",
-      "properties": {
-        "session_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "character_id": {
-          "type": "string",
-          "const": "kira"
-        }
-      },
-      "required": [
-        "session_id",
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
     "chat.update_conversation": {
       "description": "Update the title or UI pinned flag for a conversation owned by the supplied character.",
       "type": "object",
@@ -2301,137 +2130,6 @@
       ],
       "additionalProperties": false
     },
-    "coding.start": {
-      "description": "Start a Kode task in a workspace folder for the Kira session; progress arrives as chat.code_output events.",
-      "properties": {
-        "session_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "character_id": {
-          "type": "string",
-          "const": "kira"
-        },
-        "workspace": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1024
-        },
-        "task": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8000
-        }
-      },
-      "required": [
-        "session_id",
-        "character_id",
-        "workspace",
-        "task"
-      ],
-      "additionalProperties": false
-    },
-    "coding.approve": {
-      "description": "Answer the owner approval Kode is waiting for (elevated actions never run without it).",
-      "properties": {
-        "session_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "character_id": {
-          "type": "string",
-          "const": "kira"
-        },
-        "run_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "approved": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "session_id",
-        "character_id",
-        "run_id",
-        "approved"
-      ],
-      "additionalProperties": false
-    },
-    "project.list": {
-      "description": "List the owner's registered project folders and the selected one.",
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    },
-    "project.add": {
-      "description": "Register an existing folder as a project (canonicalised; roots and duplicates are refused).",
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1024
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 80
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "additionalProperties": false
-    },
-    "project.remove": {
-      "description": "Remove a project from the registry without touching the folder.",
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        }
-      },
-      "required": [
-        "project_id"
-      ],
-      "additionalProperties": false
-    },
-    "project.select": {
-      "description": "Select the project whose folder Kode should work in.",
-      "type": "object",
-      "properties": {
-        "project_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        }
-      },
-      "required": [
-        "project_id"
-      ],
-      "additionalProperties": false
-    },
-    "mood.current": {
-      "description": "Return the Core-owned mood projection for one character: intensity 0..1 derived from the emotional engine.",
-      "type": "object",
-      "properties": {
-        "character_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "character_id"
-      ],
-      "additionalProperties": false
-    },
     "vision.live_status": {
       "description": "Read whether consented continuous Eye frames are currently being sent to the active Gemini Live session.",
       "type": "object",
@@ -2524,7 +2222,6 @@
     "vision_event",
     "settings_changed",
     "chat.activity",
-    "chat.code_output",
     "chat.screenshot_attachment",
     "session_compaction_started",
     "session_compacted",
