@@ -1,21 +1,15 @@
-//! Native Chat tools. Kira receives the full Kode agent; its inner capability actions use the
-//! same Authorizer + ExecutionBroker and owner-approval path as other Host actions.
+//! Native Chat tools. Read-only introspection and approved desktop actions share the
+//! same Authorizer + ExecutionBroker path.
 use kira_app::crash_evidence::CrashEvidence;
 use kira_app::diagnostics::DiagnosticsHandle;
-use kira_capability::authorize::{normalize_text, Args, AuthContext, Authorizer};
-use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker};
+use kira_capability::authorize::{normalize_text, Args, AuthContext, Authorizer, Decision};
+use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker, Status};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
 use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
 use crate::device::ConsoleLog;
-use crate::kode::{discover_kira_source_root, discover_workspace_root, is_project_workspace, KodeOutcome, KodeService, KodeTask};
-use crate::project::ProjectStore;
 use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
-use kira_harness_core::engine::{ActionOutcome, ActionPort, Call};
-use kira_kode::agent::CapabilityActions;
-use kira_kode::capabilities::{register as register_capabilities, KodeAdapter, BACKEND};
-use kira_kode::workspace::Workspace;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs::File;
@@ -143,289 +137,6 @@ pub trait ToolFactory: Send + Sync {
     }
 }
 
-/// Kode capabilities bound to one workspace folder. Only the owner character (kira) gets tools,
-/// matching who can answer `coding.approve`.
-pub struct WorkspaceTools {
-    workspace: PathBuf,
-}
-
-impl WorkspaceTools {
-    pub fn new(workspace: PathBuf) -> Self {
-        Self { workspace }
-    }
-}
-
-fn is_kira_character(character: &str) -> bool {
-    character == "kira"
-}
-
-
-fn looks_like_absolute_workspace_path(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    Path::new(value).is_absolute()
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'\\' | b'/'))
-        || value.starts_with("\\\\")
-}
-
-fn clean_path_candidate(value: &str) -> &str {
-    value.trim().trim_matches(|ch: char| {
-        matches!(ch, '"' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '،' | '؛' | '؟' | '!' | '.')
-    })
-}
-
-fn canonical_project_path(value: &str) -> Option<PathBuf> {
-    let candidate = clean_path_candidate(value);
-    if candidate.is_empty() || !looks_like_absolute_workspace_path(candidate) {
-        return None;
-    }
-    let canonical = std::fs::canonicalize(candidate).ok()?;
-    (canonical.is_dir() && is_project_workspace(&canonical)).then_some(canonical)
-}
-
-/// Honor a path explicitly supplied in the user's request, including quoted paths with spaces.
-/// Unquoted Windows/Unix paths are tried with progressively shorter token spans.
-fn explicit_workspace_from_task(task: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::<String>::new();
-    let quote = '"';
-    let mut rest = task;
-    while let Some(start) = rest.find(quote) {
-        let after = &rest[start + quote.len_utf8()..];
-        let Some(end) = after.find(quote) else { break };
-        let value = clean_path_candidate(&after[..end]);
-        if looks_like_absolute_workspace_path(value) {
-            candidates.push(value.to_owned());
-        }
-        rest = &after[end + quote.len_utf8()..];
-    }
-
-    let words: Vec<&str> = task.split_whitespace().collect();
-    for start in 0..words.len() {
-        let first = clean_path_candidate(words[start]);
-        if !looks_like_absolute_workspace_path(first) {
-            continue;
-        }
-        let last = (start + 12).min(words.len().saturating_sub(1));
-        for end in (start..=last).rev() {
-            candidates.push(words[start..=end].join(" "));
-        }
-    }
-
-    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.len()));
-    candidates.dedup();
-    candidates.iter().find_map(|candidate| canonical_project_path(candidate))
-}
-
-fn is_self_inspection_request(task: &str) -> bool {
-    let normalized = task.to_lowercase();
-    normalized.contains("kira")
-        || [
-            "خودت",
-            "خودتو",
-            "خودش",
-            "خودشو",
-            "فایل های خود",
-            "فایل‌های خود",
-            "سورس خود",
-        ]
-        .iter()
-        .any(|needle| normalized.contains(needle))
-}
-
-/// Match a registered project by its name in the request, without requiring that it be selected.
-/// The longest unique name wins so a short generic name cannot steal a more specific match.
-fn registered_workspace_named(projects: &ProjectStore, task: &str) -> Result<Option<PathBuf>, String> {
-    let state = projects.list();
-    let Some(entries) = state.get("projects").and_then(Value::as_array) else {
-        return Ok(None);
-    };
-    let normalized = task.to_lowercase();
-    let mut matches = Vec::<(usize, String, String)>::new();
-    for entry in entries {
-        let name = entry.get("name").and_then(Value::as_str).unwrap_or_default().trim();
-        let path = entry.get("path").and_then(Value::as_str).unwrap_or_default().trim();
-        if name.chars().count() >= 2 && !path.is_empty() && normalized.contains(&name.to_lowercase()) {
-            matches.push((name.chars().count(), name.to_owned(), path.to_owned()));
-        }
-    }
-    let Some(best_len) = matches.iter().map(|item| item.0).max() else {
-        return Ok(None);
-    };
-    matches.retain(|item| item.0 == best_len);
-    if matches.len() != 1 {
-        return Err("The request matches more than one registered project; include its folder path.".to_owned());
-    }
-    let Some((_, name, path)) = matches.pop() else {
-        return Ok(None);
-    };
-    let canonical = std::fs::canonicalize(&path)
-        .map_err(|_| format!("The registered project folder '{name}' is unavailable."))?;
-    if !canonical.is_dir() {
-        return Err(format!("The registered project folder '{name}' is unavailable."));
-    }
-    Ok(Some(canonical))
-}
-
-fn unique_registered_workspace(projects: &ProjectStore) -> Result<Option<PathBuf>, String> {
-    let state = projects.list();
-    let Some(entries) = state.get("projects").and_then(Value::as_array) else {
-        return Ok(None);
-    };
-    if entries.len() != 1 {
-        return Ok(None);
-    }
-    let path = entries[0].get("path").and_then(Value::as_str).unwrap_or_default();
-    let canonical = std::fs::canonicalize(path)
-        .map_err(|_| "The only registered project folder is unavailable.".to_owned())?;
-    if !canonical.is_dir() {
-        return Err("The only registered project folder is unavailable.".to_owned());
-    }
-    Ok(Some(canonical))
-}
-
-/// The Chat agent resolves its workspace from explicit intent, project names, the existing
-/// selection, or the active source checkout. Project registration is optional for this path.
-fn resolve_kode_workspace(projects: &ProjectStore, task: &str) -> Result<PathBuf, String> {
-    if let Some(path) = explicit_workspace_from_task(task) {
-        return Ok(path);
-    }
-    if let Some(path) = registered_workspace_named(projects, task)? {
-        return Ok(path);
-    }
-    if is_self_inspection_request(task) {
-        return discover_kira_source_root().ok_or_else(|| {
-            "Kira's source checkout could not be located from its Host build or application directory. Include its folder path in the request.".to_owned()
-        });
-    }
-    match projects.selected_workspace() {
-        Ok(path) => return Ok(path),
-        Err(reason) if reason == "No project is selected" => {}
-        Err(reason) => return Err(reason),
-    }
-    if let Some(path) = unique_registered_workspace(projects)? {
-        return Ok(path);
-    }
-    discover_workspace_root().ok_or_else(|| {
-        "No project workspace was found automatically. Include the project folder path in the request; the Projects page is not required.".to_owned()
-    })
-}
-
-const KODE_AGENT_TOOL_NAME: &str = "kode_agent_run";
-const MAX_KODE_TASK_BYTES: usize = 16 * 1024;
-static CHAT_KODE_RUN_SEQ: AtomicU64 = AtomicU64::new(1);
-
-/// Exposes the full Kode agent as a native tool of the Kira character's own chat turn.
-/// Ren and Mika never receive this ToolPort; the Host IPC gate independently enforces the same rule.
-pub struct KodeAgentTools {
-    service: Arc<KodeService>,
-    projects: Arc<ProjectStore>,
-}
-
-impl KodeAgentTools {
-    pub fn new(service: Arc<KodeService>, projects: Arc<ProjectStore>) -> Self {
-        Self { service, projects }
-    }
-}
-
-struct KodeAgentToolPort {
-    service: Arc<KodeService>,
-    projects: Arc<ProjectStore>,
-    context: ToolContext,
-    approve: Approver,
-}
-
-impl ToolFactory for KodeAgentTools {
-    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
-        if !is_kira_character(&ctx.character) {
-            return None;
-        }
-        Some(Box::new(KodeAgentToolPort {
-            service: Arc::clone(&self.service),
-            projects: Arc::clone(&self.projects),
-            context: ctx,
-            approve,
-        }))
-    }
-
-    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
-        is_kira_character(&ctx.character).then(|| {
-            "For software engineering requests, use kode_agent_run to execute the task through Kode. Do not require the owner to open the Projects page or register/select a folder for ordinary Chat work: resolve an explicit folder path first, then a named registered project, an existing selection, or the active source checkout discovered from the process directory/executable. When asked to inspect Kira itself, use Kira's discovered source checkout. Inspect repositories by listing/searching and reading relevant files individually before conclusions. If no workspace can be discovered or a project name is ambiguous, report that exact workspace issue; never label it as a provider/network failure. All file/process actions still use the existing Authorizer and ExecutionBroker, and elevated actions still require owner approval. Do not claim code changes unless the tool reports completion.".to_owned()
-        })
-    }
-}
-
-impl ToolPort for KodeAgentToolPort {
-    fn specs(&self) -> Vec<ToolSpec> {
-        vec![ToolSpec {
-            name: KODE_AGENT_TOOL_NAME.to_owned(),
-            description: "Run Kode, Kira's coding agent, on a task in the project resolved from the request, current selection or active source checkout. Project registration is not required for recognized workspaces; file and command actions use the normal authorization and owner-approval flow.".to_owned(),
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "task": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": MAX_KODE_TASK_BYTES,
-                        "description": "The coding task to execute in the resolved project workspace. You may include an explicit folder path; a project does not need to be registered or selected first."
-                    }
-                },
-                "required": ["task"],
-                "additionalProperties": false
-            }),
-        }]
-    }
-
-    fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
-        if call.name != KODE_AGENT_TOOL_NAME {
-            return err("unknown tool");
-        }
-        if cancel.load(Ordering::Acquire) || self.context.cancel.load(Ordering::Acquire) {
-            return err("cancelled");
-        }
-        if !is_kira_character(&self.context.character) {
-            return err("Kode is restricted to the Kira character");
-        }
-        let Some(task) = call.arguments.get("task").and_then(Value::as_str) else {
-            return err("task must be a string");
-        };
-        let task = task.trim();
-        if task.is_empty() {
-            return err("task must not be empty");
-        }
-        if task.len() > MAX_KODE_TASK_BYTES {
-            return err("task is too large");
-        }
-        let workspace = match resolve_kode_workspace(&self.projects, task) {
-            Ok(path) => path,
-            Err(reason) => return err(&reason),
-        };
-        let sequence = CHAT_KODE_RUN_SEQ.fetch_add(1, Ordering::Relaxed);
-        let run_id = format!("{}_kode_{sequence}", wire_name(&self.context.run_id));
-        let request = KodeTask {
-            run_id,
-            character: "kira".to_owned(),
-            session: self.context.session.clone(),
-            workspace,
-            task: task.to_owned(),
-            cancel: Arc::clone(&self.context.cancel),
-        };
-        match self.service.run_chat_workspace(&request, &mut |summary| (self.approve)(summary)) {
-            KodeOutcome::Completed(output) => ToolResult { text: output, is_error: false },
-            KodeOutcome::Declined => err("The owner declined a Kode action."),
-            KodeOutcome::Cancelled => err("The Kode task was cancelled."),
-            KodeOutcome::Failed(reason) => err(&format!("Kode failed: {reason}")),
-        }
-    }
-}
-
-pub(crate) fn wire_name(id: &str) -> String {
-    id.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-        .collect()
-}
-
 pub(crate) fn spec_for(cap: &Capability) -> ToolSpec {
     let mut props = Map::new();
     let mut required = Vec::new();
@@ -449,41 +160,6 @@ pub(crate) fn spec_for(cap: &Capability) -> ToolSpec {
         name: wire_name(&cap.id),
         description: format!("Workspace tool {} (elevated actions need owner approval)", cap.id),
         schema: json!({"type": "object", "properties": props, "required": required}),
-    }
-}
-
-impl ToolFactory for WorkspaceTools {
-    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
-        if !is_kira_character(&ctx.character) {
-            return None;
-        }
-        let workspace = Workspace::open(&self.workspace).ok()?;
-        let mut cat = Catalogue::new();
-        register_capabilities(&mut cat).ok()?;
-        let mut specs = Vec::new();
-        let mut names = HashMap::new();
-        for cap in cat.list() {
-            specs.push(spec_for(cap));
-            names.insert(wire_name(&cap.id), cap.id.clone());
-        }
-        specs.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
-        broker.register(BACKEND, Arc::new(KodeAdapter::new(workspace)));
-        Some(Box::new(CapabilityToolPort {
-            authorizer: Authorizer::new(cat, 1),
-            broker,
-            context: AuthContext {
-                character_id: ctx.character,
-                session_id: ctx.session,
-                run_id: ctx.run_id,
-                workspace: Some(self.workspace.to_string_lossy().into_owned()),
-                user_text: ctx.user_text,
-            },
-            cancel: Arc::clone(&ctx.cancel),
-            approve,
-            specs,
-            names,
-        }))
     }
 }
 
@@ -516,25 +192,30 @@ impl ToolPort for CapabilityToolPort {
         if !call.arguments.is_object() {
             return err("arguments must be a JSON object");
         }
-        let engine_call = Call { tool: id.clone(), args: call.arguments.to_string() };
-        let mut actions = CapabilityActions {
-            authorizer: &self.authorizer,
-            broker: &self.broker,
-            context: self.context.clone(),
-            cancel: Arc::clone(&self.cancel),
+        let args: Args = match serde_json::from_value(call.arguments.clone()) {
+            Ok(args) => args,
+            Err(_) => return err("arguments must be a JSON object"),
         };
-        let mut outcome = actions.execute(&engine_call, false);
-        if let ActionOutcome::NeedsConfirm { summary } = &outcome {
-            if cancel.load(Ordering::SeqCst) || !(self.approve)(summary) {
+        let mut decision = self.authorizer.authorize(&self.context, id, &args);
+        if let Decision::RequireApproval { digest, .. } = &decision {
+            if cancel.load(Ordering::Acquire) || !(self.approve)(&format!("{id} requires approval")) {
                 return err("the owner did not approve this action");
             }
-            outcome = actions.execute(&engine_call, true);
+            self.authorizer.grant(&self.context.session_id, digest);
+            decision = self.authorizer.authorize(&self.context, id, &args);
         }
-        match outcome {
-            ActionOutcome::Done { ok: true, text, .. } => ToolResult { text, is_error: false },
-            ActionOutcome::Done { status, text, .. } => err(&format!("{status}: {text}")),
-            ActionOutcome::NeedsConfirm { .. } => err("approval did not resolve"),
-            ActionOutcome::Unknown(_) => err("the outcome of this action is unknown"),
+        match decision {
+            Decision::Allow(auth) => {
+                let result = self.broker.execute(&auth, &self.cancel);
+                self.authorizer.record_result(&auth, result.status == Status::Ok);
+                if result.status == Status::Ok {
+                    ToolResult { text: result.text, is_error: false }
+                } else {
+                    err(&format!("{:?}: {}", result.status, result.text))
+                }
+            }
+            Decision::RequireApproval { .. } => err("approval did not resolve"),
+            Decision::Deny(reason) => err(&format!("action denied: {reason:?}")),
         }
     }
 }
@@ -2285,48 +1966,5 @@ mod observation_cancellation_tests {
         assert_eq!(envelope.status, EvidenceStatus::TimedOut);
         assert!(envelope.payload.is_none(), "failed reads must not carry a payload");
         assert!(envelope.to_value().get("error").is_some());
-    }
-}
-
-#[cfg(test)]
-mod kode_agent_scope_tests {
-    use super::{explicit_workspace_from_task, is_kira_character, registered_workspace_named, resolve_kode_workspace};
-    use crate::project::ProjectStore;
-
-    #[test]
-    fn only_kira_receives_the_kode_agent_tool_surface() {
-        assert!(is_kira_character("kira"));
-        assert!(!is_kira_character("ren"));
-        assert!(!is_kira_character("mika"));
-        assert!(!is_kira_character("unknown"));
-    }
-
-    #[test]
-    fn explicit_absolute_project_path_is_resolved_without_registration() {
-        let temp = tempfile::tempdir().unwrap();
-        let project = temp.path().join("Project With Spaces");
-        std::fs::create_dir_all(project.join(".git")).unwrap();
-        let task = format!("در این پروژه کار کن: \"{}\"", project.display());
-        assert_eq!(explicit_workspace_from_task(&task), Some(std::fs::canonicalize(project).unwrap()));
-    }
-
-    #[test]
-    fn project_name_resolves_even_when_that_project_is_not_selected() {
-        let data = tempfile::tempdir().unwrap();
-        let alpha = data.path().join("alpha");
-        let beta = data.path().join("beta");
-        std::fs::create_dir_all(&alpha).unwrap();
-        std::fs::create_dir_all(&beta).unwrap();
-        let projects = ProjectStore::open(data.path()).unwrap();
-        let first = projects.add(alpha.to_str().unwrap(), Some("Alpha workspace")).unwrap();
-        projects.add(beta.to_str().unwrap(), Some("Beta workspace")).unwrap();
-        let first_id = first["project"]["id"].as_str().unwrap();
-        projects.remove(first_id).unwrap();
-
-        let resolved = registered_workspace_named(&projects, "روی Beta workspace کار کن")
-            .unwrap()
-            .expect("named registered project should resolve");
-        assert_eq!(resolved, std::fs::canonicalize(beta).unwrap());
-        assert!(resolve_kode_workspace(&projects, "روی Beta workspace کار کن").is_ok());
     }
 }
