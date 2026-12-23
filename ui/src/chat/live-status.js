@@ -22,7 +22,8 @@ export function geminiLiveStartupFailure(status) {
   const message = typeof status.last_error_message === "string" ? status.last_error_message.trim() : "";
   const code = typeof status.last_error_code === "string" ? status.last_error_code.trim() : "";
   if (!route && (message || code)) {
-    return [message, code && code !== message ? `(${code})` : ""].filter(Boolean).join(" ");
+    const detail = status.last_error_detail;
+    return [message, code && code !== message ? `(${code})` : "", detail ? `— ${detail}` : ""].filter(Boolean).join(" ");
   }
   if (!route && status.phase === "stopped") {
     return "Voice stopped before Gemini Live became ready.";
