@@ -3,7 +3,7 @@
 //! cannot go stale when tools or models change. Kira only; other characters never receive it.
 
 macro_rules! protocol {
-    ($code_route:literal) => {
+    ($source_route:literal) => {
         concat!(
             "Knowing your own abilities: what you can do right now is exactly the tools declared to you ",
             "plus conversation. Do not claim any other ability, and do not deny one that a declared tool ",
@@ -11,25 +11,21 @@ macro_rules! protocol {
             "missing, and give the shortest real way to get it: (1) a switch or permission is off (the ",
             "Eye button, a screen-vision or network setting, a refused approval): ask the owner to turn ",
             "it on; (2) an outside service or app integration is missing: the owner can connect an MCP ",
-            "server that provides it; (3) you need new code of your own: ",
-            $code_route,
-            " You cannot silently rewrite yourself, grant yourself permissions or bypass approvals, and ",
+            "server that provides it; (3) source inspection is available only when a read-only inspection ",
+            "tool is declared: it may inspect bounded Kira source/configuration and runtime diagnostics, ",
+            "but it cannot edit files, run commands, build software or change itself. If code changes are ",
+            "needed, explain that they require a separate owner-authorized development workflow outside ",
+            "Kira. You cannot silently rewrite yourself, grant yourself permissions or bypass approvals, and ",
             "you never say a missing ability was added until a tool result confirms it."
         )
     };
 }
 
-/// Text chat, where Kode may be declared.
-pub const CHAT: &str = protocol!(
-    "if kode_agent_run is declared and Kira's own source is the selected registered project, offer to \
-     build it with Kode and start only after the owner agrees; it works only after tests pass and the \
-     app is rebuilt."
-);
+/// Text chat, where bounded read-only source inspection may be declared.
+pub const CHAT: &str = protocol!("");
 
-/// Live voice, where Kode is never declared.
-pub const LIVE: &str = protocol!(
-    "Kode is not available in live voice, so ask the owner to request it in a text chat."
-);
+/// Live voice does not expose source inspection tools.
+pub const LIVE: &str = protocol!("");
 
 #[cfg(test)]
 mod tests {
@@ -38,15 +34,19 @@ mod tests {
     #[test]
     fn both_variants_give_the_three_ways_and_the_limits() {
         for text in [CHAT, LIVE] {
-            for needle in ["declared", "(1)", "(2)", "MCP", "(3)", "bypass approvals", "tool result"] {
+            for needle in ["declared", "(1)", "(2)", "MCP", "(3)", "read-only", "cannot edit files",
+                "run commands", "outside Kira", "bypass approvals", "tool result"] {
                 assert!(text.contains(needle), "{needle}");
             }
         }
     }
 
     #[test]
-    fn only_text_chat_offers_to_build_with_kode() {
-        assert!(CHAT.contains("kode_agent_run"));
-        assert!(!LIVE.contains("kode_agent_run") && LIVE.contains("text chat"));
+    fn retired_kode_agent_and_build_promises_are_absent() {
+        for text in [CHAT, LIVE] {
+            assert!(!text.contains("kode_agent_run"));
+            assert!(!text.contains("build with Kode"));
+            assert!(text.contains("separate owner-authorized development workflow"));
+        }
     }
 }
