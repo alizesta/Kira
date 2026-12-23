@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۵ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۶ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
-| Moderate | 16 | ████████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116، BUG-117، BUG-118 |
+| Moderate | 17 | ████████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116، BUG-117، BUG-118 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **25** | **25** | |
+| **جمع یافته‌های فعال** | **26** | **26** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 22 (۲۱ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 23 (۲۲ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **25** |
+| **جمع موارد طبقه‌بندی‌شده** | **26** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -263,6 +263,38 @@ The updater detected `kira-desktop.exe` but only asked the owner to close Kira m
 - تست زنده روی Windows: Eye را روشن کنید، وضعیت Live را از UI و Runtime تطبیق دهید، یک پرسش وضعیت بپرسید و اطمینان حاصل کنید پاسخ بر اساس وضعیت واقعی است.
 
 > فقط یافته‌های فعال، ناقص یا نیازمند تأیید در این سند نگهداری می‌شوند؛ برای موارد بسته‌شده فایل جداگانه نسازید.
+
+### BUG-119 — Chat نمی‌تواند از فریم Eye Vision فعال استفاده کند و برای سؤال دربارهٔ تصویر قبلی اسکرین‌شات را تکرار می‌کند
+**Severity: Moderate | Priority: P1 | Status: [~] GPT-6 — implementation in progress, 2026-12-23 | Confidence: Confirmed by live-frame and screenshot tool data flow**
+
+**Affected paths**
+- `rust/kira_host/src/vision_live.rs` — live frame worker and accepted-frame lifecycle.
+- `rust/kira_host/src/vision_runtime.rs` — model-facing read-only Eye Vision guidance and tools.
+- `rust/kira_host/src/screenshot_tool.rs` — one-shot screenshot tool lifecycle.
+- `rust/kira_host/src/chat_tools.rs` — request/session context and tool composition.
+- `rust/kira_host/src/chat/worker.rs` — request-scoped tool context and tool results.
+
+**Root cause**
+- The Eye worker submits accepted frames only to `VoiceHandle::send_live_video_frame`; no bounded, read-only host surface exposes the freshest frame to a normal text-chat turn.
+- `VisionRuntimeGuidance` explicitly says the Live stream may not be attached as pixels to a separate text-chat request. Therefore the model can know that Eye is active without receiving visual pixels in its Chat request.
+- A one-shot screenshot image is attached to the current tool exchange and optionally emitted to the UI, but it is not persisted in model history or made retrievable by a follow-up turn. Asking about that earlier screenshot can therefore cause a second capture.
+
+**Repair in progress**
+- Expose only the freshest frame already accepted by the active, consent-gated Eye worker through a read-only `desktop_live_frame` tool. It must not call Capture or create a second Vision worker.
+- Keep the live-frame cache to one bounded in-memory image; clear it when Eye stops, the worker fails, or the freshness budget expires. Never return stale or privacy-denied frames.
+- Keep a single recent owner-requested screenshot in a bounded in-memory cache, scoped by character + session + conversation, with a short TTL. Add `desktop_previous_screenshot` to return the same pixels to a later model turn without recapturing. Do not persist these bytes to chat history or telemetry.
+- Update Kira's tool guidance: general questions about the current screen use `desktop_live_frame` when Eye is fresh; follow-ups about the previous screenshot use `desktop_previous_screenshot`; `desktop_screenshot` is only for an explicitly requested new one-shot capture. If the respective image is unavailable or stale, fail closed instead of silently capturing again.
+
+**Verification required**
+- Unit tests for current-frame freshness, worker-stop/error clearing, one-shot screenshot TTL, conversation/session isolation, replacement on a newer screenshot, cancellation and image-size bounds.
+- Tool-loop regression proving the returned image marker is present in the model tool exchange and that no capture callback is invoked for either read-only image retrieval tool.
+- Windows runtime acceptance: with Eye active, ask what is currently visible and verify the model receives the latest Live frame without a new screenshot; take one screenshot, ask a follow-up about that exact screenshot, and verify the same cached image is reused; switch conversation or let TTL expire and verify the image is unavailable without cross-chat leakage.
+
+**Acceptance**
+- Normal text-chat questions can receive pixels from the active Eye Vision stream without a new capture or a second Live session.
+- A follow-up about a previous screenshot reuses its exact image bytes and does not invoke `desktop_screenshot`.
+- Stale/disabled/failed Eye and expired/cross-conversation screenshots fail closed with an honest explanation.
+- No image bytes are written to persistent chat history, telemetry or logs.
 
 ## نقشهٔ ادغام و مالکیت واحد
 
