@@ -320,8 +320,32 @@ impl ModelGateway {
         cancel: &AtomicBool,
         emit: &mut dyn FnMut(&str),
     ) -> (TurnOutcome, Vec<Attempt>) {
+        let has_tool_image = history.iter().any(|exchange| {
+            exchange.result.contains(crate::tools::IMAGE_MARKER)
+        });
+        let visual_plan: Vec<Route> = if has_tool_image {
+            plan.iter()
+                .filter(|route| route.supports_vision && (route.is_google || route.vision_enabled))
+                .cloned()
+                .collect()
+        } else {
+            plan.to_vec()
+        };
+        if has_tool_image && visual_plan.is_empty() {
+            return (
+                TurnOutcome::Failed {
+                    error: ProviderError::new(
+                        "no_vision_route",
+                        "No permitted provider route supports image input for this turn",
+                        false,
+                    ),
+                    partial: String::new(),
+                },
+                Vec::new(),
+            );
+        }
         self.drive(
-            plan,
+            &visual_plan,
             request.replay_policy,
             cancel,
             emit,
