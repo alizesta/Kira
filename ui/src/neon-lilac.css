@@ -56,3 +56,11 @@ html,body{background:#14121c}
 /* Portrait buttons: icons only, the name appears on hover */
 .kira-app .kira-hero-actions button{justify-content:center;min-height:38px;gap:0}
 .kira-app .kira-hero-actions button>span:not(.kira-icon){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Greeting, Today and the chat tools share one line */
+.kira-app .kira-chat-empty .kira-mark{display:none!important}
+.kira-app .layout .kira-chat-main .kira-chat-card{position:relative}
+.kira-app .kira-chat-main .kira-chat-header h1{font-size:clamp(1.1rem,1.6vw,1.6rem);white-space:nowrap}
+.kira-app .kira-chat-main .kira-chat-toolbar{position:absolute;z-index:3;top:40px;inset-inline:0;left:0;right:0;direction:ltr;justify-content:flex-end;margin:0;padding:0 16px;pointer-events:none}
+.kira-app .kira-chat-main .kira-chat-toolbar>*{pointer-events:auto}
+.kira-app .kira-chat-main .kira-chat-toolbar .kira-today{position:absolute;left:50%;top:50%;translate:-50% -50%;margin:0}
