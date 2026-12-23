@@ -155,13 +155,6 @@
       "exceptions": [
         {
           "crate": "kira-emotional-engine",
-          "file": "src/emotion_library.rs",
-          "pattern": "std::fs",
-          "reason": "Legacy emotion-library sidecar reader is still owned by the emotion domain; to move behind an emotion repository port.",
-          "task": "BUG-029"
-        },
-        {
-          "crate": "kira-emotional-engine",
           "file": "src/legacy_import.rs",
           "pattern": "std::fs",
           "reason": "Legacy emotion import reads pre-cutover files; to move behind an emotion repository port.",
