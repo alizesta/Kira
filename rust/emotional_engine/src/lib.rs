@@ -3,7 +3,6 @@ mod aggregate_snapshot;
 pub mod behavior;
 pub mod checkpoint;
 pub mod classifier;
-pub mod emotion_library;
 pub mod emotion_parser;
 pub mod emotion_prompt;
 pub mod emotional_engine;
