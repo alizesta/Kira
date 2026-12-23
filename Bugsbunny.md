@@ -1008,10 +1008,12 @@ The Chat worker published owner approvals as `event_type: "chat.code_output"` wi
 - The fail-closed approval deadline is reduced from 600 seconds to 90 seconds. No unanswered approval is implicitly accepted; it expires as a refusal.
 - Added a regression test requiring the approval wait to remain bounded at 90 seconds.
 - Commit `7aa466e`: ChatWorkspace now consumes `chat.code_output` tool-call/result events and the approval event, updating the existing tool-activity panel so multi-step desktop work is not represented only by the generic typing indicator.
+- Terminal `request_completed/request_failed/request_cancelled` events now authoritatively clear both `busy` and `activityActive`; tool progress is finalized only from that terminal event, not prematurely from a stream-done notification.
 
 **Verification**
-- Source inspection confirms the producer event type now matches the UI listener exactly.
-- No Rust tests, UI tests, local build or CI were run in this environment. CI was deliberately not triggered under the daily agent limit.
+- Source inspection confirms the producer event type matches the UI listener exactly and the terminal event releases the Chat composer/activity lock.
+- The exact `tool-progress.js` + `tool-progress.test.js` source was copied to a temporary verification directory and run with Node: **6 passed, 0 failed**.
+- Rust tests, full UI typecheck/build, Windows runtime and CI remain pending. CI was deliberately not triggered under the daily agent limit.
 - Runtime acceptance: submit a multi-step desktop task; verify the owner confirmation dialog appears immediately, approve it, confirm the action begins, then decline another request and verify it ends as a refusal rather than waiting indefinitely.
 
 **Acceptance**
