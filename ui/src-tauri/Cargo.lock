@@ -2335,11 +2335,6 @@ dependencies = [
 [[package]]
 name = "kira-harness-core"
 version = "0.1.0"
-dependencies = [
- "rusqlite",
- "serde_json",
- "sha2",
-]
 
 [[package]]
 name = "kira-host"
