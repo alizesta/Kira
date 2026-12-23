@@ -1210,9 +1210,7 @@ dependencies = [
  "kira-core",
  "kira-desktop",
  "kira-emotional-engine",
- "kira-harness-core",
  "kira-ipc",
- "kira-kode",
  "kira-memory-engine",
  "kira-providers",
  "kira-sqlite",
@@ -1238,19 +1236,6 @@ dependencies = [
  "serde_json",
 ]
 
-[[package]]
-name = "kira-kode"
-version = "0.1.0"
-dependencies = [
- "kira-capability",
- "kira-core",
- "kira-harness-core",
- "libc",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "windows-sys 0.61.2",
-]
 
 [[package]]
 name = "kira-memory-engine"
