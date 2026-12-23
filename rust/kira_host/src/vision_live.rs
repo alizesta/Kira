@@ -61,11 +61,44 @@ struct Inner {
     capture: CaptureHandle,
     voice: VoiceHandle,
     running: AtomicBool,
+    stop_requested: AtomicBool,
     last_error: Mutex<Option<String>>,
     frames_sent: AtomicU64,
     last_frame_sent_unix_ms: AtomicU64,
     expected_frame_interval_ms: AtomicU64,
+    latest_frame: Mutex<Option<CachedLiveFrame>>,
     lifecycle: Mutex<Lifecycle>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LiveFrameSnapshot {
+    pub image: Vec<u8>,
+    pub mime_type: &'static str,
+    pub accepted_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug)]
+struct CachedLiveFrame {
+    image: Vec<u8>,
+    mime_type: &'static str,
+    accepted_at_unix_ms: u64,
+}
+
+const MAX_LIVE_FRAME_CACHE_BYTES: usize = 4 * 1024 * 1024;
+
+fn live_frame_mime(image: &[u8]) -> Option<&'static str> {
+    if image.len() < 8 || image.len() > MAX_LIVE_FRAME_CACHE_BYTES {
+        return None;
+    }
+    if image.starts_with(&[0xff, 0xd8]) && image.ends_with(&[0xff, 0xd9]) {
+        Some("image/jpeg")
+    } else if image.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+        && image.ends_with(&[b'I', b'E', b'N', b'D', 0xae, b'B', 0x60, 0x82])
+    {
+        Some("image/png")
+    } else {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -107,10 +140,12 @@ impl VisionLiveController {
                 capture,
                 voice,
                 running: AtomicBool::new(false),
+                stop_requested: AtomicBool::new(false),
                 last_error: Mutex::new(None),
                 frames_sent: AtomicU64::new(0),
                 last_frame_sent_unix_ms: AtomicU64::new(0),
                 expected_frame_interval_ms: AtomicU64::new(0),
+                latest_frame: Mutex::new(None),
                 lifecycle: Mutex::new(Lifecycle::default()),
             }),
         }
@@ -128,6 +163,29 @@ impl VisionLiveController {
             last_frame_sent_unix_ms: (last_frame_sent_unix_ms != 0).then_some(last_frame_sent_unix_ms),
             expected_frame_interval_ms: self.inner.expected_frame_interval_ms.load(Ordering::Acquire),
         }
+    }
+
+    /// Clone the newest image already accepted by the active Eye → Gemini Live transport.
+    /// This method never captures a new frame and rejects stale, stopped or oversized data.
+    pub fn latest_frame(&self, max_age: Duration) -> Option<LiveFrameSnapshot> {
+        if !self.inner.running.load(Ordering::Acquire)
+            || self.inner.stop_requested.load(Ordering::Acquire)
+        {
+            return None;
+        }
+        let now_ms = unix_now_ms();
+        let max_age_ms = max_age.as_millis().min(u128::from(u64::MAX)) as u64;
+        let cached = self.inner.latest_frame.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let frame = cached.as_ref()?;
+        if now_ms.saturating_sub(frame.accepted_at_unix_ms) > max_age_ms {
+            return None;
+        }
+        Some(LiveFrameSnapshot {
+            image: frame.image.clone(),
+            mime_type: frame.mime_type,
+            accepted_at_unix_ms: frame.accepted_at_unix_ms,
+        })
     }
 
     fn start(&self, config: VisionLiveConfig) -> Result<(), String> {
@@ -197,6 +255,10 @@ impl VisionLiveController {
 
         self.inner.frames_sent.store(0, Ordering::Release);
         self.inner.last_frame_sent_unix_ms.store(0, Ordering::Release);
+        self.inner.stop_requested.store(false, Ordering::Release);
+        if let Ok(mut cached) = self.inner.latest_frame.lock() {
+            *cached = None;
+        }
         let policy = kira_vision::gate::policy_for(&config.cadence);
         let expected_interval = policy.heartbeat.max(policy.interval.max(config.min_interval));
         self.inner.expected_frame_interval_ms.store(
@@ -221,6 +283,7 @@ impl VisionLiveController {
                     &worker_stop,
                     &worker_inner.frames_sent,
                     &worker_inner.last_frame_sent_unix_ms,
+                    &worker_inner.latest_frame,
                 );
                 if let Err(error) = result {
                     if let Ok(mut last_error) = worker_inner.last_error.lock() {
@@ -228,6 +291,10 @@ impl VisionLiveController {
                     }
                 }
                 let _ = worker_inner.voice.clear_live_video_frame();
+                if let Ok(mut cached) = worker_inner.latest_frame.lock() {
+                    *cached = None;
+                }
+                worker_inner.stop_requested.store(true, Ordering::Release);
                 worker_inner.running.store(false, Ordering::Release);
                 let _ = done_tx.send(());
             })
@@ -264,8 +331,12 @@ impl VisionLiveController {
                 lifecycle.done.take(),
             )
         };
+        self.inner.stop_requested.store(true, Ordering::Release);
         if let Some(stop) = stop {
             stop.store(true, Ordering::Release);
+        }
+        if let Ok(mut cached) = self.inner.latest_frame.lock() {
+            *cached = None;
         }
         let _ = self.inner.voice.clear_live_video_frame();
         if let Some(worker) = worker {
@@ -303,6 +374,7 @@ fn run_live_worker(
     stop: &AtomicBool,
     frames_sent: &AtomicU64,
     last_frame_sent_unix_ms: &AtomicU64,
+    latest_frame: &Mutex<Option<CachedLiveFrame>>,
 ) -> Result<(), String> {
     let extra_block = parse_window_rules(&config.blocklist);
     let mut windows = WindowPolicy::new(&extra_block);
@@ -465,8 +537,22 @@ fn run_live_worker(
                     );
                     return Err("gemini_live_video_rejected_frame".into());
                 }
-                last_frame_sent_unix_ms.store(unix_now_ms(), Ordering::Release);
+                let accepted_at_unix_ms = unix_now_ms();
+                last_frame_sent_unix_ms.store(accepted_at_unix_ms, Ordering::Release);
                 frames_sent.fetch_add(1, Ordering::AcqRel);
+                if !stop.load(Ordering::Acquire) {
+                    if let Some(mime_type) = live_frame_mime(&job.payload) {
+                        if let Ok(mut cached) = latest_frame.lock() {
+                            if !stop.load(Ordering::Acquire) {
+                                *cached = Some(CachedLiveFrame {
+                                    image: job.payload.clone(),
+                                    mime_type,
+                                    accepted_at_unix_ms,
+                                });
+                            }
+                        }
+                    }
+                }
                 vision.finish(&job.context.frame_id);
             }
             Admission::Accepted { frame_id, route } => {
