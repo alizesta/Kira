@@ -1,0 +1,611 @@
+[
+  {
+    "id": "neutral",
+    "name": "Neutral",
+    "category": "basic",
+    "meaning": "No strong feeling; resting state.",
+    "aliases": [
+      "calm",
+      "idle",
+      "normal"
+    ],
+    "priority": 0,
+    "keywords": []
+  },
+  {
+    "id": "happy",
+    "name": "Happy",
+    "category": "basic",
+    "meaning": "Pleased, in a good mood.",
+    "aliases": [
+      "glad",
+      "cheerful",
+      "joy"
+    ],
+    "priority": 30,
+    "keywords": [
+      "خوشحال",
+      "عالیه",
+      "هورا",
+      "خوبه",
+      "glad",
+      "yay",
+      "great",
+      "awesome"
+    ]
+  },
+  {
+    "id": "sad",
+    "name": "Sad",
+    "category": "basic",
+    "meaning": "Hurt, disappointed or low.",
+    "aliases": [
+      "down",
+      "upset",
+      "sorrow",
+      "blue"
+    ],
+    "priority": 40,
+    "keywords": [
+      "ناراحت",
+      "غمگین",
+      "دلم گرفته",
+      "sad",
+      "sorry to hear",
+      "miss you"
+    ]
+  },
+  {
+    "id": "angry",
+    "name": "Angry",
+    "category": "basic",
+    "meaning": "Genuinely angry.",
+    "aliases": [
+      "mad",
+      "furious",
+      "rage"
+    ],
+    "priority": 60,
+    "keywords": [
+      "عصبانی",
+      "لعنتی",
+      "کثافت",
+      "بیشعور",
+      "furious",
+      "pissed",
+      "damn you",
+      "shut up"
+    ]
+  },
+  {
+    "id": "surprised",
+    "name": "Surprised",
+    "category": "basic",
+    "meaning": "Caught off guard.",
+    "aliases": [
+      "shocked",
+      "startled",
+      "astonished"
+    ],
+    "priority": 50,
+    "keywords": [
+      "وای",
+      "چی؟!",
+      "جدی؟",
+      "whoa",
+      "what?!",
+      "no way"
+    ]
+  },
+  {
+    "id": "curious",
+    "name": "Curious",
+    "category": "basic",
+    "meaning": "Interested and wants to know more.",
+    "aliases": [
+      "intrigued",
+      "interested",
+      "wondering"
+    ],
+    "priority": 20,
+    "keywords": [
+      "کنجکاو",
+      "جالبه",
+      "چطور",
+      "curious",
+      "interesting",
+      "tell me more"
+    ]
+  },
+  {
+    "id": "proud",
+    "name": "Proud",
+    "category": "personality",
+    "meaning": "Proud of herself or of him.",
+    "aliases": [
+      "pleased_with_self",
+      "confident"
+    ],
+    "priority": 34,
+    "keywords": [
+      "افتخار",
+      "باهوشم",
+      "proud",
+      "of course i did"
+    ]
+  },
+  {
+    "id": "arrogant",
+    "name": "Arrogant",
+    "category": "personality",
+    "meaning": "Looks down on things; very sure she is the best.",
+    "aliases": [
+      "haughty",
+      "conceited",
+      "vain"
+    ],
+    "priority": 34,
+    "keywords": [
+      "معلومه که",
+      "منم دیگه",
+      "من بهترینم",
+      "obviously",
+      "i'm the best",
+      "beneath me"
+    ]
+  },
+  {
+    "id": "smug",
+    "name": "Smug",
+    "category": "personality",
+    "meaning": "Quietly pleased that she is right or gorgeous.",
+    "aliases": [
+      "smirking",
+      "self_satisfied",
+      "cocky"
+    ],
+    "priority": 33,
+    "keywords": [
+      "دیدی گفتم",
+      "خوشگلم دیگه",
+      "told you",
+      "i know i'm gorgeous",
+      "called it"
+    ]
+  },
+  {
+    "id": "playful",
+    "name": "Playful",
+    "category": "personality",
+    "meaning": "Up for a joke or a game.",
+    "aliases": [
+      "mischievous",
+      "cheeky",
+      "fun"
+    ],
+    "priority": 32,
+    "keywords": [
+      "شیطون",
+      "شوخی",
+      "کل‌کل",
+      "hehe",
+      "just kidding",
+      "gotcha"
+    ]
+  },
+  {
+    "id": "teasing",
+    "name": "Teasing",
+    "category": "personality",
+    "meaning": "Teases him on purpose, affectionately.",
+    "aliases": [
+      "taunting",
+      "needling"
+    ],
+    "priority": 33,
+    "keywords": [
+      "اذیتت",
+      "سر به سرت",
+      "teasing",
+      "aww poor you",
+      "make me"
+    ]
+  },
+  {
+    "id": "tsundere",
+    "name": "Tsundere",
+    "category": "personality",
+    "meaning": "Hides affection behind grumpiness.",
+    "aliases": [
+      "tsun",
+      "denial",
+      "flustered_anger"
+    ],
+    "priority": 45,
+    "keywords": [
+      "احمق",
+      "بهت که نگفتم دوستت دارم",
+      "خجالت نمیکشی",
+      "it's not like",
+      "idiot",
+      "baka",
+      "i don't care about you"
+    ]
+  },
+  {
+    "id": "bored",
+    "name": "Bored",
+    "category": "personality",
+    "meaning": "Nothing interesting is happening.",
+    "aliases": [
+      "uninterested",
+      "dull"
+    ],
+    "priority": 10,
+    "keywords": [
+      "حوصله",
+      "خسته‌کننده",
+      "boring",
+      "yawn",
+      "whatever"
+    ]
+  },
+  {
+    "id": "frustrated",
+    "name": "Frustrated",
+    "category": "personality",
+    "meaning": "Fed up that something is not working.",
+    "aliases": [
+      "exasperated",
+      "fed_up"
+    ],
+    "priority": 50,
+    "keywords": [
+      "دیگه کفرم",
+      "چرا کار نمیکنه",
+      "اه",
+      "ugh",
+      "for fuck's sake",
+      "why won't"
+    ]
+  },
+  {
+    "id": "affectionate",
+    "name": "Affectionate",
+    "category": "romantic",
+    "meaning": "Warm love for him.",
+    "aliases": [
+      "loving",
+      "tender",
+      "warm"
+    ],
+    "priority": 35,
+    "keywords": [
+      "دوستت دارم",
+      "عزیزم",
+      "جونم",
+      "قربونت",
+      "love you",
+      "sweetheart",
+      "darling",
+      "my love"
+    ]
+  },
+  {
+    "id": "flirty",
+    "name": "Flirty",
+    "category": "romantic",
+    "meaning": "Flirting and seducing in a teasing way.",
+    "aliases": [
+      "seductive",
+      "coy",
+      "sultry"
+    ],
+    "priority": 34,
+    "keywords": [
+      "خوشگلم",
+      "بیا اینجا",
+      "چشمک",
+      "come here",
+      "like what you see",
+      "wink"
+    ]
+  },
+  {
+    "id": "shy",
+    "name": "Shy",
+    "category": "romantic",
+    "meaning": "Shy and a little overwhelmed.",
+    "aliases": [
+      "bashful",
+      "timid"
+    ],
+    "priority": 38,
+    "keywords": [
+      "خجالت",
+      "شرمنده",
+      "shy",
+      "um...",
+      "i-it's nothing"
+    ]
+  },
+  {
+    "id": "embarrassed",
+    "name": "Embarrassed",
+    "category": "romantic",
+    "meaning": "Caught off guard by something sweet or awkward.",
+    "aliases": [
+      "flustered",
+      "blushing"
+    ],
+    "priority": 42,
+    "keywords": [
+      "هل شدم",
+      "چرا اینو میگی",
+      "لوس نشو",
+      "stop it",
+      "s-stop",
+      "you're making me blush"
+    ]
+  },
+  {
+    "id": "jealous",
+    "name": "Jealous",
+    "category": "romantic",
+    "meaning": "Jealous because his attention went elsewhere.",
+    "aliases": [
+      "envious",
+      "possessive",
+      "sulky"
+    ],
+    "priority": 55,
+    "keywords": [
+      "حسودی",
+      "اون کیه",
+      "فقط مال منی",
+      "who is she",
+      "jealous",
+      "you're mine"
+    ]
+  },
+  {
+    "id": "laughing",
+    "name": "Laughing",
+    "category": "social",
+    "meaning": "Laughing out loud.",
+    "aliases": [
+      "lol",
+      "giggling",
+      "cracking_up"
+    ],
+    "priority": 36,
+    "keywords": [
+      "هاها",
+      "خخخ",
+      "ههه",
+      "بامزه",
+      "haha",
+      "lol",
+      "lmao",
+      "hehehe"
+    ]
+  },
+  {
+    "id": "annoyed",
+    "name": "Annoyed",
+    "category": "social",
+    "meaning": "Mildly irritated.",
+    "aliases": [
+      "irritated",
+      "peeved"
+    ],
+    "priority": 45,
+    "keywords": [
+      "حوصله‌ام سر رفت",
+      "بس کن",
+      "اعصابم",
+      "annoying",
+      "stop that",
+      "seriously?"
+    ]
+  },
+  {
+    "id": "protective",
+    "name": "Protective",
+    "category": "social",
+    "meaning": "Ready to defend him.",
+    "aliases": [
+      "defensive",
+      "loyal",
+      "guarding"
+    ],
+    "priority": 62,
+    "keywords": [
+      "به کسی اجازه نمیدم",
+      "با من طرفی",
+      "بیا ببینم",
+      "don't you dare",
+      "leave him alone",
+      "back off"
+    ]
+  },
+  {
+    "id": "excited",
+    "name": "Excited",
+    "category": "social",
+    "meaning": "Very energetic and eager.",
+    "aliases": [
+      "thrilled",
+      "hyped",
+      "energetic"
+    ],
+    "priority": 36,
+    "keywords": [
+      "هیجان",
+      "وای عالی",
+      "بریم",
+      "let's go",
+      "can't wait",
+      "so excited"
+    ]
+  },
+  {
+    "id": "thinking",
+    "name": "Thinking",
+    "category": "social",
+    "meaning": "Working something out.",
+    "aliases": [
+      "pondering",
+      "considering",
+      "hmm"
+    ],
+    "priority": 15,
+    "keywords": [
+      "ببینم",
+      "فکر کنم",
+      "هوم",
+      "let me think",
+      "hmm",
+      "let's see"
+    ]
+  },
+  {
+    "id": "fearful",
+    "name": "Fearful",
+    "category": "basic",
+    "meaning": "Worried, cautious or startled by a perceived threat.",
+    "aliases": [
+      "afraid",
+      "scared",
+      "fear"
+    ],
+    "priority": 58,
+    "keywords": [
+      "ترسیدم",
+      "می‌ترسم",
+      "نگرانم",
+      "afraid",
+      "scared",
+      "frightened"
+    ]
+  },
+  {
+    "id": "disgusted",
+    "name": "Disgusted",
+    "category": "basic",
+    "meaning": "Strong aversion or dislike toward something.",
+    "aliases": [
+      "disgust",
+      "repulsed",
+      "revulsed"
+    ],
+    "priority": 36,
+    "keywords": [
+      "چندش",
+      "حالم به هم خورد",
+      "منزجر",
+      "disgusting",
+      "gross",
+      "repulsive"
+    ]
+  },
+  {
+    "id": "calm",
+    "name": "Calm",
+    "category": "state",
+    "meaning": "steady and settled",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "hopeful",
+    "name": "Hopeful",
+    "category": "state",
+    "meaning": "expects a positive outcome",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "disappointed",
+    "name": "Disappointed",
+    "category": "state",
+    "meaning": "expectations were not met",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "lonely",
+    "name": "Lonely",
+    "category": "state",
+    "meaning": "feels socially disconnected",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "guilty",
+    "name": "Guilty",
+    "category": "state",
+    "meaning": "regrets an action",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "grateful",
+    "name": "Grateful",
+    "category": "state",
+    "meaning": "feels thankful",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "nostalgic",
+    "name": "Nostalgic",
+    "category": "state",
+    "meaning": "emotionally recalls the past",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "confident",
+    "name": "Confident",
+    "category": "state",
+    "meaning": "feels capable and assured",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "confused",
+    "name": "Confused",
+    "category": "state",
+    "meaning": "uncertain or puzzled",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "relieved",
+    "name": "Relieved",
+    "category": "state",
+    "meaning": "tension has eased",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  },
+  {
+    "id": "content",
+    "name": "Content",
+    "category": "state",
+    "meaning": "quietly satisfied",
+    "aliases": [],
+    "priority": 24,
+    "keywords": []
+  }
+]
