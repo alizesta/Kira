@@ -151,9 +151,17 @@ impl LiveAudioRuntime {
         output_gain: f32,
         initial_epoch: u64,
     ) -> AudioResult<Self> {
-        let input = resolve_requested_endpoint(input_selection, EndpointDirection::Input)?;
-        let output = resolve_requested_endpoint(output_selection, EndpointDirection::Output)?;
-        let runtime = AudioDeviceRuntime::open(input, output, initial_epoch)?;
+        // Live also carries Eye Vision, so a PC without a usable microphone or speaker still
+        // connects: nothing is recorded and Kira's audio is discarded (transcripts remain).
+        let devices = resolve_requested_endpoint(input_selection, EndpointDirection::Input)
+            .and_then(|input| {
+                let output = resolve_requested_endpoint(output_selection, EndpointDirection::Output)?;
+                AudioDeviceRuntime::open(input, output, initial_epoch)
+            });
+        let runtime = match devices {
+            Ok(runtime) => runtime,
+            Err(error) => return Ok(Self::silent(initial_epoch, &error)),
+        };
         let diagnostics = runtime.diagnostics_handle();
         let worker_diagnostics = diagnostics.clone();
         let input_device = runtime.input_endpoint.name.clone();
@@ -168,6 +176,20 @@ impl LiveAudioRuntime {
             .spawn(move || live_audio_worker(runtime, worker_shared, worker_diagnostics, mic_gain, output_gain))
             .map_err(|error| AudioError::EngineFailure(format!("could not start Gemini Live audio worker: {error}")))?;
         Ok(Self { shared, worker: Some(worker), input_device, output_device, diagnostics })
+    }
+
+    fn silent(initial_epoch: u64, error: &AudioError) -> Self {
+        let shared = Arc::new(Shared::new(Arc::new(AtomicU64::new(initial_epoch))));
+        shared.push_event(
+            serde_json::json!({"type": "audio_unavailable", "message": error.to_string()}).to_string(),
+        );
+        Self {
+            shared,
+            worker: None,
+            input_device: "none".to_owned(),
+            output_device: "none".to_owned(),
+            diagnostics: DeviceDiagnosticsHandle::default(),
+        }
     }
 
     pub fn input_device(&self) -> &str { &self.input_device }
@@ -678,5 +700,19 @@ mod tests {
         assert_eq!(decoded[0], i16::MIN);
         assert_eq!(decoded[1], i16::MAX);
         assert!(decode_output_packet(&payload[..payload.len() - 2]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod silent_tests {
+    use super::*;
+
+    #[test]
+    fn missing_audio_devices_still_give_a_working_silent_runtime() {
+        let audio = LiveAudioRuntime::open("no such microphone", "no such speaker", 1.0, 1.0, 1)
+            .expect("Live must open without audio devices");
+        assert_eq!(audio.input_device(), "none");
+        assert!(audio.read_input_packet(1).is_none());
+        assert!(audio.drain_events().iter().any(|event| event.contains("audio_unavailable")));
     }
 }

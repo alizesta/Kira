@@ -132,7 +132,7 @@ fn snapshot_metrics(shared: &SharedMetrics) -> DeviceMetrics {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct DeviceDiagnosticsHandle { shared: Arc<SharedMetrics> }
 
 impl DeviceDiagnosticsHandle {
