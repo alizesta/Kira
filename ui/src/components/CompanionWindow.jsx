@@ -79,26 +79,24 @@ export default function CompanionWindow() {
       ? (fa ? "در حال اتصال صوت…" : "Connecting voice…")
       : (fa ? "آماده گفتگو" : "Ready to chat");
 
-  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character="kira">
+  return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character="kira" data-phase={voice?.phase ?? "idle"}>
     <section className="kira-companion-card">
       <header className="kira-companion-header" onMouseDown={beginDrag}>
-        <div className="kira-companion-brand"><Icon name="sparkles" /><span>KIRA</span><small>{fa ? "همراه شناور" : "COMPANION"}</small></div>
+        <div className="kira-companion-brand"><span>Kira</span></div>
         <div className="kira-companion-window-actions">
-          <button type="button" onClick={() => void refresh()} aria-label={fa ? "به‌روزرسانی" : "Refresh"} title={fa ? "به‌روزرسانی" : "Refresh"}><Icon name="refresh-cw" /></button>
-          <button type="button" onClick={hideCompanion} aria-label={fa ? "پنهان کردن همراه" : "Hide companion"} title={fa ? "پنهان کردن" : "Hide"}><Icon name="x" /></button>
+          <button type="button" onClick={() => void refresh()} aria-label={fa ? "به‌روزرسانی" : "Refresh"} title={fa ? "به‌روزرسانی" : "Refresh"}><Icon name="refresh" /></button>
+          <button type="button" onClick={hideCompanion} aria-label={fa ? "پنهان کردن همراه" : "Hide companion"} title={fa ? "پنهان کردن" : "Hide"}><Icon name="close" /></button>
         </div>
       </header>
       <div className="kira-companion-content">
         <KiraMark size="large" />
-        <h1>Kira</h1>
         <div className="kira-companion-presence"><span className="kira-companion-presence-dot" /><span>{voiceLabel}</span></div>
         {error && <p className="kira-companion-error" role="status">{error}</p>}
       </div>
       <footer className="kira-companion-footer">
         <button type="button" className="kira-companion-open" onClick={focusMain}>
-          <Icon name="message-circle" /> {fa ? "باز کردن گفتگو" : "Open chat"}
+          <Icon name="chat" /> {fa ? "باز کردن گفتگو" : "Open chat"}
         </button>
-        <span className="kira-companion-drag-hint">{fa ? "برای جابه‌جایی بکش" : "Drag to move"}</span>
       </footer>
     </section>
   </main>;
