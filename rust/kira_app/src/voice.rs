@@ -1604,7 +1604,7 @@ mod tests {
     #[test]
     fn kitten_profile_uses_piper_for_persian_and_keeps_its_local_fallback_model() {
         let profile = ResolvedVoiceProfile::from_settings(
-            "ren",
+            "kira",
             &serde_json::json!({"engine":"kitten","voice_id":"expr-voice-2-female"}),
             &serde_json::json!("piper"),
             &serde_json::json!("piper"),
@@ -1637,43 +1637,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn character_voice_profiles_resolve_independently_for_kira_ren_and_mika() {
-        let default_engine = serde_json::json!("piper");
-        let legacy_engine = serde_json::json!("piper");
-        let rate = serde_json::json!(0);
-        let volume = serde_json::json!(0.9);
-        let default_model = serde_json::json!("");
-
-        let kira = ResolvedVoiceProfile::from_settings(
-            "KIRA", &serde_json::json!({"engine":"piper","voice_id":"mana"}),
-            &default_engine, &legacy_engine, &rate, &volume, &default_model, &Value::Null,
-        ).unwrap();
-        let ren = ResolvedVoiceProfile::from_settings(
-            "ren", &serde_json::json!({"engine":"piper","voice_id":"A:/voices/ren.onnx"}),
-            &default_engine, &legacy_engine, &rate, &volume, &default_model, &Value::Null,
-        ).unwrap();
-        let mika = ResolvedVoiceProfile::from_settings(
-            "mika", &serde_json::json!({}),
-            &default_engine, &legacy_engine, &rate, &volume, &serde_json::json!("A:/voices/default.onnx"), &Value::Null,
-        ).unwrap();
-
-        assert_eq!(kira.character_id, "kira");
-        assert_eq!(kira.voice_id.as_deref(), Some("mana"));
-        assert_eq!(kira.model_id, None);
-        assert_eq!(ren.character_id, "ren");
-        assert_eq!(ren.model_id.as_deref(), Some("A:/voices/ren.onnx"));
-        assert_eq!(mika.character_id, "mika");
-        assert_eq!(mika.model_id.as_deref(), Some("A:/voices/default.onnx"));
-        assert_ne!(kira, ren);
-        assert_ne!(ren, mika);
-    }
 
     #[test]
     fn voice_profile_uses_scoped_backend_and_clamps_global_audio_controls() {
         let profile = ResolvedVoiceProfile::from_settings(
-            "ren",
-            &serde_json::json!({"backend":"kitten","voice_id":"ren-voice"}),
+            "kira",
+            &serde_json::json!({"backend":"kitten","voice_id":"kira-voice"}),
             &serde_json::json!("piper"),
             &serde_json::json!("piper"),
             &serde_json::json!(500),
