@@ -108,7 +108,6 @@ pub struct Host {
     startup_health: StartupHealthHandle,
     console: Arc<crate::device::ConsoleLog>,
     diagnostics_files: Arc<crate::chat_tools::DiagnosticsFileAccess>,
-    kode: Arc<crate::kode::KodeService>,
     voice_tasks: crate::model_install::VoiceTaskRegistry,
     event_lag_markers: std::sync::atomic::AtomicU64,
     vision_live: crate::vision_live::VisionLiveController,
@@ -679,23 +678,6 @@ fn create_presence_prompt(
     Ok((presence, prompt))
 }
 
-/// Phase 13 (persistence): Kode service.
-fn open_kode(
-    cfg: &HostConfig,
-    gateway: Arc<ModelGateway>,
-    planner: Arc<Planner>,
-    crash_evidence: CrashEvidenceHandle,
-) -> Result<Arc<crate::kode::KodeService>, String> {
-    let kode_service = crate::kode::KodeService::open(
-        &cfg.data_dir,
-        gateway.clone(),
-        planner.clone(),
-    )?
-    .with_crash_evidence(crash_evidence.clone());
-    let kode = Arc::new(kode_service);
-    Ok(kode)
-}
-
 /// Phase 14 (wiring): Gemini Live sessions get the same bounded memory block as text chat (OPT-085).
 fn install_live_memory_provider(memory: kira_app::memory_emotion::MemoryHandle) {
     {
@@ -710,12 +692,7 @@ fn install_live_memory_provider(memory: kira_app::memory_emotion::MemoryHandle) 
     }
 }
 
-/// Phase 15 (persistence): project store.
-fn open_projects(cfg: &HostConfig) -> Result<Arc<crate::project::ProjectStore>, String> {
-    crate::project::ProjectStore::open(&cfg.data_dir)
-}
-
-/// Phase 16 (wiring): chat service with Memory, crash evidence and Kode approvals attached.
+/// Phase 16 (wiring): chat service with Memory and crash evidence attached.
 #[allow(clippy::too_many_arguments)]
 fn create_chat_service(
     sessions: kira_app::session::SessionHandle,
@@ -728,7 +705,6 @@ fn create_chat_service(
     planner: Arc<Planner>,
     max_pending: usize,
     crash_evidence: CrashEvidenceHandle,
-    kode: Arc<crate::kode::KodeService>,
 ) -> Result<Arc<ChatService>, String> {
     let chat = ChatService::new(
         sessions.clone(),
@@ -742,11 +718,10 @@ fn create_chat_service(
     );
     chat.attach_memory(memory.clone())?;
     chat.attach_crash_evidence(crash_evidence.clone());
-    kode.attach_chat_approvals(chat.approvals());
     Ok(chat)
 }
 
-/// Phase 17 (wiring): Chat tool factories (Kode, diagnostics, screenshot, desktop).
+/// Phase 17 (wiring): Chat tool factories (diagnostics, screenshot, desktop).
 fn create_tool_setup(
     diagnostics: DiagnosticsHandle,
     emotion: kira_app::memory_emotion::EmotionHandle,
@@ -966,12 +941,10 @@ fn attach_chat_runtime(
 #[allow(clippy::too_many_arguments)]
 fn register_host_ipc(
     cfg: &HostConfig,
-    projects: Arc<crate::project::ProjectStore>,
     desktop_kill: kira_desktop::controller::KillSwitch,
     profiles: ProfileHandle,
     sessions: kira_app::session::SessionHandle,
     registry: Arc<RequestRegistry>,
-    kode: Arc<crate::kode::KodeService>,
     hub: Arc<EventHub<HostEvent>>,
     chat: Arc<ChatService>,
     settings_handle: SettingsHandleArc,
@@ -989,18 +962,8 @@ fn register_host_ipc(
     store: Arc<SqliteChatStore>,
 ) -> Result<(Dispatcher, crate::model_install::VoiceTaskRegistry), String> {
     let mut dispatcher = Dispatcher::new(Registry::load()?);
-    crate::project::register(&mut dispatcher, projects)?;
     crate::desktop::register_ipc(&mut dispatcher, desktop_kill)?;
-    let kode_sessions = sessions.clone();
-    let kode_stop = kode.clone();
-    crate::identity::register_with_stop_hook(
-        &mut dispatcher,
-        profiles.clone(),
-        sessions,
-        registry,
-        Some(Arc::new(move |s: &str| kode_stop.stop_session(s))),
-    )?;
-    crate::kode::register(&mut dispatcher, kode.clone(), kode_sessions, hub.clone())?;
+    crate::identity::register(&mut dispatcher, profiles.clone(), sessions, registry)?;
     crate::chat::register(&mut dispatcher, chat.clone())?;
     let voice_tasks = crate::model_install::VoiceTaskRegistry::default();
     crate::device::register_with_voice_tasks(
@@ -1176,12 +1139,8 @@ impl Host {
         let (presence, prompt) =
             create_presence_prompt(&cfg, gateway.clone(), planner.clone(), profiles.clone())?;
         lap(&mut startup_timings, &mut mark, "create_presence_prompt");
-        let kode = open_kode(&cfg, gateway.clone(), planner.clone(), crash_evidence.clone())?;
-        lap(&mut startup_timings, &mut mark, "open_kode");
         install_live_memory_provider(memory.clone());
         lap(&mut startup_timings, &mut mark, "install_live_memory_provider");
-        let projects = open_projects(&cfg)?;
-        lap(&mut startup_timings, &mut mark, "open_projects");
         let chat = create_chat_service(
             sessions.clone(),
             registry.clone(),
@@ -1193,7 +1152,6 @@ impl Host {
             planner,
             cfg.max_pending,
             crash_evidence.clone(),
-            kode.clone(),
         )?;
         lap(&mut startup_timings, &mut mark, "create_chat_service");
         let ToolSetup { console, diagnostics_files, mut tool_factories, desktop_kill } = create_tool_setup(
@@ -1219,12 +1177,10 @@ impl Host {
         let sessions_for_live = sessions.clone();
         let (mut dispatcher, voice_tasks) = register_host_ipc(
             &cfg,
-            projects,
             desktop_kill,
             profiles.clone(),
             sessions,
             registry,
-            kode.clone(),
             hub.clone(),
             chat.clone(),
             settings_handle.clone(),
@@ -1433,21 +1389,12 @@ impl Host {
         self.startup_health.clone()
     }
 
-    /// After this no command runs. Call `runtime.shutdown()` right after.
-    /// Kode task runner (one Harness run per task; elevated actions need the caller's approval).
-    pub fn kode(&self) -> Arc<crate::kode::KodeService> {
-        self.kode.clone()
-    }
-
     /// Clone the target-aware OS vault for migration/recovery services. It is never exposed over IPC.
     pub fn credential_vault(&self) -> Arc<dyn kira_app::credentials::CredentialVault> {
         Arc::clone(&self.credential_vault)
     }
 
     pub fn close(&self) {
-        // Stop admitting Kode runs and cancel live ones (waking pending approvals with false)
-        // before command admission closes; workers are then drained after the other teardown.
-        let kode_cancelled = self.kode.begin_shutdown();
         // Close command admission first so no new stream can start during shutdown.
         self.dispatcher.close();
         // Brain reviews write to Emotion and Brain: stop them before the Runtime stops those.
@@ -1459,21 +1406,7 @@ impl Host {
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
         self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
-        // Drain cancelled Kode workers and their process trees within a bounded grace.
-        let report = self
-            .kode
-            .complete_shutdown(kode_cancelled, crate::kode::KODE_SHUTDOWN_GRACE);
-        kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
-            component: "host".to_owned(),
-            operation: "kode_shutdown".to_owned(),
-            status: if report.remaining == 0 { "ok" } else { "timeout" }.to_owned(),
-            duration_ms: None,
-            trace_id: None,
-            details: vec![
-                ("cancelled".to_owned(), report.cancelled.to_string()),
-                ("remaining".to_owned(), report.remaining.to_string()),
-            ],
-        });
+
     }
 }
 
