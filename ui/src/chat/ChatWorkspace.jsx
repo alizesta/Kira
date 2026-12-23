@@ -1770,7 +1770,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       <GlassSurface className="kira-hero-card">
         <div className="kira-identity-card">
           <AvatarSlot size="large" label="Kira" />
-          <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{text.profile}</p></div>
+          <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{fa ? "دستیار دسکتاپ" : "Desktop assistant"}</p></div>
         </div>
         <div className="kira-hero-actions">
           <button type="button" className={liveActive ? "is-on" : ""} aria-pressed={liveActive} disabled={!bridgeReady || loading || liveBusy}
