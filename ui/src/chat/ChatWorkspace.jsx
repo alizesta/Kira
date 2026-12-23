@@ -1185,7 +1185,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   }, []);
   const waitForLiveReady = async (characterId) => {
     const startedAt = Date.now();
-    const deadline = startedAt + 36_000;
+    // Longer than the Host's 75 s startup budget, so its real error arrives before we give up.
+    const deadline = startedAt + 80_000;
     let latest = null;
     let observedOpening = false;
     while (Date.now() < deadline) {
@@ -1202,7 +1203,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       await new Promise(resolve => window.setTimeout(resolve, 200));
     }
     const detail = String(latest?.last_error_message || latest?.last_error_code || "").trim();
-    throw new Error(detail || "Gemini Live did not become ready within 36 seconds.");
+    throw new Error(detail || "Gemini Live did not become ready within 80 seconds.");
   };
   const captureScreen = async () => {
     if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
