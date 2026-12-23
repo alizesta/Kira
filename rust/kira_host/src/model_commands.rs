@@ -226,7 +226,8 @@ pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
     ranked
         .into_iter()
         .filter(|(_, id)| seen.insert(id.clone()))
-        .map(|(_, id)| id)
+        // priority 0 is the model picked next to the chat box; "!" tells the planner to lead with it
+        .map(|(priority, id)| if priority == 0 { format!("!{id}") } else { id })
         .collect()
 }
 
