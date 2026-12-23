@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۲ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۳ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
-| Moderate | 13 | █████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115 |
+| Moderate | 14 | ██████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **22** | **22** | |
+| **جمع یافته‌های فعال** | **23** | **23** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 19 (۱۸ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 20 (۱۹ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **22** |
+| **جمع موارد طبقه‌بندی‌شده** | **23** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -894,4 +894,30 @@ The compaction path set `minimal_thinking: true` for a long-form summarization t
 - Focused Rust test for `compaction_model_request` passes.
 - Gemini compaction uses the configured route model, not Flash-Lite.
 - Manual and automatic compaction complete successfully on a long conversation without losing the transcript.
+
+### BUG-116 — حذف گفتگوی فعال، یک گفتگوی خالی جایگزین می‌سازد و حس خالی‌شدن به‌جای حذف ایجاد می‌کند
+**Severity: Moderate | Priority: P2 | Status: SOURCE FIX COMMITTED / CI + WINDOWS RUNTIME VERIFICATION PENDING — GPT-6, 2026-12-23 | Confidence: Confirmed from UI lifecycle path**
+
+**Affected path**
+- `ui/src/chat/ChatWorkspace.jsx` — `trashConversation`.
+
+**Root cause**
+When the active conversation was moved to the trash, the UI first called `createConversation()` so the composer would remain populated. That inserted a new empty conversation into the visible list before the old conversation was marked `trashed`. The old record was soft-deleted correctly, but the newly created blank row made the action look like the selected conversation had merely been emptied.
+
+**Repair**
+- Commit `436db35400bc5b8ebc1d6f7ce1877cb704448195` removes the eager replacement creation.
+- The UI now requires the Host acknowledgement to match both the target conversation ID and `status: "trashed"`.
+- It removes the row immediately, reloads the authoritative `active/closed` list from Host, and selects an existing conversation only when one remains.
+- If no conversation remains, the active selection and transcript are cleared without creating another row. A new conversation is created lazily when the user sends the next message.
+- The stored conversation remains in `trashed` state; this is a recoverable trash operation, not physical erasure of the transcript.
+
+**Verification**
+- Source review confirms Host maps `chat.trash_conversation` to status `trashed`; `list_conversations` filters to the requested statuses and the UI requests only `active/closed`.
+- UI Checks run triggered by commit `436db35` is queued; no local UI test/runtime was executed in this environment.
+- Windows acceptance: delete the active conversation, confirm its row disappears; if another chat exists it becomes active; if it was the last chat, the list stays empty until the next message creates a new conversation. Repeat with an inactive conversation and verify the selected chat remains unchanged.
+
+**Acceptance**
+- No empty replacement row is created by deleting the active conversation.
+- Trashed rows never reappear in the active/closed list after a refresh or app restart.
+- Existing conversation history remains recoverable through the trash status.
 
