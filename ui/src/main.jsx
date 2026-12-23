@@ -7,6 +7,7 @@ import { installTooltips } from "./tooltips.js";
 import { installScreenshotViewer } from "./chat/screenshot-viewer.js";
 import { installShortcuts } from "../packages/settings/src/shortcuts.js";
 import { call } from "./bridge/call.js";
+import { keepFreeModelsEnabled } from "./free-models.js";
 import "@kira/tokens/styles.css";
 import "@kira/glass/styles.css";
 import "./styles.css";
@@ -31,6 +32,9 @@ installNativePlatform();
 installErrorReporter((command, payload) => call(command, payload, "kira"));
 installTooltips();
 installScreenshotViewer();
-if (document.documentElement.dataset.kiraCompanion !== "true") installShortcuts();
+if (document.documentElement.dataset.kiraCompanion !== "true") {
+  installShortcuts();
+  keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));
+}
 
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
