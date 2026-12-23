@@ -897,7 +897,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
         }
         flushStreamBuffer();
         void refreshAndClearStreamingText(completedGeneration);
-        void refreshMood();
         if (type === "request_failed") {
           const code = String(event.payload?.code || "").trim();
           const fallback = fa
@@ -937,7 +936,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [fa, appendStreamChunk, flushStreamBuffer, setStreamingText, refreshActiveConversation, refreshAndClearStreamingText, refreshMood, loadWorkspace, notifyShell, text.activity, text.statusReady, text.error]);
+  }, [fa, appendStreamChunk, flushStreamBuffer, setStreamingText, refreshActiveConversation, refreshAndClearStreamingText, loadWorkspace, notifyShell, text.activity, text.statusReady, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
