@@ -1182,7 +1182,6 @@ impl Host {
                 startup_health,
                 console,
                 diagnostics_files,
-                kode,
                 voice_tasks,
                 event_lag_markers: std::sync::atomic::AtomicU64::new(0),
                 vision_live,
