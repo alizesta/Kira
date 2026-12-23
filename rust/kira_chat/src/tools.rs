@@ -525,10 +525,11 @@ mod tests {
     }
 
     #[test]
-    fn non_vision_routes_get_a_text_note_but_keep_the_separate_owner_attachment() {
+    fn non_vision_routes_fail_closed_and_keep_the_separate_owner_attachment() {
         let (outcome, _, _, seen, images, attachments) = run_shot(false);
         assert!(matches!(outcome, Outcome::Failed { error, .. } if error.kind == "no_vision_route"));
-        assert!(seen.is_empty() && images.is_empty());
+        assert_eq!(seen, ["look at my screen"]);
+        assert!(images.is_empty());
         assert_eq!(attachments, [Some(with_image("", "image/png", "QUJD"))]);
     }
 }
