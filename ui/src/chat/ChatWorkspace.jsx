@@ -376,7 +376,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     window.addEventListener("kira-native-file-error", onNativeFileError);
     return () => window.removeEventListener("kira-native-file-error", onNativeFileError);
   }, [locale]);
-  const [characters, setCharacters] = useState([]);
   const [activeCharacterId, setActiveCharacterId] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [conversations, setConversations] = useState([]);
@@ -623,23 +622,14 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     setLoading(true);
     setError("");
     try {
-      const [settingsResult, characterResult, sessionResult] = await Promise.all([
-        call("settings.get", { keys: ["active_character_id", "web_search", "image_search"] }),
-        call("character.list", {}),
+      const [settingsResult, sessionResult] = await Promise.all([
+        call("settings.get", { keys: ["web_search", "image_search"] }),
         call("session.list", {})
       ]);
       const settings = settingsResult?.values || settingsResult || {};
       setWebSearch(Boolean(settings.web_search));
       setImageSearch(Boolean(settings.image_search));
-      const availableCharacters = listOf(characterResult).map(item => ({
-        ...item, id: characterIdOf(item), name: String(item?.name || item?.display_name || characterIdOf(item))
-      })).filter(item => item.id);
-      setCharacters(availableCharacters);
-      const preferred = String(settings.active_character_id || "");
-      const chosen = availableCharacters.find(item => item.id === preferred) ||
-        availableCharacters.find(item => item.id === "kira") || availableCharacters[0];
-      if (!chosen) throw new Error(fa ? "هیچ شخصیتی از هسته دریافت نشد." : "Core returned no characters.");
-      const characterId = chosen.id;
+      const characterId = "kira";
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
       onActiveCharacterChange?.(characterId);
@@ -1092,64 +1082,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       return false;
-    }
-  };
-
-  const changeCharacter = async characterId => {
-    if (isBusy || attachmentBusy || !characterId || characterId === activeCharacterRef.current) return;
-    setLoading(true);
-    setError("");
-    try {
-      const activatedCharacter = await call("character.set_active", { character_id: characterId }, characterId);
-      if (activatedCharacter === false || activatedCharacter?.success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
-      // Host is the durable owner; synchronize both UI read models as soon as it confirms.
-      setActiveCharacterId(characterId);
-      activeCharacterRef.current = characterId;
-      onActiveCharacterChange?.(characterId);
-      const sessionResult = await call("session.list", {});
-      const sessions = listOf(sessionResult);
-      // session.list returns authoritative SessionContext records without a status field.
-      // A live session is identified by its character owner and session_id.
-      let session = sessions.find(item =>
-        String(item.character_id || item.cid || "") === characterId &&
-        Boolean(String(item.session_id || ""))
-      );
-      if (!session || !session.session_id) session = await call("session.create", { character_id: characterId }, characterId);
-      else {
-        const activated = await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
-        if (sessionActivationSucceeded(activated, session.session_id)) {
-          if (activated && typeof activated === "object") session = activated;
-        } else {
-          throw new Error(fa ? "نشست زنده شخصیت قابل فعال‌سازی نیست." : "The character's live session could not be activated.");
-        }
-      }
-      const nextSessionId = String(session?.session_id || "");
-      if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
-      setPendingEditTurn(null);
-      setDraft("");
-      setAttachments([]);
-      setSessionId(nextSessionId);
-      activeSessionRef.current = nextSessionId;
-      const result = await call("chat.list_conversations", { character_id: characterId }, characterId);
-      const items = listOf(result);
-      setConversations(items);
-      const selected = items[0] || null;
-      const id = selected ? conversationIdOf(selected) : "";
-      setActiveConversationId(id);
-      activeConversationRef.current = id;
-      if (id) {
-        const bound = await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: id }, characterId);
-        if (!sessionActivationSucceeded(bound, nextSessionId)) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
-      }
-      await loadMessages(characterId, id);
-      setStreamingText("");
-      setBusy(false);
-      setActiveRequestId("");
-      requestIdRef.current = "";
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -1836,22 +1768,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   [conversations, query]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
-  const externalRef = useRef(null);
-  useEffect(() => {
-    const pick = event => externalRef.current?.character(event.detail?.id);
-    window.addEventListener("kira-select-character", pick);
-    return () => {
-      window.removeEventListener("kira-select-character", pick);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (["kira", "ren", "mika"].includes(activeCharacterId)) {
-      onActiveCharacterChange?.(activeCharacterId);
-    }
-  }, [activeCharacterId, onActiveCharacterChange]);
-
-  const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
 
@@ -1866,16 +1782,12 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     void performMessageAction("speak", lastReadableMessage);
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const characterName = activeCharacter?.name || "Kira";
+  const characterName = "Kira";
   const hour = new Date().getHours();
   const greetingTitle = fa
     ? (hour < 12 ? "صبح بخیر، عزیزم" : hour < 18 ? "ظهر بخیر، عزیزم" : "عصر بخیر، عزیزم")
     : (hour < 12 ? "Good morning, darling" : hour < 18 ? "Good afternoon, darling" : "Good evening, darling");
 
-
-  externalRef.current = {
-    character: id => { if (id !== activeCharacterRef.current && !isBusy && !loading) void changeCharacter(id); }
-  };
 
   return <section className={"kira-chat-workspace" + (historyOpen ? " is-history-open" : "")} dir="ltr">
     {sideSlot && createPortal(<aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
@@ -1901,16 +1813,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           </React.Fragment>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
-      </div>
-      <div className="kira-character-picker">
-        <span>{text.chooseCharacter}</span>
-        <div className="kira-character-tabs" role="group" aria-label={text.chooseCharacter}>
-          {characters.map(character => <button type="button" key={character.id}
-            className={character.id === activeCharacterId ? "is-active" : ""} aria-pressed={character.id === activeCharacterId} disabled={isBusy || loading}
-            onClick={() => void changeCharacter(character.id)} title={character.name}>
-            <span>{character.name.slice(0, 1).toUpperCase()}</span><small>{character.name}</small>
-          </button>)}
-        </div>
       </div>
     </aside>, sideSlot)}
 
