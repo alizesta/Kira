@@ -68,3 +68,7 @@ html,body{background:#14121c}
 .kira-app .kira-settings-memory{display:flex;gap:.5rem;flex-wrap:wrap}
 /* Free models are switched on automatically, so the catalogue is not something to manage */
 .kira-app .kk-usage:is([aria-label="Model catalogue"],[aria-label="کاتالوگ مدل‌ها"]){display:none}
+.kira-app .kira-effort{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:4px 8px 0;font-size:12px;opacity:.8}
+.kira-app .kira-effort select{background:var(--th-raised);color:inherit;border:1px solid var(--th-line);border-radius:8px;padding:2px 8px;font:inherit;cursor:pointer}
+.kira-app .kira-effort select:focus-visible{outline:2px solid var(--th-neon);outline-offset:1px}
+.kira-app .kira-effort option{background:var(--th-raised)}
