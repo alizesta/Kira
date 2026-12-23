@@ -585,8 +585,6 @@ async fn connect_live_session(
     resume_handle: &mut Option<String>,
     startup_deadline: Option<Instant>,
 ) -> Result<LiveWebSocket, SessionExit> {
-    let setup = setup_with_resumption(base_setup, resume_handle.as_deref())
-        .map_err(SessionExit::Fatal)?;
     let endpoint = build_live_url(api_key);
     connect_live_endpoint(endpoint, stopped, api_key, base_setup, resume_handle, startup_deadline).await
 }
