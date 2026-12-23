@@ -859,8 +859,9 @@ A later commit `74546eee` added `globalThis.refreshMood = () => {}` as a stopgap
 - Repository-wide code search on the new commit found no remaining `refreshMood` references.
 
 **Verification**
-- UI checks run `51273121532` and Windows Desktop Installer run `51273121328` were queued/pending immediately after the fix was pushed. Their results must be checked before closure.
-- No local UI tests, typecheck or production build have been executed in this environment.
+- UI checks run [`51273121532`](https://github.com/alizesta/Kira/actions/runs/51273121532) on source commit `2296630`: **success**. Generated bridge contracts, JavaScript/TypeScript typecheck, UI tests and production UI build all passed.
+- Windows Desktop Installer run [`51273121328`](https://github.com/alizesta/Kira/actions/runs/51273121328) on the same source commit: **pending** at the latest check.
+- No local UI runtime has been executed in this environment.
 - Runtime acceptance: launch the newly built app, open Chat, switch conversations, complete and fail one chat request, and verify the fatal shell screen no longer appears.
 
 **Acceptance**
