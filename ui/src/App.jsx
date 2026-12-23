@@ -54,15 +54,44 @@ function ShellFeedbackRegion({ locale }) {
 class ShellErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { failed: false };
+    this.state = { failed: false, diagnostic: "", copied: false };
   }
   static getDerivedStateFromError() {
-    return { failed: true };
+    return { failed: true, copied: false };
   }
   componentDidCatch(error, info) {
     const message = formatBoundaryError(error, info);
+    this.setState({ diagnostic: message, copied: false });
     // Keep exception details in the local Host console; the fatal screen stays generic.
-    void callCore("console.report", { level: "error", message }).catch(() => {});
+    void callCore("console.report", { level: "error", message }, "kira").catch(() => {});
+  }
+  async copyDiagnostic() {
+    const text = this.state.diagnostic;
+    if (!text) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      // Fall back to the clipboard path available in older embedded WebViews.
+    }
+    if (!copied) {
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.append(field);
+      field.select();
+      try { copied = document.execCommand("copy"); } catch { copied = false; }
+      field.remove();
+    }
+    this.setState({ copied });
+    if (!copied) {
+      try { window.prompt("Copy the local Kira UI diagnostic:", text); } catch { /* Clipboard access may be restricted. */ }
+    }
   }
   render() {
     if (!this.state.failed) return this.props.children;
@@ -70,7 +99,14 @@ class ShellErrorBoundary extends React.Component {
     return <main className="kira-shell-fatal" role="alert">
       <h1>{fa ? "بخشی از رابط کاربری با خطا روبه‌رو شد" : "The interface encountered an error"}</h1>
       <p>{fa ? "اطلاعات حساس خطا نمایش داده نمی‌شود. می‌توانی رابط را دوباره بارگذاری کنی." : "Sensitive error details are hidden. You can retry rendering the interface."}</p>
-      <button type="button" onClick={() => this.setState({ failed: false })}>{fa ? "تلاش دوباره" : "Try again"}</button>
+      <div className="kira-shell-fatal__actions">
+        <button type="button" onClick={() => this.copyDiagnostic()} disabled={!this.state.diagnostic}>
+          {this.state.copied ? (fa ? "گزارش کپی شد" : "Diagnostic copied") : (fa ? "کپی گزارش عیب‌یابی" : "Copy diagnostic")}
+        </button>
+        <button type="button" onClick={() => this.setState({ failed: false, diagnostic: "", copied: false })}>
+          {fa ? "تلاش دوباره" : "Try again"}
+        </button>
+      </div>
     </main>;
   }
 }
