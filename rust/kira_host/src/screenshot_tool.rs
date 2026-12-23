@@ -1,6 +1,6 @@
 //! `desktop_screenshot`: one screenshot (whole screen, or the front window on request) that the model looks at (OPT-074).
 //! The image rides on the tool result and a short-lived owner-scoped Chat event; the Host also
-//! archives each successful one-shot PNG in the local screenshot Library. Google routes may also receive the pixels for analysis. Capture profile,
+//! archives each successful one-shot PNG in the local screenshot Library. Permitted vision-capable Chat routes may also receive the pixels for analysis. Capture profile,
 //! monitor choice and allow/block privacy rules are applied by the source built in `bootstrap`.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use base64::Engine;
