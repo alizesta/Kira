@@ -699,6 +699,7 @@ fn create_tool_setup(
         diagnostics.clone(),
         diagnostics_files.clone(),
     ).with_emotion(emotion.clone())));
+    tool_factories.push(Arc::new(crate::self_inspection::SelfInspectionTools::new()));
     let status_settings = settings_handle.clone();
     let eye_mode_enabled: crate::vision_runtime::EyeModeEnabledReader = Arc::new(move || {
         let value = status_settings
