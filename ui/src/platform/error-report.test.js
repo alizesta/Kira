@@ -18,13 +18,14 @@ test("an on-screen error is reported once per window, with its detail text", asy
 test("React boundary diagnostics include the exception and bounded component stack", () => {
   const detail = formatBoundaryError(
     Object.assign(new TypeError("Cannot read properties of undefined"), {
-      stack: "TypeError: Cannot read properties of undefined\\n    at render (ChatWorkspace.jsx:42)"
+      stack: "TypeError: Cannot read properties of undefined\n    at render (ChatWorkspace.jsx:42)"
     }),
     { componentStack: "\n    at ChatWorkspace (ChatWorkspace.jsx:42)\n    at AppContent (App.jsx:80)" }
   );
   assert.match(detail, /react-boundary/);
   assert.match(detail, /TypeError: Cannot read properties of undefined/);
-  assert.match(detail, /ChatWorkspace/);\n  assert.match(detail, /stack: at render/);
+  assert.match(detail, /ChatWorkspace/);
+  assert.match(detail, /stack: at render/);
   assert.ok(detail.length <= 500);
 });
 
