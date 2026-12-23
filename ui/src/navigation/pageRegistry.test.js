@@ -13,9 +13,7 @@ test("resolves only own registered page identifiers", () => {
 
 test("navigation exposes only the active standalone Kira pages", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
-  assert.deepEqual(pageIds, ["chat", "gallery", "voice", "settings"]);
+  assert.deepEqual(pageIds, ["chat", "gallery", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);
   assert.equal(PAGE_REGISTRY.gallery.label.en, "Library");
 });
-
-
