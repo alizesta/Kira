@@ -389,14 +389,14 @@ fn host_provider_fault_releases_the_session_queue_for_the_next_request() {
     config.network_policy = Some("cloud_permitted".into());
     config.max_pending = 1;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
-    let (session_id, conversation_id) = create_active_session(&host, "mika");
+    let (session_id, conversation_id) = create_active_session(&host, "kira");
 
     let submit = |text: &str| {
         call(
             &host,
             "chat.submit_message",
             json!({
-                "character_id": "mika",
+                "character_id": "kira",
                 "session_id": session_id,
                 "conversation_id": conversation_id,
                 "text": text
@@ -463,14 +463,14 @@ fn host_chat_queue_admission_is_bounded_per_session() {
     config.network_policy = Some("cloud_permitted".into());
     config.max_pending = 2;
     let (host, mut runtime) = Host::start(config).expect("Host starts");
-    let (session_id, conversation_id) = create_active_session(&host, "ren");
+    let (session_id, conversation_id) = create_active_session(&host, "kira");
 
     let submit = |text: &str| {
         call(
             &host,
             "chat.submit_message",
             json!({
-                "character_id": "ren",
+                "character_id": "kira",
                 "session_id": session_id,
                 "conversation_id": conversation_id,
                 "text": text

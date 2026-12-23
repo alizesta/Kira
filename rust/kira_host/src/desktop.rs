@@ -423,7 +423,10 @@ mod tests {
                 1,
                 "launch must request owner approval exactly once"
             );
-            assert!(seen[0].contains("Steam"), "approval must identify the app by display name");
+            assert!(
+                seen.iter().any(|s| s != STANDING_ACCESS_PROMPT && s.contains("Steam")),
+                "approval must identify the app by display name: {seen:?}"
+            );
         }
 
         let denied_backend = FakeBackend::default();

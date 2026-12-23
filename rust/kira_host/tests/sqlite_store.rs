@@ -143,10 +143,10 @@ fn history_commands_over_ipc() {
         "chat.get_messages",
         json!({"character_id": "ren", "conversation_id": cid}),
     );
-    assert_eq!(foreign["error"]["code"], json!("invalid_argument"));
+    assert_eq!(foreign["error"]["code"], json!("unknown_character"));
     assert_eq!(
-        call("chat.list_conversations", json!({"character_id": "ren"}))["payload"]["conversations"],
-        json!([])
+        call("chat.list_conversations", json!({"character_id": "ren"}))["ok"],
+        json!(false)
     );
 }
 

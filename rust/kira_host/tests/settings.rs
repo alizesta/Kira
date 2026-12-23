@@ -23,7 +23,7 @@ fn rig() -> Rig {
         .unwrap();
     rt.start().unwrap();
     let mut d = Dispatcher::new(Registry::load().unwrap());
-    register(&mut d, h, std::sync::Arc::new(|| Some("ren".to_owned()))).unwrap();
+    register(&mut d, h, std::sync::Arc::new(|| Some("kira".to_owned()))).unwrap();
     Rig {
         d,
         _rt: rt,
@@ -188,7 +188,7 @@ fn character_scoped_values_follow_the_request_scope() {
 fn active_character_is_a_registry_projection_not_a_second_setting() {
     let r = rig();
     let got = call(&r, "settings.get", json!({"keys": ["active_character_id"]}), None);
-    assert_eq!(got["payload"]["values"]["active_character_id"], json!("ren"), "{got}");
+    assert_eq!(got["payload"]["values"]["active_character_id"], json!("kira"), "{got}");
     let set = call(
         &r,
         "settings.set",
@@ -198,7 +198,7 @@ fn active_character_is_a_registry_projection_not_a_second_setting() {
     assert_eq!(set["ok"], json!(false), "{set}");
     assert_eq!(set["error"]["code"], json!("invalid_argument"));
     let again = call(&r, "settings.get", json!({"keys": ["active_character_id"]}), None);
-    assert_eq!(again["payload"]["values"]["active_character_id"], json!("ren"));
+    assert_eq!(again["payload"]["values"]["active_character_id"], json!("kira"));
 }
 
 struct AllowAll;

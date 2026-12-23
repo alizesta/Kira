@@ -89,29 +89,13 @@ fn character_list_get_and_set_active() {
         .iter()
         .filter_map(|c| c["name"].as_str())
         .collect();
-    assert!(names.contains(&"Kira") && names.contains(&"Ren"));
+    assert_eq!(names, ["Kira"]);
     let got = call(&r, "character.get", None, json!({"character_id": "kira"}));
     assert_eq!(ok(&got)["built_in"], json!(true));
     assert_eq!(
         call(&r, "character.get", None, json!({"character_id": "ghost"}))["error"]["code"],
         json!("invalid_argument")
     );
-    let ren_id = ok(&list)["characters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["name"] == "Ren")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let set = call(
-        &r,
-        "character.set_active",
-        None,
-        json!({"character_id": ren_id}),
-    );
-    assert_eq!(ok(&set)["active"], json!(true));
 }
 
 #[test]
@@ -258,5 +242,5 @@ fn cancel_request_needs_scope_and_ownership() {
 #[test]
 fn registering_outside_the_contract_still_fails() {
     let r = rig();
-    assert_eq!(r.d.unimplemented().len(), Registry::load().unwrap().command_names().count() - 14);
+    assert_eq!(r.d.unimplemented().len(), Registry::load().unwrap().command_names().count() - 8);
 }

@@ -197,7 +197,12 @@ impl ToolPort for CapabilityToolPort {
         };
         let mut decision = self.authorizer.authorize(&self.context, id, &args);
         if let Decision::RequireApproval { digest, .. } = &decision {
-            if cancel.load(Ordering::Acquire) || !(self.approve)(&format!("{id} requires approval")) {
+            // The owner must see which app they are approving; typed text is never echoed here.
+            let target = call.arguments["app"].as_str().map(|app| {
+                format!(": {}", app.chars().filter(|c| !c.is_control()).take(80).collect::<String>())
+            });
+            let prompt = format!("{id} requires approval{}", target.unwrap_or_default());
+            if cancel.load(Ordering::Acquire) || !(self.approve)(&prompt) {
                 return err("the owner did not approve this action");
             }
             self.authorizer.grant(&self.context.session_id, digest);

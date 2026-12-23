@@ -32,7 +32,7 @@ fn notes_crud_forget_and_character_isolation() {
         .iter()
         .any(|i| i["text"].as_str().is_some_and(|s| s.contains("likes tea"))));
     let other = call(&host, "memory.list", json!({"character_id":"ren"}));
-    assert!(other["payload"]["items"].as_array().unwrap().is_empty());
+    assert_eq!(other["error"]["code"], "unknown_character", "{other}");
     let u = call(
         &host,
         "memory.update_item",
@@ -61,11 +61,9 @@ fn notes_crud_forget_and_character_isolation() {
 }
 
 #[test]
-fn emotion_current_message_and_replay() {
+fn emotion_message_states_and_feedback() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
-    let c = call(&host, "emotion.current", json!({"character_id":"kira"}));
-    assert_eq!(c["ok"], true, "{c}");
     let m = call(
         &host,
         "emotion.user_message",
@@ -92,18 +90,6 @@ fn emotion_current_message_and_replay() {
             json!({"character_id":"kira","category":"bogus"})
         )["ok"],
         false
-    );
-    assert_eq!(
-        call(&host, "emotion.current", json!({"character_id":"nobody"}))["ok"],
-        false
-    );
-    assert_eq!(
-        call(
-            &host,
-            "emotion.activate_character",
-            json!({"character_id":"kira"})
-        )["ok"],
-        true
     );
     host.close();
     rt.shutdown();
@@ -139,13 +125,6 @@ fn emotion_reply_user_turn_and_memory_event_handlers_apply_and_scope() {
         )["ok"],
         false
     );
-    let current = call(&host, "emotion.current", json!({"character_id":"kira"}));
-    assert_eq!(current["ok"], true, "{current}");
-    assert!(
-        current["payload"]["state"].to_string().contains("happy"),
-        "{current}"
-    );
-
     let turn = call_with_id(
         &host,
         "turn-1",
@@ -198,7 +177,7 @@ fn emotion_reply_user_turn_and_memory_event_handlers_apply_and_scope() {
         "emotion.reply",
         json!({"character_id":"ren","emotions":["happy"],"intensity":40,"text":"x"}),
     );
-    assert_eq!(scoped["ok"], true, "{scoped}");
+    assert_eq!(scoped["ok"], false, "{scoped}");
 
     host.close();
     rt.shutdown();
@@ -332,25 +311,6 @@ fn conversation_lifecycle_and_character_crud() {
         )["ok"],
         false
     );
-    let n = call(
-        &host,
-        "character.create",
-        json!({"name":"Zed","description":"d","prompt":"be zed"}),
-    );
-    assert_eq!(n["ok"], true, "{n}");
-    let zid = n["payload"]["id"].as_str().unwrap().to_string();
-    let u = call(
-        &host,
-        "character.update",
-        json!({"character_id":zid,"name":"Zed2"}),
-    );
-    assert_eq!(u["payload"]["name"], "Zed2", "{u}");
-    assert_eq!(
-        call(&host, "character.delete", json!({"character_id":"kira"}))["ok"],
-        false
-    );
-    let d = call(&host, "character.delete", json!({"character_id":zid}));
-    assert_eq!(d["payload"]["deleted"], true, "{d}");
     host.close();
     rt.shutdown();
 }
@@ -500,12 +460,6 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
 
     let (host, mut runtime) = Host::start(HostConfig::new(data.to_path_buf())).unwrap();
 
-    let current = call(&host, "emotion.current", json!({"character_id":"kira"}));
-    assert_eq!(current["ok"], true, "{current}");
-    assert_eq!(current["payload"]["memory_count"], 1, "{current}");
-    let ren_current = call(&host, "emotion.current", json!({"character_id":"ren"}));
-    assert_eq!(ren_current["ok"], true, "{ren_current}");
-    assert_eq!(ren_current["payload"]["memory_count"], 1, "{ren_current}");
     assert!(
         ren_sidecar.is_file(),
         "legacy Emotion sidecar source must be retained"
@@ -660,9 +614,7 @@ fn chat_history_backfill_resumes_by_memory_watermark_and_is_character_scoped() {
         "memory.backfill_history",
         json!({"character_id":"ren","limit":10}),
     );
-    assert_eq!(ren["ok"], true, "{ren}");
-    assert_eq!(ren["payload"]["processed"], 1, "{ren}");
-    assert_eq!(ren["payload"]["has_more"], false);
+    assert_eq!(ren["ok"], false, "{ren}");
 
     host.close();
     rt.shutdown();
