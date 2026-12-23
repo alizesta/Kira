@@ -452,6 +452,7 @@ mod tests {
     }
 
     fn run_shot(supports_vision: bool) -> (
+        Outcome,
         Vec<ToolExchange>,
         Vec<String>,
         Vec<String>,
@@ -479,13 +480,21 @@ mod tests {
             replay_policy: crate::retry::ReplayPolicy::Never,
             timeout: Duration::from_secs(10),
         };
-        let mut plan = route();
-        plan.supports_vision = supports_vision;
+        let mut plan = vec![route()];
+        if supports_vision {
+            // The chat's ordinary route can be text-only. Image-bearing tool turns must
+            // be retried only through an already-planned, explicitly enabled vision route.
+            let mut vision_route = route();
+            vision_route.id = "vision-capable".into();
+            vision_route.supports_vision = true;
+            vision_route.vision_enabled = true;
+            plan.push(vision_route);
+        }
         let mut watcher = Watcher { text: Vec::new(), attachments: Vec::new() };
         let mut emit = |_: &str| {};
-        let (_, exchanges) = run_tool_loop(
+        let (outcome, exchanges) = run_tool_loop(
             &gateway,
-            &[plan],
+            &plan,
             &request,
             &ShotTool,
             &LoopConfig::default(),
@@ -495,12 +504,13 @@ mod tests {
         );
         let seen = provider.seen.lock().unwrap().clone();
         let images = provider.images.lock().unwrap().clone();
-        (exchanges, watcher.text, seen, images, watcher.attachments)
+        (outcome, exchanges, watcher.text, seen, images, watcher.attachments)
     }
 
     #[test]
     fn vision_capable_routes_receive_tool_images_and_keep_observer_attachment_separate() {
-        let (exchanges, observed, seen, images, attachments) = run_shot(true);
+        let (outcome, exchanges, observed, seen, images, attachments) = run_shot(true);
+        assert!(matches!(outcome, Outcome::Completed { .. }));
         let (text, image) = split_image(&exchanges[0].result);
         assert!(text.ends_with("[truncated]"), "text is clipped, the image is not");
         assert_eq!(image, Some(("image/png", "QUJD")));
@@ -511,15 +521,14 @@ mod tests {
             "the observer gets the validated image only through the separate attachment channel"
         );
         assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")), "pixels never travel as text");
-        assert_eq!(images, ["data:image/png;base64,QUJD"], "a vision-capable route gets the image on the user message");
+        assert_eq!(images, ["data:image/png;base64,QUJD"], "the vision fallback gets the image on the user message");
     }
 
     #[test]
     fn non_vision_routes_get_a_text_note_but_keep_the_separate_owner_attachment() {
-        let (_, _, seen, images, attachments) = run_shot(false);
-        assert!(!seen.is_empty() && images.is_empty());
-        assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")));
-        assert!(seen.iter().any(|r| r.contains("cannot see images")));
+        let (outcome, _, _, seen, images, attachments) = run_shot(false);
+        assert!(matches!(outcome, Outcome::Failed { error, .. } if error.kind == "no_vision_route"));
+        assert!(seen.is_empty() && images.is_empty());
         assert_eq!(attachments, [Some(with_image("", "image/png", "QUJD"))]);
     }
 }
