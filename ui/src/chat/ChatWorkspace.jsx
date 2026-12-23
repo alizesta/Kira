@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AvatarSlot } from "../components/AvatarSlot.jsx";
+import { KiraMark } from "../components/KiraMark.jsx";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
@@ -143,7 +143,7 @@ function formatTime(value, locale) {
   }).format(date);
 }
 
-function VirtualMessageList({ messages, supplementalMessages = [], streamingText, locale, onNearBottom, onMessageAction, text, conversationId, characterLabel = "kira" }) {
+function VirtualMessageList({ messages, supplementalMessages = [], streamingText, locale, onNearBottom, onMessageAction, text, conversationId }) {
   const viewportRef = useRef(null);
   const previousConversationRef = useRef(conversationId);
   const heightsRef = useRef(new Map());
@@ -280,7 +280,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       }
       return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
         key={message.id} data-virtual-index={index}>
-        {message.role === "assistant" && <AvatarSlot size="small" label={message.character || characterLabel} />}
+        {message.role === "assistant" && <KiraMark size="small" />}
         <div className="kira-message__body">
           <div className="kira-message__bubble">
             {message.kind && message.kind !== "assistant" && <div className="kira-message__meta">
@@ -1663,7 +1663,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       {(!bridgeReady || loading) && error && <div className="kira-chat-error" role="alert"><span>{error}</span></div>}
-      {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" label="Kira" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
+      {!bridgeReady ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <GlassSurface className="kira-chat-card" onScrollCapture={event => {
           // Reaching the top of the message list loads the older page automatically.
@@ -1692,8 +1692,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
-          {messages.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} characterLabel="Kira" />}
+          {messages.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
             <strong>{fa ? "فعالیت ابزارهای کیرا" : "Kira tool activity"}</strong>
             <div className="kira-chat-tool-progress__items">
@@ -1769,7 +1769,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
       <GlassSurface className="kira-hero-card">
         <div className="kira-identity-card">
-          <AvatarSlot size="large" label="Kira" />
+          <KiraMark size="large" />
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{fa ? "دستیار دسکتاپ" : "Desktop assistant"}</p></div>
         </div>
         <div className="kira-hero-actions">
