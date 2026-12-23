@@ -350,7 +350,11 @@ where
         })?;
         let mut next = self.profile_values();
         next.push(profile.clone());
-        let revision = self.repository.commit(self.revision, &next, &self.active_id)?;
+        let revision = self.repository.commit(
+            self.revision,
+            &next,
+            &self.active_id,
+        )?;
         self.profiles.insert(id.clone(), profile.clone());
         self.revision = revision;
         Ok(profile)
