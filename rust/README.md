@@ -70,6 +70,6 @@ maturin develop --release --features python-extension
 3. Run Python/Rust boundary, persistence, lifecycle and parity suites.
 4. Verify Kira-only operations, restart/restore, corrupt-store preservation and backup recovery.
 5. Run the memory retrieval benchmark at 1k/10k/100k facts and record measured results.
-6. Verify Kira-only emotion legacy migration against copied real Kira data before retiring compatibility readers. Legacy Ren/Mika profile records remain preserved but are not selectable; no new persona memory stores are created.
+6. Verify Kira-only emotion legacy migration against copied real Kira data before retiring compatibility readers. Ren/Mika profile definitions are excluded from the active registry; their separate conversation and memory data directories remain preserved. No new persona memory stores are created.
 
 No build, test, benchmark or Windows runtime pass is claimed by this document.
