@@ -27,18 +27,14 @@ html,body{background:#070418}
 .kira-ready .kira-icon{width:14px;height:14px}
 .kira-chat-header h1{display:flex;align-items:center;gap:10px}
 .kira-chat-header h1 .kira-icon{color:#c084fc;width:24px;height:24px}
-.kira-hero-portrait h2{display:flex;align-items:center;gap:8px}
-.kira-hero-portrait h2 .kira-icon{width:20px;height:20px;color:#f5e9ff}
+.kira-identity-card h2{display:flex;align-items:center;gap:8px}
+.kira-identity-card h2 .kira-icon{width:20px;height:20px;color:#f5e9ff}
 .kira-pending-attachment-icon,.kira-message-attachments .kira-icon{color:#9be7f5}
 .kira-message-attachments span{align-items:center;gap:5px}
 .kira-message-attachments .kira-icon{width:13px;height:13px}
 .kira-quote .kira-icon{color:#c084fc;align-self:flex-end}
 
 /* --- Quick People: character emblem next to "Online" --- */
-.kira-side-people em{display:flex;align-items:center;gap:6px;color:#ece6ff;font-size:12px;font-weight:600;font-style:normal}
-.kira-side-people [data-character=kira] em .kira-icon{color:#a78bfa}
-.kira-side-people [data-character=ren] em .kira-icon{color:#f87171}
-.kira-side-people [data-character=mika] em .kira-icon{color:#f472b6}
 
 /* --- matte frosted glass (glisse), dark like the legacy reference --- */
 .kira-app .glass-surface{
@@ -51,8 +47,8 @@ html,body{background:#070418}
 .kira-app .nav.kira-side.glass-surface{background:rgba(8,4,25,.86)}
 .kira-app .kira-chat-card.glass-surface{padding:16px;border-radius:24px;background:rgba(11,7,31,.9)}
 .kira-app .kira-hero-card.glass-surface{border-radius:22px;padding:0;background:rgba(18,9,32,.9)}
-.kira-app .kira-hero-card.glass-surface .kira-hero-portrait{border-radius:22px 22px 0 0;overflow:hidden}
-.kira-app .kira-hero-portrait div{background:linear-gradient(transparent,rgba(13,6,30,.92))}
+.kira-app .kira-hero-card.glass-surface .kira-identity-card{border-radius:22px 22px 0 0;overflow:hidden}
+.kira-app .kira-identity-card div{background:linear-gradient(transparent,rgba(13,6,30,.92))}
 .kira-app .kira-info-card.glass-surface{border-radius:18px;background:rgba(17,9,37,.9)}
 .kira-chat-card.glass-surface>*,.kira-hero-card.glass-surface>*{position:relative;z-index:1}
 @media(prefers-reduced-transparency:reduce){.kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#110925f7}}
@@ -81,21 +77,6 @@ html,body{background:#070418}
 .kira-app .kira-composer-tool:disabled{cursor:not-allowed;opacity:.45}
 .kira-app .kira-send-button{background:#2a1668;border-color:#7c5cd6;box-shadow:0 0 16px rgba(124,92,214,.45)}
 
-/* --- mood card: wide, glowing wave --- */
-.kira-mood-head{display:flex;align-items:center;gap:8px}
-.kira-mood-head .kira-icon{width:20px;height:20px;color:#e9ddff}
-.kira-mood-head small{color:#e9ddff;font-size:12px}
-.kira-mood-row{display:flex;align-items:center;gap:10px;margin-top:6px}
-.kira-mood-text{flex:0 0 auto;display:flex;flex-direction:column;gap:2px;max-width:46%}
-.kira-mood-text strong{margin:0!important;font-size:17px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kira-mood-text span{color:#a99acb;font-size:11px}
-.kira-wave{flex:1 1 auto;width:auto;min-width:130px;height:56px;fill:none;stroke-width:1;overflow:visible}
-.kira-wave path{fill:none;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.kira-wave-core{stroke-width:3.4;filter:drop-shadow(0 0 3px #e9d5ff) drop-shadow(0 0 8px #a855f7)}
-.kira-wave-glow{stroke-width:9;opacity:.9;animation:kira-wave-pulse 3.2s ease-in-out infinite}
-@keyframes kira-wave-pulse{50%{opacity:.5}}
-@media(prefers-reduced-motion:reduce){.kira-wave-glow{animation:none}}
-
 /* --- hero buttons: first one is the microphone (icon only) --- */
 .kira-hero-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:#e9ddff;background:#271a49;border:1px solid #34235c}
 .kira-hero-actions button .kira-icon{width:16px;height:16px}
@@ -108,8 +89,6 @@ html,body{background:#070418}
 .kira-app #kira-side-conversations .kira-conversation-row.is-active{background:#1a1038;border-color:#3b2380}
 .kira-today,.kira-ready{background:#150c2e;border-color:#34235c}
 
-/* --- character emblems: bigger so the detail reads --- */
-.kira-side-people em .kira-icon{width:20px;height:20px;stroke-width:1.5}
 
 /* --- daily quote: always a single line, font shrinks to fit --- */
 .kira-quote{container-type:inline-size;display:flex;flex-direction:column;align-items:stretch;gap:2px}
