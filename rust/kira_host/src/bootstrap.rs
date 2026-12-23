@@ -768,8 +768,6 @@ fn create_chat_service(
 
 /// Phase 17 (wiring): Chat tool factories (Kode, diagnostics, screenshot, desktop).
 fn create_tool_setup(
-    kode: Arc<crate::kode::KodeService>,
-    projects: Arc<crate::project::ProjectStore>,
     diagnostics: DiagnosticsHandle,
     emotion: kira_app::memory_emotion::EmotionHandle,
     settings_handle: SettingsHandleArc,
@@ -781,10 +779,6 @@ fn create_tool_setup(
     let console = Arc::new(crate::device::ConsoleLog::default());
     let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
     let mut tool_factories: Vec<Arc<dyn crate::chat_tools::ToolFactory>> = Vec::new();
-    tool_factories.push(Arc::new(crate::chat_tools::KodeAgentTools::new(
-        kode.clone(),
-        projects.clone(),
-    )));
     tool_factories.push(Arc::new(crate::chat_tools::RuntimeDiagnosticsTools::new(
         console.clone(),
         diagnostics.clone(),
@@ -1223,8 +1217,6 @@ impl Host {
         )?;
         lap(&mut startup_timings, &mut mark, "create_chat_service");
         let ToolSetup { console, diagnostics_files, mut tool_factories, desktop_kill } = create_tool_setup(
-            kode.clone(),
-            projects.clone(),
             diagnostics.clone(),
             emotion.clone(),
             settings_handle.clone(),
