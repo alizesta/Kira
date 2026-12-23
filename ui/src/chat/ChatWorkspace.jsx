@@ -756,7 +756,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
           setActiveRequestId("");
           requestIdRef.current = "";
           setToolProgressRequestId("");
-          setToolProgress(current => finishToolProgress(current, "cancelled"));
           flushStreamBuffer();
           void refreshAndClearStreamingText(completedGeneration);
         }
