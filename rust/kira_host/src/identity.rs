@@ -1,13 +1,10 @@
 //! `session.*`, `character.*` and `chat.cancel_request` handlers.
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::{
-    CharacterProfile, CharacterProfileHandle, CharacterProfilePatch, CharacterProfileRepository,
-    ProfileDataCleaner, ProfileError,
+    CharacterProfile, CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
+    ProfileError,
 };
-use kira_app::session::{
-    CharacterSessionCoordinator, CharacterSessionError, IdentityError, SessionContext,
-    SessionHandle, SessionRequestCanceller,
-};
+use kira_app::session::{IdentityError, SessionContext, SessionHandle, SessionRequestCanceller};
 use kira_core::kernel::{ConversationId, RequestId, SessionId};
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -60,7 +57,9 @@ fn s<'a>(r: &'a CommandRequest, key: &str) -> Result<&'a str, IpcError> {
 }
 
 fn character(r: &CommandRequest) -> Result<CharacterId, IpcError> {
-    CharacterId::new(s(r, "character_id")?.to_string()).map_err(|_| bad("Invalid character"))
+    let id = s(r, "character_id")?;
+    if id != "kira" { return Err(bad("Unknown character")); }
+    CharacterId::new("kira".to_owned()).map_err(|_| bad("Invalid character"))
 }
 
 fn ctx_json(c: &SessionContext) -> Value {
@@ -105,23 +104,6 @@ pub fn register<R, C>(
     profiles: CharacterProfileHandle<R, C>,
     sessions: SessionHandle,
     requests: Arc<RequestRegistry>,
-) -> Result<(), String>
-where
-    R: CharacterProfileRepository + 'static,
-    C: ProfileDataCleaner + 'static,
-{
-    register_with_stop_hook(d, profiles, sessions, requests, None)
-}
-
-/// Extra work for `coding.stop`: cancel Kode runs of the session; returns how many were running.
-pub type StopHook = Arc<dyn Fn(&str) -> usize + Send + Sync>;
-
-pub fn register_with_stop_hook<R, C>(
-    d: &mut Dispatcher,
-    profiles: CharacterProfileHandle<R, C>,
-    sessions: SessionHandle,
-    requests: Arc<RequestRegistry>,
-    stop_hook: Option<StopHook>,
 ) -> Result<(), String>
 where
     R: CharacterProfileRepository + 'static,
@@ -182,7 +164,7 @@ where
         }),
     )?;
 
-    let (sh, reg, close_stop) = (sessions.clone(), requests.clone(), stop_hook.clone());
+    let (sh, reg) = (sessions.clone(), requests.clone());
     d.register(
         "session.close",
         Box::new(move |r| {
@@ -197,170 +179,34 @@ where
             for id in &cancelled {
                 let _ = reg.cancel(id);
             }
-            // Service-owned Kode runs belong to the session too; cancel exactly this session's.
-            let cancelled_runs = close_stop
-                .as_ref()
-                .map_or(0, |hook| hook(scope.session.as_str()));
             Ok(json!({
                 "closed": true,
                 "cancelled_requests": cancelled.len(),
-                "cancelled_runs": cancelled_runs,
             }))
         }),
     )?;
 
-    let (pr, sh) = (profiles.clone(), sessions.clone());
+    let pr = profiles.clone();
     d.register("character.list", Box::new(move |_| {
-        let _ = &sh;
-        let (list, active) = pr.with(|st| Ok((st.list(), st.active_id().to_string()))).map_err(profile)?;
-        Ok(json!({"characters": list.iter().map(|c| profile_json(c, c.id == active)).collect::<Vec<_>>()}))
+        let profile = pr.with(|st| Ok(st.get("kira"))).map_err(profile)?
+            .ok_or_else(|| bad("Unknown character"))?;
+        Ok(json!({"characters": [profile_json(&profile, true)]}))
     }))?;
 
     let pr = profiles.clone();
     d.register(
         "character.get",
         Box::new(move |r| {
-            let id = s(r, "character_id")?.to_string();
-            let (found, active) = pr
-                .with(|st| Ok((st.get(&id), st.active_id().to_string())))
-                .map_err(profile)?;
-            let c = found.ok_or_else(|| bad("Unknown character"))?;
-            Ok(profile_json(&c, c.id == active))
-        }),
-    )?;
-
-    let coordinator = Arc::new(CharacterSessionCoordinator::new(
-        profiles.clone(),
-        sessions.clone(),
-    ));
-    d.register(
-        "character.create",
-        Box::new(move |r| {
-            let name = s(r, "name")?.to_string();
-            let desc = r
-                .payload
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let prompt = r
-                .payload
-                .get("prompt")
-                .and_then(Value::as_str)
-                .map(String::from);
-            let created = coordinator
-                .create_profile_with_prompt(&name, &desc, prompt.as_deref())
-                .map_err(|error| match error {
-                    CharacterSessionError::Profile(error) => profile(error),
-                    CharacterSessionError::Identity(error) => identity(error),
-                })?;
-            Ok(profile_json(&created, false))
-        }),
-    )?;
-    let pr2 = profiles.clone();
-    d.register(
-        "character.update",
-        Box::new(move |r| {
-            let id = s(r, "character_id")?.to_string();
-            let get = |k: &str| r.payload.get(k).and_then(Value::as_str).map(String::from);
-            let patch = CharacterProfilePatch {
-                name: get("name"),
-                description: get("description"),
-                system_prompt: get("prompt"),
-                ..Default::default()
-            };
-            let (c, active) = pr2
-                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
-                .map_err(profile)?;
-            Ok(profile_json(&c, c.id == active))
-        }),
-    )?;
-    let pr2 = profiles.clone();
-    d.register(
-        "emotion.set_traits",
-        Box::new(move |r| {
-            let id = s(r, "character_id")?.to_string();
-            let raw = r
-                .payload
-                .get("traits")
-                .and_then(Value::as_object)
-                .ok_or_else(|| bad("traits must be an object"))?;
-            let mut traits = std::collections::BTreeMap::new();
-            for (k, v) in raw {
-                let n = v
-                    .as_f64()
-                    .filter(|n| n.is_finite())
-                    .ok_or_else(|| bad("trait values must be finite numbers"))?;
-                traits.insert(k.clone(), n);
-            }
-            let patch = CharacterProfilePatch {
-                traits: Some(traits),
-                ..Default::default()
-            };
-            let (c, active) = pr2
-                .with(|st| Ok((st.update(&id, patch)?, st.active_id().to_string())))
-                .map_err(profile)?;
-            Ok(profile_json(&c, c.id == active))
-        }),
-    )?;
-    let coordinator = Arc::new(CharacterSessionCoordinator::new(
-        profiles.clone(),
-        sessions.clone(),
-    ));
-    d.register(
-        "character.delete",
-        Box::new(move |r| {
-            let id = s(r, "character_id")?.to_string();
-            let res = coordinator
-                .delete_profile(&id)
-                .map_err(|error| match error {
-                    CharacterSessionError::Profile(error) => profile(error),
-                    CharacterSessionError::Identity(error) => identity(error),
-                })?;
-            Ok(json!({"deleted": res.deleted, "active_id": res.active_id, "cleanup_pending": res.cleanup_pending}))
-        }),
-    )?;
-
-    // Presentation preference only: it grants nothing and cancels nothing.
-    let pr = profiles;
-    d.register(
-        "character.set_active",
-        Box::new(move |r| {
-            let id = s(r, "character_id")?.to_string();
-            let c = pr.with(|st| st.set_active(&id)).map_err(profile)?;
+            let id = s(r, "character_id")?;
+            if id != "kira" { return Err(bad("Unknown character")); }
+            let c = pr.with(|st| Ok(st.get("kira"))).map_err(profile)?
+                .ok_or_else(|| bad("Unknown character"))?;
             Ok(profile_json(&c, true))
         }),
     )?;
 
     let (sh, reg) = (sessions, requests);
     let (sh2, reg2) = (sh.clone(), reg.clone());
-    // Kode runs live inside chat turns, so stopping Kode means cancelling this session's requests.
-    d.register(
-        "coding.stop",
-        Box::new(move |r| {
-            let character = CharacterId::new(s(r, "character_id")?.to_string())
-                .map_err(|_| bad("Invalid character"))?;
-            let session = SessionId::new(s(r, "session_id")?.to_string())
-                .map_err(|_| bad("Invalid session"))?;
-            let scope = SessionContext {
-                character,
-                session: session.clone(),
-                conversation: None,
-            };
-            sh2.authorize(&scope)
-                .map_err(|_| bad("Unknown session or character"))?;
-            let ids = sh2
-                .with(|m| Ok(m.session_requests(&session)))
-                .map_err(identity)?;
-            let stopped = ids
-                .iter()
-                .filter(|id| reg2.cancel(id).unwrap_or(false))
-                .count()
-                + stop_hook.as_ref().map_or(0, |h| h(session.as_str()));
-            // the UI reads a boolean `result` (legacy contract); `stopped` keeps the count
-            Ok(json!({"stopped": stopped, "result": stopped > 0}))
-        }),
-    )?;
     let (sh3, reg3) = (sh.clone(), reg.clone());
     d.register(
         "chat.activity_snapshot",
