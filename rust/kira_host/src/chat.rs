@@ -339,7 +339,7 @@ fn spawn_or_run_tracked(
 /// using the canonical compiled-in library. Returns the cleaned reply text, emotion ids and
 /// optional intensity (0-100 scale from tags, classifier score otherwise).
 fn derive_reply_emotions(text: &str) -> (String, Vec<String>, Option<f64>) {
-    let library = kira_emotional_engine::emotion_library::canonical_emotions();
+    let library = kira_emotional_engine::emotion_catalogue::canonical_emotions();
     let parsed = kira_emotional_engine::emotion_parser::parse_reply_tags(text, &library)
         .ok()
         .and_then(|payload| serde_json::from_str::<Value>(&payload).ok());
@@ -364,7 +364,7 @@ fn derive_reply_emotions(text: &str) -> (String, Vec<String>, Option<f64>) {
         .and_then(|value| value.get("intensity").and_then(Value::as_u64))
         .map(|value| value as f64);
     if emotions.is_empty() {
-        let config = kira_emotional_engine::emotion_library::canonical_keyword_intensity();
+        let config = kira_emotional_engine::emotion_catalogue::canonical_keyword_intensity();
         if let Some((id, score)) =
             kira_emotional_engine::classifier::classify_reply_emotion(&clean, &library, &config)
         {
