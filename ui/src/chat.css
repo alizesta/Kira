@@ -17,9 +17,6 @@
 /* The screenshot itself stays hidden; its name opens it */
 .kira-app .kira-chat-main img.kira-message-screenshot{display:none}
 .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot){display:block;margin:0;cursor:pointer;width:max-content}
-.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::before{content:"▣  Screenshot";font-size:.8rem;font-weight:700;text-decoration:underline;text-underline-offset:4px}
-[dir="rtl"] .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::before{content:"▣  اسکرین‌شات"}
-
 .kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-kind--error){--kira-shine-base:#ff5c7a;--kira-shine:#ffe3e8}
 .kira-app .kira-chat-main .kira-message-kind--error{font-weight:700;font-size:.74rem}
 
@@ -74,20 +71,40 @@
 /* Reading layout: Kira writes as plain text on the reading side, with no avatar,
    box or time; only your words sit in a bubble, on the opposite side. */
 .kira-app .kira-chat-main :is(.kira-message__body p,.kira-message__bubble,.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error,.kira-composer textarea){font-family:"KiraPlex",var(--kira-font-body)}
-[dir="rtl"] .kira-app .kira-chat-main .kira-message-viewport,[dir="rtl"].kira-app .kira-chat-main .kira-message-viewport,.kira-app .kira-chat-main[dir="rtl"] .kira-message-viewport{direction:rtl}
+/* Kira stays on the left and you on the right, in both languages */
+.kira-app .kira-chat-main :is(.kira-message-viewport,.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){direction:ltr}
+.kira-app .kira-chat-main .kira-message--assistant{justify-content:flex-start}
+.kira-app .kira-chat-main .kira-message--assistant :is(.kira-message__body p,.kira-message__meta,.kira-message__foot){text-align:left}
 .kira-app .kira-chat-main .kira-message--assistant>.kira-mark{display:none!important}
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__body{max-width:92%}
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__bubble{border:0;background:transparent;box-shadow:none;padding:.1rem .25rem;translate:none;color:#fff}
 .kira-app .kira-chat-main .kira-message--assistant time{display:none}
-.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.95;text-align:start}
+.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.95}
 .kira-app .kira-chat-main .kira-message.is-streaming .kira-message__bubble{animation:none}
 
-/* Work in progress reads in pale violet */
-.kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text){--kira-shine-base:#b7a6ee;color:#b7a6ee}
-.kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#b7a6ee}
+/* Status lines, like a running command: four dots, grey words, elapsed seconds */
+@property --kira-sec{syntax:"<integer>";initial-value:0;inherits:false}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot)){display:flex;align-items:center;justify-content:flex-start;gap:.5rem;width:max-content;max-width:100%;font-size:.84rem;color:#a9a7b0;--kira-shine-base:#a9a7b0;--kira-shine:#fff}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot))::before{content:"";flex:none;width:4px;height:4px;margin:0 14px 8px 0;border-radius:50%;background:#e27a52;box-shadow:8px 0 #e27a52,0 8px #e27a52,8px 8px #e27a52}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item.is-running)::before{animation:kira-dots 1.2s linear infinite}
+.kira-app .kira-chat-main .kira-chat-tool-progress__dot{display:none}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#a9a7b0;font-size:inherit}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running :is(.kira-chat-tool-progress__name,small){color:transparent}
-.kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot){--kira-shine-base:#b7a6ee}
-.kira-app .kira-chat-main .kira-typing-text{font-size:0}
-.kira-app .kira-chat-main .kira-typing-text::after{content:"● ● ●";font-size:.6rem}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running::after,
+.kira-app .kira-chat-main .kira-typing-text::after{counter-reset:s var(--kira-sec);animation:kira-seconds 3600s steps(3600) forwards}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running::after{content:counter(s) "s"}
+.kira-app .kira-chat-main .kira-typing-text{font-size:0;background:none;animation:none}
+.kira-app .kira-chat-main .kira-typing-text::after{content:"Thinking  " counter(s) "s";white-space:pre;font-size:.84rem;color:#a9a7b0}
+.kira-app .kira-chat-main[dir="rtl"] .kira-typing-text::after{content:"در حال فکر کردن  " counter(s) "s"}
+.kira-app .kira-chat-main .kira-chat-tool-progress~.kira-typing-text{display:none}
+.kira-app .kira-chat-main .kira-chat-error{--kira-shine-base:#ff8095;color:#ff8095}
+.kira-app .kira-chat-main .kira-message__bubble .kira-message-attachments:has(.kira-message-screenshot){color:transparent}
+.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::before{position:static}
+.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::after{content:"Screenshot ›";color:#a9a7b0}
+[dir="rtl"] .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::after{content:"اسکرین‌شات ›"}
 .kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error)) .kira-message__body p,
 .kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{color:#fff;background:none;animation:none}
+@keyframes kira-seconds{to{--kira-sec:3600}}
+@keyframes kira-dots{0%,100%{box-shadow:8px 0 #e27a52,0 8px #e27a5266,8px 8px #e27a52}25%{box-shadow:8px 0 #e27a5266,0 8px #e27a52,8px 8px #e27a52}50%{box-shadow:8px 0 #e27a52,0 8px #e27a52,8px 8px #e27a5266}}
+.kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){align-self:flex-start;justify-self:start;margin-left:0;margin-right:auto;padding-left:.5rem}
+.kira-app .kira-chat-main .kira-chat-error.kira-chat-error{--kira-shine-base:#ff8095;color:#ff8095}
