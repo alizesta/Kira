@@ -49,6 +49,7 @@
 - The Kira Code agent, IDE/workspace, project registry and code-writing tool path are retired. Do not add source-write, shell, compile or test execution tools to Kira's Chat. If code changes are needed, they are external development work, not a Kira product capability.
 - Kira may inspect its own source checkout only through bounded kira_source_read and kira_source_search, and runtime logs through diagnostics tools. This path is strictly read-only and must reject arbitrary paths, traversal, symlinks outside the checkout and oversized reads.
 - No Live2D/VRM/2D/3D character model, dance, emote, mood card, visual emotion controller or character-presence service belongs to the current product. Keep the internal Memory and Emotion domains; they are cognitive state, not visual performance.
+- The Chat identity card may show one **static Kira portrait** at `ui/public/avatars/kira.jpg`. This still image is not a living character, avatar runtime or animation. Keep this Kira-only portrait; do not restore Ren/Mika portraits, avatar selection, emotes, motion or other visual performance systems.
 - Do not alter the floating orb/aura presentation as part of this scope. It is explicitly deferred for a separate overhaul.
 
 ## Current project context
