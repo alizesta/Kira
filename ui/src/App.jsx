@@ -5,6 +5,7 @@ import { GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
 import { call as callCore } from "./bridge/call.js";
+import { formatBoundaryError } from "./platform/error-report.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
 import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 import NativeTitlebar from "./components/NativeTitlebar.jsx";
@@ -57,6 +58,11 @@ class ShellErrorBoundary extends React.Component {
   }
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch(error, info) {
+    const message = formatBoundaryError(error, info);
+    // Keep exception details in the local Host console; the fatal screen stays generic.
+    void callCore("console.report", { level: "error", message }).catch(() => {});
   }
   render() {
     if (!this.state.failed) return this.props.children;
