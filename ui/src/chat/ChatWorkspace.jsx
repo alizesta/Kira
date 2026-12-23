@@ -934,6 +934,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
             stream_incomplete: fa ? "جریان پاسخ Gemini پیش از اعلام پایان طبیعی قطع شد. متن دریافت‌شده کامل نیست؛ دوباره تلاش کن." : "The Gemini stream ended before reporting a natural completion. The received text is incomplete; retry the request.",
             model_not_found: fa ? "مدل انتخاب‌شده پیدا نشد. مدل مسیر را در تنظیمات بررسی کنید." : "The selected model was not found. Check the route's model in Settings.",
             provider_unreachable: fa ? "ارتباط با ارائه‌دهنده برقرار نشد. وضعیت سرویس و مسیر شبکه (DNS/TLS) را بررسی کنید." : "Could not establish a connection to the provider. Check provider availability and the network path (DNS/TLS).",
+            no_vision_route: fa ? "هیچ مسیر فعالِ چت از ورودی تصویر پشتیبانی نمی‌کند. در تنظیمات ارائه‌دهنده‌ها یک مدل دارای قابلیت Vision را فعال یا انتخاب کن." : "No enabled Chat route supports image input. Enable or select a Vision-capable model in Settings → Providers.",
           };
           setError(formatRequestFailure({
             code,
