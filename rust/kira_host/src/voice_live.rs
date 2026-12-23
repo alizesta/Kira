@@ -78,6 +78,26 @@ fn setup_with_tools(payload: &str, declarations: Vec<Value>, guidance: Option<St
     Ok(setup.to_string())
 }
 
+/// Without compression Google ends an audio+video session after about 2 minutes (audio only:
+/// about 15). The window slides: at the trigger, old turns are dropped down to the target while the
+/// system instruction stays. Kept small because every reply is billed for the whole window against
+/// the free 65K tokens-per-minute limit.
+const COMPRESSION_TRIGGER_TOKENS: u32 = 16_000;
+const COMPRESSION_TARGET_TOKENS: u32 = 8_000;
+
+/// Add context-window compression to a Live setup payload; an explicit setting is kept.
+fn setup_with_compression(payload: &str) -> Result<String, ()> {
+    let mut setup: Value = serde_json::from_str(payload).map_err(|_| ())?;
+    let object = setup.get_mut("setup").and_then(Value::as_object_mut).ok_or(())?;
+    object.entry("contextWindowCompression").or_insert_with(|| {
+        json!({
+            "triggerTokens": COMPRESSION_TRIGGER_TOKENS,
+            "slidingWindow": {"targetTokens": COMPRESSION_TARGET_TOKENS}
+        })
+    });
+    Ok(setup.to_string())
+}
+
 /// Where tool results go back to the live session.
 pub trait LiveToolSink: Send + Sync {
     fn send(&self, function_responses: &str) -> bool;
@@ -373,6 +393,9 @@ fn start_transport(
             ))?,
         None => setup_payload,
     };
+
+    let setup_payload =
+        setup_with_compression(&setup_payload).map_err(|_| VoiceError::LiveInitializationFailed)?;
 
     // Keep the zeroizing leases alive until both model passes are complete. Each attempt
     // receives its own short-lived lease because the transport takes ownership of its key.
@@ -726,6 +749,26 @@ mod tests {
         assert_eq!(bare["setup"]["systemInstruction"]["parts"][0]["text"], "x");
         assert!(setup_with_tools("nope", vec![json!({})], None).is_err());
         assert!(setup_with_tools(r#"{"x":1}"#, vec![json!({})], None).is_err());
+    }
+
+    #[test]
+    fn long_sessions_get_context_compression_unless_one_is_already_set() {
+        let added: Value = serde_json::from_str(
+            &setup_with_compression(r#"{"setup":{"model":"models/m"}}"#).unwrap(),
+        )
+        .unwrap();
+        let compression = &added["setup"]["contextWindowCompression"];
+        assert_eq!(compression["triggerTokens"], 16_000);
+        assert_eq!(compression["slidingWindow"]["targetTokens"], 8_000);
+        assert_eq!(added["setup"]["model"], "models/m");
+        let kept: Value = serde_json::from_str(
+            &setup_with_compression(r#"{"setup":{"contextWindowCompression":{"triggerTokens":9}}}"#)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(kept["setup"]["contextWindowCompression"]["triggerTokens"], 9);
+        assert!(setup_with_compression("nope").is_err());
+        assert!(setup_with_compression(r#"{"x":1}"#).is_err());
     }
 
     #[test]
