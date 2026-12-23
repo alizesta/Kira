@@ -43,6 +43,14 @@
 - Add or update the matching entry in the root `LOCAL_TESTER.md`, including its ID, a concise Windows test checklist, and the acceptance/closure condition. Keep the entry in its canonical source (`PROJECT_TRACKER.md` or `Bugsbunny.md`) as the status authority; `LOCAL_TESTER.md` is only the owner execution checklist, never a parallel tracker.
 - Do not use this handoff while implementation, root-cause analysis, CI, or any non-local verification remains. Do not mark the item `[x]`; Windows acceptance is still unverified. Release an agent claim and use the repository's owner-hold convention where applicable.
 
+## Product scope — Kira-only (2026-12-23)
+
+- Kira is the only exposed product identity. Do not reintroduce Ren/Mika selectors, profile activation, character-scoped UI, or character creation. Legacy profile data is preserved; do not delete it as a side effect.
+- The Kira Code agent, IDE/workspace, project registry and code-writing tool path are retired. Do not add source-write, shell, compile or test execution tools to Kira's Chat. If code changes are needed, they are external development work, not a Kira product capability.
+- Kira may inspect its own source checkout only through bounded kira_source_read and kira_source_search, and runtime logs through diagnostics tools. This path is strictly read-only and must reject arbitrary paths, traversal, symlinks outside the checkout and oversized reads.
+- No Live2D/VRM/2D/3D character model, dance, emote, mood card, visual emotion controller or character-presence service belongs to the current product. Keep the internal Memory and Emotion domains; they are cognitive state, not visual performance.
+- Do not alter the floating orb/aura presentation as part of this scope. It is explicitly deferred for a separate overhaul.
+
 ## Current project context
 
 - Phase: debugging.
