@@ -165,6 +165,11 @@ where
                 for raw in snapshot.profiles {
                     match normalize_profile_value(raw, None) {
                         Ok(profile) => {
+                            if matches!(profile.id.as_str(), "ren" | "mika") {
+                                warnings.push("A retired built-in character profile was excluded; its separate data was preserved.".into());
+                                repaired = true;
+                                continue;
+                            }
                             if profiles.insert(profile.id.clone(), profile).is_some() {
                                 warnings.push("A duplicate character profile ID was collapsed.".into());
                                 repaired = true;
@@ -217,6 +222,11 @@ where
 
         for raw_seed in seed_profiles {
             let seed = normalize_profile(raw_seed)?;
+            if matches!(seed.id.as_str(), "ren" | "mika") {
+                warnings.push("A retired built-in character seed was ignored.".into());
+                changed = true;
+                continue;
+            }
             if seed.id == DEFAULT_CHARACTER_ID {
                 continue;
             }
@@ -579,122 +589,38 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn missing_builtin_profiles_are_seeded_and_requested_character_is_selected() {
-        let ren = CharacterProfile {
-            id: "ren".into(),
-            name: "Ren".into(),
-            description: "Built-in Ren profile".into(),
+    fn retired_builtin_profiles_are_removed_and_active_selection_falls_back_to_kira() {
+        let retired = ["ren", "mika"].into_iter().map(|id| CharacterProfile {
+            id: id.into(),
+            name: id.into(),
+            description: "Retired profile".into(),
             notes: String::new(),
-            system_prompt: "Code-owned Ren identity".into(),
-            traits: BTreeMap::from([("warmth".into(), 0.7)]),
-            built_in: true,
-            extra: BTreeMap::new(),
-        };
-        let mika = CharacterProfile {
-            id: "mika".into(),
-            name: "Mika".into(),
-            description: "Built-in Mika profile".into(),
-            notes: String::new(),
-            system_prompt: "Code-owned Mika identity".into(),
-            traits: BTreeMap::from([("playfulness".into(), 0.95)]),
-            built_in: true,
-            extra: BTreeMap::new(),
-        };
-        let store = CharacterProfileStore::open_with_builtins(
-            MemoryRepository::default(),
-            MemoryCleaner::default(),
-            default_kira(),
-            vec![ren, mika],
-            Some("mika"),
-        ).expect("built-in profiles");
-        assert!(store.profiles.get("ren").is_some_and(|profile| profile.built_in));
-        assert!(store.profiles.get("mika").is_some_and(|profile| profile.built_in));
-        assert_eq!(store.active_id, "mika");
-    }
-
-    #[test]
-    fn stock_ren_prompt_is_upgraded_without_touching_user_custom_prompts() {
-        let legacy_prompt = "You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language.";
-        let existing = CharacterProfile {
-            id: "ren".into(),
-            name: "Ren".into(),
-            description: "Ren".into(),
-            notes: String::new(),
-            system_prompt: legacy_prompt.into(),
+            system_prompt: "Retired identity".into(),
             traits: BTreeMap::new(),
             built_in: true,
             extra: BTreeMap::new(),
-        };
-        let repository = MemoryRepository {
-            snapshot: Some(ProfileRegistrySnapshot {
-                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
-                active_id: "ren".into(),
-                revision: 1,
-            }),
+        }).collect::<Vec<_>>();
+        let snapshot = ProfileRegistrySnapshot {
+            profiles: retired.iter().cloned()
+                .map(|profile| serde_json::to_value(profile).expect("serialize retired profile"))
+                .collect(),
+            active_id: "mika".into(),
             revision: 1,
         };
-        let ren_default = CharacterProfile {
-            id: "ren".into(),
-            name: "Ren".into(),
-            description: "News analyst".into(),
-            notes: String::new(),
-            system_prompt: "Updated news-analysis specialty prompt".into(),
-            traits: BTreeMap::new(),
-            built_in: true,
-            extra: BTreeMap::new(),
-        };
         let store = CharacterProfileStore::open_with_builtins(
-            repository,
+            MemoryRepository { snapshot: Some(snapshot), revision: 1 },
             MemoryCleaner::default(),
             default_kira(),
-            vec![ren_default],
+            retired,
             Some("ren"),
-        ).expect("profile store");
-        assert_eq!(store.profiles.get("ren").unwrap().system_prompt, "Updated news-analysis specialty prompt");
-    }
+        ).expect("single Kira profile store");
 
-    #[test]
-    fn existing_builtin_customizations_are_preserved_when_seeding_defaults() {
-        let existing = CharacterProfile {
-            id: "ren".into(),
-            name: "My Ren".into(),
-            description: "User description".into(),
-            notes: "User notes".into(),
-            system_prompt: "User prompt".into(),
-            traits: BTreeMap::from([("warmth".into(), 0.42)]),
-            built_in: false,
-            extra: BTreeMap::new(),
-        };
-        let repository = MemoryRepository {
-            snapshot: Some(ProfileRegistrySnapshot {
-                profiles: vec![serde_json::to_value(existing).expect("serialize profile")],
-                active_id: "ren".into(),
-                revision: 1,
-            }),
-            revision: 1,
-        };
-        let ren_default = CharacterProfile {
-            id: "ren".into(),
-            name: "Ren".into(),
-            description: "Default Ren".into(),
-            notes: String::new(),
-            system_prompt: "Default prompt".into(),
-            traits: BTreeMap::new(),
-            built_in: true,
-            extra: BTreeMap::new(),
-        };
-        let store = CharacterProfileStore::open_with_builtins(
-            repository,
-            MemoryCleaner::default(),
-            default_kira(),
-            vec![ren_default],
-            Some("ren"),
-        ).expect("profile store");
-        let profile = store.profiles.get("ren").expect("preserved Ren profile");
-        assert_eq!(profile.name, "My Ren");
-        assert_eq!(profile.system_prompt, "User prompt");
-        assert!(profile.built_in);
-        assert_eq!(store.active_id, "ren");
+        assert_eq!(store.active_id, DEFAULT_CHARACTER_ID);
+        assert_eq!(store.list().len(), 1);
+        assert!(store.get("kira").is_some());
+        assert!(store.get("ren").is_none());
+        assert!(store.get("mika").is_none());
+        assert!(store.warnings().iter().any(|warning| warning.contains("retired")));
     }
 
     #[test]
