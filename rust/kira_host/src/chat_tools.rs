@@ -13,6 +13,7 @@ use kira_chat::tools::{ToolPort, ToolResult};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -862,6 +863,275 @@ impl RuntimeDiagnosticsTools {
     #[cfg(test)]
     fn guidance_requested(text: &str) -> bool {
         ObservationPlan::resolve(text).is_some()
+    }
+}
+
+
+const SOURCE_BACKEND: &str = "kira_source_read";
+const MAX_SOURCE_FILE_BYTES: u64 = 64 * 1024;
+const MAX_SOURCE_FILES: usize = 200;
+
+fn source_inspection_requested(text: &str) -> bool {
+    let normalized = normalize_text(text);
+    let self_reference = ["kira", "yourself", "your own", "خودت", "خودت رو", "کیرا"]
+        .iter().any(|term| normalized.contains(term));
+    let source_reference = ["source", "code", "implementation", "architecture", "file", "files",
+        "سورس", "کد", "فایل", "معماری", "ساختار"]
+        .iter().any(|term| normalized.contains(term));
+    self_reference && source_reference
+}
+
+fn discover_kira_source_root() -> Option<PathBuf> {
+    let mut starts = Vec::new();
+    if let Ok(current) = std::env::current_dir() {
+        starts.push(current);
+    }
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            starts.push(parent.to_path_buf());
+        }
+    }
+    for start in starts {
+        for candidate in start.ancestors().take(12) {
+            if candidate.join("AGENTS.md").is_file()
+                && candidate.join("PROJECT_TRACKER.md").is_file()
+                && candidate.join("rust").join("Cargo.toml").is_file()
+                && candidate.join("rust").join("kira_host").join("Cargo.toml").is_file()
+            {
+                if let Ok(root) = std::fs::canonicalize(candidate) {
+                    return Some(root);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn source_path_components_allowed(path: &Path) -> bool {
+    const BLOCKED: &[&str] = &[
+        ".git", "target", "node_modules", "dist", "build", "secrets", "credentials",
+        "profiles", "characters", "diagnostics", "logs", "data", "cache", ".env",
+        "artifacts", "vendor",
+    ];
+    path.components().all(|component| {
+        let Some(value) = component.as_os_str().to_str() else { return false };
+        let lower = value.to_ascii_lowercase();
+        !BLOCKED.contains(&lower.as_str())
+            && !["secret", "password", "credential", "token", "api_key", "private_key"]
+                .iter().any(|needle| lower.contains(needle))
+    })
+}
+
+fn source_file_allowed(path: &Path) -> bool {
+    if !source_path_components_allowed(path) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else { return false };
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with(".env") || ["credentials", "secrets", "token", "password"]
+        .iter().any(|needle| lower.contains(needle)) {
+        return false;
+    }
+    matches!(
+        path.extension().and_then(|value| value.to_str()).map(str::to_ascii_lowercase).as_deref(),
+        Some("rs" | "toml" | "json" | "md" | "ts" | "tsx" | "js" | "jsx" | "css" | "html" |
+            "yml" | "yaml" | "txt" | "lock" | "bat" | "ps1")
+    )
+}
+
+fn resolve_source_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let relative = relative.trim();
+    if relative.is_empty() {
+        return Ok(root.to_path_buf());
+    }
+    let requested = Path::new(relative);
+    if requested.is_absolute() || requested.components().any(|component| {
+        matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+    }) {
+        return Err("source paths must be relative to the Kira checkout".to_owned());
+    }
+    let candidate = root.join(requested);
+    let metadata = std::fs::symlink_metadata(&candidate)
+        .map_err(|_| "source path is unavailable".to_owned())?;
+    if metadata.file_type().is_symlink() {
+        return Err("symbolic links are not readable through source introspection".to_owned());
+    }
+    let canonical = std::fs::canonicalize(&candidate)
+        .map_err(|_| "source path is unavailable".to_owned())?;
+    if !canonical.starts_with(root) || !source_path_components_allowed(
+        canonical.strip_prefix(root).unwrap_or(&canonical)
+    ) {
+        return Err("source path is outside the read-only source allowlist".to_owned());
+    }
+    Ok(canonical)
+}
+
+fn collect_source_files(root: &Path, directory: &Path, depth: usize, files: &mut Vec<PathBuf>) {
+    if depth > 5 || files.len() >= MAX_SOURCE_FILES {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else { return };
+    for entry in entries.flatten() {
+        if files.len() >= MAX_SOURCE_FILES { break; }
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_symlink() { continue; }
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        if !source_path_components_allowed(relative) { continue; }
+        if kind.is_dir() {
+            collect_source_files(root, &path, depth + 1, files);
+        } else if kind.is_file() && source_file_allowed(relative) {
+            files.push(path);
+        }
+    }
+}
+
+struct SourceIntrospectionAdapter {
+    root: Option<PathBuf>,
+}
+
+impl Adapter for SourceIntrospectionAdapter {
+    fn execute(&self, capability: &str, args: &Args, cancel: &AtomicBool) -> Result<String, AdapterError> {
+        ensure_not_cancelled(cancel)?;
+        let root = self.root.as_deref().ok_or(AdapterError::Unavailable)?;
+        let result = match capability {
+            "kira.source.list" => {
+                let relative = args.get("path").and_then(Value::as_str).unwrap_or("");
+                let directory = resolve_source_path(root, relative).map_err(AdapterError::Failed)?;
+                if !directory.is_dir() {
+                    return Err(AdapterError::Failed("source path is not a directory".to_owned()));
+                }
+                let limit = arg_limit(args, 80, 100);
+                let mut files = Vec::new();
+                collect_source_files(root, &directory, 0, &mut files);
+                files.sort();
+                let truncated = files.len() > limit;
+                let items = files.into_iter().take(limit).filter_map(|path| {
+                    path.strip_prefix(root).ok().map(|relative| relative.to_string_lossy().replace('\\', "/"))
+                }).collect::<Vec<_>>();
+                json!({"root_available": true, "path": relative, "files": items, "truncated": truncated})
+            }
+            "kira.source.search" => {
+                let query = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
+                if query.chars().count() < 2 || query.chars().count() > 128 {
+                    return Err(AdapterError::Failed("search query must contain 2 to 128 characters".to_owned()));
+                }
+                let relative = args.get("path").and_then(Value::as_str).unwrap_or("");
+                let directory = resolve_source_path(root, relative).map_err(AdapterError::Failed)?;
+                if !directory.is_dir() {
+                    return Err(AdapterError::Failed("source search path is not a directory".to_owned()));
+                }
+                let mut files = Vec::new();
+                collect_source_files(root, &directory, 0, &mut files);
+                files.sort();
+                let needle = query.to_lowercase();
+                let mut matches = Vec::new();
+                let mut skipped_large = 0usize;
+                'files: for path in files {
+                    ensure_not_cancelled(cancel)?;
+                    let Ok(metadata) = std::fs::metadata(&path) else { continue };
+                    if metadata.len() > MAX_SOURCE_FILE_BYTES {
+                        skipped_large += 1;
+                        continue;
+                    }
+                    let Ok(content) = std::fs::read_to_string(&path) else { continue };
+                    for (index, line) in content.lines().enumerate() {
+                        if line.to_lowercase().contains(&needle) {
+                            let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                            matches.push(json!({"path": relative, "line": index + 1, "excerpt": line.chars().take(180).collect::<String>()}));
+                            if matches.len() >= 25 { break 'files; }
+                        }
+                    }
+                }
+                json!({"query": query, "matches": matches, "truncated": matches.len() >= 25, "skipped_large_files": skipped_large})
+            }
+            "kira.source.read" => {
+                let relative = args.get("path").and_then(Value::as_str).unwrap_or("");
+                let file = resolve_source_path(root, relative).map_err(AdapterError::Failed)?;
+                if !file.is_file() || !source_file_allowed(file.strip_prefix(root).unwrap_or(&file)) {
+                    return Err(AdapterError::Failed("file type is outside the read-only source allowlist".to_owned()));
+                }
+                let mut bytes = Vec::new();
+                File::open(&file).map_err(|_| AdapterError::Unavailable)?
+                    .take(MAX_SOURCE_FILE_BYTES + 1)
+                    .read_to_end(&mut bytes).map_err(|_| AdapterError::Unavailable)?;
+                let truncated = bytes.len() as u64 > MAX_SOURCE_FILE_BYTES;
+                if truncated { bytes.truncate(MAX_SOURCE_FILE_BYTES as usize); }
+                let content = String::from_utf8_lossy(&bytes).into_owned();
+                let relative = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
+                json!({"path": relative, "content": content, "truncated": truncated, "max_bytes": MAX_SOURCE_FILE_BYTES})
+            }
+            _ => return Err(AdapterError::Unavailable),
+        };
+        ensure_not_cancelled(cancel)?;
+        serde_json::to_string(&result).map_err(|_| AdapterError::Failed("source result could not be encoded".to_owned()))
+    }
+}
+
+/// Exposes only bounded, read-only access to Kira's own source checkout when the owner asks
+/// about Kira's implementation. It has no write, shell, process, or arbitrary-path capability.
+pub struct SourceIntrospectionTools;
+
+impl ToolFactory for SourceIntrospectionTools {
+    fn open(&self, ctx: ToolContext, approve: Approver) -> Option<Box<dyn ToolPort>> {
+        if !is_kira_character(&ctx.character) || !source_inspection_requested(&ctx.user_text) {
+            return None;
+        }
+        let root = discover_kira_source_root();
+        let mut catalogue = Catalogue::new();
+        let mut path = ArgSpec::new("path", ArgType::Str, false);
+        path.max_len = 512;
+        let mut query = ArgSpec::new("query", ArgType::Str, true);
+        query.max_len = 128;
+        for (id, args, output) in [
+            ("kira.source.list", vec![path.clone(), ArgSpec::new("limit", ArgType::Int, false)], 16_000),
+            ("kira.source.search", vec![query, path.clone()], 12_000),
+            ("kira.source.read", vec![ArgSpec::new("path", ArgType::Str, true)], 72_000),
+        ] {
+            let mut capability = Capability::new(id, Permission::Read, SOURCE_BACKEND);
+            capability.domain = "self_inspection".to_owned();
+            capability.args = args;
+            capability.timeout = std::time::Duration::from_secs(8);
+            capability.max_output = output;
+            if catalogue.register(capability).is_err() { return None; }
+        }
+        let mut specs = catalogue.list().iter().map(|capability| {
+            let mut spec = spec_for(capability);
+            spec.description = match capability.id.as_str() {
+                "kira.source.list" => "List a bounded set of allowlisted files inside Kira's own source checkout. Read-only.",
+                "kira.source.search" => "Search allowlisted Kira source/configuration files for a short text query. Read-only and bounded.",
+                "kira.source.read" => "Read at most 64 KiB from one allowlisted source/configuration file in Kira's own checkout. Read-only.",
+                _ => "Read-only Kira source inspection.",
+            }.to_owned();
+            spec
+        }).collect::<Vec<_>>();
+        specs.sort_by(|left, right| left.name.cmp(&right.name));
+        let names = catalogue.list().iter().map(|capability| (wire_name(&capability.id), capability.id.clone())).collect();
+        let mut broker = ExecutionBroker::new(Arc::new(kira_core::kernel::SystemMonotonic::new()));
+        if !broker.register(SOURCE_BACKEND, Arc::new(SourceIntrospectionAdapter { root: root.clone() })) {
+            return None;
+        }
+        Some(Box::new(CapabilityToolPort {
+            authorizer: Authorizer::new(catalogue, 2),
+            broker,
+            context: AuthContext {
+                character_id: ctx.character,
+                session_id: ctx.session,
+                run_id: ctx.run_id,
+                workspace: root.map(|value| value.to_string_lossy().into_owned()),
+                user_text: ctx.user_text,
+            },
+            cancel: Arc::clone(&ctx.cancel),
+            approve,
+            specs,
+            names,
+        }))
+    }
+
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        (is_kira_character(&ctx.character) && source_inspection_requested(&ctx.user_text)).then(|| {
+            "KIRA SOURCE INTROSPECTION (read-only): use kira_source_list first to discover relevant files, kira_source_search for a bounded symbol/text search, then kira_source_read for individual files. Paths are relative to Kira's detected source checkout; never supply absolute paths or parent traversal. Only source/config/documentation file types in the checkout are exposed, sensitive/runtime-data directories are excluded, each read is capped at 64 KiB, and search/list outputs are bounded. There are no write, replace, shell, process, build, or test tools. If the source checkout is unavailable, say so; never infer file contents.".to_owned()
+        })
     }
 }
 
