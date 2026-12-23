@@ -290,7 +290,7 @@ impl ChatService {
             }
         }
         let flag = job.token.flag();
-        let tool_context = ToolContext::new(
+        let tool_context = ToolContext::new_for_conversation(
             character.into(),
             session.into(),
             job.conversation.clone(),
