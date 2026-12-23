@@ -236,12 +236,6 @@ where
                         existing.built_in = true;
                         changed = true;
                     }
-                    if legacy_builtin_system_prompt(&seed.id)
-                        .is_some_and(|legacy| existing.system_prompt.trim() == legacy)
-                    {
-                        existing.system_prompt = seed.system_prompt.clone();
-                        changed = true;
-                    }
                     // Import legacy metadata only when the current profile has no value.
                     // This makes repeated startup migration idempotent and preserves user edits.
                     for (key, value) in &seed.extra {
@@ -741,7 +735,7 @@ pub(crate) mod tests {
     #[test]
     fn creates_updates_and_activates_a_custom_profile() {
         let mut store = open_store();
-        let created = store.create("Ren", "A custom character").expect("create");
+        let created = store.create("Research Helper", "A custom profile").expect("create");
         assert_ne!(created.id, "kira");
         assert_eq!(store.active_id(), created.id);
         let updated = store.update(&created.id, CharacterProfilePatch {
@@ -758,7 +752,7 @@ pub(crate) mod tests {
     fn built_in_kira_cannot_be_deleted_and_custom_delete_cleans_only_its_profile_data() {
         let mut store = open_store();
         assert_eq!(store.delete("kira"), Err(ProfileError::CannotDeleteBuiltIn));
-        let created = store.create("Mika", "").expect("create");
+        let created = store.create("Temporary Helper", "").expect("create");
         let deleted = store.delete(&created.id).expect("delete");
         assert!(deleted.deleted);
         assert_eq!(deleted.active_id, "kira");
@@ -818,12 +812,12 @@ pub(crate) mod tests {
     #[test]
     fn malformed_trait_values_do_not_discard_the_entire_profile() {
         let raw = serde_json::json!({
-            "id": "ren",
-            "name": "Ren",
+            "id": "custom_profile",
+            "name": "Custom Profile",
             "traits": {"warmth": "0.8", "invalid": "not-a-number"}
         });
         let profile = normalize_profile_value(raw, None).expect("profile remains valid");
-        assert_eq!(profile.name, "Ren");
+        assert_eq!(profile.name, "Custom Profile");
         assert_eq!(profile.traits.get("warmth"), Some(&0.8));
         assert!(!profile.traits.contains_key("invalid"));
     }
