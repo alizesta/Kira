@@ -11,7 +11,7 @@ The single UI workspace is ui/.
 - ui/src/bridge/ owns the Tauri IPC client and generated contract types.
 - ui/src/chat/ contains Chat presentation and pure client-side helpers for streaming, conversation contracts, timestamps, message threading and stale-load protection.
 - ui/src/pages/ contains Home, AIWU, Memories, Gallery, Projects, Settings and Voice pages.
-- ui/src/components/ contains shared shell, overlay, titlebar, avatar and companion surfaces.
+- ui/src/components/ contains shared shell, overlay, titlebar, Kira product mark and utility surfaces.
 - ui/packages/tokens owns canonical design tokens; glass, i18n, icons and settings are shared packages.
 
 There is one production desktop host in ui/src-tauri/. Do not add a parallel Qt, WebShell or second React workspace.
@@ -25,7 +25,7 @@ All Core communication goes through the typed bridge:
 
 UI owns rendering, local interaction state, navigation and view models. Rust Host/Application own domain rules, persistence, provider access, secrets, process/device operations and authorization. UI must not access Rust internals, SQLite, credential storage or privileged OS APIs directly.
 
-Commands and events must carry protocol version, request correlation and explicit character/session/conversation scope. Validate response envelopes and surface typed recoverable errors; never silently treat malformed responses as success.
+Commands and events must carry protocol version, request correlation and explicit Kira/session/conversation scope. Validate response envelopes and surface typed recoverable errors; never silently treat malformed responses as success.
 
 ## 3. Page and package map
 
@@ -35,7 +35,6 @@ Commands and events must carry protocol version, request correlation and explici
 | Chat | chat/ChatWorkspace.jsx, chat/ | Transcript, composer, stream rendering and conversation UX |
 | Home/AIWU | pages/HomePage.jsx, pages/AIWUPage.jsx, home/, news/ | Dashboard and News presentation |
 | Memory | pages/MemoriesPage.jsx, memory/ | Read-only Memory views |
-| Projects | pages/ProjectsPage.jsx, projects/ | Kode/project workspace client |
 | Voice | pages/VoicePage.jsx | Voice status and user controls |
 | Settings | packages/settings/, pages/SettingsPage.jsx | Typed settings/provider/MCP clients |
 | Shared visual system | packages/tokens, glass, icons | Tokens, surfaces and icon rendering |
@@ -46,8 +45,8 @@ Keep domain clients small and typed. Do not copy provider or persistence logic i
 ## 4. Theme, localization and motion
 
 - @kira/tokens is the canonical source for color, spacing, typography, radius, elevation and motion values.
-- Character palettes are selected from the active character identity and applied through the shared theme bridge. Do not hard-code character colors in individual pages.
-- Preserve distinct Kira, Ren and Mika palettes; changing the active character must update accent tokens without changing shared layout geometry.
+- The product has one fixed Kira identity and one canonical theme. Do not add character selectors, alternate persona palettes or avatar models.
+- Preserve the Kira theme across pages without adding character-switch behavior.
 - Persian uses RTL direction and Vazirmatn; English uses LTR. UI language is separate from response, ASR and TTS language.
 - High contrast, reduced transparency, reduced motion and font scale are explicit preferences.
 - Glass tiers are progressive enhancement. Flat mode must remain readable and fully functional when blur/refraction is disabled or unsupported.
@@ -73,7 +72,7 @@ For each run:
 - Page registry and navigation resolve every available page exactly once.
 - Bridge rejects malformed envelopes and mismatched request IDs.
 - Chat streaming is bounded and does not lose or reorder message chunks.
-- Character switch updates palette and scoped data without cross-character leakage.
+- Kira remains the only exposed identity; legacy profile data is not selectable through the UI.
 - Persian RTL, English LTR, font scaling and accessibility preferences work at 100/125/150% DPI.
 - Flat glass mode remains usable; blur/refraction modes do not block input or cause unacceptable frame loss.
 - Settings and provider panels use typed clients and preserve secret redaction.
