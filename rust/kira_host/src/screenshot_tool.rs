@@ -46,6 +46,31 @@ fn cache_previous_screenshot(cache: &ScreenshotCache, key: ScreenshotCacheKey, p
     entries.insert(key, CachedScreenshot { captured_at: now, png: png.to_vec() });
 }
 
+fn clear_previous_screenshot(cache: &ScreenshotCache, key: &ScreenshotCacheKey) {
+    cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key);
+}
+
+fn explicitly_requests_new_screenshot(text: &str) -> bool {
+    let normalized = text.to_lowercase();
+    [
+        "take a screenshot",
+        "take screenshot",
+        "capture a screenshot",
+        "capture screenshot",
+        "grab a screenshot",
+        "screenshot my screen",
+        "اسکرین شات بگیر",
+        "اسکرین‌شات بگیر",
+        "اسکرین‌شات جدید بگیر",
+        "اسکرین شات جدید بگیر",
+        "از صفحه عکس بگیر",
+        "عکس از صفحه بگیر",
+        "از صفحه اسکرین بگیر",
+        "یه اسکرین شات بگیر",
+        "یک اسکرین شات بگیر",
+    ].iter().any(|phrase| normalized.contains(phrase))
+}
+
 fn previous_screenshot(cache: &ScreenshotCache, key: &ScreenshotCacheKey) -> Result<(Vec<u8>, u64), &'static str> {
     let mut entries = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(entry) = entries.get(key) else {
@@ -89,6 +114,7 @@ struct ScreenshotToolPort {
     source: ScreenshotSource,
     cache: ScreenshotCache,
     cache_key: ScreenshotCacheKey,
+    allow_new_capture: bool,
     cancel: Arc<AtomicBool>,
 }
 
@@ -106,6 +132,7 @@ impl ToolFactory for ScreenshotTools {
             source: Arc::clone(&self.source),
             cache: Arc::clone(&self.cache),
             cache_key,
+            allow_new_capture: explicitly_requests_new_screenshot(&ctx.user_text),
             cancel: Arc::clone(&ctx.cancel),
         }))
     }
@@ -158,6 +185,10 @@ impl ToolPort for ScreenshotToolPort {
         if call.name != SCREENSHOT_TOOL_NAME {
             return err("unknown tool");
         }
+        if !self.allow_new_capture {
+            return err("A new screenshot was not explicitly requested. Use desktop_live_frame for the current screen or desktop_previous_screenshot for the earlier image.");
+        }
+        clear_previous_screenshot(&self.cache, &self.cache_key);
         let window_only = call.arguments.get("target").and_then(|v| v.as_str()) == Some("window");
         match (self.source)(window_only) {
             Ok((png, width, height, observation)) => {
@@ -192,6 +223,7 @@ mod tests {
             source,
             cache: Arc::new(Mutex::new(HashMap::new())),
             cache_key: ("kira".into(), "session-test".into(), "conversation-test".into()),
+            allow_new_capture: true,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -227,6 +259,29 @@ mod tests {
         assert!(text.contains("expected_hwnd=10"));
         assert!(text.contains("captured_at_ms=1234"));
         assert_eq!(image, Some(("image/png", "AQID")));
+    }
+
+    #[test]
+    fn general_screen_question_cannot_trigger_an_implicit_new_capture() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&calls);
+        let mut p = port(Arc::new(move |_| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            Ok((vec![1, 2, 3], 4, 5, observation()))
+        }));
+        p.allow_new_capture = false;
+        let result = p.execute(&call(), &AtomicBool::new(false));
+        assert!(result.is_error);
+        assert!(result.text.contains("was not explicitly requested"));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn screenshot_capture_intent_requires_a_new_capture_command() {
+        assert!(explicitly_requests_new_screenshot("الان اسکرین‌شات بگیر"));
+        assert!(explicitly_requests_new_screenshot("Please take a screenshot"));
+        assert!(!explicitly_requests_new_screenshot("توی اسکرین‌شاتی که گرفتی چی بود؟"));
+        assert!(!explicitly_requests_new_screenshot("What's on the screen right now?"));
     }
 
     #[test]
