@@ -8,6 +8,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Minimal process-exit observation used by the voice worker lifecycle; independent of Kode.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProcessExitKind {
+    ChildProcess,
+    NativeWorker,
+}
+
+pub type ProcessExitObserver =
+    Arc<dyn Fn(ProcessExitKind, &'static str, Option<i32>) + Send + Sync + 'static>;
+
 const DOWNLOAD_CONNECT_TIMEOUT_DEFAULT_SECS: u64 = 10;
 const DOWNLOAD_CONNECT_TIMEOUT_MIN_SECS: u64 = 2;
 const DOWNLOAD_CONNECT_TIMEOUT_MAX_SECS: u64 = 60;
@@ -586,8 +596,8 @@ pub fn transcribe_with_host(
 }
 
 fn report_transcription_exit(
-    observer: &kira_kode::process::ProcessExitObserver,
-    kind: kira_kode::process::ProcessExitKind,
+    observer: &ProcessExitObserver,
+    kind: ProcessExitKind,
     name: &'static str,
     code: Option<i32>,
 ) {
@@ -596,13 +606,13 @@ fn report_transcription_exit(
     }));
 }
 
-struct TranscriptionReaderExitGuard(kira_kode::process::ProcessExitObserver);
+struct TranscriptionReaderExitGuard(ProcessExitObserver);
 
 impl Drop for TranscriptionReaderExitGuard {
     fn drop(&mut self) {
         report_transcription_exit(
             &self.0,
-            kira_kode::process::ProcessExitKind::NativeWorker,
+            ProcessExitKind::NativeWorker,
             "file_asr_stdout_reader",
             None,
         );
@@ -611,7 +621,7 @@ impl Drop for TranscriptionReaderExitGuard {
 
 fn stop_transcription_child(
     child: &mut std::process::Child,
-    observer: &kira_kode::process::ProcessExitObserver,
+    observer: &ProcessExitObserver,
 ) {
     let status = match child.try_wait() {
         Ok(Some(status)) => Some(status),
@@ -622,7 +632,7 @@ fn stop_transcription_child(
     };
     report_transcription_exit(
         observer,
-        kira_kode::process::ProcessExitKind::ChildProcess,
+        ProcessExitKind::ChildProcess,
         "file_asr_host",
         status.and_then(|status| status.code()),
     );
@@ -634,7 +644,7 @@ pub fn transcribe_with_host_and_exit_observer(
     tokens: &Path,
     samples: &[f32],
     timeout_secs: u64,
-    observer: kira_kode::process::ProcessExitObserver,
+    observer: ProcessExitObserver,
 ) -> Result<String, String> {
     transcribe_cancellable(host, model, tokens, samples, timeout_secs, observer, &AtomicBool::new(false))
 }
@@ -668,7 +678,7 @@ pub fn transcribe_cancellable(
     tokens: &Path,
     samples: &[f32],
     timeout_secs: u64,
-    observer: kira_kode::process::ProcessExitObserver,
+    observer: ProcessExitObserver,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
     use std::io::{BufRead, BufReader};
