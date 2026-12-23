@@ -333,8 +333,8 @@ impl ModelGateway {
                 if !history.iter().any(|h| h.result.contains(crate::tools::IMAGE_MARKER)) {
                     return self.provider.stream_turn(route, &routed, tools, history, cancel, sink);
                 }
-                // A tool screenshot never travels as text. A Google route sees it as an image on
-                // the user message that started the turn; other routes get a plain note.
+                // A tool image never travels as base64 text. Any route explicitly marked
+                // vision-capable receives it on the user message that started the turn.
                 let mut pictures: Vec<String> = Vec::new();
                 let text_only: Vec<ToolExchange> = history
                     .iter()
@@ -342,7 +342,7 @@ impl ModelGateway {
                         let (text, image) = crate::tools::split_image(&h.result);
                         let mut copy = h.clone();
                         if let Some((mime, data)) = image {
-                            if route.is_google {
+                            if route.supports_vision {
                                 pictures.push(format!("data:{mime};base64,{data}"));
                                 copy.result = format!("{text}[screenshot attached to the conversation as an image]");
                             } else {
