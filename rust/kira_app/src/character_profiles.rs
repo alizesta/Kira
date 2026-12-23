@@ -122,7 +122,7 @@ where
         default_kira: CharacterProfile,
         _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
-        Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
+        Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), _requested_active)
     }
 
     pub fn open_with_builtins(
@@ -132,7 +132,7 @@ where
         seed_profiles: Vec<CharacterProfile>,
         _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
-        Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, requested_active)
+        Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, _requested_active)
     }
 
     pub fn open_with_seed_profiles(
@@ -751,7 +751,8 @@ pub(crate) mod tests {
         let mut store = open_store();
         let created = store.create("Research Helper", "A custom profile").expect("create");
         assert_ne!(created.id, "kira");
-        assert_eq!(store.active_id(), created.id);
+        assert_eq!(store.active_id(), DEFAULT_CHARACTER_ID);
+        assert!(matches!(store.set_active(&created.id), Err(ProfileError::UnknownProfile)));
         let updated = store.update(&created.id, CharacterProfilePatch {
             notes: Some("user notes".into()),
             traits: Some(BTreeMap::from([("warmth".into(), 1.5)])),
@@ -760,6 +761,7 @@ pub(crate) mod tests {
         assert_eq!(updated.notes, "user notes");
         assert_eq!(updated.traits.get("warmth"), Some(&1.0));
         assert_eq!(store.set_active("kira").expect("activate").id, "kira");
+        assert_eq!(store.active_id(), DEFAULT_CHARACTER_ID);
     }
 
     #[test]
