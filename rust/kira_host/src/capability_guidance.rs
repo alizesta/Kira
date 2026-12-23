@@ -3,7 +3,7 @@
 //! cannot go stale when tools or models change. Kira only; other characters never receive it.
 
 macro_rules! protocol {
-    ($source_route:literal) => {
+    () => {
         concat!(
             "Knowing your own abilities: what you can do right now is exactly the tools declared to you ",
             "plus conversation. Do not claim any other ability, and do not deny one that a declared tool ",
@@ -22,10 +22,10 @@ macro_rules! protocol {
 }
 
 /// Text chat, where bounded read-only source inspection may be declared.
-pub const CHAT: &str = protocol!("");
+pub const CHAT: &str = protocol!();
 
 /// Live voice does not expose source inspection tools.
-pub const LIVE: &str = protocol!("");
+pub const LIVE: &str = protocol!();
 
 #[cfg(test)]
 mod tests {
