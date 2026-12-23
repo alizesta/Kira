@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn one_shot_screenshot_is_separate_from_continuous_eye_mode() {
         let tools = ScreenshotTools::new(Arc::new(|_| Err("not used".into())));
-        let context = ToolContext::new(
+        let context = ToolContext::new_for_conversation(
             "kira".into(),
             "session".into(),
             "conversation".into(),
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn only_the_kira_character_gets_the_tool() {
         let f = ScreenshotTools::new(Arc::new(|_| Ok((vec![1], 1, 1, observation()))));
-        let ctx = |c: &str| ToolContext::new(
+        let ctx = |c: &str| ToolContext::new_for_conversation(
             c.into(),
             "s".into(),
             "conversation".into(),
