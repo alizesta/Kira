@@ -206,7 +206,6 @@ where
     )?;
 
     let (sh, reg) = (sessions, requests);
-    let (sh2, reg2) = (sh.clone(), reg.clone());
     let (sh3, reg3) = (sh.clone(), reg.clone());
     d.register(
         "chat.activity_snapshot",
