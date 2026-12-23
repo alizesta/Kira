@@ -120,7 +120,7 @@ where
         repository: R,
         cleaner: C,
         default_kira: CharacterProfile,
-        requested_active: Option<&str>,
+        _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         Self::open_with_builtins(repository, cleaner, default_kira, Vec::new(), requested_active)
     }
@@ -130,7 +130,7 @@ where
         cleaner: C,
         default_kira: CharacterProfile,
         seed_profiles: Vec<CharacterProfile>,
-        requested_active: Option<&str>,
+        _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         Self::open_with_seed_profiles(repository, cleaner, default_kira, seed_profiles, requested_active)
     }
@@ -140,7 +140,7 @@ where
         cleaner: C,
         default_kira: CharacterProfile,
         seed_profiles: Vec<CharacterProfile>,
-        requested_active: Option<&str>,
+        _requested_active: Option<&str>,
     ) -> Result<Self, ProfileError> {
         let default_kira = normalize_profile(default_kira)?;
         if default_kira.id != DEFAULT_CHARACTER_ID || !default_kira.built_in {
@@ -183,7 +183,7 @@ where
                 }
                 (profiles, snapshot.active_id, snapshot.revision, repaired)
             }
-            None => (BTreeMap::new(), requested_active.unwrap_or(DEFAULT_CHARACTER_ID).to_owned(), 0, true),
+            None => (BTreeMap::new(), DEFAULT_CHARACTER_ID.to_owned(), 0, true),
         };
 
         match profiles.get_mut(DEFAULT_CHARACTER_ID) {
@@ -252,11 +252,10 @@ where
             }
         }
 
-        if !profiles.contains_key(&active_id) {
-            active_id = requested_active
-                .filter(|id| profiles.contains_key(*id))
-                .unwrap_or(DEFAULT_CHARACTER_ID)
-                .to_owned();
+        // Kira is the only active product identity. Keep legacy/custom profile records
+        // stored for data preservation, but never let them replace Kira's prompt or state.
+        if active_id != DEFAULT_CHARACTER_ID {
+            active_id = DEFAULT_CHARACTER_ID.to_owned();
             changed = true;
         }
 
@@ -304,7 +303,10 @@ where
     }
 
     pub fn set_active(&mut self, profile_id: &str) -> Result<CharacterProfile, ProfileError> {
-        let profile = self.profiles.get(profile_id).cloned().ok_or(ProfileError::UnknownProfile)?;
+        if profile_id != DEFAULT_CHARACTER_ID {
+            return Err(ProfileError::UnknownProfile);
+        }
+        let profile = self.profiles.get(DEFAULT_CHARACTER_ID).cloned().ok_or(ProfileError::UnknownProfile)?;
         if self.active_id != profile_id {
             let next_active = profile_id.to_owned();
             let profiles = self.profile_values();
@@ -583,8 +585,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn retired_builtin_profiles_are_removed_and_active_selection_falls_back_to_kira() {
-        let retired = ["ren", "mika"].into_iter().map(|id| CharacterProfile {
+    fn retired_profiles_are_hidden_and_never_become_active() {
+        let mut stored = ["ren", "mika"].into_iter().map(|id| CharacterProfile {
             id: id.into(),
             name: id.into(),
             description: "Retired profile".into(),
@@ -594,24 +596,36 @@ pub(crate) mod tests {
             built_in: true,
             extra: BTreeMap::new(),
         }).collect::<Vec<_>>();
+        let custom = CharacterProfile {
+            id: "custom_123".into(),
+            name: "Legacy custom".into(),
+            description: "Preserved but inactive".into(),
+            notes: String::new(),
+            system_prompt: "Legacy persona".into(),
+            traits: BTreeMap::new(),
+            built_in: false,
+            extra: BTreeMap::new(),
+        };
+        stored.push(custom.clone());
         let snapshot = ProfileRegistrySnapshot {
-            profiles: retired.iter().cloned()
-                .map(|profile| serde_json::to_value(profile).expect("serialize retired profile"))
+            profiles: stored.iter().cloned()
+                .map(|profile| serde_json::to_value(profile).expect("serialize stored profile"))
                 .collect(),
-            active_id: "mika".into(),
+            active_id: "custom_123".into(),
             revision: 1,
         };
         let store = CharacterProfileStore::open_with_builtins(
             MemoryRepository { snapshot: Some(snapshot), revision: 1 },
             MemoryCleaner::default(),
             default_kira(),
-            retired,
+            stored,
             Some("ren"),
         ).expect("single Kira profile store");
 
         assert_eq!(store.active_id, DEFAULT_CHARACTER_ID);
-        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.list().len(), 2);
         assert!(store.get("kira").is_some());
+        assert!(store.get("custom_123").is_some());
         assert!(store.get("ren").is_none());
         assert!(store.get("mika").is_none());
         assert!(store.warnings().iter().any(|warning| warning.contains("retired")));
@@ -733,7 +747,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn creates_updates_and_activates_a_custom_profile() {
+    fn custom_profiles_cannot_replace_the_active_kira_identity() {
         let mut store = open_store();
         let created = store.create("Research Helper", "A custom profile").expect("create");
         assert_ne!(created.id, "kira");
