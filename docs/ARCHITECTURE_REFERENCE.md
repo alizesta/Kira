@@ -10,7 +10,7 @@ React/TypeScript UI → Tauri 2 desktop host → Rust Host → Rust Application 
 - **Tauri host:** window lifecycle, WebView2, native integration and packaging.
 - **Rust Host:** production composition root, IPC dispatch, concrete OS/storage/provider/device adapters and event delivery.
 - **Application Runtime:** use cases, lifecycle coordination, typed ports, Settings and domain orchestration.
-- **Domain crates:** Chat, Providers, Voice, Memory, Emotion and Coding.
+- **Domain crates:** Chat, Providers, Voice, Memory, Emotion, Capability Execution and Read-only Self-Inspection.
 
 The production desktop package is ui/src-tauri/Cargo.toml; the UI workspace is ui/. The versioned UI/Core schema is kira/ui_bridge/ui-bridge-v1.schema.json and generated TypeScript is ui/src/bridge/contracts.ts. Qt/WebShell and the former Python application runtime are not the production entry point.
 
@@ -33,7 +33,7 @@ The Cargo layer map is enforced by `scripts/dependency_rules.json`. The table be
 | Kernel — `kira-core` | Stable identity, typed contracts, policy/version primitives and shared clock/boundary abstractions | UI, OS APIs, concrete persistence or provider SDKs |
 | Kernel — `kira-ipc` | Canonical IPC schema, validation, dispatch metadata and safe envelopes | Tauri window lifecycle or domain use-case policy |
 | Domain — `kira-chat` | Context assembly, route policy, provider-neutral gateway/queue contracts and tool orchestration | Provider wire formats, UI state or concrete stores |
-| Domain — `kira-memory-engine` | Character-scoped memory state, retrieval rules and typed Memory operations | Concrete SQLite store remains in the domain pending OPT-083; no unrelated persistence abstractions |
+| Domain — `kira-memory-engine` | Kira-scoped memory state, retrieval rules and typed Memory operations | Concrete SQLite store remains in the domain pending OPT-083; no unrelated persistence abstractions |
 | Domain — `kira-emotional-engine` | Character-scoped emotional state, aggregate validation and the `EmotionCheckpointStore` persistence contract | SQLite connections, schema, journal and backup mechanics |
 | Composition — `kira-host` (Emotion adapter) | `EmotionSqliteCheckpointStore` implements the domain port and owns SQLite schema v1, the 4096-row journal, generation/checkpoint transaction, rotating backups and verified recovery | Domain state transitions or legacy sidecar import policy |
 | Domain — `kira-capability`, `kira-vision` | Capability authorization/execution policy and consent/frame-gating policy | Direct OS input/capture implementation |
@@ -51,7 +51,7 @@ The App Runtime lifecycle coordinator (`kira_app::RuntimeBuilder`) validates and
 |---|---|
 | One data-root resolver | Never silently switch data roots when the selected root is unavailable; show the active root and require an explicit choice to change it. |
 | OS credential storage | Secrets stay out of WebView state, Settings exports and logs. Missing, unreadable, vault-unavailable and provider-rejected states remain distinct. |
-| Typed mood contract | Core owns mood state and publishes a fixed versioned DTO; UI does not infer object shapes or intensity. |
+| Internal Emotion contract | Core owns Kira's internal emotional state; UI does not render mood cards, character emotes or avatar animation. |
 | Chat workspace separation | Split responsibilities only when profiling proves a bottleneck; preserve buffered streaming and request/session identity. |
 
 ## 4. Cross-domain invariants
