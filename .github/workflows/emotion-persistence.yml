@@ -10,6 +10,9 @@ on:
       - "ui/src-tauri/Cargo.lock"
       - "rust/emotional_engine/**"
       - "rust/kira_app/src/memory_emotion.rs"
+      - "rust/kira_app/src/character_profiles.rs"
+      - "rust/kira_app/src/character_profile_bootstrap.rs"
+      - "rust/kira_host/src/character_profile_store.rs"
       - "rust/kira_app/src/settings.rs"
       - "rust/kira_host/Cargo.toml"
       - "rust/kira_host/src/bootstrap.rs"
@@ -54,7 +57,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Check formatting of changed Rust sources
-        run: rustfmt --check --edition 2021 rust/emotional_engine/src/checkpoint.rs rust/kira_host/src/emotion_sqlite_store.rs
+        run: rustfmt --check --edition 2021 rust/emotional_engine/src/checkpoint.rs rust/emotional_engine/src/emotion_catalogue.rs rust/kira_host/src/emotion_sqlite_store.rs
 
       - name: Verify Tauri lockfile remains reproducible
         shell: bash
