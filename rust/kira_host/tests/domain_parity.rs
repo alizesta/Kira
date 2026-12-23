@@ -204,342 +204,287 @@ fn wait_for_signal(signal: &(Mutex<bool>, Condvar), timeout: Duration) -> bool {
 }
 
 #[test]
-fn host_memory_isolation_holds_for_kira_ren_and_mika() {
+fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = headless_host_config(directory.path().to_path_buf());
+    let config = headless_host_config(directory.path().to_path_buf());
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
-    let mut note_ids = Vec::new();
-    for (character, marker) in [
-        ("kira", "KIRA-PRIVATE-MEMORY"),
-        ("ren", "REN-PRIVATE-MEMORY"),
-        ("mika", "MIKA-PRIVATE-MEMORY"),
-    ] {
-        let added = call(
-            &host,
-            "memory.add_note",
-            json!({"character_id": character, "text": marker}),
-        );
-        assert_eq!(added["ok"], json!(true), "{added}");
-        note_ids.push(added["payload"]["item_id"].as_str().expect("item id").to_owned());
-    }
-
-    for (index, (character, marker)) in [
-        ("kira", "KIRA-PRIVATE-MEMORY"),
-        ("ren", "REN-PRIVATE-MEMORY"),
-        ("mika", "MIKA-PRIVATE-MEMORY"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let listed = call(&host, "memory.list", json!({"character_id": character}));
-        assert_eq!(listed["ok"], json!(true), "{listed}");
-        let items = listed["payload"]["items"].as_array().expect("memory items");
-        assert!(items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(marker))), "{character}: {listed}");
-        for other in ["KIRA-PRIVATE-MEMORY", "REN-PRIVATE-MEMORY", "MIKA-PRIVATE-MEMORY"] {
-            if other != marker {
-                assert!(!items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(other))));
-            }
-        }
-
-        if index != 0 {
-            let attempted = call(
-                &host,
-                "memory.delete_item",
-                json!({"character_id": character, "item_id": note_ids[0]}),
-            );
-            assert_eq!(attempted["ok"], json!(true), "{attempted}");
-            assert_eq!(attempted["payload"]["deleted"], json!(false));
-        }
-    }
-
-    let kira_after_foreign_delete =
-        call(&host, "memory.list", json!({"character_id": "kira"}));
-    assert!(
-        kira_after_foreign_delete["payload"]["items"]
-            .as_array()
-            .expect("Kira memory")
-            .iter()
-            .any(|item| item["text"].as_str().is_some_and(|t| t.contains("KIRA-PRIVATE-MEMORY"))),
-        "Ren/Mika must not delete Kira's private memory"
+    let added = call(
+        &host,
+        "memory.add_note",
+        json!({"character_id": "kira", "text": "KIRA-PRIVATE-MEMORY"}),
     );
+    assert_eq!(added["ok"], json!(true), "{added}");
+    let note_id = added["payload"]["item_id"]
+        .as_str()
+        .expect("Kira memory item id")
+        .to_owned();
+
+    let listed = call(&host, "memory.list", json!({"character_id": "kira"}));
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    assert!(listed["payload"]["items"]
+        .as_array()
+        .expect("Kira memory")
+        .iter()
+        .any(|item| item["text"].as_str().is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
+
+    for retired in ["ren", "mika"] {
+        for (command, payload) in [
+            ("memory.list", json!({"character_id": retired})),
+            (
+                "memory.add_note",
+                json!({"character_id": retired, "text": "MUST-NOT-BE-WRITTEN"}),
+            ),
+            (
+                "memory.delete_item",
+                json!({"character_id": retired, "item_id": note_id}),
+            ),
+        ] {
+            let response = call(&host, command, payload);
+            assert_eq!(response["ok"], json!(false), "{retired} {command}: {response}");
+            assert_eq!(response["error"]["code"], json!("unknown_character"));
+        }
+    }
 
     let mismatch = scoped_call(
         &host,
         "memory.add_note",
-        "ren",
-        json!({"character_id": "mika", "text": "MUST-NOT-BE-WRITTEN"}),
-    );
-    assert_eq!(mismatch["ok"], json!(false));
-    assert_eq!(mismatch["error"]["code"], json!("invalid_request"));
-
-    let mika_after_mismatch = call(&host, "memory.list", json!({"character_id": "mika"}));
-    assert!(
-        !mika_after_mismatch["payload"]["items"]
-            .as_array()
-            .expect("Mika memory")
-            .iter()
-            .any(|item| item["text"] == "MUST-NOT-BE-WRITTEN")
-    );
-
-    host.close();
-    runtime.shutdown();
-
-    // Durable Memory remains isolated after the Host and Runtime are recreated.
-    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    let (restarted_host, mut restarted_runtime) =
-        Host::start(restarted_config).expect("Host restarts from the same data directory");
-    for (character, marker) in [
-        ("kira", "KIRA-PRIVATE-MEMORY"),
-        ("ren", "REN-PRIVATE-MEMORY"),
-        ("mika", "MIKA-PRIVATE-MEMORY"),
-    ] {
-        let listed = call(
-            &restarted_host,
-            "memory.list",
-            json!({"character_id": character}),
-        );
-        assert_eq!(listed["ok"], json!(true), "{listed}");
-        let items = listed["payload"]["items"].as_array().expect("recovered memory");
-        assert!(items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(marker))));
-        for other in ["KIRA-PRIVATE-MEMORY", "REN-PRIVATE-MEMORY", "MIKA-PRIVATE-MEMORY"] {
-            if other != marker {
-                assert!(!items.iter().any(|item| item["text"].as_str().is_some_and(|t| t.contains(other))));
-            }
-        }
-    }
-    restarted_host.close();
-    restarted_runtime.shutdown();
-}
-
-#[test]
-fn host_chat_history_isolation_holds_for_kira_ren_and_mika() {
-    let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = headless_host_config(directory.path().to_path_buf());
-    let (host, mut runtime) = Host::start(config).expect("Host starts");
-
-    let mut conversation_ids = Vec::new();
-    for (character, title) in [
-        ("kira", "Kira private conversation"),
-        ("ren", "Ren private conversation"),
-        ("mika", "Mika private conversation"),
-    ] {
-        let created = call(
-            &host,
-            "chat.create_conversation",
-            json!({"character_id": character, "title": title}),
-        );
-        assert_eq!(created["ok"], json!(true), "{created}");
-        conversation_ids.push(created["payload"]["conversation_id"].as_str().expect("conversation id").to_owned());
-    }
-
-    let mut session_ids = Vec::new();
-    for character in ["kira", "ren", "mika"] {
-        let created = call(
-            &host,
-            "session.create",
-            json!({"character_id": character}),
-        );
-        assert_eq!(created["ok"], json!(true), "{created}");
-        session_ids.push(created["payload"]["session_id"].as_str().expect("session id").to_owned());
-    }
-
-    // Character-scoped listing returns only the owning character's conversations.
-    for (index, (character, expected_title)) in [
-        ("kira", "Kira private conversation"),
-        ("ren", "Ren private conversation"),
-        ("mika", "Mika private conversation"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let listed = call(
-            &host,
-            "chat.list_conversations",
-            json!({"character_id": character}),
-        );
-        assert_eq!(listed["ok"], json!(true), "{listed}");
-        let conversations = listed["payload"]["conversations"]
-            .as_array()
-            .expect("conversation list");
-        assert!(conversations.iter().any(|item| item["title"] == expected_title));
-        for other in [
-            "Kira private conversation",
-            "Ren private conversation",
-            "Mika private conversation",
-        ] {
-            if other != expected_title {
-                assert!(!conversations.iter().any(|item| item["title"] == other));
-            }
-        }
-
-        // Even knowing a foreign conversation ID cannot mutate its title.
-        if index != 0 {
-            let attempted = call(
-                &host,
-                "chat.update_conversation",
-                json!({
-                    "character_id": character,
-                    "conversation_id": conversation_ids[0],
-                    "title": "CROSS-CHARACTER-MUTATION"
-                }),
-            );
-            assert_eq!(attempted["ok"], json!(false), "{attempted}");
-        }
-    }
-
-    // A foreign conversation cannot be used with another character's live session.
-    for (character, foreign_session) in [
-        ("ren", &session_ids[0]),
-        ("mika", &session_ids[0]),
-    ] {
-        let attempted = call(
-            &host,
-            "chat.submit_message",
-            json!({
-                "character_id": character,
-                "session_id": foreign_session,
-                "conversation_id": conversation_ids[0],
-                "text": "CROSS-CHARACTER-CHAT-MUST-NOT-RUN"
-            }),
-        );
-        assert_eq!(attempted["ok"], json!(false), "{attempted}");
-    }
-
-    let kira_list = call(
-        &host,
-        "chat.list_conversations",
-        json!({"character_id": "kira"}),
-    );
-    let kira_conversation = kira_list["payload"]["conversations"]
-        .as_array()
-        .expect("Kira conversation list")
-        .iter()
-        .find(|item| item["id"] == conversation_ids[0])
-        .expect("Kira conversation remains present");
-    assert_eq!(kira_conversation["title"], json!("Kira private conversation"));
-
-    host.close();
-    runtime.shutdown();
-
-    // Conversation ownership and private titles survive a full Host restart.
-    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
-    let (restarted_host, mut restarted_runtime) =
-        Host::start(restarted_config).expect("Host restarts from the same data directory");
-    for (character, expected_title, foreign_titles) in [
-        ("kira", "Kira private conversation", ["Ren private conversation", "Mika private conversation"]),
-        ("ren", "Ren private conversation", ["Kira private conversation", "Mika private conversation"]),
-        ("mika", "Mika private conversation", ["Kira private conversation", "Ren private conversation"]),
-    ] {
-        let listed = call(
-            &restarted_host,
-            "chat.list_conversations",
-            json!({"character_id": character}),
-        );
-        assert_eq!(listed["ok"], json!(true), "{listed}");
-        let conversations = listed["payload"]["conversations"]
-            .as_array()
-            .expect("recovered conversations");
-        assert!(conversations.iter().any(|item| item["title"] == expected_title));
-        for foreign_title in foreign_titles {
-            assert!(!conversations.iter().any(|item| item["title"] == foreign_title));
-        }
-    }
-    restarted_host.close();
-    restarted_runtime.shutdown();
-}
-
-
-#[test]
-fn host_settings_character_scope_isolated_and_persists_for_kira_ren_and_mika() {
-    let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = headless_host_config(directory.path().to_path_buf());
-    let (host, mut runtime) = Host::start(config).expect("Host starts");
-
-    for (character, note) in [
-        ("kira", "KIRA-PRIVATE-SETTING"),
-        ("ren", "REN-PRIVATE-SETTING"),
-        ("mika", "MIKA-PRIVATE-SETTING"),
-    ] {
-        let written = scoped_call(
-            &host,
-            "settings.set",
-            character,
-            json!({"character_id": character, "key": "character_notes", "value": note}),
-        );
-        assert_eq!(written["ok"], json!(true), "{written}");
-        assert_eq!(written["payload"]["key"], json!("character_notes"));
-    }
-
-    for (character, expected, foreign) in [
-        ("kira", "KIRA-PRIVATE-SETTING", ["REN-PRIVATE-SETTING", "MIKA-PRIVATE-SETTING"]),
-        ("ren", "REN-PRIVATE-SETTING", ["KIRA-PRIVATE-SETTING", "MIKA-PRIVATE-SETTING"]),
-        ("mika", "MIKA-PRIVATE-SETTING", ["KIRA-PRIVATE-SETTING", "REN-PRIVATE-SETTING"]),
-    ] {
-        let read = scoped_call(
-            &host,
-            "settings.get",
-            character,
-            json!({"keys": ["character_notes"]}),
-        );
-        assert_eq!(read["ok"], json!(true), "{read}");
-        assert_eq!(read["payload"]["values"]["character_notes"], json!(expected));
-        for marker in foreign {
-            assert_ne!(read["payload"]["values"]["character_notes"], json!(marker));
-        }
-    }
-
-    let settings_events: Vec<Value> = host
-        .drain_events("settings-parity")
-        .iter()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .filter(|event: &Value| event["event_type"] == "settings_changed")
-        .collect();
-    for (character, expected) in [
-        ("kira", "KIRA-PRIVATE-SETTING"),
-        ("ren", "REN-PRIVATE-SETTING"),
-        ("mika", "MIKA-PRIVATE-SETTING"),
-    ] {
-        let event = settings_events
-            .iter()
-            .find(|event| {
-                event["character_id"] == character
-                    && event["payload"]["key"] == "character_notes"
-            })
-            .expect("character-scoped SettingsChanged event");
-        assert_eq!(event["payload"]["apply_mode"], json!("live"));
-        assert!(event["payload"]["generation"].is_number()); // SEC-018: events carry the monotonic generation
-        assert!(event["payload"].get("value").is_none());
-        assert_ne!(event["payload"].get("value"), Some(&json!(expected)));
-    }
-
-    let mismatch = scoped_call(
-        &host,
-        "settings.set",
-        "ren",
-        json!({"character_id": "mika", "key": "character_notes", "value": "MUST-NOT-BE-WRITTEN"}),
+        "kira",
+        json!({"character_id": "ren", "text": "MUST-NOT-BE-WRITTEN"}),
     );
     assert_eq!(mismatch["ok"], json!(false), "{mismatch}");
 
     host.close();
     runtime.shutdown();
 
-    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
+    let config = headless_host_config(directory.path().to_path_buf());
     let (restarted_host, mut restarted_runtime) =
-        Host::start(restarted_config).expect("Host restarts from the same data directory");
-    for (character, expected) in [
-        ("kira", "KIRA-PRIVATE-SETTING"),
-        ("ren", "REN-PRIVATE-SETTING"),
-        ("mika", "MIKA-PRIVATE-SETTING"),
-    ] {
-        let read = scoped_call(
+        Host::start(config).expect("Host restarts from the same data directory");
+    let recovered = call(
+        &restarted_host,
+        "memory.list",
+        json!({"character_id": "kira"}),
+    );
+    assert_eq!(recovered["ok"], json!(true), "{recovered}");
+    assert!(recovered["payload"]["items"]
+        .as_array()
+        .expect("recovered Kira memory")
+        .iter()
+        .any(|item| item["text"].as_str().is_some_and(|text| text.contains("KIRA-PRIVATE-MEMORY"))));
+    for retired in ["ren", "mika"] {
+        let rejected = call(
             &restarted_host,
+            "memory.list",
+            json!({"character_id": retired}),
+        );
+        assert_eq!(rejected["ok"], json!(false), "{rejected}");
+        assert_eq!(rejected["error"]["code"], json!("unknown_character"));
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
+}
+
+#[test]
+fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let config = headless_host_config(directory.path().to_path_buf());
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let created = call(
+        &host,
+        "chat.create_conversation",
+        json!({"character_id": "kira", "title": "Kira private conversation"}),
+    );
+    assert_eq!(created["ok"], json!(true), "{created}");
+    let conversation_id = created["payload"]["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let listed = call(
+        &host,
+        "chat.list_conversations",
+        json!({"character_id": "kira"}),
+    );
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    assert!(listed["payload"]["conversations"]
+        .as_array()
+        .expect("Kira conversations")
+        .iter()
+        .any(|item| item["id"] == conversation_id));
+
+    for retired in ["ren", "mika"] {
+        for (command, payload) in [
+            (
+                "chat.create_conversation",
+                json!({"character_id": retired, "title": "retired conversation"}),
+            ),
+            ("chat.list_conversations", json!({"character_id": retired})),
+            (
+                "chat.get_messages",
+                json!({"character_id": retired, "conversation_id": conversation_id}),
+            ),
+            (
+                "chat.update_conversation",
+                json!({
+                    "character_id": retired,
+                    "conversation_id": conversation_id,
+                    "title": "MUST-NOT-BE-CHANGED"
+                }),
+            ),
+        ] {
+            let response = call(&host, command, payload);
+            assert_eq!(response["ok"], json!(false), "{retired} {command}: {response}");
+            assert_eq!(response["error"]["code"], json!("unknown_character"));
+        }
+        let session = call(&host, "session.create", json!({"character_id": retired}));
+        assert_eq!(session["ok"], json!(false), "{retired} session: {session}");
+    }
+
+    let still_kira = call(
+        &host,
+        "chat.list_conversations",
+        json!({"character_id": "kira"}),
+    );
+    assert!(still_kira["payload"]["conversations"]
+        .as_array()
+        .expect("Kira conversations")
+        .iter()
+        .any(|item| item["id"] == conversation_id && item["title"] == "Kira private conversation"));
+
+    host.close();
+    runtime.shutdown();
+
+    let config = headless_host_config(directory.path().to_path_buf());
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(config).expect("Host restarts from the same data directory");
+    let recovered = call(
+        &restarted_host,
+        "chat.list_conversations",
+        json!({"character_id": "kira"}),
+    );
+    assert_eq!(recovered["ok"], json!(true), "{recovered}");
+    assert!(recovered["payload"]["conversations"]
+        .as_array()
+        .expect("recovered Kira conversations")
+        .iter()
+        .any(|item| item["id"] == conversation_id && item["title"] == "Kira private conversation"));
+    for retired in ["ren", "mika"] {
+        let rejected = call(
+            &restarted_host,
+            "chat.list_conversations",
+            json!({"character_id": retired}),
+        );
+        assert_eq!(rejected["ok"], json!(false), "{rejected}");
+        assert_eq!(rejected["error"]["code"], json!("unknown_character"));
+    }
+    restarted_host.close();
+    restarted_runtime.shutdown();
+}
+
+#[test]
+fn host_settings_reject_retired_character_scopes_and_persist_kira() {
+    let directory = tempfile::tempdir().expect("temporary host data directory");
+    let config = headless_host_config(directory.path().to_path_buf());
+    let (host, mut runtime) = Host::start(config).expect("Host starts");
+
+    let written = scoped_call(
+        &host,
+        "settings.set",
+        "kira",
+        json!({"character_id": "kira", "key": "character_notes", "value": "KIRA-PRIVATE-SETTING"}),
+    );
+    assert_eq!(written["ok"], json!(true), "{written}");
+
+    let read = scoped_call(
+        &host,
+        "settings.get",
+        "kira",
+        json!({"keys": ["character_notes"]}),
+    );
+    assert_eq!(read["ok"], json!(true), "{read}");
+    assert_eq!(
+        read["payload"]["values"]["character_notes"],
+        json!("KIRA-PRIVATE-SETTING")
+    );
+
+    let settings_events: Vec<Value> = host
+        .drain_events("settings-kira-only")
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|event: &Value| {
+            event["event_type"] == "settings_changed"
+                && event["payload"]["key"] == "character_notes"
+        })
+        .collect();
+    assert_eq!(settings_events.len(), 1);
+    assert_eq!(settings_events[0]["character_id"], json!("kira"));
+    assert_eq!(settings_events[0]["payload"]["apply_mode"], json!("live"));
+    assert!(settings_events[0]["payload"]["generation"].is_number());
+    assert!(settings_events[0]["payload"].get("value").is_none());
+
+    for retired in ["ren", "mika"] {
+        let rejected_read = scoped_call(
+            &host,
             "settings.get",
-            character,
+            retired,
             json!({"keys": ["character_notes"]}),
         );
-        assert_eq!(read["ok"], json!(true), "{read}");
-        assert_eq!(read["payload"]["values"]["character_notes"], json!(expected));
+        assert_eq!(rejected_read["ok"], json!(false), "{rejected_read}");
+        assert_eq!(rejected_read["error"]["code"], json!("unknown_character"));
+
+        let rejected_write = scoped_call(
+            &host,
+            "settings.set",
+            retired,
+            json!({
+                "character_id": retired,
+                "key": "character_notes",
+                "value": "MUST-NOT-BE-WRITTEN"
+            }),
+        );
+        assert_eq!(rejected_write["ok"], json!(false), "{rejected_write}");
+        assert_eq!(rejected_write["error"]["code"], json!("unknown_character"));
+    }
+
+    let mismatch = scoped_call(
+        &host,
+        "settings.set",
+        "kira",
+        json!({
+            "character_id": "ren",
+            "key": "character_notes",
+            "value": "MUST-NOT-BE-WRITTEN"
+        }),
+    );
+    assert_eq!(mismatch["ok"], json!(false), "{mismatch}");
+
+    host.close();
+    runtime.shutdown();
+
+    let config = headless_host_config(directory.path().to_path_buf());
+    let (restarted_host, mut restarted_runtime) =
+        Host::start(config).expect("Host restarts from the same data directory");
+    let recovered = scoped_call(
+        &restarted_host,
+        "settings.get",
+        "kira",
+        json!({"keys": ["character_notes"]}),
+    );
+    assert_eq!(recovered["ok"], json!(true), "{recovered}");
+    assert_eq!(
+        recovered["payload"]["values"]["character_notes"],
+        json!("KIRA-PRIVATE-SETTING")
+    );
+    for retired in ["ren", "mika"] {
+        let rejected = scoped_call(
+            &restarted_host,
+            "settings.get",
+            retired,
+            json!({"keys": ["character_notes"]}),
+        );
+        assert_eq!(rejected["ok"], json!(false), "{rejected}");
+        assert_eq!(rejected["error"]["code"], json!("unknown_character"));
     }
     restarted_host.close();
     restarted_runtime.shutdown();
@@ -558,7 +503,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     let session = call(
         &host,
         "session.create",
-        json!({"character_id": "mika"}),
+        json!({"character_id": "kira"}),
     );
     assert_eq!(session["ok"], json!(true), "{session}");
     let session_id = session["payload"]["session_id"]
@@ -568,7 +513,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     let conversation = call(
         &host,
         "chat.create_conversation",
-        json!({"character_id": "mika", "title": "Mika provider failure parity"}),
+        json!({"character_id": "kira", "title": "Kira provider failure parity"}),
     );
     assert_eq!(conversation["ok"], json!(true), "{conversation}");
     let conversation_id = conversation["payload"]["conversation_id"]
@@ -579,7 +524,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
         &host,
         "session.activate",
         json!({
-            "character_id": "mika",
+            "character_id": "kira",
             "session_id": session_id,
             "conversation_id": conversation_id
         }),
@@ -590,10 +535,10 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
         &host,
         "chat.submit_message",
         json!({
-            "character_id": "mika",
+            "character_id": "kira",
             "session_id": session_id,
             "conversation_id": conversation_id,
-            "text": "MIKA-KEEP-USER-ON-FAILURE"
+            "text": "KIRA-KEEP-USER-ON-FAILURE"
         }),
     );
     assert_eq!(submitted["ok"], json!(true), "{submitted}");
@@ -615,21 +560,21 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
                 && event["payload"]["request_id"] == request_id
         })
         .expect("invalid provider response produces a terminal failure");
-    assert_eq!(failure["character_id"], json!("mika"));
+    assert_eq!(failure["character_id"], json!("kira"));
     assert_eq!(failure["session_id"], json!(session_id));
     assert!(failure["payload"]["code"].is_string());
 
     let history = call(
         &host,
         "chat.get_messages",
-        json!({"character_id": "mika", "conversation_id": conversation_id}),
+        json!({"character_id": "kira", "conversation_id": conversation_id}),
     );
     assert_eq!(history["ok"], json!(true), "{history}");
     let messages = history["payload"]["messages"]
         .as_array()
-        .expect("Mika conversation messages");
+        .expect("Kira conversation messages");
     assert!(messages.iter().any(|message| {
-        message["role"] == "user" && message["content"] == "MIKA-KEEP-USER-ON-FAILURE"
+        message["role"] == "user" && message["content"] == "KIRA-KEEP-USER-ON-FAILURE"
     }));
     assert!(!messages.iter().any(|message| message["role"] == "assistant"));
 
@@ -651,7 +596,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let session = call(
         &host,
         "session.create",
-        json!({"character_id": "ren"}),
+        json!({"character_id": "kira"}),
     );
     assert_eq!(session["ok"], json!(true), "{session}");
     let session_id = session["payload"]["session_id"]
@@ -661,7 +606,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let conversation = call(
         &host,
         "chat.create_conversation",
-        json!({"character_id": "ren", "title": "Ren cancellation parity"}),
+        json!({"character_id": "kira", "title": "Kira cancellation parity"}),
     );
     assert_eq!(conversation["ok"], json!(true), "{conversation}");
     let conversation_id = conversation["payload"]["conversation_id"]
@@ -672,7 +617,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         &host,
         "session.activate",
         json!({
-            "character_id": "ren",
+            "character_id": "kira",
             "session_id": session_id,
             "conversation_id": conversation_id
         }),
@@ -683,10 +628,10 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
         &host,
         "chat.submit_message",
         json!({
-            "character_id": "ren",
+            "character_id": "kira",
             "session_id": session_id,
             "conversation_id": conversation_id,
-            "text": "REN-CANCEL-ME"
+            "text": "KIRA-CANCEL-ME"
         }),
     );
     assert_eq!(submitted["ok"], json!(true), "{submitted}");
@@ -715,7 +660,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let cancelled = scoped_call(
         &host,
         "chat.cancel_request",
-        "ren",
+        "kira",
         json!({
             "request_id": request_id
         }),
@@ -736,19 +681,19 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
                 && event["payload"]["request_id"] == request_id
         })
         .expect("Chat emits one cancellation terminal event");
-    assert_eq!(terminal["character_id"], json!("ren"));
+    assert_eq!(terminal["character_id"], json!("kira"));
     assert_eq!(terminal["session_id"], json!(session_id));
 
     let history = call(
         &host,
         "chat.get_messages",
-        json!({"character_id": "ren", "conversation_id": conversation_id}),
+        json!({"character_id": "kira", "conversation_id": conversation_id}),
     );
     assert_eq!(history["ok"], json!(true), "{history}");
     let messages = history["payload"]["messages"]
         .as_array()
-        .expect("Ren conversation messages");
-    assert!(messages.iter().any(|message| message["content"] == "REN-CANCEL-ME"));
+        .expect("Kira conversation messages");
+    assert!(messages.iter().any(|message| message["content"] == "KIRA-CANCEL-ME"));
     assert!(!messages.iter().any(|message| message["content"] == "late reply"));
 
     host.close();
@@ -756,7 +701,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
 }
 
 #[test]
-fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
+fn host_chat_turns_are_isolated_across_kira_conversations() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
     let mut config = headless_host_config(directory.path().to_path_buf());
     let (fake, vault, _) = fake_gemini_for_parity(Duration::ZERO, 200, "Salam");
@@ -766,25 +711,23 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
     let mut owned = Vec::new();
-    for (character, marker) in [
-        ("kira", "KIRA-PRIVATE-TURN"),
-        ("ren", "REN-PRIVATE-TURN"),
-        ("mika", "MIKA-PRIVATE-TURN"),
-    ] {
-        let session = call(
-            &host,
-            "session.create",
-            json!({"character_id": character}),
-        );
+    for (index, marker) in ["KIRA-PRIVATE-TURN-ONE", "KIRA-PRIVATE-TURN-TWO"]
+        .into_iter()
+        .enumerate()
+    {
+        let session = call(&host, "session.create", json!({"character_id": "kira"}));
         assert_eq!(session["ok"], json!(true), "{session}");
         let session_id = session["payload"]["session_id"]
             .as_str()
-            .expect("session id")
+            .expect("Kira session id")
             .to_owned();
         let conversation = call(
             &host,
             "chat.create_conversation",
-            json!({"character_id": character, "title": format!("{character} parity turn")}),
+            json!({
+                "character_id": "kira",
+                "title": format!("Kira parity turn {index}")
+            }),
         );
         assert_eq!(conversation["ok"], json!(true), "{conversation}");
         let conversation_id = conversation["payload"]["conversation_id"]
@@ -795,7 +738,7 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
             &host,
             "session.activate",
             json!({
-                "character_id": character,
+                "character_id": "kira",
                 "session_id": session_id,
                 "conversation_id": conversation_id
             }),
@@ -805,52 +748,55 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
             &host,
             "chat.submit_message",
             json!({
-                "character_id": character,
+                "character_id": "kira",
                 "session_id": session_id,
                 "conversation_id": conversation_id,
                 "text": marker
             }),
         );
         assert_eq!(submitted["ok"], json!(true), "{submitted}");
-        owned.push((character, session_id, conversation_id, marker));
-    }
-
-    let events = wait_for_events(&host, Duration::from_secs(10), |events| {
-        events
-            .iter()
-            .filter(|event| event["event_type"] == "request_completed")
-            .count()
-            >= 3
-    });
-    let completed: Vec<Value> = events
-        .into_iter()
-        .filter(|event| event["event_type"] == "request_completed")
-        .collect();
-    assert_eq!(completed.len(), 3, "all three scoped Chat turns complete");
-    for (character, session_id, _, _) in &owned {
-        let event = completed
+        let request_id = submitted["payload"]["request_id"]
+            .as_str()
+            .expect("request id")
+            .to_owned();
+        let events = wait_for_events(&host, Duration::from_secs(8), |events| {
+            events.iter().any(|event| {
+                event["event_type"] == "request_completed"
+                    && event["payload"]["request_id"] == request_id
+            })
+        });
+        let completed = events
             .iter()
             .find(|event| {
-                event["character_id"].as_str() == Some(*character)
-                    && event["session_id"].as_str() == Some(session_id.as_str())
+                event["event_type"] == "request_completed"
+                    && event["payload"]["request_id"] == request_id
             })
-            .expect("completion event retains the owning character and session");
-        assert_eq!(event["payload"]["content"], json!("Salam"));
+            .expect("Kira chat turn completes");
+        assert_eq!(completed["character_id"], json!("kira"));
+        assert_eq!(completed["payload"]["content"], json!("Salam"));
+
+        let closed = call(
+            &host,
+            "session.close",
+            json!({"character_id": "kira", "session_id": session_id}),
+        );
+        assert_eq!(closed["ok"], json!(true), "{closed}");
+        owned.push((conversation_id, marker));
     }
 
-    for (character, _, conversation_id, marker) in &owned {
+    for (conversation_id, marker) in &owned {
         let history = call(
             &host,
             "chat.get_messages",
-            json!({"character_id": character, "conversation_id": conversation_id}),
+            json!({"character_id": "kira", "conversation_id": conversation_id}),
         );
         assert_eq!(history["ok"], json!(true), "{history}");
         let messages = history["payload"]["messages"]
             .as_array()
-            .expect("character chat history");
+            .expect("Kira chat history");
         assert!(messages.iter().any(|message| message["content"] == *marker));
         assert!(messages.iter().any(|message| message["content"] == "Salam"));
-        for (_, _, _, foreign_marker) in owned.iter().filter(|(_, _, _, other)| other != marker) {
+        for (_, foreign_marker) in owned.iter().filter(|(_, other)| other != marker) {
             assert!(!messages.iter().any(|message| message["content"] == *foreign_marker));
         }
     }
@@ -858,94 +804,76 @@ fn host_chat_turns_are_isolated_across_kira_ren_and_mika_sessions() {
     host.close();
     runtime.shutdown();
 
-    // Completed turns remain durable and isolated after the entire Host is recreated.
-    let mut restarted_config = headless_host_config(directory.path().to_path_buf());
+    let config = headless_host_config(directory.path().to_path_buf());
     let (restarted_host, mut restarted_runtime) =
-        Host::start(restarted_config).expect("Host restarts from the same data directory");
-    for (character, _, conversation_id, marker) in &owned {
+        Host::start(config).expect("Host restarts from the same data directory");
+    for (conversation_id, marker) in &owned {
         let history = call(
             &restarted_host,
             "chat.get_messages",
-            json!({"character_id": character, "conversation_id": conversation_id}),
+            json!({"character_id": "kira", "conversation_id": conversation_id}),
         );
         assert_eq!(history["ok"], json!(true), "{history}");
         let messages = history["payload"]["messages"]
             .as_array()
-            .expect("recovered chat messages");
+            .expect("recovered Kira chat messages");
         assert!(messages.iter().any(|message| {
             message["role"] == "user" && message["content"] == *marker
         }));
         assert!(messages.iter().any(|message| {
             message["role"] == "assistant" && message["content"] == "Salam"
         }));
-        for (_, _, _, foreign_marker) in owned.iter().filter(|(_, _, _, other)| other != marker) {
-            assert!(!messages.iter().any(|message| message["content"] == *foreign_marker));
-        }
     }
     restarted_host.close();
     restarted_runtime.shutdown();
 }
 
 #[test]
-fn host_session_ownership_rejects_cross_character_close_for_kira_ren_and_mika() {
+fn host_session_ownership_rejects_retired_characters() {
     let directory = tempfile::tempdir().expect("temporary host data directory");
-    let mut config = headless_host_config(directory.path().to_path_buf());
+    let config = headless_host_config(directory.path().to_path_buf());
     let (host, mut runtime) = Host::start(config).expect("Host starts");
 
-    let mut sessions = Vec::new();
-    for character in ["kira", "ren", "mika"] {
-        let created = call(
-            &host,
-            "session.create",
-            json!({"character_id": character}),
-        );
-        assert_eq!(created["ok"], json!(true), "{created}");
-        assert_eq!(created["payload"]["character_id"], json!(character));
-        sessions.push(created["payload"]["session_id"].as_str().expect("session id").to_owned());
-    }
+    let created = call(&host, "session.create", json!({"character_id": "kira"}));
+    assert_eq!(created["ok"], json!(true), "{created}");
+    assert_eq!(created["payload"]["character_id"], json!("kira"));
+    let session_id = created["payload"]["session_id"]
+        .as_str()
+        .expect("Kira session id")
+        .to_owned();
 
-    // A caller cannot close a different character's live session, even with its real ID.
-    for (character, foreign_session) in [
-        ("ren", &sessions[0]),
-        ("mika", &sessions[0]),
-        ("kira", &sessions[1]),
-    ] {
-        let attempted = call(
+    for retired in ["ren", "mika"] {
+        let create = call(&host, "session.create", json!({"character_id": retired}));
+        assert_eq!(create["ok"], json!(false), "{retired} session creation: {create}");
+
+        let close = call(
             &host,
             "session.close",
-            json!({"character_id": character, "session_id": foreign_session}),
+            json!({"character_id": retired, "session_id": session_id}),
         );
-        assert_eq!(attempted["ok"], json!(false), "{attempted}");
+        assert_eq!(close["ok"], json!(false), "{retired} foreign close: {close}");
     }
 
     let listed = call(&host, "session.list", json!({}));
     assert_eq!(listed["ok"], json!(true), "{listed}");
     let live = listed["payload"]["sessions"].as_array().expect("live sessions");
-    for (character, session_id) in [
-        ("kira", &sessions[0]),
-        ("ren", &sessions[1]),
-        ("mika", &sessions[2]),
-    ] {
-        assert!(
-            live.iter().any(|entry| {
-                entry["character_id"] == character && entry["session_id"] == *session_id
-            }),
-            "foreign close attempt must not remove {character}'s session"
-        );
-    }
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0]["character_id"], json!("kira"));
+    assert_eq!(live[0]["session_id"], json!(session_id));
 
     let closed = call(
         &host,
         "session.close",
-        json!({"character_id": "ren", "session_id": sessions[1]}),
+        json!({"character_id": "kira", "session_id": session_id}),
     );
     assert_eq!(closed["ok"], json!(true), "{closed}");
     let after = call(&host, "session.list", json!({}));
-    let remaining = after["payload"]["sessions"].as_array().expect("remaining sessions");
-    assert!(!remaining.iter().any(|entry| entry["session_id"] == sessions[1]));
-    assert!(remaining.iter().any(|entry| entry["session_id"] == sessions[0]));
-    assert!(remaining.iter().any(|entry| entry["session_id"] == sessions[2]));
+    assert_eq!(
+        after["payload"]["sessions"].as_array().map(Vec::len),
+        Some(0)
+    );
 
     host.close();
     runtime.shutdown();
 }
+
