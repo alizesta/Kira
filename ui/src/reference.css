@@ -10,9 +10,6 @@ html,body,#root{height:100%;margin:0;overflow:hidden}
 .kira-app .nav.kira-side>button{display:flex;flex-direction:row;align-items:center;gap:14px;width:100%;min-height:44px;flex:none;padding:0 14px;border-radius:12px;text-align:start}
 .kira-app .nav.kira-side>button small{font-size:14px}.kira-app .nav.kira-side>button i{margin-left:auto;font-size:10px}
 .kira-app .nav.kira-side>button.selected{background:linear-gradient(90deg,#6b21a8cc,#3b0764aa);box-shadow:0 0 18px #7e22ce66}
-.kira-side-people{margin-top:auto;border:1px solid #6d28d944;border-radius:16px;padding:10px}.kira-side-people h4{margin:0 0 6px;font-weight:500;opacity:.7}
-.kira-side-people button{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;padding:6px;cursor:pointer}
-.avatar-slot img{object-fit:cover;object-position:top;border-radius:50%}
 .kira-side-people .avatar-slot{width:44px;height:44px;flex:none}
 .kira-app .kira-chat-workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr);gap:14px;height:100%;margin:0;width:100%}
 .kira-app .kira-conversation-rail{display:none}
@@ -39,7 +36,6 @@ html,body,#root{height:100%;margin:0;overflow:hidden}
 .kira-app .kira-old-mood{display:none}
 .kira-side-brand span{font-size:26px}
 .kira-side-card{margin-top:auto;display:grid;grid-template-columns:44px 1fr;gap:8px;border:1px solid #6d28d944;border-radius:16px;padding:10px}.kira-side-card small{display:block;color:#4ade80}.kira-side-card p{grid-column:1/-1;margin:0;font-size:12px;opacity:.75}.kira-side-card .avatar-slot{width:44px;height:44px}
-.kira-side-people{margin-top:0}
 .kira-app .kira-chat-stats article{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border:1px solid #6d28d955;background:#120a2c}.kira-chat-stats article span,.kira-chat-stats article small{display:block;opacity:.75}
 .kira-ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:none;background:radial-gradient(#120a2c 58%,transparent 60%),conic-gradient(#c084fc var(--p),#2e1a5e 0);font-style:normal;font-size:12px}
 .kira-wave{width:120px;height:24px;fill:none;stroke:#c084fc;stroke-width:2}.kira-vibe{font-size:34px;font-style:normal}
@@ -49,7 +45,6 @@ body.kira-dim{filter:brightness(.78)}
 .kira-typing{padding:2px 16px;font-size:12px;opacity:.75}.kira-typing i{margin-inline-start:6px;color:#c084fc}.kira-emoji{display:flex;gap:6px;padding:4px 12px}
 .kira-playlist>div:nth-of-type(1){display:flex;justify-content:space-between;align-items:center;gap:8px}.kira-track{background:none;border:0;color:inherit;font-size:15px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.kira-play{width:38px;height:38px;border-radius:50%;border:0;background:#7e22ce;color:#fff;cursor:pointer;flex:none}
 .kira-bars{display:flex;gap:3px;align-items:center;height:22px}.kira-bars i{width:3px;background:#a855f7;border-radius:2px}.kira-bars.is-on i{animation:kbar .7s ease-in-out infinite alternate}@keyframes kbar{to{transform:scaleY(.3)}}
-.kira-quote{display:flex;justify-content:space-between;gap:10px}.kira-quote p{margin:0;font-style:italic}
 .kira-app .kira-chat-side-rail>.kira-old-mood{display:none}.kira-app .kira-hero-portrait{height:min(44vh,430px)}
 .kira-page h1{font-weight:500}.kira-page form{display:flex;gap:8px}.kira-page input{flex:1;padding:12px;border-radius:12px;border:1px solid #6d28d955;background:#120a2c;color:inherit}.kira-page button{border-radius:12px;border:1px solid #6d28d955;background:#1c1040;color:inherit;cursor:pointer;min-width:42px}
 .kira-page ul{list-style:none;padding:0}.kira-page li{display:flex;justify-content:space-between;gap:10px;padding:12px;margin-bottom:8px;border-radius:12px;background:#120a2c}
@@ -67,12 +62,10 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
 .kira-app #kira-side-conversations .kira-conversation-rail{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;background:none;border:0;box-shadow:none;padding:6px 0}
 #kira-side-conversations .kira-search,#kira-side-conversations .kira-character-picker,#kira-side-conversations .kira-eyebrow,#kira-side-conversations .kira-conversation-glyph{display:none}
 #kira-side-conversations h2{font-size:13px;margin:0}#kira-side-conversations .kira-rail-heading{display:flex;justify-content:space-between;align-items:center}
-.kira-side-people{margin-top:0;border:0;padding:0}.kira-side-people button{padding:4px}.kira-side-people small{text-align:left;font-size:13px}.kira-side-people em{display:block;font-style:normal;font-size:11px;color:#4ade80}.kira-side-people .avatar-slot{width:40px;height:40px}
 .kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{grid-template-columns:minmax(0,1fr) 250px}
 .kira-app .kira-chat-header{padding:0}.kira-app .kira-chat-side-rail{display:flex;flex-direction:column;gap:8px;padding:0}
 .kira-app .kira-hero-card{flex:1;display:flex;flex-direction:column;min-height:300px}.kira-app .kira-hero-portrait{flex:1;height:auto;min-height:0}.kira-hero-portrait img{position:absolute;inset:0}
 .kira-hero-actions{padding:8px;gap:6px}.kira-hero-actions button{min-height:38px;font-size:12px;border-radius:99px}
-.kira-app .kira-chat-side-rail>.kira-info-card{flex:none;padding:12px 14px;border-radius:14px;margin:0}.kira-mood-card strong{display:block}
 .kira-chat-toolbar{justify-content:flex-end}.kira-chat-toolbar .kira-today{margin-inline:auto}.kira-ready{font-size:12px;border:1px solid #6d28d988;border-radius:99px;padding:2px 14px}
 .kira-settings-wrap{display:flex;flex-direction:column;gap:12px}.kira-ui-prefs{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
 .kira-app .layout.kira-ref-layout>:not(.nav):not(.kira-chat-workspace){padding-top:8px}
@@ -81,7 +74,6 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
 .kira-app .nav.kira-side{gap:4px}
 #kira-side-conversations .kira-rail-heading{padding:0 6px}#kira-side-conversations .kira-icon-button{width:28px;height:28px;flex:none}
 #kira-side-conversations .kira-conversation-list{flex:1;min-height:0;overflow:auto}#kira-side-conversations .kira-conversation-row{color:inherit;min-height:36px;flex:none}#kira-side-conversations .kira-conversation-copy{display:block;min-width:0}#kira-side-conversations .kira-conversation-copy small{display:none}
-.kira-side-people h4{font-size:12px}.kira-hero-actions button{white-space:nowrap}
 /* Windowed (non-maximised) sizes: the character rail would crowd the chat out, so the chat takes the full width and the rail hides. */
 @media(max-width:980px){.kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.kira-app .kira-chat-workspace>.kira-chat-side-rail{display:none!important}.kira-app .kira-chat-workspace .kira-chat-main{height:100%!important;max-height:100%!important}}
 /* Pages taller than the window (settings, memories, gallery) scroll inside their own cell instead of growing the grid. */

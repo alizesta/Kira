@@ -4,21 +4,8 @@ import { Icon } from "./Icon.jsx";
 import { getCurrentWindow } from "../platform/native-platform.js";
 import { call as callCore } from "../bridge/call.js";
 
-async function callHost(command, payload = {}, characterId) {
-  return callCore(command, payload, characterId);
-}
-
-function listOf(value) {
-  if (Array.isArray(value)) return value;
-  if (!value || typeof value !== "object") return [];
-  for (const key of ["items", "characters", "results"]) {
-    if (Array.isArray(value[key])) return value[key];
-  }
-  return [];
-}
-
-function idOf(character) {
-  return String(character?.id || character?.character_id || character?.slug || "").trim().toLowerCase();
+async function callHost(command, payload = {}) {
+  return callCore(command, payload);
 }
 
 export default function CompanionWindow() {
@@ -102,7 +89,7 @@ export default function CompanionWindow() {
         </div>
       </header>
       <div className="kira-companion-content">
-        <AvatarSlot size="large" label={character.name} />
+        <AvatarSlot size="large" />
         <h1>Kira</h1>
         <div className="kira-companion-presence"><span className="kira-companion-presence-dot" /><span>{voiceLabel}</span></div>
         {error && <p className="kira-companion-error" role="status">{error}</p>}
