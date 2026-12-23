@@ -9,11 +9,7 @@ use crate::sqlite_store::SqliteChatStore;
 use crate::providers::ProviderSwitch;
 use crate::identity::RequestRegistryCanceller;
 use kira_app::cancel::RequestRegistry;
-use kira_app::character_profile_bootstrap::{
-    canonical_traits, default_kira, default_mika, default_ren, deleted_character_ids,
-    existing_profile_ids, legacy_profile_metadata_seeds, legacy_profile_seeds,
-    requested_active_character,
-};
+use kira_app::character_profile_bootstrap::default_kira;
 use crate::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::character_profiles::CharacterProfileRuntimeService;
 use kira_app::crash_evidence::{
@@ -225,32 +221,16 @@ fn create_profile_session_diagnostics(
     registry: Arc<RequestRegistry>,
     crash_evidence: CrashEvidenceHandle,
 ) -> Result<ProfileServices, String> {
-    let deleted_ids = deleted_character_ids(&cfg.data_dir);
     let profiles_path = cfg.data_dir.join("characters").join("profiles.json");
-    let mut seed_profiles = Vec::new();
-    if !deleted_ids.contains("ren") {
-        seed_profiles.push(default_ren());
-    }
-    if !deleted_ids.contains("mika") {
-        seed_profiles.push(default_mika());
-    }
-    if profiles_path.exists() {
-        let existing_ids = existing_profile_ids(&profiles_path);
-        legacy_profile_metadata_seeds(
-            &cfg.data_dir,
-            &deleted_ids,
-            &existing_ids,
-            &mut seed_profiles,
-        );
-    } else {
-        legacy_profile_seeds(&cfg.data_dir, &deleted_ids, &mut seed_profiles);
-    }
+    // Kira is the only built-in product identity. Existing legacy profile records are
+    // left untouched on disk so their conversation and memory data is not destroyed.
+    let seed_profiles = Vec::new();
     let pservice = CharacterProfileRuntimeService::new_with_seed_profiles(
         JsonFileCharacterProfileRepository::new(profiles_path),
         FileSystemProfileDataCleaner::new(&cfg.data_dir),
         default_kira(),
         seed_profiles,
-        requested_active_character(&cfg.data_dir),
+        Some("kira".to_owned()),
     );
     let profiles = pservice.handle();
     let sservice =
