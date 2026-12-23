@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AvatarSlot, portraitFor } from "../components/AvatarSlot.jsx";
+import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { createPortal } from "react-dom";
 import { MoodCard, Quote } from "./Extras.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -2057,7 +2057,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
       <GlassSurface className="kira-hero-card">
         <div className="kira-hero-portrait">
-          <img src={portraitFor(characterName)} alt={characterName} />
+          <AvatarSlot size="large" label="Kira" />
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{text.profile}</p></div>
         </div>
         <div className="kira-hero-actions">
