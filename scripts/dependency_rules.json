@@ -185,7 +185,7 @@
           "crate": "kira-memory-engine",
           "file": "src/index.rs",
           "pattern": "std::fs",
-          "reason": "Test-only temporary-directory cleanup inside the memory index tests.",
+          "reason": "Test-only temporary-directory cleanup inside memory index tests; production filesystem access remains Host-owned.",
           "task": "OPT-022"
         },
         {
