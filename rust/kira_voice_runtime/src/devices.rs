@@ -686,7 +686,7 @@ fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<Atom
 
 fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, CaptureReceiver, crate::AudioSpec, Arc<AtomicU64>)> {
-    let supported = device.default_input_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let supported = device.default_input_config().map_err(|e| AudioError::DeviceFailure(format!("microphone: {e}")))?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = config.channels;
@@ -768,8 +768,8 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
             },
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         other => return Err(AudioError::DeviceFailure(format!("unsupported input sample format: {other:?}"))),
-    }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
-    stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    }.map_err(|e| AudioError::DeviceFailure(format!("microphone: {e}")))?;
+    stream.play().map_err(|e| AudioError::DeviceFailure(format!("microphone: {e}")))?;
     Ok((stream, CaptureReceiver {
         queue: consumer,
         recycle: pool_return,
@@ -841,7 +841,7 @@ fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<Ato
 
 fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, PlaybackSender, crate::AudioSpec, Arc<AtomicU64>)> {
-    let supported = device.default_output_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let supported = device.default_output_config().map_err(|e| AudioError::DeviceFailure(format!("speaker: {e}")))?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     let channels = config.channels;
@@ -885,8 +885,8 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
             },
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         other => return Err(AudioError::DeviceFailure(format!("unsupported output sample format: {other:?}"))),
-    }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
-    stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    }.map_err(|e| AudioError::DeviceFailure(format!("speaker: {e}")))?;
+    stream.play().map_err(|e| AudioError::DeviceFailure(format!("speaker: {e}")))?;
     let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
     let sender = PlaybackSender {
         queue: queue_producer, returned: returned_consumer, outstanding,
