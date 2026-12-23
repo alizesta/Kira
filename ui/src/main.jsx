@@ -4,6 +4,7 @@ import App from "./App.jsx";
 import { installNativePlatform } from "./platform/native-platform.js";
 import { installErrorReporter } from "./platform/error-report.js";
 import { installTooltips } from "./tooltips.js";
+import { installScreenshotViewer } from "./chat/screenshot-viewer.js";
 import { call } from "./bridge/call.js";
 import "@kira/tokens/styles.css";
 import "@kira/glass/styles.css";
@@ -27,5 +28,6 @@ if (new URLSearchParams(window.location.search).get("window") === "companion") {
 installNativePlatform();
 installErrorReporter((command, payload) => call(command, payload, "kira"));
 installTooltips();
+installScreenshotViewer();
 
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
