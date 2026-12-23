@@ -451,7 +451,7 @@ mod tests {
         }
     }
 
-    fn run_shot(is_google: bool) -> (
+    fn run_shot(supports_vision: bool) -> (
         Vec<ToolExchange>,
         Vec<String>,
         Vec<String>,
@@ -480,7 +480,7 @@ mod tests {
             timeout: Duration::from_secs(10),
         };
         let mut plan = route();
-        plan.is_google = is_google;
+        plan.supports_vision = supports_vision;
         let mut watcher = Watcher { text: Vec::new(), attachments: Vec::new() };
         let mut emit = |_: &str| {};
         let (_, exchanges) = run_tool_loop(
@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn screenshot_rides_with_the_exchange_and_uses_a_separate_bounded_observer_attachment() {
+    fn vision_capable_routes_receive_tool_images_and_keep_observer_attachment_separate() {
         let (exchanges, observed, seen, images, attachments) = run_shot(true);
         let (text, image) = split_image(&exchanges[0].result);
         assert!(text.ends_with("[truncated]"), "text is clipped, the image is not");
@@ -511,11 +511,11 @@ mod tests {
             "the observer gets the validated image only through the separate attachment channel"
         );
         assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")), "pixels never travel as text");
-        assert_eq!(images, ["data:image/png;base64,QUJD"], "a Google route gets the image on the user message");
+        assert_eq!(images, ["data:image/png;base64,QUJD"], "a vision-capable route gets the image on the user message");
     }
 
     #[test]
-    fn non_google_routes_get_a_text_note_but_keep_the_separate_owner_attachment() {
+    fn non_vision_routes_get_a_text_note_but_keep_the_separate_owner_attachment() {
         let (_, _, seen, images, attachments) = run_shot(false);
         assert!(!seen.is_empty() && images.is_empty());
         assert!(seen.iter().all(|r| !r.contains(IMAGE_MARKER) && !r.contains("QUJD")));
