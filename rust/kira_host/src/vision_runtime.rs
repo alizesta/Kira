@@ -10,7 +10,7 @@ use crate::vision_live::{LiveFrameSnapshot, VisionLiveController, VisionLiveStat
 use base64::Engine;
 use kira_app::voice::{VoiceHandle, VoicePhase, VoiceRuntimeStatus};
 use kira_chat::gateway::{ToolCall, ToolSpec};
-use kira_chat::tools::{split_image, with_image, ToolPort, ToolResult};
+use kira_chat::tools::{with_image, ToolPort, ToolResult};
 use kira_voice_runtime::routing::VoiceRoute;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -263,6 +263,7 @@ fn unix_now_ms() -> u64 {
 mod tests {
     use super::*;
     use crate::vision_live::VisionLiveStatus;
+    use kira_chat::tools::split_image;
 
     fn live_voice() -> VoiceRuntimeStatus {
         VoiceRuntimeStatus {
