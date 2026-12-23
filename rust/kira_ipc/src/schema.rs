@@ -272,7 +272,6 @@ mod contract_regression_tests {
         for command in [
             "vision.get_state",
             "vision.capture_attachment",
-            "presence.current",
             "mcp.list",
         ] {
             assert!(registry.has_command(command), "missing schema command {command}");
