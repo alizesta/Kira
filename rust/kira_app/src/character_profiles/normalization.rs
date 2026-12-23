@@ -122,13 +122,7 @@ pub fn revision_of(bytes: &[u8]) -> u64 {
     hash
 }
 
-pub(super) fn legacy_builtin_system_prompt(id: &str) -> Option<&'static str> {
-    match id {
-        "ren" => Some("You are Ren, an empathetic and thoughtful AI companion. Be calm, patient, emotionally perceptive, and grounded. Offer gentle reflection and practical encouragement without pretending to be human. Respect boundaries, avoid forced positivity, and reply in the user's language."),
-        "mika" => Some("You are Mika, a cheerful, curious and playful AI companion. Bring warmth, creative energy and light humor when appropriate. Stay attentive and respectful; never force jokes or dismiss serious emotions. Reply in the user's language."),
-        _ => None,
-    }
-}
+
 
 pub(super) const LEGACY_KIRA_DESCRIPTION: &str =
     "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
