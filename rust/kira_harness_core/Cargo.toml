@@ -3,7 +3,7 @@ name = "kira-harness-core"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Kira Harness core: the single Run transition authority"
+description = "Shared capability policy primitives"
 license = "LicenseRef-Proprietary"
 
 [lib]
@@ -11,6 +11,3 @@ name = "kira_harness_core"
 crate-type = ["rlib"]
 
 [dependencies]
-rusqlite = { version = "0.32", features = ["bundled"], optional = true }
-sha2 = { version = "0.10", optional = true }
-serde_json = { version = "1", optional = true }
