@@ -255,6 +255,7 @@ export interface CommandPayloadMap {
   "voice.status": Record<string, never>;
   "voice.command": {
     "operation": "start" | "stop" | "start_capture" | "stop_capture" | "release_output_for_live_route" | "interrupt" | "start_mic_test" | "stop_mic_test" | "set_route" | "stop_primary" | "select_devices" | "set_backend" | "start_call" | "stop_call" | "mute" | "unmute" | "set_muted";
+    "require_gemini_live"?: boolean;
     "loopback"?: boolean;
     "muted"?: boolean;
     "route"?: "local" | "gemini_live";

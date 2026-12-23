@@ -1070,6 +1070,9 @@
             "set_muted"
           ]
         },
+        "require_gemini_live": {
+          "type": "boolean"
+        },
         "loopback": {
           "type": "boolean"
         },
