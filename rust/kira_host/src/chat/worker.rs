@@ -244,12 +244,27 @@ impl ChatService {
                 .decide(&user_text, Some("chat"), false, false, has_attachment, &settings)
                 .ok()
         });
+        let mood = match self.current_emotion_context(&job.scope.character) {
+            Ok(context) => context,
+            Err(_) => {
+                telemetry::record(RuntimeEvent {
+                    component: "chat".to_owned(),
+                    operation: "emotion_prompt_context".to_owned(),
+                    status: "unavailable".to_owned(),
+                    duration_ms: None,
+                    trace_id: Some(rid.clone()),
+                    details: Vec::new(),
+                });
+                String::new()
+            }
+        };
         let ctx = build(
             &*self.prompt,
             &ContextRequest {
                 messages: history,
                 character_id: character.into(),
                 memory: self.memory_block(character, &user_text),
+                mood,
                 turn_extra: Some(TurnExtra {
                     text: user_text.clone(),
                     files: job.files.clone(),
