@@ -829,6 +829,16 @@ impl DiagnosticsFileAccess {
     }
 }
 
+fn wire_name(id: &str) -> String {
+    id.chars()
+        .map(|character| if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+            character
+        } else {
+            '_'
+        })
+        .collect()
+}
+
 fn is_kira_character(character: &str) -> bool {
     character == "kira"
 }
