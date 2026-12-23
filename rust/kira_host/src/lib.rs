@@ -18,6 +18,7 @@ pub mod chat;
 pub mod chat_tools;
 pub mod computer_agent;
 pub mod screenshot_tool;
+pub mod self_inspection;
 pub mod desktop;
 pub mod device;
 pub mod dispatch_watch;
