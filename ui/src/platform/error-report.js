@@ -41,11 +41,15 @@ export function formatBoundaryError(error, info) {
     ? String(error.message || "No exception message").replace(/\s+/g, " ").trim().slice(0, 240)
     : "A component threw a non-Error value.";
   const componentStack = typeof info?.componentStack === "string"
-    ? info.componentStack.replace(/\s+/g, " ").trim().slice(0, 180)
+    ? info.componentStack.replace(/\s+/g, " ").trim().slice(0, 160)
+    : "";
+  const stack = isError && typeof error.stack === "string"
+    ? error.stack.split("\n").slice(1, 3).join(" ").replace(/\s+/g, " ").trim().slice(0, 110)
     : "";
   return [
     "react-boundary",
     `${name}: ${message}`,
-    componentStack ? `components: ${componentStack}` : ""
+    componentStack ? `components: ${componentStack}` : "",
+    stack ? `stack: ${stack}` : ""
   ].filter(Boolean).join(" | ").slice(0, 500);
 }
