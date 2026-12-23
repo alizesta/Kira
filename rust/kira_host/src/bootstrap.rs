@@ -333,7 +333,7 @@ fn create_memory_emotion_domain(
             .map_err(|error| format!("invalid built-in character id: {error}"))?,
         display_name: "Kira".to_owned(),
         identity_version: 1,
-        baseline_traits: canonical_traits(),
+        baseline_traits: default_kira().traits,
     }];
     let sidecar_directory = cfg.data_dir.join("rust_feedback_shadow");
     let legacy_files = [(
@@ -376,7 +376,7 @@ fn create_memory_emotion_domain(
                         display_name: profile.name,
                         identity_version: base.identity_version,
                         baseline_traits: if profile.traits.is_empty() {
-                            canonical_traits()
+                            default_kira().traits
                         } else {
                             profile.traits
                         },
@@ -895,7 +895,6 @@ fn register_host_ipc(
     profiles: ProfileHandle,
     sessions: kira_app::session::SessionHandle,
     registry: Arc<RequestRegistry>,
-    hub: Arc<EventHub<HostEvent>>,
     chat: Arc<ChatService>,
     settings_handle: SettingsHandleArc,
     console: Arc<crate::device::ConsoleLog>,
@@ -1023,7 +1022,7 @@ fn register_settings_and_brain_ipc(
     Ok(())
 }
 
-/// The canonical baseline trait set Emotion requires for every character.
+/// Host lifecycle and composition-root entry points.
 impl Host {
     /// The `Runtime` (service lifecycle) is not thread-safe and stays with the caller's main thread.
     pub fn start(cfg: HostConfig) -> Result<(Self, Runtime), String> {
@@ -1128,7 +1127,6 @@ impl Host {
             profiles.clone(),
             sessions,
             registry,
-            hub.clone(),
             chat.clone(),
             settings_handle.clone(),
             console.clone(),
