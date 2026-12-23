@@ -371,20 +371,33 @@ fn host_exposes_only_aggregate_telemetry_counters() {
 #[test]
 fn host_exposes_kira_scoped_brain_status_and_reset() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
+    let (host, mut runtime) =
+        Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
-    let status = call(&host, "brain.status", json!({"character_id": "kira"}));
+    let status = call(
+        &host,
+        "brain.status",
+        json!({"character_id": "kira"}),
+    );
     assert_eq!(status["ok"], json!(true), "{status}");
     assert_eq!(status["payload"]["turn"], json!(0));
     assert_eq!(status["payload"]["hint_pending"], json!(false));
     assert_eq!(status["payload"]["background_running"], json!([]));
 
-    let reset = call(&host, "brain.reset", json!({"character_id": "kira"}));
+    let reset = call(
+        &host,
+        "brain.reset",
+        json!({"character_id": "kira"}),
+    );
     assert_eq!(reset["ok"], json!(true), "{reset}");
     assert_eq!(reset["payload"]["reset"], json!(true));
 
     for retired in ["ren", "mika"] {
-        let retired_status = call(&host, "brain.status", json!({"character_id": retired}));
+        let retired_status = call(
+            &host,
+            "brain.status",
+            json!({"character_id": retired}),
+        );
         assert_eq!(retired_status["ok"], json!(false), "{retired_status}");
         assert_eq!(retired_status["error"]["code"], json!("invalid_argument"));
     }
@@ -393,7 +406,11 @@ fn host_exposes_kira_scoped_brain_status_and_reset() {
     assert_eq!(invalid["ok"], json!(false));
     assert_eq!(invalid["error"]["code"], json!("invalid_argument"));
 
-    let unknown = call(&host, "brain.status", json!({"character_id": "not-a-profile"}));
+    let unknown = call(
+        &host,
+        "brain.status",
+        json!({"character_id": "not-a-profile"}),
+    );
     assert_eq!(unknown["ok"], json!(false));
     assert_eq!(unknown["error"]["code"], json!("invalid_argument"));
 
