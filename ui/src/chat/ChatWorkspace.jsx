@@ -20,9 +20,7 @@ import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
-import { codingStopOutcome } from "./coding-contract.js";
 import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
-import { requestOwnerApproval } from "./approval.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
 import { isGeminiLiveReady } from "./live-status.js";
 import { screenshotMessageFromEvent } from "./screenshot-delivery.js";
@@ -336,7 +334,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     deleteConfirm: "انتقال به سطل", conversationRenamed: "نام گفتگو ذخیره شد.", conversationPinned: "گفتگو سنجاق شد.",
     conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
     shareFailed: "کپی متن گفتگو انجام نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۳ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن اسکرین‌شات", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "سرویس تصویربرداری میزبان در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۳ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن اسکرین‌شات", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "سرویس تصویربرداری میزبان در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت ابزار",
     refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
@@ -357,7 +355,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     deleteConfirm: "Move to trash", conversationRenamed: "Conversation renamed.", conversationPinned: "Conversation pinned.",
     conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
     shareFailed: "Could not copy the conversation transcript.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 3 MB combined", removeAttachment: "Remove attachment", captureScreen: "Take screenshot", captureScreenDone: "Screen capture added", captureUnavailable: "The Host capture service is unavailable.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 3 MB combined", removeAttachment: "Remove attachment", captureScreen: "Take screenshot", captureScreenDone: "Screen capture added", captureUnavailable: "The Host capture service is unavailable.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Tool activity",
     refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
@@ -415,12 +413,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [renameTarget, setRenameTarget] = useState("");
   const [renameDraft, setRenameDraft] = useState("");
   const [deleteTarget, setDeleteTarget] = useState("");
-  const [activityRows, setActivityRows] = useState([]);
-  const [activityVisibleRows, setActivityVisibleRows] = useState([]);
-  const [activityStatus, setActivityStatus] = useState("");
   const [activityActive, setActivityActive] = useState(false);
-  const [activitySheetOpen, setActivitySheetOpen] = useState(false);
-  const [kodeOutputs, setKodeOutputs] = useState([]);
   const [localMessages, setLocalMessages] = useState([]);
   const [captureAvailable, setCaptureAvailable] = useState(false);
   const [trayAvailable, setTrayAvailable] = useState(false);
@@ -481,8 +474,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   const [restorableId, setRestorableId] = useState("");
   const isBusy = busy || activityActive;
   const supplementalMessages = useMemo(
-    () => [...localMessages, ...kodeOutputs],
-    [localMessages, kodeOutputs]
+    () => [...localMessages],
+    [localMessages]
   );
   const visibleMessages = useMemo(() => {
     const query = find.trim().toLowerCase();
@@ -493,8 +486,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [messages, roleFilter, find]);
   const streamSequence = useRef(0);
   const streamGenerationRef = useRef(0);
-  const pendingKodeAnchorRef = useRef(null);
-  const kodeRunAnchorsRef = useRef(new Map());
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
   const activityWasActiveRef = useRef(false);
@@ -668,9 +659,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setAttachments([]);
         setDraft("");
         setPendingEditTurn(null);
-        setKodeOutputs([]);
-        pendingKodeAnchorRef.current = null;
-        kodeRunAnchorsRef.current.clear();
         setLocalMessages([]);
       }
       if (selectedId) {
@@ -680,15 +668,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       await loadMessages(characterId, selectedId);
       try {
         const activity = await call("chat.activity_snapshot", {}, characterId);
-        setActivityRows(Array.isArray(activity?.items) ? activity.items : []);
-        setActivityVisibleRows(Array.isArray(activity?.visible_rows) ? activity.visible_rows : []);
-        setActivityStatus(String(activity?.status || ""));
         activityWasActiveRef.current = activity?.active === true;
         setActivityActive(activityWasActiveRef.current);
       } catch {
-        setActivityRows([]);
-        setActivityVisibleRows([]);
-        setActivityStatus("");
         activityWasActiveRef.current = false;
         setActivityActive(false);
       }
@@ -831,9 +813,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const nextActive = payload.active === true;
         const wasActive = activityWasActiveRef.current;
         activityWasActiveRef.current = nextActive;
-        setActivityRows(Array.isArray(payload.items) ? payload.items : []);
-        setActivityVisibleRows(Array.isArray(payload.visible_rows) ? payload.visible_rows : []);
-        setActivityStatus(String(payload.status || ""));
         setActivityActive(nextActive);
         if (wasActive && !nextActive && document.hidden) {
           notifyShell(text.activity, String(payload.status || text.statusReady));
@@ -854,99 +833,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
           setLocalMessages(current => current.some(item => item.id === screenshot.id)
             ? current
             : [...current, screenshot]);
-        }
-      }
-      if (type === "chat.code_output") {
-        const payload = event.payload || {};
-        const outputText = String(payload.text || "").trim();
-        const runId = String(payload.run_id || "").trim();
-        const chatToolEvent = ["tool_call", "tool_result", "tool_error", "approval"].includes(String(payload.kind || ""));
-        const isCurrentChatTool = Boolean(runId && (
-          runId === requestIdRef.current || runId === toolProgressRequestId
-        ));
-        if (chatToolEvent && isCurrentChatTool) {
-          setToolProgress(current => updateToolProgress(current, {
-            kind: String(payload.kind || ""),
-            name: String(payload.text || ""),
-            eventId: String(event.event_id || "")
-          }));
-        }
-        if (payload.kind === "approval" && runId) {
-          const isChatApproval = runId === requestIdRef.current || runId === toolProgressRequestId;
-          const approvalCharacter = String(eventCharacter || activeCharacterRef.current || "kira");
-          const approvalSession = String(eventSession || activeSessionRef.current || "");
-          if (!approvalSession) {
-            setError(fa
-              ? "شناسهٔ نشست برای ارسال تأیید ابزار در دسترس نیست."
-              : "The session id for tool approval is unavailable.");
-            if (isChatApproval) {
-              setToolProgress(current => finishToolProgress(current, "failed"));
-              void call("chat.cancel_request", {
-                request_id: runId,
-                partial_status: "interrupted"
-              }, approvalCharacter).catch(cancelCause => {
-                const cancelDetail = cancelCause instanceof Error ? cancelCause.message : String(cancelCause);
-                setStatusMessage(fa
-                  ? `لغو درخواست بدون شناسهٔ نشست پس از شکست تأیید ناموفق بود: ${cancelDetail}`
-                  : `Could not cancel the Chat request after approval failed: ${cancelDetail}`);
-              });
-            }
-          } else {
-            void requestOwnerApproval(outputText || "Kira tool approval").then(approved =>
-              call("coding.approve", {
-                session_id: approvalSession,
-                character_id: approvalCharacter,
-                run_id: runId,
-                approved
-              }, approvalCharacter)
-            ).then(result => {
-              if (result !== true) throw new Error("The Host did not accept the tool approval.");
-            }).catch(cause => {
-              const detail = cause instanceof Error ? cause.message : String(cause);
-              setError(fa
-                ? `ارسال تأیید ابزار ناموفق بود: ${detail}`
-                : `Could not deliver the tool approval: ${detail}`);
-              if (isChatApproval) {
-                setToolProgress(current => finishToolProgress(current, "failed"));
-                void call("chat.cancel_request", {
-                  request_id: runId,
-                  partial_status: "interrupted"
-                }, approvalCharacter).catch(cancelCause => {
-                  const cancelDetail = cancelCause instanceof Error ? cancelCause.message : String(cancelCause);
-                  setStatusMessage(fa
-                    ? `لغو درخواست پس از شکست تأیید هم ناموفق بود: ${cancelDetail}`
-                    : `The Chat request could not be cancelled after approval delivery failed: ${cancelDetail}`);
-                });
-              }
-            });
-          }
-        }
-        const pendingAnchor = pendingKodeAnchorRef.current;
-        const eventCharacterId = String(eventCharacter || activeCharacterRef.current || "");
-        const eventSessionId = String(eventSession || activeSessionRef.current || "");
-        const anchor = (runId && kodeRunAnchorsRef.current.get(runId)) || (
-          pendingAnchor
-          && pendingAnchor.characterId === eventCharacterId
-          && pendingAnchor.sessionId === eventSessionId
-            ? pendingAnchor
-            : null
-        );
-        if (outputText && runId && anchor?.turnId
-          && anchor.characterId === activeCharacterRef.current
-          && anchor.conversationId === activeConversationRef.current) {
-          // Kode may publish its first event before coding.start resolves. The pending
-          // anchor handles that race; the run-id map handles every later event.
-          kodeRunAnchorsRef.current.set(runId, anchor);
-          setKodeOutputs(current => [...current, {
-            id: "kode-output-" + String(envelope.event?.event_id || Date.now()),
-            role: "assistant",
-            kind: String(payload.kind || payload.role || "assistant"),
-            text: outputText,
-            turnId: anchor.turnId,
-            runId,
-            threadOnly: true,
-            createdAt: envelope.event?.timestamp || null
-          }]);
         }
       }
       if (type === "request_started" || type === "request_submitted") {
@@ -1046,9 +932,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setDraft("");
       setAttachments([]);
       setMessages([]);
-      setKodeOutputs([]);
-      pendingKodeAnchorRef.current = null;
-      kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       await loadMessages(activeCharacterRef.current, id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
@@ -1073,9 +956,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setDraft("");
       setAttachments([]);
       setMessages([]);
-      setKodeOutputs([]);
-      pendingKodeAnchorRef.current = null;
-      kodeRunAnchorsRef.current.clear();
       setLocalMessages([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
       return true;
@@ -1154,7 +1034,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [conversationMenuTarget]);
   const closeRenameDialog = useCallback(() => { setRenameTarget(""); setRenameDraft(""); }, []);
   const closeDeleteDialog = useCallback(() => setDeleteTarget(""), []);
-  const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
 
 
   const submit = async event => {
@@ -1193,8 +1072,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
     let replacementTurnId = "";
-    let kodeTurnId = "";
-    let kodeUserMessageId = "";
     try {
       if (!conversationId) {
         const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -1221,15 +1098,9 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         ...(typeof text === "string" ? { text } : {}),
         ...(typeof mime === "string" ? { mime } : {})
       }));
-      const kodeMatch = /^\/kode\s+(.+?)\s*\|\s*([\s\S]+)$/i.exec(messageText.trim());
-      kodeTurnId = kodeMatch && activeCharacterRef.current === "kira"
-        ? "kode-turn-" + Date.now().toString(36)
-        : "";
-      kodeUserMessageId = kodeTurnId ? "kode-user-" + kodeTurnId : "";
       const optimistic = {
         id: "pending-" + Date.now(), role: "user", text: messageText,
-        createdAt: kodeTurnId ? new Date().toISOString() : null, pending: true,
-        ...(kodeTurnId ? { turnId: kodeTurnId } : {}),
+        createdAt: new Date().toISOString(), pending: true,
         attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
       };
       setMessages(current => {
@@ -1248,37 +1119,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setActiveRequestId("");
       setStreamingText("");
       streamSequence.current = 0;
-      if (kodeMatch && activeCharacterRef.current === "kira") {
-        if (replacementTurnId) throw new Error(fa ? "برای اجرای Kode ابتدا ویرایش پیام را لغو کن." : "Cancel the pending edit before starting a Kode task.");
-        const anchor = {
-          turnId: optimistic.turnId,
-          conversationId,
-          characterId: "kira",
-          sessionId: activeSessionRef.current
-        };
-        setMessages(current => current.filter(item => item.id !== optimistic.id));
-        setLocalMessages(current => [...current, {
-          ...optimistic,
-          id: kodeUserMessageId,
-          pending: false
-        }]);
-        pendingKodeAnchorRef.current = anchor;
-        setBusy(false);
-        try {
-          const started = await call("coding.start", {
-            session_id: activeSessionRef.current,
-            character_id: "kira",
-            workspace: kodeMatch[1],
-            task: kodeMatch[2]
-          }, "kira");
-          const runId = String(started?.run_id || started?.runId || "").trim();
-          if (!runId) throw new Error(fa ? "شناسه اجرای Kode از هسته دریافت نشد." : "Core did not return a Kode run id.");
-          kodeRunAnchorsRef.current.set(runId, anchor);
-        } finally {
-          if (pendingKodeAnchorRef.current === anchor) pendingKodeAnchorRef.current = null;
-        }
-        return;
-      }
       const result = await call("chat.submit_message", {
         session_id: activeSessionRef.current,
         character_id: activeCharacterRef.current,
@@ -1308,16 +1148,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setToolProgressRequestId("");
       setToolProgress(current => finishToolProgress(current, "failed"));
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
-      if (kodeUserMessageId) {
-        setLocalMessages(current => current.filter(item => item.id !== kodeUserMessageId));
-      }
-      if (kodeTurnId) {
-        setKodeOutputs(current => current.filter(item => item.turnId !== kodeTurnId));
-        for (const [runId, anchor] of kodeRunAnchorsRef.current) {
-          if (anchor?.turnId === kodeTurnId) kodeRunAnchorsRef.current.delete(runId);
-        }
-        if (pendingKodeAnchorRef.current?.turnId === kodeTurnId) pendingKodeAnchorRef.current = null;
-      }
       setDraft(messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
       if (replacementTurnId && activeConversationRef.current === conversationId) {
@@ -1589,17 +1419,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
 
   const cancel = async () => {
     try {
-      if (activityActive && activeCharacterRef.current === "kira" && activeSessionRef.current) {
-        const stopped = await call("coding.stop", {
-          session_id: activeSessionRef.current,
-          character_id: "kira"
-        }, "kira");
-        const outcome = codingStopOutcome(stopped);
-        if (outcome === "none") throw new Error(fa ? "عملیات فعالی برای توقف وجود ندارد." : "There is no active Kode operation to stop.");
-        if (outcome !== "stopped") throw new Error(fa ? "Kode توقف عملیات را تأیید نکرد." : "Kode did not confirm an active operation to stop.");
-        setStatusMessage(fa ? "درخواست توقف Kode ارسال شد." : "Kode stop requested.");
-        return;
-      }
       const id = activeRequestId || requestIdRef.current;
       if (!id) return;
       await call("chat.cancel_request", { request_id: id, partial_status: "cancelled" }, activeCharacterRef.current);
@@ -1688,9 +1507,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       }, activeCharacterRef.current);
       if (result === false || result?.success === false) throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
       setConversations(current => current.filter(item => conversationIdOf(item) !== id));
-      setKodeOutputs([]);
-      pendingKodeAnchorRef.current = null;
-      kodeRunAnchorsRef.current.clear();
       setStatusMessage(text.conversationTrashed);
       closeDeleteDialog();
     } catch (cause) {
@@ -1741,9 +1557,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         const nextId = selected ? conversationIdOf(selected) : "";
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
-        setKodeOutputs([]);
-        pendingKodeAnchorRef.current = null;
-        kodeRunAnchorsRef.current.clear();
         setLocalMessages([]);
         if (nextId) {
           const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
@@ -1768,7 +1581,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   [conversations, query]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
-  const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
+  const lastReadableMessage = [...messages, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
 
   useEffect(() => { void refreshLive(); }, [refreshLive, activeCharacterId]);
@@ -1857,7 +1670,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
-          {messages.length === 0 && kodeOutputs.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+          {messages.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} characterLabel={activeCharacterId || "kira"} />}
           {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
             <strong>{fa ? "فعالیت ابزارهای کیرا" : "Kira tool activity"}</strong>
@@ -1949,7 +1762,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             onClick={() => void toggleEye()}><Icon name="eye" /><span>Eye Vision</span></button>
         </div>
       </GlassSurface>
-      {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
     <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}
       onClose={closeRenameDialog}
@@ -1981,15 +1793,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       </>}>
       <p>{conversations.find(item => conversationIdOf(item) === archiveTarget)?.title || text.conversation}</p>
     </Dialog>
-    <Sheet open={activitySheetOpen} title={text.activityTitle} dir={fa ? "rtl" : "ltr"}
-      onClose={closeActivitySheet} actions={<button type="button" className="kira-dialog-action" onClick={closeActivitySheet}>{text.cancel}</button>}>
-      {activityRows.length > 0 ? <div className="kira-code-activity-list">
-        {activityRows.map((row, index) => <div className="kira-activity-row" key={index}>
-          <span>{row.state === "done" ? "✓" : row.state === "failed" ? "✗" : row.state === "stopped" ? "!" : "◌"}</span>
-          <small>{String(row.text || "")}</small>
-        </div>)}
-      </div> : <p className="kira-domain-empty">{text.activityEmpty}</p>}
-    </Sheet>
     <Sheet open={Boolean(attachmentPreview)} title={attachmentPreview?.name || text.previewAttachment}
       dir={fa ? "rtl" : "ltr"} onClose={closeAttachmentSheet}
       actions={attachmentPreview ? <>
