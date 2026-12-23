@@ -1,7 +1,7 @@
 //! `chat.create_conversation`, `chat.list_conversations`, `chat.get_messages`.
 use crate::sqlite_store::SqliteChatStore;
 use kira_ipc::dispatch::Dispatcher;
-use kira_ipc::envelope::IpcError;
+use kira_ipc::envelope::{CommandRequest, IpcError};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -17,6 +17,25 @@ fn text<'a>(r: &'a kira_ipc::envelope::CommandRequest, k: &str) -> Result<&'a st
         .get(k)
         .and_then(Value::as_str)
         .ok_or_else(|| bad("missing field"))
+}
+
+fn character(r: &CommandRequest) -> Result<&str, IpcError> {
+    let id = character(r)?;
+    if id != "kira" {
+        return Err(IpcError::new(
+            "unknown_character",
+            "only Kira is available",
+            false,
+        ));
+    }
+    if r.character_id.as_deref().is_some_and(|scope| scope != id) {
+        return Err(IpcError::new(
+            "scope_mismatch",
+            "character does not match the request scope",
+            false,
+        ));
+    }
+    Ok(id)
 }
 
 pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), String> {
@@ -38,7 +57,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             let id = s
-                .create_conversation(text(r, "character_id")?, &id, title, &meta)
+                .create_conversation(character(r)?, &id, title, &meta)
                 .map_err(|_| bad("Cannot create conversation"))?;
             Ok(json!({"conversation_id": id}))
         }),
@@ -58,7 +77,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 })
                 .unwrap_or_default();
             let list = s
-                .list_conversations(text(r, "character_id")?, &statuses)
+                .list_conversations(character(r)?, &statuses)
                 .map_err(|_| IpcError::new("internal_error", "Internal error", true))?;
             Ok(json!({"conversations": list}))
         }),
@@ -73,7 +92,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
             cmd,
             Box::new(move |r| {
                 s.set_status(
-                    text(r, "character_id")?,
+                    character(r)?,
                     text(r, "conversation_id")?,
                     status,
                 )
@@ -89,7 +108,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
             let title = r.payload.get("title").and_then(Value::as_str);
             let pinned = r.payload.get("pinned").and_then(Value::as_bool);
             s.update_conversation(
-                text(r, "character_id")?,
+                character(r)?,
                 text(r, "conversation_id")?,
                 title,
                 pinned,
@@ -102,7 +121,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
     d.register(
         "chat.export_transcript",
         Box::new(move |r| {
-            let character = text(r, "character_id")?;
+            let character = character(r)?;
             let conversation = text(r, "conversation_id")?;
             let export = s
                 .export_transcript(
@@ -130,7 +149,7 @@ pub fn register(d: &mut Dispatcher, store: Arc<SqliteChatStore>) -> Result<(), S
                 .and_then(Value::as_u64)
                 .unwrap_or(200)
                 .clamp(1, crate::sqlite_store::MAX_MESSAGE_PAGE as u64) as usize;
-            let character = text(r, "character_id")?;
+            let character = character(r)?;
             let conversation = text(r, "conversation_id")?;
             let msgs = (if let Some(before) = r.payload.get("before_id").and_then(Value::as_i64) {
                 store.messages_before(character, conversation, limit, before)
