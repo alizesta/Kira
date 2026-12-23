@@ -8,6 +8,7 @@ import { installScreenshotViewer } from "./chat/screenshot-viewer.js";
 import { installShortcuts } from "../packages/settings/src/shortcuts.js";
 import { call } from "./bridge/call.js";
 import { keepFreeModelsEnabled } from "./free-models.js";
+import { installEffortPicker } from "./chat/effort-picker.js";
 import "@kira/tokens/styles.css";
 import "@kira/glass/styles.css";
 import "./styles.css";
@@ -35,6 +36,7 @@ installScreenshotViewer();
 if (document.documentElement.dataset.kiraCompanion !== "true") {
   installShortcuts();
   keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));
+  installEffortPicker((command, payload) => call(command, payload, "kira"));
 }
 
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);
