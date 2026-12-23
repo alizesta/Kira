@@ -51,7 +51,25 @@ fn clear_previous_screenshot(cache: &ScreenshotCache, key: &ScreenshotCacheKey) 
 }
 
 fn explicitly_requests_new_screenshot(text: &str) -> bool {
-    let normalized = text.to_lowercase();
+    let normalized = text.to_lowercase().replace('\u{200c}', " ");
+    let negated = [
+        "don't",
+        "do not",
+        "never",
+        "not take",
+        "without",
+        "no screenshot",
+        "لازم نیست",
+        "نگیر",
+        "نمی خواهم",
+        "نمیخوام",
+        "نخواهم",
+        "عدم نیاز",
+        "بدون گرفتن",
+    ];
+    if negated.iter().any(|phrase| normalized.contains(phrase)) {
+        return false;
+    }
     [
         "take a screenshot",
         "take screenshot",
@@ -59,12 +77,16 @@ fn explicitly_requests_new_screenshot(text: &str) -> bool {
         "capture screenshot",
         "grab a screenshot",
         "screenshot my screen",
+        "screenshot the screen",
+        "screen capture",
+        "capture my screen",
+        "can you screenshot",
+        "please screenshot",
         "اسکرین شات بگیر",
-        "اسکرین‌شات بگیر",
-        "اسکرین‌شات جدید بگیر",
         "اسکرین شات جدید بگیر",
         "از صفحه عکس بگیر",
         "عکس از صفحه بگیر",
+        "عکس صفحه بگیر",
         "از صفحه اسکرین بگیر",
         "یه اسکرین شات بگیر",
         "یک اسکرین شات بگیر",
@@ -282,6 +304,8 @@ mod tests {
         assert!(explicitly_requests_new_screenshot("Please take a screenshot"));
         assert!(!explicitly_requests_new_screenshot("توی اسکرین‌شاتی که گرفتی چی بود؟"));
         assert!(!explicitly_requests_new_screenshot("What's on the screen right now?"));
+        assert!(!explicitly_requests_new_screenshot("Don't take a screenshot; reuse the previous one."));
+        assert!(!explicitly_requests_new_screenshot("اسکرین شات نگیر، همون قبلی رو بخون"));
     }
 
     #[test]
