@@ -5,7 +5,7 @@
 use kira_app::settings::{SettingsAuthorizer};
 use crate::settings_runtime::{SettingsHandle};
 use kira_app::crash_evidence::CrashEvidenceHandle;
-use kira_kode::process::{ProcessExitKind, ProcessExitObserver};
+use crate::model_install::{ProcessExitKind, ProcessExitObserver};
 use kira_core::boundary::IntoEnvelope;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::envelope::{CommandRequest, IpcError};
