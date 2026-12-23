@@ -1,6 +1,6 @@
 # Kira Intelligence Reference
 
-This reference describes the single-identity Kira product and its cognitive domains. Ren/Mika profiles, character switching, visual character models and avatar-performance systems are retired. Legacy profile records are preserved on disk; they are not selectable or exposed by the current product.
+This reference describes the single-identity Kira product and its cognitive domains. Ren/Mika profiles, character switching, visual character models and avatar-performance systems are retired. Ren/Mika profile definitions are excluded from the active registry; their separate conversation and memory data directories are preserved, but they are not selectable or exposed by the current product.
 
 ## 1. Single product identity
 
