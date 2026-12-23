@@ -37,7 +37,6 @@ pub mod mcp_config_store;
 pub mod startup_health;
 pub mod mic_test;
 pub mod model_install;
-pub mod project;
 pub mod presence;
 pub mod model_commands;
 pub mod provider_test;
