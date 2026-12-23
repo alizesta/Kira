@@ -5,11 +5,11 @@
 
 ## Workspace crates
 
-- `kira-core/`: shared character identity, versioned cross-domain contracts, policy versioning, time and SQLite primitives.
-- `emotional_engine/`: per-character emotional state, transitions, relationship, emotional memories, learning, self-model, behavior policy, persistence and PyO3 bridge.
-- `memory_engine/`: per-character long-term facts, evidence, summaries, habits, voice samples, extraction, ingestion, retrieval, prompt construction, lifecycle and PyO3 bridge.
+- `kira-core/`: shared Kira identity, versioned cross-domain contracts, policy versioning, time and SQLite primitives.
+- `emotional_engine/`: Kira-scoped internal emotional state, transitions, relationship, emotional memories, learning, self-model, behavior policy, persistence and PyO3 bridge.
+- `memory_engine/`: Kira-scoped long-term facts, evidence, summaries, habits, voice samples, extraction, ingestion, retrieval, prompt construction, lifecycle and PyO3 bridge.
 
-Python is the application boundary: it supplies UI/avatar presentation, LLM/provider and embedding calls, chat-history access, audio/TTS, and application lifecycle. It does not provide a fallback implementation for Rust-owned emotion or long-term-memory state.
+The production application boundary is the Rust Host/Application Runtime. The PyO3 bridge remains an integration edge for the emotion and memory crates; it is not a character/avatar runtime and does not own desktop lifecycle, provider routing or tool authorization.
 
 See:
 - [Architecture](ARCHITECTURE.md) for ownership and invariants.
@@ -17,7 +17,7 @@ See:
 - [Memory architecture](MEMORY_ARCHITECTURE.md) for the fresh schema-v3 memory store and intentional non-import of legacy memory files.
 - [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) for versioned DTO and event rules.
 - [Parity matrix](PARITY_MATRIX.md) for authored parity coverage and owner acceptance gates.
-- [Unified Harness architecture](../docs/ARCHITECTURE_REFERENCE.md) for the single run/runtime ownership design.
+- [Capability and introspection architecture](../docs/ARCHITECTURE_REFERENCE.md) for shared authorization and read-only self-inspection.
 - [Active project tracker](../PROJECT_TRACKER.md) for the Kira Optimization program (40 evidence-gated architecture, reliability, security and performance tasks).
 
 ## Migration history
@@ -68,7 +68,7 @@ maturin develop --release --features python-extension
 1. Run the locked workspace format/check/test/Clippy commands.
 2. Build and import both native extensions using the supported Windows interpreter.
 3. Run Python/Rust boundary, persistence, lifecycle and parity suites.
-4. Verify interleaved Kira/Ren/Mika operations, restart/restore, corrupt-store preservation and backup recovery.
+4. Verify Kira-only operations, restart/restore, corrupt-store preservation and backup recovery.
 5. Run the memory retrieval benchmark at 1k/10k/100k facts and record measured results.
 6. Verify emotion legacy migration against copied real character data before retiring its compatibility readers. Existing long-term-memory files are intentionally not imported; each new character memory store starts empty.
 
