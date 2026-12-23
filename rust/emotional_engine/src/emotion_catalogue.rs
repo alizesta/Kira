@@ -32,10 +32,22 @@ mod tests {
         let catalogue = canonical_emotions();
         let entries = catalogue.as_array().expect("emotion catalogue array");
         assert!(entries.len() >= 30);
-        assert!(entries.iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some("happy")));
+        assert!(entries
+            .iter()
+            .any(|entry| entry.get("id").and_then(Value::as_str) == Some("happy")));
         for entry in entries {
-            for visual_key in ["reaction", "animation", "transition", "gesture", "face", "duration"] {
-                assert!(entry.get(visual_key).is_none(), "unexpected visual field: {visual_key}");
+            for visual_key in [
+                "reaction",
+                "animation",
+                "transition",
+                "gesture",
+                "face",
+                "duration",
+            ] {
+                assert!(
+                    entry.get(visual_key).is_none(),
+                    "unexpected visual field: {visual_key}"
+                );
             }
         }
     }
