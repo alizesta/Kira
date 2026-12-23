@@ -49,6 +49,8 @@ html,body{background:#070418}
 .kira-app .kira-hero-card.glass-surface{border-radius:22px;padding:0;background:rgba(18,9,32,.9)}
 .kira-app .kira-hero-card.glass-surface .kira-identity-card{border-radius:22px 22px 0 0;overflow:hidden}
 .kira-app .kira-identity-card div{background:linear-gradient(transparent,rgba(13,6,30,.92))}
+.kira-app .kira-identity-card .kira-identity-portrait{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center 24%}
+.kira-app .kira-identity-card>div{z-index:1}
 .kira-app .kira-info-card.glass-surface{border-radius:18px;background:rgba(17,9,37,.9)}
 .kira-chat-card.glass-surface>*,.kira-hero-card.glass-surface>*{position:relative;z-index:1}
 @media(prefers-reduced-transparency:reduce){.kira-app .glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#110925f7}}

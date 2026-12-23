@@ -1768,7 +1768,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
       <GlassSurface className="kira-hero-card">
         <div className="kira-identity-card">
-          <KiraMark size="large" />
+          <img className="kira-identity-portrait" src="/avatars/kira.jpg" alt={fa ? "تصویر کیرا" : "Kira"} />
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{fa ? "دستیار دسکتاپ" : "Desktop assistant"}</p></div>
         </div>
         <div className="kira-hero-actions">
