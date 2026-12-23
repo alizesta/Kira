@@ -10,7 +10,7 @@ The active task queue is the root PROJECT_TRACKER.md. Agent instructions and Bug
 - [Chat Architecture](CHAT_ARCHITECTURE_REFERENCE.md) — request lifecycle, streaming, persistence and attachments.
 - [Runtime Reference](RUNTIME_REFERENCE.md) — voice, audio, emotion, vision and tools.
 - [UI Reference](UI_REFERENCE.md) — UI structure and performance.
-- [Character Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [Kira Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md)
 - [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [Platform Migration History](PLATFORM_MIGRATION_HISTORY.md)
 - [Host Startup Phases](BOOTSTRAP_PHASES.md) — named composition phases, ordering invariants and startup timing evidence.
