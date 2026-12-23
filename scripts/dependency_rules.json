@@ -23,7 +23,6 @@
       "adapter": [
         "kira-providers",
         "kira-sqlite",
-        "kira-kode",
         "kira-voice-runtime",
         "kira-voice-live-bridge",
         "kira-voice-asr-host",
@@ -118,12 +117,6 @@
     ],
     "external_exceptions": [
       {
-        "crate": "kira-harness-core",
-        "dependency": "rusqlite",
-        "reason": "Harness store uses SQLite directly; to move behind a persistence port.",
-        "task": "OPT-007"
-      },
-      {
         "crate": "kira-memory-engine",
         "dependency": "rusqlite",
         "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.",
@@ -208,34 +201,6 @@
           "pattern": "std::fs",
           "reason": "Test-only temporary-directory fixtures inside memory ingest tests.",
           "task": "OPT-022"
-        },
-        {
-          "crate": "kira-harness-core",
-          "file": "src/durable.rs",
-          "pattern": "rusqlite",
-          "reason": "Harness durable effects still use the existing OPT-007 SQLite store; to move behind a persistence port.",
-          "task": "OPT-007"
-        },
-        {
-          "crate": "kira-harness-core",
-          "file": "src/engine/checkpoint.rs",
-          "pattern": "rusqlite",
-          "reason": "Harness checkpoint test uses the existing OPT-007 SQLite store.",
-          "task": "OPT-007"
-        },
-        {
-          "crate": "kira-harness-core",
-          "file": "src/store.rs",
-          "pattern": "rusqlite",
-          "reason": "Harness run store uses the existing OPT-007 SQLite exception; to move behind a persistence port.",
-          "task": "OPT-007"
-        },
-        {
-          "crate": "kira-harness-core",
-          "file": "src/store.rs",
-          "pattern": "std::fs",
-          "reason": "Harness store file setup is covered by the existing OPT-007 persistence-port exception.",
-          "task": "OPT-007"
         },
         {
           "crate": "kira-capability",
