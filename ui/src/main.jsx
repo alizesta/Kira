@@ -20,8 +20,6 @@ import "./motion.css";
 import "./color.css";
 import "./companion.css";
 import "./chat.css";
-import "./font-chat-400.css";
-import "./font-chat-600.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
   document.documentElement.dataset.kiraCompanion = "true";
