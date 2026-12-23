@@ -41,3 +41,8 @@ test("request terminal states close any still-running tool rows", () => {
   rows = finishToolProgress(rows, "cancelled");
   assert.deepEqual(rows.map(row => row.status), ["cancelled"]);
 });
+test("completed requests mark any pending tool rows successful", () => {
+  let rows = updateToolProgress([], { kind: "tool_call", name: "desktop_live_frame", eventId: "e1" });
+  rows = finishToolProgress(rows, "completed");
+  assert.deepEqual(rows.map(row => row.status), ["success"]);
+});
