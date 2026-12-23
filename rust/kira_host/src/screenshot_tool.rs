@@ -7,11 +7,57 @@ use base64::Engine;
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{with_image, ToolPort, ToolResult};
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use kira_desktop::dpi::FrameTransform;
 
 pub const SCREENSHOT_TOOL_NAME: &str = "desktop_screenshot";
+pub const PREVIOUS_SCREENSHOT_TOOL_NAME: &str = "desktop_previous_screenshot";
+const MAX_PREVIOUS_SCREENSHOT_BYTES: usize = 4 * 1024 * 1024;
+const PREVIOUS_SCREENSHOT_TTL: Duration = Duration::from_secs(5 * 60);
+const PREVIOUS_SCREENSHOT_CACHE_CAPACITY: usize = 16;
+
+type ScreenshotCacheKey = (String, String, String);
+type ScreenshotCache = Arc<Mutex<HashMap<ScreenshotCacheKey, CachedScreenshot>>>;
+
+#[derive(Clone)]
+struct CachedScreenshot {
+    captured_at: Instant,
+    png: Vec<u8>,
+}
+
+fn cache_previous_screenshot(cache: &ScreenshotCache, key: ScreenshotCacheKey, png: &[u8]) {
+    if png.is_empty() || png.len() > MAX_PREVIOUS_SCREENSHOT_BYTES {
+        return;
+    }
+    let now = Instant::now();
+    let mut entries = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    entries.retain(|_, entry| now.saturating_duration_since(entry.captured_at) <= PREVIOUS_SCREENSHOT_TTL);
+    if !entries.contains_key(&key) && entries.len() >= PREVIOUS_SCREENSHOT_CACHE_CAPACITY {
+        if let Some(oldest_key) = entries.iter()
+            .min_by_key(|(_, entry)| entry.captured_at)
+            .map(|(key, _)| key.clone())
+        {
+            entries.remove(&oldest_key);
+        }
+    }
+    entries.insert(key, CachedScreenshot { captured_at: now, png: png.to_vec() });
+}
+
+fn previous_screenshot(cache: &ScreenshotCache, key: &ScreenshotCacheKey) -> Result<(Vec<u8>, u64), &'static str> {
+    let mut entries = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(entry) = entries.get(key) else {
+        return Err("No recent screenshot is available in this conversation. Ask for a new screenshot only when a fresh capture is requested.");
+    };
+    let age = entry.captured_at.elapsed();
+    if age > PREVIOUS_SCREENSHOT_TTL {
+        entries.remove(key);
+        return Err("The previous screenshot has expired. Ask for a new screenshot only when a fresh capture is requested.");
+    }
+    Ok((entry.png.clone(), age.as_millis().min(u128::from(u64::MAX)) as u64))
+}
 
 /// Trusted identity and coordinate transform for the exact captured frame.
 #[derive(Clone, Debug)]
@@ -30,16 +76,19 @@ pub type ScreenshotSource = Arc<dyn Fn(bool) -> Result<(Vec<u8>, u32, u32, Scree
 
 pub struct ScreenshotTools {
     source: ScreenshotSource,
+    cache: ScreenshotCache,
 }
 
 impl ScreenshotTools {
     pub fn new(source: ScreenshotSource) -> Self {
-        Self { source }
+        Self { source, cache: Arc::new(Mutex::new(HashMap::new())) }
     }
 }
 
 struct ScreenshotToolPort {
     source: ScreenshotSource,
+    cache: ScreenshotCache,
+    cache_key: ScreenshotCacheKey,
     cancel: Arc<AtomicBool>,
 }
 
@@ -49,17 +98,21 @@ fn err(text: &str) -> ToolResult {
 
 impl ToolFactory for ScreenshotTools {
     fn open(&self, ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
-        (ctx.character == "kira").then(|| {
-            Box::new(ScreenshotToolPort {
-                source: Arc::clone(&self.source),
-                cancel: Arc::clone(&ctx.cancel),
-            }) as Box<dyn ToolPort>
-        })
+        if !ctx.character.eq_ignore_ascii_case("kira") {
+            return None;
+        }
+        let cache_key = (ctx.character, ctx.session, ctx.conversation_id);
+        Some(Box::new(ScreenshotToolPort {
+            source: Arc::clone(&self.source),
+            cache: Arc::clone(&self.cache),
+            cache_key,
+            cancel: Arc::clone(&ctx.cancel),
+        }))
     }
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
         (ctx.character == "kira").then(|| {
-            "Eye Vision is continuous live-screen input for a Gemini Live session; turning it on is required only for continuous sharing. A one-time desktop_screenshot is a separate, owner-requested snapshot: when the owner explicitly asks you to take, send, or show a screenshot, call desktop_screenshot exactly once even when Eye Vision is off. This one-shot Snapshot does not enable Eye Mode, start live sharing, or change any setting. Do not take a screenshot for a general question about the screen unless the owner explicitly asks for a fresh screenshot. The microphone button starts live voice only; it does not enable Eye Vision. To share the screen continuously, the owner must turn on the Eye button beneath the character portrait. desktop_screenshot attaches the PNG visibly in Chat only when you pass send=true (do that only when the owner asks to be sent or shown the picture, not when you just need to look), and always saves a durable local copy in Library; when the active model route supports image input, it also provides the pixels to your vision context; if the route cannot see images, do not claim you analyzed them. It runs without an extra approval prompt because the owner explicitly requested the one-shot capture; the Host still applies foreground-window, allowlist/blocklist and sensitive-window privacy checks to the foreground window. Capture the current screen exactly as it is by default; do not minimize or hide Kira, change the foreground app, scroll, navigate, resize, change zoom, or switch tabs to prepare a screenshot. Kira must remain visible and the foreground window must not be changed. Pass target=\"window\" only when the owner explicitly asks for one app or window (open or focus that app first). You receive a trusted frame_id, HWND, PID, monitor and frame-to-screen transform. Before named UIA actions, call desktop_snapshot with the returned expected_hwnd and expected_pid; the Host rejects mismatches. For coordinates, use the supplied transform rather than assuming 1:1 pixels. After every mutation, obtain a fresh screenshot or UIA snapshot and compare the requested postcondition; a dispatch result alone is not proof of success. If capture is refused or fails, report the exact safe reason returned by the Host and do not describe a screen you have not seen.".to_owned()
+            "Eye Vision is continuous live-screen input for a Gemini Live session. For a question about what is visible now, use desktop_live_frame to read the newest fresh frame already accepted by that active stream; it never captures another image. If that frame is stale or unavailable, say so and do not call desktop_screenshot as a fallback. For a follow-up about a screenshot already taken in this conversation, call desktop_previous_screenshot to reuse the exact same pixels; it does not capture or change the image. Call desktop_screenshot only when the owner explicitly requests a new one-shot screenshot, and call it exactly once. The previous screenshot cache is temporary, limited to this session and conversation, and expires after five minutes. The microphone button starts live voice only; it does not enable Eye Vision. To share the screen continuously, the owner must turn on the Eye button beneath the character portrait. desktop_screenshot attaches the PNG visibly in Chat only when you pass send=true (do that only when the owner asks to be sent or shown the picture, not when you just need to look), and always saves a durable local copy in Library; when the active model route supports image input, it also provides the pixels to your vision context; if the route cannot see images, do not claim you analyzed them. It runs without an extra approval prompt because the owner explicitly requested the one-shot capture; the Host still applies foreground-window, allowlist/blocklist and sensitive-window privacy checks to the foreground window. Capture the current screen exactly as it is by default; do not minimize or hide Kira, change the foreground app, scroll, navigate, resize, change zoom, or switch tabs to prepare a screenshot. Kira must remain visible and the foreground window must not be changed. Pass target=\"window\" only when the owner explicitly asks for one app or window (open or focus that app first). You receive a trusted frame_id, HWND, PID, monitor and frame-to-screen transform. Before named UIA actions, call desktop_snapshot with the returned expected_hwnd and expected_pid; the Host rejects mismatches. For coordinates, use the supplied transform rather than assuming 1:1 pixels. After every mutation, obtain a fresh screenshot or UIA snapshot and compare the requested postcondition; a dispatch result alone is not proof of success. If capture is refused or fails, report the exact safe reason returned by the Host and do not describe a screen you have not seen.".to_owned()
                 + "\n\n"
                 + crate::capability_guidance::CHAT
         })
@@ -68,23 +121,50 @@ impl ToolFactory for ScreenshotTools {
 
 impl ToolPort for ScreenshotToolPort {
     fn specs(&self) -> Vec<ToolSpec> {
-        vec![ToolSpec {
-            name: SCREENSHOT_TOOL_NAME.to_owned(),
-            description: "Take one screenshot of the owner's screen and look at it. Captures the whole screen by default; use target=window only when the owner asks for a single app or window. Sensitive windows are blocked by the privacy rules.".to_owned(),
-            schema: json!({"type": "object", "properties": {"target": {"type": "string", "enum": ["screen", "window"]}, "send": {"type": "boolean", "description": "true only when the owner asked to be sent or shown the picture; omit when you only need to look at the screen."}}, "additionalProperties": false}),
-        }]
+        vec![
+            ToolSpec {
+                name: SCREENSHOT_TOOL_NAME.to_owned(),
+                description: "Take one new screenshot only when the owner explicitly requests a fresh one-shot capture. Captures the whole screen by default; use target=window only when the owner asks for a single app or window. Sensitive windows are blocked by the privacy rules.".to_owned(),
+                schema: json!({"type": "object", "properties": {"target": {"type": "string", "enum": ["screen", "window"]}, "send": {"type": "boolean", "description": "true only when the owner asked to be sent or shown the picture; omit when you only need to look at the screen."}}, "additionalProperties": false}),
+            },
+            ToolSpec {
+                name: PREVIOUS_SCREENSHOT_TOOL_NAME.to_owned(),
+                description: "Reuse the exact most recent owner-requested screenshot from this same conversation. This never captures a new image.".to_owned(),
+                schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+            },
+        ]
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
-        if call.name != SCREENSHOT_TOOL_NAME {
-            return err("unknown tool");
-        }
         if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
             return err("cancelled");
+        }
+        if call.name == PREVIOUS_SCREENSHOT_TOOL_NAME {
+            return match previous_screenshot(&self.cache, &self.cache_key) {
+                Ok((png, age_ms)) => {
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+                    ToolResult {
+                        text: with_image(
+                            &format!("Reusing the exact screenshot previously captured in this conversation; no new capture was made. Screenshot age: {age_ms} ms."),
+                            "image/png",
+                            &b64,
+                        ),
+                        is_error: false,
+                    }
+                }
+                Err(reason) => err(reason),
+            };
+        }
+        if call.name != SCREENSHOT_TOOL_NAME {
+            return err("unknown tool");
         }
         let window_only = call.arguments.get("target").and_then(|v| v.as_str()) == Some("window");
         match (self.source)(window_only) {
             Ok((png, width, height, observation)) => {
+                if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
+                    return err("cancelled");
+                }
+                cache_previous_screenshot(&self.cache, self.cache_key.clone(), &png);
                 let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
                 ToolResult {
                     text: with_image(
@@ -108,7 +188,12 @@ mod tests {
     use kira_chat::tools::split_image;
 
     fn port(source: ScreenshotSource) -> ScreenshotToolPort {
-        ScreenshotToolPort { source, cancel: Arc::new(AtomicBool::new(false)) }
+        ScreenshotToolPort {
+            source,
+            cache: Arc::new(Mutex::new(HashMap::new())),
+            cache_key: ("kira".into(), "session-test".into(), "conversation-test".into()),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     fn observation() -> ScreenshotObservation {
@@ -145,6 +230,45 @@ mod tests {
     }
 
     #[test]
+    fn previous_screenshot_reuses_exact_pixels_without_calling_capture_again() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::clone(&calls);
+        let mut p = port(Arc::new(move |_| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            Ok((vec![1, 2, 3], 4, 5, observation()))
+        }));
+        let captured = p.execute(&call(), &AtomicBool::new(false));
+        assert!(!captured.is_error);
+        let mut previous = call();
+        previous.name = PREVIOUS_SCREENSHOT_TOOL_NAME.to_owned();
+        let reused = p.execute(&previous, &AtomicBool::new(false));
+        assert!(!reused.is_error);
+        let (text, image) = split_image(&reused.text);
+        assert!(text.contains("no new capture was made"));
+        assert_eq!(image, Some(("image/png", "AQID")));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn previous_screenshot_isolated_by_conversation_and_expires() {
+        let cache: ScreenshotCache = Arc::new(Mutex::new(HashMap::new()));
+        let first = ("kira".to_owned(), "session".to_owned(), "conversation-a".to_owned());
+        let other = ("kira".to_owned(), "session".to_owned(), "conversation-b".to_owned());
+        cache_previous_screenshot(&cache, first.clone(), b"png");
+        assert!(previous_screenshot(&cache, &other).is_err());
+        assert_eq!(previous_screenshot(&cache, &first).map(|(png, _)| png), Ok(b"png".to_vec()));
+
+        {
+            let mut entries = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = entries.get_mut(&first) {
+                entry.captured_at = Instant::now() - PREVIOUS_SCREENSHOT_TTL - Duration::from_secs(1);
+            }
+        }
+        assert!(previous_screenshot(&cache, &first).is_err());
+        assert!(!cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains_key(&first));
+    }
+
+    #[test]
     fn whole_screen_unless_a_window_is_asked_for() {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
@@ -174,11 +298,15 @@ mod tests {
         let context = ToolContext::new(
             "kira".into(),
             "session".into(),
+            "conversation".into(),
             "request".into(),
             String::new(),
             Arc::new(AtomicBool::new(false)),
         );
         let guidance = tools.system_guidance(&context).expect("Kira gets screenshot guidance");
+        assert!(guidance.contains("desktop_live_frame"));
+        assert!(guidance.contains("desktop_previous_screenshot"));
+        assert!(guidance.contains("exactly once"));
         assert!(guidance.contains("exactly once even when Eye Vision is off"));
         assert!(guidance.contains("attaches the PNG visibly in Chat only when you pass send=true"));
         assert!(guidance.contains("saves a durable local copy in Library"));
@@ -195,6 +323,7 @@ mod tests {
         let ctx = |c: &str| ToolContext::new(
             c.into(),
             "s".into(),
+            "conversation".into(),
             "r".into(),
             String::new(),
             Arc::new(AtomicBool::new(false)),
