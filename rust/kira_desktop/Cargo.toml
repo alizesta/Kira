@@ -11,6 +11,8 @@ kira-capability = { path = "../kira_capability" }
 
 # Windows-only OS adapter (UIA + SendInput). Compiled only on Windows; UNVERIFIED there (owner checklist).
 [target.'cfg(windows)'.dependencies]
+# MIT; talks to the ViGEmBus driver for the virtual controller.
+vigem-client = "0.1.4"
 windows = { version = "0.54", features = [
     "Win32_Foundation",
     "Win32_System_Com",

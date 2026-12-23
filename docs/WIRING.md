@@ -18,6 +18,10 @@ How the parts connect. Change the code and this file together.
 | Screen pixels | `kira_host::capture` | No other module grabs the screen. |
 | Live tool calls | `LiveToolRelay` | Cancelled when the session ends or the model cancels them. |
 
-## Adding an input source (for example a virtual gamepad)
+## Virtual gamepad
+
+`desktop_gamepad` (`kira_host/src/gamepad_tool.rs`) is Kira's own Xbox 360 controller, so she does not share the owner's mouse and keyboard. It takes the same lease and kill switch, asks approval once per turn or Live session, and every press is bounded and ends neutral. Windows needs the ViGEmBus driver.
+
+## Adding an input source
 
 Put the device behind a trait in `kira_desktop`, take the same lease and kill switch, expose it through a `ToolFactory`, and test it with a fake backend.

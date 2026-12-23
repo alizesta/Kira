@@ -822,7 +822,10 @@ fn create_tool_setup(
         ),
         desktop_kill.clone(),
         desktop_pointer_tolerance,
-    ).with_input_lease(input_lease)));
+    ).with_input_lease(input_lease.clone())));
+    if let Some(backend) = crate::gamepad_tool::platform_backend() {
+        tool_factories.push(Arc::new(crate::gamepad_tool::GamepadTools::new(backend, desktop_kill.clone(), input_lease)));
+    }
     ToolSetup { console, diagnostics_files, tool_factories, desktop_kill }
 }
 

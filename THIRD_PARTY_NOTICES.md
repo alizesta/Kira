@@ -27,3 +27,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## vigem-client
+
+Used for the virtual game controller. MIT License, Copyright (c) Casper (CasualX),
+https://github.com/CasualX/vigem-client. The ViGEmBus driver is installed separately by the owner.

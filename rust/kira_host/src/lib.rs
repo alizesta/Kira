@@ -20,6 +20,7 @@ pub mod computer_agent;
 pub mod screenshot_tool;
 pub mod self_inspection;
 pub mod desktop;
+pub mod gamepad_tool;
 pub mod device;
 pub mod dispatch_watch;
 pub mod external_diagnostics;

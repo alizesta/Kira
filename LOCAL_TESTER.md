@@ -131,6 +131,10 @@
 - تأیید کن ابزار فقط برای شخصیت Kira در دسترس است. Scroll، key-hold و cursor drawing در دامنهٔ فعلی نیستند.
 **بستن:** چرخه، Approval، cancellation، kill switch و post-action verification روی Windows واقعی موفق شوند.
 
+### OPT-095 — Virtual gamepad (`desktop_gamepad`)
+
+- ViGEmBus driver را نصب کنید، در Chat یا Live بگویید «دکمه A دسته را بزن» و تأیید کنید؛ در `joy.cpl` باید یک کنترلر Xbox 360 دیده شود و دکمه فشرده و رها شود. بدون درایور باید خطای واضح بدهد.
+
 ### OPT-094 — Shared input lease and Live cancellation wiring
 - حین اجرای یک عمل Chat، تلاش هم‌زمان از Live یا `desktop_task` باید به‌صورت کنترل‌شده رد شود؛ ورودی دوم نباید queue شود یا بعداً stale اجرا شود.
 - یک عمل Live را شروع کن و همان Session را لغو کن؛ tool call باید لغو شود و input lease آزاد شود.
