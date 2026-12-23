@@ -1,57 +1,49 @@
-[English](README.md) · [فهرست مستندات فارسی](docs/README_FA.md)
+[English](README.md) · [فهرست مستندات](docs/README_FA.md)
 
-# Project Kira
+# Kira
 
-کیرا یک همراه دسکتاپ برای Windows 11 است که با رابط React/TypeScript، میزبان Tauri 2 و Host/Runtime مبتنی بر Rust ساخته شده است. قابلیت‌های اصلی شامل Chat شخصیت‌محور، مسیریابی مدل، وضعیت پایدار دامنه‌ها، Voice، ابزارهای MCP و عامل کدنویسی در Workspace مجاز است.
+کیرا یک دستیار دسکتاپ مستقل برای Windows 11 است. رابط آن با React/TypeScript، میزبان دسکتاپ با Tauri 2 و هستهٔ برنامه با Rust ساخته شده است.
+
+Kira فقط یک هویت فعال دارد. Ren و Mika، انتخاب شخصیت و مسیرهای مربوط به شخصیت‌های جداگانه در محصول فعال نیستند؛ داده‌ها و گفتگوهای قدیمی آن‌ها بدون حذف مخرب حفظ می‌شوند. Kira محیط کدنویسی یا ایجنت توسعه نیست: Kode/Kira Code، IDE، Workspace قابل‌نوشتن و ابزار ویرایش سورس/اجرای Shell/Build/Test از Chat حذف شده‌اند.
 
 ## نصب و اجرا
 
-۱. install.bat را اجرا و پوشهٔ دائمی داده‌ها را انتخاب کنید.  
-۲. نصب‌کننده برنامهٔ Rust و Web UI را Build می‌کند؛ فایل‌های صوت محلی Piper به‌صورت اختیاری و جداگانه نصب می‌شوند.  
-۳. برنامه را با start_kira.bat یا Launcher پشتیبانی‌شده اجرا کنید.  
-۴. برای به‌روزرسانی از update_kira.bat استفاده کنید. Update روی شاخهٔ new-main انجام می‌شود و مسیر دادهٔ انتخاب‌شده را حفظ می‌کند.
+۱. `install.bat` را اجرا و مسیر دائمی داده‌ها را انتخاب کنید.  
+۲. نصب‌کننده برنامهٔ Rust و Web UI را Build می‌کند؛ دارایی‌های صوتی محلی Piper اختیاری و جداگانه‌اند.  
+۳. برنامه را با `start_kira.bat` یا Launcher پشتیبانی‌شده اجرا کنید.  
+۴. برای به‌روزرسانی از `update_kira.bat` روی شاخهٔ `new-main` استفاده کنید.
 
-هنگام اجرای Kira دیتابیس‌ها و فایل‌های Credential را دستی جابه‌جا نکنید. پایان نصب یا Update به‌تنهایی به معنی پذیرش Runtime روی دستگاه مالک نیست.
+هنگام اجرای Kira دیتابیس‌ها و Credentialها را دستی جابه‌جا نکنید. پایان نصب یا Update به‌تنهایی پذیرش Runtime روی دستگاه مالک را ثابت نمی‌کند.
 
 ## معماری
 
 React/TypeScript → Tauri 2 → Rust Host → Rust Application Runtime → Crateهای دامنه.
 
-- Host مالک Adapterهای سیستم‌عامل، Process، شبکه و ذخیره‌سازی است.
-- Application و Crateهای دامنه مالک Use Caseها، قراردادهای تایپ‌شده و State دامنه هستند.
-- UI فقط از Schema نسخه‌دار kira/ui_bridge/ui-bridge-v1.schema.json و TypeScript تولیدشده استفاده می‌کند.
-- Chat، Memory، Emotion، Settings و Provider Routing مالکیت State جدا دارند.
+- UI فقط از Bridge نسخه‌دار `kira/ui_bridge/ui-bridge-v1.schema.json` و TypeScript تولیدشده استفاده می‌کند.
+- Host مالک Adapterهای سیستم‌عامل، Process، دستگاه و ذخیره‌سازی است.
+- Application و Crateهای دامنه مالک Use Caseها، قراردادها و State خود هستند.
+- Chat، Memory، Emotion داخلی، Settings و Provider Routing مرز مالکیت جدا دارند.
+- Self-Awareness می‌تواند سورس خود Kira و لاگ‌های Runtime را محدود و فقط‌خواندنی بررسی کند؛ ویرایش سورس، Shell، Compile یا اجرای تست در محصول وجود ندارد.
 
-مراجع: [معماری](docs/ARCHITECTURE_REFERENCE.md) · [فضای کاری Rust](rust/README.md).
+## قابلیت‌های اصلی
 
-## مدل‌ها و Routeها
+- **Chat و Reasoning:** گفتگو، صف درخواست، توقف، پیوست و اجرای ابزارهای مجاز.
+- **Memory و Emotion داخلی:** بازیابی شواهد و پیوستگی شناختی؛ بدون نمایش بصری احساسات.
+- **Voice:** گفتار محلی در صورت نصب؛ Gemini Live یک نشست صوتی بلادرنگ و جدا از Chat معمولی است.
+- **Vision و Eye:** تصویر یک‌باره با درخواست صریح و Eye پیوسته با رضایت مستقل؛ هر دو تحت privacy gate هستند.
+- **Desktop:** کشف و کنترل محدود برنامه/پنجره با Capability Authorizer، تأیید مالک و بررسی نتیجه.
+- **MCP و Diagnostics:** ابزارهای متصل و گزارش خطا/لاگ با قرارداد و محدودیت مشخص.
 
-انتخاب Route بر اساس Policy صریح انجام می‌شود. حالت امن پیش‌فرض local-only است و استفاده از Cloud به مجوز و تنظیمات صریح نیاز دارد. وجود Provider در فهرست به معنی قابل‌اجرا بودن آن نیست؛ باید Driver سازگار در Runtime ثبت شده باشد. Credential فقط از مسیر محافظت‌شدهٔ Settings مدیریت می‌شود و در Export عادی قرار نمی‌گیرد.
+Kira شخصیت زنده یا متحرک ندارد: Live2D/VRM، مدل 2D/3D، رقص، حرکت، ایموت، Mood Card و کنترلر بصری احساسات جزو محصول نیستند. نور/هاله/Orb شناور نیز در دامنهٔ محصول قرار ندارد. در صورت نیاز فقط یک پرترهٔ ثابت و بدون انیمیشن در کارت هویت Chat مجاز است.
 
-مراجع: [Provider و Route Manager](docs/ROUTE_MANAGER_GUIDE.md)، [شخصیت و هوشمندی](docs/CHARACTER_INTELLIGENCE_REFERENCE.md)، [Settings و Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md).
+درخواست صریح Screenshot فقط یک تصویر موقت می‌گیرد؛ Eye یا میکروفن را فعال نمی‌کند. Eye پیوسته فقط با consent، فعال بودن تنظیم Eye، Capture در دسترس و Gemini Live آماده شروع می‌شود. تصویر فقط به Conversation جاری و Route دارای قابلیت Vision تحویل داده می‌شود.
 
-## قابلیت‌ها
+## مدل‌ها و تنظیمات
 
-- **Chat و شخصیت‌ها:** گفتگوهای Scope‌شده و State مستقل برای Kira، Ren و Mika.
-- **Memory و Emotion:** ذخیره‌سازی دامنه‌ای و وضعیت شخصیت‌محور تایپ‌شده.
-- **Voice:** اجزای گفتار محلی در صورت نصب؛ Gemini Live یک Session جدا و متصل به Cloud است.
-- **MCP:** سرورهای stdio یا Streamable HTTP؛ اجرای ابزارها از Capability Broker و مسیر تأیید مالک عبور می‌کند.
-- **Kira Code:** Workspace محدود، تأیید صریح و فرمان‌های اعتبارسنجی پشتیبانی‌شده.
-
-Vision با مجوز و محدودیت اجرا می‌شود. مسیر مستند فعلی Capture یک‌باره و متصل به درخواست صریح است؛ ضبط پیوستهٔ صفحه یا Eye Stream پس‌زمینه را فرض نکنید. راهنماهای عمومی Desktop Automation و File Agent مربوط به مسیر قدیمی Python بودند و دیگر به‌عنوان قابلیت فعلی نگه‌داری نمی‌شوند.
-
-مراجع: [Runtime](docs/RUNTIME_REFERENCE.md) و [MCP](docs/MCP_AGENTS.md).
-
-## زبان و شخصیت
-
-زبان رابط، زبان پاسخ، زبان تشخیص گفتار و صدای TTS تنظیمات مستقل‌اند. تغییر زبان رابط به‌تنهایی صدای گفتار یا زبان مکالمه را عوض نمی‌کند.
-
-مراجع: [راهنمای عملیات](docs/OPERATIONS_GUIDE.md) و [مرجع شخصیت و هوشمندی](docs/CHARACTER_INTELLIGENCE_REFERENCE.md).
+Route باید با capability واقعی Provider سازگار باشد؛ وجود نام مدل یا Provider به معنی فعال یا رایگان بودن آن نیست. انتخاب و fallback باید قطعی و قابل‌مشاهده باشد. Credential فقط از مسیر محافظت‌شدهٔ Settings مدیریت می‌شود و نباید در Log یا Export عادی ظاهر شود.
 
 ## بررسی‌های توسعه
 
-اسکریپت‌های UI در ui/package.json تعریف شده‌اند. از پوشهٔ ui فرمان‌های npm test، npm run contracts:check، npm run typecheck و npm run build اجرا می‌شوند.
+فرمان‌های UI در `ui/package.json` و فرمان‌های Rust در [راهنمای Rust](rust/README.md) هستند. از `ui/` می‌توان `npm test`، `npm run contracts:check`، `npm run typecheck` و `npm run build` را اجرا کرد. تست‌های Windows، Installer، Credential Manager، Audio، Capture و WebView2 باید روی Windows انجام شوند. وجود تست یا بررسی سورس به معنی Pass نیست.
 
-فرمان‌های Format/Check/Test/Clippy مربوط به Rust در [rust/README.md](rust/README.md) آمده‌اند. تست Installer، Credential Manager، دستگاه صوتی، Capture، WebView و Migration باید روی محیط Windows پشتیبانی‌شده اجرا شود. وجود تست یا بررسی سورس به معنی Pass شدن تست نیست.
-
-ترکر ریشهٔ [PROJECT_TRACKER.md](PROJECT_TRACKER.md) تنها مرجع وضعیت تسک‌های فعال است.
+[معماری](docs/ARCHITECTURE_REFERENCE.md) · [Runtime](docs/RUNTIME_REFERENCE.md) · [Chat](docs/CHAT_ARCHITECTURE_REFERENCE.md) · [راهنمای عملیات](docs/OPERATIONS_GUIDE.md) · [ترکر فعال](PROJECT_TRACKER.md)
