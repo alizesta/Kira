@@ -111,6 +111,40 @@ fn s<'a>(r: &'a CommandRequest, k: &str) -> Option<&'a str> {
     r.payload.get(k).and_then(Value::as_str)
 }
 
+fn requested_character_scope(
+    r: &CommandRequest,
+    active_character: &ActiveCharacterSource,
+) -> Result<Option<String>, IpcError> {
+    let payload_character = s(r, "character_id");
+    if let (Some(envelope), Some(payload)) = (r.character_id.as_deref(), payload_character) {
+        if envelope != payload {
+            return Err(IpcError::new(
+                "scope_mismatch",
+                "character does not match the request scope",
+                false,
+            ));
+        }
+    }
+
+    let requested = payload_character
+        .map(String::from)
+        .or_else(|| r.character_id.clone());
+    let Some(requested) = requested else {
+        return Ok(None);
+    };
+    let active = active_character().ok_or_else(|| {
+        IpcError::new("not_ready", "Active character is unavailable", true)
+    })?;
+    if requested != active {
+        return Err(IpcError::new(
+            "unknown_character",
+            "only Kira is available",
+            false,
+        ));
+    }
+    Ok(Some(active))
+}
+
 /// Reads the active character from its single durable owner (the profile registry).
 pub type ActiveCharacterSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
@@ -126,6 +160,7 @@ where
     A: SettingsAuthorizer + 'static,
 {
     let hh = h.clone();
+    let active_for_get = Arc::clone(&active_character);
     d.register(
         "settings.get",
         Box::new(move |r| {
@@ -139,13 +174,13 @@ where
                         .collect()
                 })
                 .unwrap_or_default();
-            let scope = r.character_id.clone();
+            let scope = requested_character_scope(r, &active_for_get)?;
             let mut values = hh
                 .get_many(&keys, scope.as_deref())
                 .map_err(map)?;
             if keys.iter().any(|k| k == ACTIVE_CHARACTER_KEY) {
                 // fail closed: no registry answer means no stale second copy is served
-                let active = active_character().ok_or_else(|| {
+                let active = active_for_get().ok_or_else(|| {
                     IpcError::new("not_ready", "Active character is unavailable", true)
                 })?;
                 values.insert(ACTIVE_CHARACTER_KEY.to_owned(), Value::String(active));
@@ -154,6 +189,7 @@ where
         }),
     )?;
     let hh = h.clone();
+    let active_for_set = Arc::clone(&active_character);
     d.register("settings.set", Box::new(move |r| {
         let key = s(r, "key").unwrap_or_default().to_string();
         if key == ACTIVE_CHARACTER_KEY {
@@ -164,7 +200,7 @@ where
             ));
         }
         let value = r.payload.get("value").cloned().unwrap_or(Value::Null);
-        let scope = s(r, "character_id").map(String::from).or_else(|| r.character_id.clone());
+        let scope = requested_character_scope(r, &active_for_set)?;
         let w = hh.set(&key, value, scope.as_deref()).map_err(map)?;
         Ok(json!({"key": w.key, "value": w.value, "apply_mode": format!("{:?}", w.apply_mode), "revision": w.revision, "generation": w.generation}))
     }))?;
@@ -202,6 +238,7 @@ where
         }),
     )?;
     let hh = h.clone();
+    let active_for_reset = Arc::clone(&active_character);
     d.register(
         "settings.reset",
         Box::new(move |r| {
@@ -209,9 +246,7 @@ where
                 s(r, "key").map(String::from),
                 s(r, "group").map(String::from),
             );
-            let scope = s(r, "character_id")
-                .map(String::from)
-                .or_else(|| r.character_id.clone());
+            let scope = requested_character_scope(r, &active_for_reset)?;
             let w = hh
                 .reset(key.as_deref(), group.as_deref(), scope.as_deref())
                 .map_err(map)?;
