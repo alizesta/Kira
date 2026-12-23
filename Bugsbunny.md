@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۰ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۱ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
-| Major | 5 | █████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112 |
+| Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
 | Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **20** | **20** | |
+| **جمع یافته‌های فعال** | **21** | **21** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 17 (۱۶ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 18 (۱۷ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **20** |
+| **جمع موارد طبقه‌بندی‌شده** | **21** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -841,4 +841,30 @@ A render-time exception replaces the whole shell with the retry screen, while th
 - No raw details appear on the fatal screen.
 - Clicking retry still attempts rendering.
 - UI typecheck, tests and production build pass; Windows Installer remains subject to its own result.
+
+### BUG-114 — ChatWorkspace با ارجاع باقی‌مانده به refreshMood در زمان Render کرش می‌کند
+**Severity: Major | Priority: P1 | Status: SOURCE FIX COMMITTED / CI + RUNTIME VERIFICATION PENDING — GPT-6, 2026-12-23 | Confidence: Confirmed from exact failing render path**
+
+**Affected paths**
+- `ui/src/chat/ChatWorkspace.jsx` — stale `refreshMood()` call and undefined identifier in a `useEffect` dependency array.
+- `ui/src/main.jsx` — temporary global no-op shim, now removed.
+
+**Root cause**
+Commit `75ac0a0` removed the visual mood state, its `refreshMood` callback and polling because animated mood presentation was retired. Two references were left behind in `ChatWorkspace.jsx`: `void refreshMood()` after a completed request and `refreshMood` in the dependency array of the Chat event subscription effect. JavaScript evaluates that dependency array while rendering the component; the undefined identifier therefore throws a `ReferenceError` and React replaces the shell with the generic fatal Error Boundary screen. The call site would also have failed when reached.
+
+A later commit `74546eee` added `globalThis.refreshMood = () => {}` as a stopgap. This hid the undefined identifier globally without restoring the removed feature and was not retained.
+
+**Repair**
+- Commit `2296630af845fff9cbb8fb37abfa13368552f68e` removes the stale call and dependency from `ChatWorkspace.jsx`, and removes the temporary global shim from `main.jsx`.
+- Repository-wide code search on the new commit found no remaining `refreshMood` references.
+
+**Verification**
+- UI checks run `51273121532` and Windows Desktop Installer run `51273121328` were queued/pending immediately after the fix was pushed. Their results must be checked before closure.
+- No local UI tests, typecheck or production build have been executed in this environment.
+- Runtime acceptance: launch the newly built app, open Chat, switch conversations, complete and fail one chat request, and verify the fatal shell screen no longer appears.
+
+**Acceptance**
+- No `refreshMood` references remain in active UI source.
+- UI typecheck, tests and production build pass on the fixed commit.
+- Windows Installer completes successfully and a rebuilt Windows app renders Chat without the generic fatal screen.
 
