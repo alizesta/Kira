@@ -905,14 +905,17 @@ export default function ChatWorkspace({ locale = "fa" }) {
         }
         const completedGeneration = streamGenerationRef.current;
         setBusy(false);
+        // A terminal request event is authoritative even if its paired activity=false
+        // event was coalesced or dropped; do not leave the composer locked.
+        activityWasActiveRef.current = false;
+        setActivityActive(false);
         setActiveRequestId("");
         requestIdRef.current = "";
         setToolProgressRequestId("");
-        if (type === "request_failed") {
-          setToolProgress(current => finishToolProgress(current, "failed"));
-        } else if (type === "request_cancelled") {
-          setToolProgress(current => finishToolProgress(current, "cancelled"));
-        }
+        setToolProgress(current => finishToolProgress(
+          current,
+          type === "request_failed" ? "failed" : type === "request_cancelled" ? "cancelled" : "completed"
+        ));
         flushStreamBuffer();
         void refreshAndClearStreamingText(completedGeneration);
         if (type === "request_failed") {
