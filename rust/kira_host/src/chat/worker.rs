@@ -293,6 +293,7 @@ impl ChatService {
         let tool_context = ToolContext::new(
             character.into(),
             session.into(),
+            job.conversation.clone(),
             rid.clone(),
             user_text.clone(),
             Arc::clone(&flag),
