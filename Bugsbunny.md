@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۱ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۲ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
-| Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113 |
+| Moderate | 13 | █████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **21** | **21** | |
+| **جمع یافته‌های فعال** | **22** | **22** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 18 (۱۷ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 19 (۱۸ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **21** |
+| **جمع موارد طبقه‌بندی‌شده** | **22** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -868,4 +868,30 @@ A later commit `74546eee` added `globalThis.refreshMood = () => {}` as a stopgap
 - No `refreshMood` references remain in active UI source.
 - UI typecheck, tests and production build pass on the fixed commit.
 - Windows Installer completes successfully and a rebuilt Windows app renders Chat without the generic fatal screen.
+
+### BUG-115 — Compaction درخواست خلاصه‌سازی را به مدل Flash-Lite منحرف می‌کند
+**Severity: Moderate | Priority: P2 | Status: SOURCE FIX COMMITTED / EXECUTION VERIFICATION PENDING — GPT-6, 2026-12-23 | Confidence: Confirmed from request construction and Gemini routing code**
+
+**Affected paths**
+- `rust/kira_host/src/chat.rs` — compaction `ModelRequest` construction.
+- `rust/kira_providers/src/gemini.rs` — `effective_request_model` interprets `minimal_thinking=true` as a bounded-question signal and replaces a Google route model with `gemini-flash-lite-latest`.
+
+**Root cause**
+The compaction path set `minimal_thinking: true` for a long-form summarization task. In the Gemini adapter, the same boolean is explicitly used to select Flash-Lite, a shortcut intended only for short, bounded action-status questions. This silently bypassed the user's configured Gemini route model during manual and automatic compaction. The observed provider response was HTTP 400 / `INVALID_ARGUMENT`; the provider response did not include a safe field-violation path, so that exact rejection detail cannot be proven from the surfaced message alone. The route-selection defect itself is confirmed.
+
+**Repair**
+- Commit `1ed3a03c188ab02e55c4a67dc20a58b943ede8b7` introduces `compaction_model_request`, which keeps `ReplayPolicy::ReadOnly`, the configured timeout and the compaction prompt, while setting `minimal_thinking: false`.
+- `compact_messages` now uses that helper, so Gemini keeps the route's configured model instead of being redirected to Flash-Lite.
+- Added a regression test asserting that long-history compaction does not set the bounded-question flag.
+
+**Verification**
+- Source re-read confirms `compact_messages` uses `compaction_model_request` and the helper sets `minimal_thinking: false`.
+- No Cargo tests or local Host build were executed in this environment.
+- No new CI run was started by this repair; CI budget is reserved under the daily agent limit.
+- Runtime acceptance: retry manual compaction on the same conversation, verify the operation completes and reports its input/output token counts. If HTTP 400 remains, capture the sanitized `session_compaction_failed` event and the selected route/model; the provider response supplied so far contains no field path to identify a second invalid request field.
+
+**Acceptance**
+- Focused Rust test for `compaction_model_request` passes.
+- Gemini compaction uses the configured route model, not Flash-Lite.
+- Manual and automatic compaction complete successfully on a long conversation without losing the transcript.
 
