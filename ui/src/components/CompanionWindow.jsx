@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { KiraMark } from "./KiraMark.jsx";
 import { Icon } from "./Icon.jsx";
 import { getCurrentWindow } from "../platform/native-platform.js";
-import { call as callCore } from "../bridge/call.js";
+import { call as callCore, subscribeEvents } from "../bridge/call.js";
+import { createIslandReply, createReplyCollector } from "./island-reply.js";
 
 async function callHost(command, payload = {}) {
   return callCore(command, payload);
@@ -13,6 +14,7 @@ export default function CompanionWindow() {
   const [voice, setVoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [island, setIsland] = useState(null);
   const refreshInFlight = useRef(false);
   const mountedRef = useRef(false);
 
@@ -31,6 +33,17 @@ export default function CompanionWindow() {
       if (mountedRef.current) setLoading(false);
     }
   }, []);
+  useEffect(() => {
+    const tauri = window.__TAURI__;
+    if (!tauri?.window) return undefined;
+    let active = true;
+    let unlisten;
+    void subscribeEvents(createReplyCollector(createIslandReply(tauri, setIsland)))
+      .then(stop => { if (active) unlisten = stop; else stop(); })
+      .catch(() => {});
+    return () => { active = false; unlisten?.(); };
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
@@ -78,6 +91,15 @@ export default function CompanionWindow() {
     : voice?.phase === "opening"
       ? (fa ? "در حال اتصال صوت…" : "Connecting voice…")
       : (fa ? "آماده گفتگو" : "Ready to chat");
+
+  if (island) {
+    return <main className="kira-companion-window kira-companion-window--island" data-kira-character="kira">
+      <div className={"kira-island" + (island.leaving ? " kira-island--leaving" : "")} role="status">
+        <span className="kira-island-dot" aria-hidden="true" />
+        <p dir="auto">{island.text}</p>
+      </div>
+    </main>;
+  }
 
   return <main className="kira-companion-window" dir={fa ? "rtl" : "ltr"} data-kira-character="kira" data-phase={voice?.phase ?? "idle"}>
     <section className="kira-companion-card">
