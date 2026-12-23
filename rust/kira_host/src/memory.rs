@@ -20,6 +20,9 @@ fn text<'a>(r: &'a CommandRequest, k: &str) -> &'a str {
 
 fn who(r: &CommandRequest) -> Result<CharacterId, IpcError> {
     let id = text(r, "character_id");
+    if id != "kira" {
+        return Err(IpcError::new("unknown_character", "only Kira is available", false));
+    }
     // a scoped request may only touch its own character
     if r.character_id.as_deref().is_some_and(|s| s != id) {
         return Err(IpcError::new(
