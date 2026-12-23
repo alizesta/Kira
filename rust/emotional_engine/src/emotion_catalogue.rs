@@ -24,6 +24,7 @@ pub fn canonical_keyword_intensity() -> Value {
 #[cfg(test)]
 mod tests {
     use super::{canonical_emotions, canonical_keyword_intensity};
+    use serde_json::Value;
     use crate::{classifier::classify_reply_emotion, emotion_parser::parse_reply_tags};
 
     #[test]
