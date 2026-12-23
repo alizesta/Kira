@@ -25,6 +25,10 @@ if (new URLSearchParams(window.location.search).get("window") === "companion") {
   document.documentElement.dataset.kiraCompanion = "true";
 }
 
+// Stopgap: ChatWorkspace.jsx still calls refreshMood(), whose definition was removed
+// in 75ac0a0, and every render threw. Delete this once that call and dependency are gone.
+globalThis.refreshMood = () => {};
+
 installNativePlatform();
 installErrorReporter((command, payload) => call(command, payload, "kira"));
 installTooltips();
