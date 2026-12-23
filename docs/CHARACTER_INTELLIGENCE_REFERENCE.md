@@ -7,7 +7,7 @@ This reference describes the single-identity Kira product and its cognitive doma
 Kira is the only product identity. The runtime, Settings, Chat, Memory, Emotion, Voice and tool paths must not expose a character selector or create additional personas.
 
 - Kira's identity and system guidance have one canonical assembly path.
-- Legacy Ren/Mika profile data must not be re-seeded, activated or deleted as part of ordinary startup.
+- Legacy Ren/Mika profile definitions must not be re-seeded or activated; their separate conversation and memory data directories must not be deleted as part of ordinary startup.
 - Existing conversations and memory records must not be destroyed merely because their former profile is no longer exposed.
 - Persona style never overrides system safety, authorization or the user's explicit request.
 
