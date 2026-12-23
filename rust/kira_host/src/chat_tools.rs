@@ -40,7 +40,18 @@ pub struct ToolContext {
 }
 
 impl ToolContext {
+    /// Backward-compatible constructor for callers without conversation-scoped visual context.
     pub fn new(
+        character: String,
+        session: String,
+        run_id: String,
+        user_text: String,
+        cancel: Arc<AtomicBool>,
+    ) -> Self {
+        Self::new_for_conversation(character, session, String::new(), run_id, user_text, cancel)
+    }
+
+    pub fn new_for_conversation(
         character: String,
         session: String,
         conversation_id: String,
@@ -1229,7 +1240,6 @@ mod runtime_diagnostics_tool_tests {
         ToolContext::new(
             "kira".to_owned(),
             "session-diagnostics-test".to_owned(),
-            "conversation-diagnostics-test".to_owned(),
             "run-diagnostics-test".to_owned(),
             user_text.to_owned(),
             Arc::new(AtomicBool::new(false)),
@@ -1942,7 +1952,6 @@ mod observation_cancellation_tests {
         ToolContext::new(
             "kira".to_owned(),
             "session-cancel-test".to_owned(),
-            "conversation-cancel-test".to_owned(),
             "run-cancel-test".to_owned(),
             user_text.to_owned(),
             Arc::new(AtomicBool::new(true)),
