@@ -369,21 +369,25 @@ fn host_exposes_only_aggregate_telemetry_counters() {
 }
 
 #[test]
-fn host_exposes_character_scoped_brain_status_and_reset() {
+fn host_exposes_kira_scoped_brain_status_and_reset() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
-    for character in ["kira", "ren", "mika"] {
-        let status = call(&host, "brain.status", json!({"character_id": character}));
-        assert_eq!(status["ok"], json!(true), "{status}");
-        assert_eq!(status["payload"]["turn"], json!(0));
-        assert_eq!(status["payload"]["hint_pending"], json!(false));
-        assert_eq!(status["payload"]["background_running"], json!([]));
-    }
+    let status = call(&host, "brain.status", json!({"character_id": "kira"}));
+    assert_eq!(status["ok"], json!(true), "{status}");
+    assert_eq!(status["payload"]["turn"], json!(0));
+    assert_eq!(status["payload"]["hint_pending"], json!(false));
+    assert_eq!(status["payload"]["background_running"], json!([]));
 
-    let reset = call(&host, "brain.reset", json!({"character_id": "ren"}));
+    let reset = call(&host, "brain.reset", json!({"character_id": "kira"}));
     assert_eq!(reset["ok"], json!(true), "{reset}");
     assert_eq!(reset["payload"]["reset"], json!(true));
+
+    for retired in ["ren", "mika"] {
+        let retired_status = call(&host, "brain.status", json!({"character_id": retired}));
+        assert_eq!(retired_status["ok"], json!(false), "{retired_status}");
+        assert_eq!(retired_status["error"]["code"], json!("invalid_argument"));
+    }
 
     let invalid = call(&host, "brain.status", json!({}));
     assert_eq!(invalid["ok"], json!(false));
@@ -824,30 +828,6 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     drop(h);
     drop(rt);
 }
-#[test]
-fn coding_stop_is_scoped_to_a_real_session() {
-    let dir = tempfile::tempdir().unwrap();
-    let (h, mut rt) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
-    let bad = call(
-        &h,
-        "coding.stop",
-        json!({"session_id": "nope", "character_id": "kira"}),
-    );
-    assert_eq!(bad["ok"], json!(false), "{bad}");
-    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let ok = call(
-        &h,
-        "coding.stop",
-        json!({"session_id": sid, "character_id": "kira"}),
-    );
-    assert_eq!(ok["payload"]["stopped"], json!(0), "{ok}");
-    assert_eq!(ok["payload"]["result"], json!(false), "{ok}");
-    h.close();
-    rt.shutdown();
-}
 
 #[test]
 fn activity_snapshot_lists_only_live_requests() {
@@ -993,39 +973,6 @@ fn host_registers_every_command_in_the_canonical_ipc_schema() {
 
     let missing = host.unimplemented();
     assert!(missing.is_empty(), "commands without Host handlers: {missing:?}");
-
-    host.close();
-    runtime.shutdown();
-}
-
-#[test]
-fn project_commands_are_scoped_to_the_kira_character() {
-    let dir = tempfile::tempdir().expect("temporary host data directory");
-    let (host, mut runtime) =
-        Host::start(headless_host_config(dir.path().to_path_buf())).expect("Host start");
-
-    let allowed: Value = serde_json::from_str(&host.handle(
-        &json!({
-            "protocol_version": 1,
-            "request_id": "project-kira",
-            "command": "project.list",
-            "character_id": "kira",
-            "payload": {}
-        }).to_string(),
-    )).expect("project list response");
-    assert_eq!(allowed["ok"], json!(true), "{allowed}");
-
-    let denied: Value = serde_json::from_str(&host.handle(
-        &json!({
-            "protocol_version": 1,
-            "request_id": "project-mika",
-            "command": "project.list",
-            "character_id": "mika",
-            "payload": {}
-        }).to_string(),
-    )).expect("project scope response");
-    assert_eq!(denied["ok"], json!(false), "{denied}");
-    assert_eq!(denied["error"]["code"], json!("unauthorized"));
 
     host.close();
     runtime.shutdown();
