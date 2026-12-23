@@ -967,6 +967,7 @@ The Chat worker published owner approvals as `event_type: "chat.code_output"` wi
 - The worker now publishes the approval with the exact event type expected by ChatWorkspace: `chat.tool_approval`. The existing payload remains `run_id` + `text`, and the existing scoped UI confirmation calls `chat.approve_tool`.
 - The fail-closed approval deadline is reduced from 600 seconds to 90 seconds. No unanswered approval is implicitly accepted; it expires as a refusal.
 - Added a regression test requiring the approval wait to remain bounded at 90 seconds.
+- Commit `7aa466e`: ChatWorkspace now consumes `chat.code_output` tool-call/result events and the approval event, updating the existing tool-activity panel so multi-step desktop work is not represented only by the generic typing indicator.
 
 **Verification**
 - Source inspection confirms the producer event type now matches the UI listener exactly.
