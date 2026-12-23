@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { createPortal } from "react-dom";
-import { MoodCard, Quote } from "./Extras.jsx";
+import { Quote } from "./Extras.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
@@ -16,7 +16,7 @@ import {
   flushPendingStreamText
 } from "./stream-buffer.js";
 import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
-import { emotionKeyOf } from "./mood-wave.js";
+
 import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
@@ -399,7 +399,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, []);
-  const [mood, setMood] = useState(null);
   const [webSearch, setWebSearch] = useState(false);
   const [imageSearch, setImageSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -713,8 +712,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         setEyeEnabled(false);
       }
 
-      try { setMood(await call("mood.current", { character_id: characterId }, characterId)); }
-      catch { setMood(null); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -762,24 +759,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     if (refreshed && generation === streamGenerationRef.current) setStreamingText("");
     return refreshed;
   }, [refreshActiveConversation, setStreamingText]);
-
-  // The Core records Kira's emotion when a user message and a reply are committed. Re-read
-  // mood.current after each turn and periodically (emotions decay over time). A failed
-  // refresh keeps the last known mood instead of resetting the wave to its default.
-  const refreshMood = useCallback(async () => {
-    const characterId = activeCharacterRef.current;
-    if (!characterId) return;
-    try {
-      const next = await call("mood.current", { character_id: characterId }, characterId);
-      if (characterId === activeCharacterRef.current) setMood(next);
-    } catch { /* keep the previous mood */ }
-  }, [call]);
-
-  useEffect(() => {
-    if (!bridgeReady) return undefined;
-    const timer = window.setInterval(() => { if (!document.hidden) void refreshMood(); }, 30000);
-    return () => window.clearInterval(timer);
-  }, [bridgeReady, refreshMood]);
 
   useEffect(() => {
     const onEvent = raw => {
@@ -1164,8 +1143,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
         if (!sessionActivationSucceeded(bound, nextSessionId)) throw new Error(fa ? "گفتگوی انتخاب‌شده به نشست متصل نشد." : "Could not bind the selected conversation to the session.");
       }
       await loadMessages(characterId, id);
-      try { setMood(await call("mood.current", { character_id: characterId }, characterId)); }
-      catch { setMood(null); }
       setStreamingText("");
       setBusy(false);
       setActiveRequestId("");
@@ -1876,7 +1853,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
   }, [activeCharacterId, onActiveCharacterChange]);
 
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
-  const { moodName, moodSub, moodLevel } = moodCardViewModel(mood, locale);
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
 
@@ -2072,7 +2048,6 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             onClick={() => void toggleEye()}><Icon name="eye" /><span>Eye Vision</span></button>
         </div>
       </GlassSurface>
-      <MoodCard fa={fa} moodName="" moodSub="" level={moodLevel} emotion={emotionKeyOf(mood)} />
       {activityActive && <button type="button" className="kira-activity-open" onClick={() => setActivitySheetOpen(true)}>{fa ? "فعالیت کدی" : "Code activity"}</button>}
     </aside>
     <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}
