@@ -1,4 +1,5 @@
 use crate::common::*;
+use kira_chat::tools::split_image;
 use kira_chat::gateway::{
     ModelProvider, ModelRequest, ToolCall, ToolExchange, ToolSpec, TurnOutput,
 };
@@ -602,6 +603,31 @@ fn read_stream(
     read_stream_reader(resp.into_reader(), cancel, emit, on_usage)
 }
 
+fn tool_response_parts(history: &[ToolExchange]) -> Vec<Value> {
+    let mut parts = Vec::with_capacity(history.len().saturating_mul(2));
+    for exchange in history {
+        let (body, image) = split_image(&exchange.result);
+        let key = if exchange.is_error { "error" } else { "result" };
+        parts.push(json!({
+            "functionResponse": {
+                "name": exchange.call.name,
+                "response": {key: body}
+            }
+        }));
+        if !exchange.is_error {
+            if let Some((mime, data)) = image {
+                parts.push(json!({
+                    "inlineData": {
+                        "mimeType": mime,
+                        "data": data
+                    }
+                }));
+            }
+        }
+    }
+    parts
+}
+
 impl ModelProvider for GeminiProvider {
     fn stream(
         &self,
@@ -684,14 +710,7 @@ impl ModelProvider for GeminiProvider {
                 })
                 .collect();
             contents.push(json!({"role": "model", "parts": calls}));
-            let results: Vec<Value> = history
-                .iter()
-                .map(|h| {
-                    let key = if h.is_error { "error" } else { "result" };
-                    json!({"functionResponse": {"name": h.call.name,
-                        "response": {key: h.result}}})
-                })
-                .collect();
+            let results = tool_response_parts(history);
             contents.push(json!({"role": "user", "parts": results}));
         }
         let mut body = json!({"systemInstruction": {"parts": [{"text": q.system_prompt}]}, "contents": contents});
@@ -1288,3 +1307,42 @@ mod sse_quota_retry_policy_tests {
         assert!(!can_retry_sse_quota(&unavailable, false, false, true));
     }
 }
+
+#[cfg(test)]
+mod tool_image_history_tests {
+    use super::*;
+    use kira_chat::gateway::ToolCall;
+    use kira_chat::tools::with_image;
+    use serde_json::json;
+
+    fn exchange(result: String, is_error: bool) -> ToolExchange {
+        ToolExchange {
+            call: ToolCall {
+                id: "image-call".to_owned(),
+                name: "desktop_live_frame".to_owned(),
+                arguments: json!({}),
+            },
+            result,
+            is_error,
+        }
+    }
+
+    #[test]
+    fn tool_images_are_forwarded_as_gemini_inline_data_after_the_function_response() {
+        let history = [exchange(with_image("fresh frame", "image/png", "AQID"), false)];
+        let parts = tool_response_parts(&history);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0]["functionResponse"]["response"]["result"], "fresh frame");
+        assert_eq!(parts[1]["inlineData"]["mimeType"], "image/png");
+        assert_eq!(parts[1]["inlineData"]["data"], "AQID");
+    }
+
+    #[test]
+    fn failed_tool_results_never_forward_image_pixels() {
+        let history = [exchange(with_image("capture refused", "image/png", "AQID"), true)];
+        let parts = tool_response_parts(&history);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["functionResponse"]["response"]["error"], "capture refused");
+    }
+}
+
