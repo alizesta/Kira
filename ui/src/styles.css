@@ -129,13 +129,6 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 .kira-conversation-copy small { color: #9185af; font-size: 0.5rem; }
 .kira-conversation-archive { width: 25px; height: 28px; flex: 0 0 auto; border: 0; border-radius: 8px; color: #9f91c3; background: transparent; cursor: pointer; }
 .kira-conversation-archive:hover { color: white; background: color-mix(in srgb, var(--violet), transparent 82%); }
-.kira-character-picker { padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--violet), transparent 82%); }
-.kira-character-picker > span { display: block; margin-bottom: 8px; color: #9e93bb; font-size: 0.5625rem; }
-.kira-character-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.kira-character-tabs button { display: flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid transparent; border-radius: 10px; color: #b9afd0; background: transparent; cursor: pointer; }
-.kira-character-tabs button > span { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--violet), transparent 75%); font-size: 0.625rem; }
-.kira-character-tabs button small { font-size: 0.5rem; }
-.kira-character-tabs button.is-active { border-color: color-mix(in srgb, var(--violet), transparent 48%); color: white; background: color-mix(in srgb, var(--violet), transparent 86%); }
 .kira-chat-main { display: flex; min-height: 620px; flex-direction: column; }
 .kira-chat-header { min-height: 92px; padding: 0 5px 14px; }
 .kira-chat-header h1 { margin: 4px 0 2px; font-size: 1.5625rem; font-weight: 700; }
@@ -1145,7 +1138,6 @@ html[data-kira-companion="true"] #root {
 #kira-side-conversations { display: flex; flex: 1 1 0; min-height: 0; }
 .kira-conversation-rail { flex: 1 1 0 !important; min-height: 0 !important; max-height: none !important; }
 .kira-conversation-list { flex: 1 1 0 !important; min-height: 0 !important; max-height: none !important; }
-.kira-side-people { flex: 0 0 auto; }
 
 /* Mood card keeps its wave; its words are hidden. */
 .kira-mood-card .kira-mood-text, .kira-mood-card .kira-mood-head small { display: none; }
@@ -1185,7 +1177,6 @@ html[data-kira-companion="true"] #root {
 .kira-message-viewport::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
 /* Left column: the people box sits at the bottom. */
-.kira-side-people { margin-top: auto; }
 
 
 /* Window buttons: same visual size for —, □ and ×. */
