@@ -833,6 +833,7 @@ A render-time exception replaces the whole shell with the retry screen, while th
 - `ui/src/platform/error-report.test.js`: tests added for exception/component-stack formatting, bounds and avoiding stringification of arbitrary thrown values.
 - `ui/src/chat/screenshot-viewer.js`: DOM targets are narrowed to `HTMLElement`/`Element`, repairing the three new JS typecheck errors reported by UI checks run `51270345041` on the earlier commit `ef3985dc`.
 - Source commits: `a693142`, `adff52a`, `881c8d9`, `d397363`, `acce6da`, `fcc62c7`.
+- Follow-up — `ae63467`, `834c448`, `e9fe1cb`, `fac1223`: add bounded JavaScript stack frames to the diagnostic, a user-triggered Copy diagnostic button on the fallback (clipboard API with WebView fallback), and an explicit `kira` scope for `console.report`. The stack fixture and test assertion separators were corrected after source review. The fatal message remains generic; only clicking Copy exposes the local diagnostic to the owner.
 - **Not yet verified:** no UI tests, JS/TS typecheck or production build has been run after these changes. The prior UI check failed before tests/build on the old source; no new CI run was started under the daily CI limit. The Windows Installer run `51270345021` was still pending when inspected.
 
 **Acceptance**
