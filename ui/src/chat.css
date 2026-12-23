@@ -131,3 +131,9 @@
 
 /* Pointer lag: live blur is re-drawn under every hover, and the dark panels barely show it */
 *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+
+/* Full screen lag: these repaint large areas on every pointer move */
+.kira-app .glass-surface::after,.glass-surface::after{display:none!important}
+.kira-app .orb,.app .backdrop .orb{filter:none!important;animation:none!important}
+/* Keep the arrow over messages; text can still be selected */
+.kira-app .kira-chat-main .kira-message-viewport{cursor:default}
