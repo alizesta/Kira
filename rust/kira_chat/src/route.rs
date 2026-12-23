@@ -20,6 +20,23 @@ pub const VISION_MODELS: [&str; 4] =
 pub const CHAT_FALLBACK_MODELS: [&str; 4] =
     ["gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
 
+/// Puts the model the owner picked for chat ahead of the plan, on the Google route. Anything that
+/// is not a Gemini model id (including the empty "automatic" choice) leaves the plan alone.
+pub fn prefer_model(mut plan: Vec<Route>, model: &str) -> Vec<Route> {
+    if !model.starts_with("gemini-") {
+        return plan;
+    }
+    let Some(base) = plan.iter().find(|r| r.is_google).cloned() else {
+        return plan;
+    };
+    let chosen = match plan.iter().position(|r| r.is_google && r.model.eq_ignore_ascii_case(model)) {
+        Some(at) => plan.remove(at),
+        None => Route { id: format!("{}-chosen-{model}", base.id), model: model.to_owned(), ..base },
+    };
+    plan.insert(0, chosen);
+    plan
+}
+
 /// Appends one route per fallback model after the planned routes, cloned from the first Google
 /// route. Without a Google route in the plan nothing is added: this never admits a new provider.
 pub fn with_model_fallbacks(plan: Vec<Route>) -> Vec<Route> {
@@ -574,5 +591,32 @@ mod vision_model_tests {
     fn a_preferred_vision_route_still_goes_first() {
         let routes = [route("h4", "gemini-4-hydrogen", true), route("g36", "gemini-3.6-flash", true)];
         assert_eq!(prioritize_heavy_vision(&routes, "g36")[0].id, "g36");
+    }
+}
+
+#[cfg(test)]
+mod prefer_model_tests {
+    use super::*;
+
+    fn route(model: &str) -> Route {
+        Route {
+            id: model.into(),
+            provider: "google".into(),
+            model: model.into(),
+            kind: Kind::Cloud,
+            is_google: true,
+            supports_vision: true,
+            vision_enabled: true,
+            minimal_thinking: false,
+        }
+    }
+
+    #[test]
+    fn the_picked_model_goes_first_and_automatic_changes_nothing() {
+        let plan = vec![route("gemini-a"), route("gemini-b")];
+        let names = |plan: Vec<Route>| plan.into_iter().map(|r| r.model).collect::<Vec<_>>();
+        assert_eq!(names(prefer_model(plan.clone(), "gemini-b")), ["gemini-b", "gemini-a"]);
+        assert_eq!(names(prefer_model(plan.clone(), "gemini-c")), ["gemini-c", "gemini-a", "gemini-b"]);
+        assert_eq!(names(prefer_model(plan, "")), ["gemini-a", "gemini-b"]);
     }
 }
