@@ -828,7 +828,7 @@ impl DiagnosticsFileAccess {
     }
 }
 
-fn wire_name(id: &str) -> String {
+pub(crate) fn wire_name(id: &str) -> String {
     id.chars()
         .map(|character| if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
             character
