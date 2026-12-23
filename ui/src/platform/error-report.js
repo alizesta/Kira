@@ -29,3 +29,23 @@ export function installErrorReporter(send, root = globalThis.document?.body) {
   scan();
   return () => observer.disconnect();
 }
+
+/**
+ * Convert a React Error Boundary exception into a bounded local diagnostic.
+ * The raw detail is sent only to the existing local Host console, never rendered in the UI.
+ */
+export function formatBoundaryError(error, info) {
+  const isError = error instanceof Error;
+  const name = isError && error.name ? error.name : "UnknownError";
+  const message = isError
+    ? String(error.message || "No exception message").replace(/\\s+/g, " ").trim().slice(0, 240)
+    : "A component threw a non-Error value.";
+  const componentStack = typeof info?.componentStack === "string"
+    ? info.componentStack.replace(/\\s+/g, " ").trim().slice(0, 180)
+    : "";
+  return [
+    "react-boundary",
+    `${name}: ${message}`,
+    componentStack ? `components: ${componentStack}` : ""
+  ].filter(Boolean).join(" | ").slice(0, 500);
+}
