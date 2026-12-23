@@ -1,4 +1,4 @@
-/* Single character palette bridge for the legacy neon/reference UI.
+/* Single Kira palette bridge for the legacy neon/reference UI.
    @kira/tokens owns the canonical colors; this file only maps old surfaces to them. */
 .kira-app {
   color-scheme: dark;
@@ -16,7 +16,7 @@
   --kira-accent-shadow: color-mix(in srgb, var(--kira-accent) 24%, transparent);
 }
 
-/* Keep the dark glass foundation, but tint its ambient light with the active character. */
+/* Keep the dark glass foundation, but tint its ambient light with Kira's canonical palette. */
 .kira-app .backdrop {
   background:
     radial-gradient(46% 40% at 86% 12%, color-mix(in srgb, var(--kira-accent) 18%, transparent), transparent 70%),
@@ -43,7 +43,6 @@
 .kira-app .kira-message-actions button,
 .kira-app .kira-chat-header h1 .kira-icon,
 .kira-app .kira-typing i,
-.kira-app .kira-wave-core,
 .kira-app .kira-wave-glow {
   color: var(--kira-character-accent-soft);
   stroke: currentColor;
@@ -228,7 +227,6 @@
   background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
 }
 .kira-app .kira-hero-card,
-.kira-app .kira-side-card,
 .kira-app .kira-chat-stats article {
   border-color: var(--kira-accent-border);
 }
