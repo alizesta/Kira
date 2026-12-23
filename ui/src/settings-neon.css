@@ -145,3 +145,15 @@
 [dir="rtl"] .kira-app .kira-settings>.kira-settings__header{grid-column:1/-1}
 [dir="rtl"] .kira-app .kira-settings>.kira-glass-tabs{grid-column:2}
 }
+
+/* The title stays on every tab, so the tab list never jumps */
+.kira-app .kira-settings>.kira-settings__header[hidden]{display:block!important}
+.kira-app .kira-settings>.kira-settings__header{grid-row:1}
+.kira-app .kira-settings.kira-settings>.kira-glass-tabs{grid-row-start:2;align-self:start}
+/* The content frame reaches the bottom of the page */
+.kira-app .kira-settings-wrap{height:100%}
+.kira-app .kira-settings-wrap>.settings-page{flex:1 0 auto;display:flex;flex-direction:column}
+.kira-app .kira-settings{flex:1 0 auto;align-content:start}
+.kira-app .kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help)){grid-template-rows:max-content 1fr;align-content:stretch}
+.kira-app .kira-settings.kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help))>.kira-glass-tabs{grid-row:2}
+.kira-app .kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help))>.kira-glass-tabs~:last-child{grid-row:2;align-self:stretch;align-content:start;padding:.9rem;border:1px solid rgba(160,100,255,.34);border-radius:.85rem;background:rgba(20,10,50,.55)}
