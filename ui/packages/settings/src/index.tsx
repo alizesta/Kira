@@ -511,8 +511,7 @@ export function SettingsWorkspace({
 }: SettingsWorkspaceProps) {
   const { locale, direction, setLocale, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
   const fa = locale === "fa";
-  const [selectedCharacterId, setSelectedCharacterId] = useState(characterId);
-  useEffect(() => setSelectedCharacterId(characterId), [characterId]);
+  const selectedCharacterId = characterId || "kira";
   const [catalog, setCatalog] = useState<SettingSpec[]>([]);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [group, setGroup] = useState<SettingGroup | "help">(initialGroup);
@@ -774,7 +773,7 @@ export function SettingsWorkspace({
       {!busy && visibleSpecs.length === 0 && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
       {domainClient && <DomainSettingsPanel group={group} client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa}
-        onCharacterChange={setSelectedCharacterId} />}
+ />}
       <div className="kira-settings__list">
         {visibleSpecs.map(spec => <SettingEditor key={spec.key} spec={spec}
           value={spec.sensitive ? "" : values[spec.key] ?? spec.default}
@@ -795,10 +794,6 @@ export function AppearanceSettingsPage(props: SettingsPageProps) {
 
 export function AssistantSettingsPage(props: SettingsPageProps) {
   return <SettingsWorkspace {...props} initialGroup="assistant" visibleGroups={["assistant"]} />;
-}
-
-export function CharactersSettingsPage(props: SettingsPageProps) {
-  return <SettingsWorkspace {...props} initialGroup="characters" visibleGroups={["characters"]} />;
 }
 
 export function ConnectionsSettingsPage(props: SettingsPageProps) {
