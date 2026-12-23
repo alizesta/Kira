@@ -41,3 +41,18 @@ html,body{background:#14121c}
 .kira-app .kira-settings>.kira-glass-tabs button:not([aria-selected="true"]){color:var(--th-muted)}
 .kira-app .kira-settings :is(.kira-glass-field,.kira-glass-select select){background-color:var(--th-raised)!important;border-color:var(--th-line)!important;color:var(--th-text)!important}
 .kira-app .kira-settings .kira-glass-button:not(:disabled){background:transparent!important;border-color:var(--th-neon)!important;color:var(--th-text)!important;box-shadow:0 0 10px rgba(167,139,255,.22)!important}
+
+/* Narrower seams between sidebar, chat and portrait */
+.kira-app .layout.kira-ref-layout,.kira-app .kira-chat-workspace{gap:5px!important}
+
+/* Sidebar: conversations on top, a compact menu at the bottom */
+.kira-app .layout .nav.kira-side{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:2px}
+.kira-app .nav.kira-side>.kira-side-brand{order:0;flex:none}
+.kira-app .nav.kira-side>#kira-side-conversations{order:1;flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 0 .5rem}
+.kira-app .nav.kira-side>button{order:2;flex:none;height:32px!important;min-height:0!important;margin:0!important;padding-block:0!important;border-radius:9px}
+.kira-app .nav.kira-side>button :is(small,span:not(.kira-icon)){font-size:.8rem}
+.kira-app .nav.kira-side>button :is(svg,.kira-icon){width:16px;height:16px}
+
+/* Portrait buttons: icons only, the name appears on hover */
+.kira-app .kira-hero-actions button{justify-content:center;min-height:38px;gap:0}
+.kira-app .kira-hero-actions button>span:not(.kira-icon){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
