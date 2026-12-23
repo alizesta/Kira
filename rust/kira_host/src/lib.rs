@@ -27,7 +27,6 @@ pub mod emotion;
 pub mod emotion_sqlite_store;
 pub mod history;
 pub mod identity;
-pub mod kode;
 pub mod memory;
 pub mod memory_observer;
 pub mod mcp;
