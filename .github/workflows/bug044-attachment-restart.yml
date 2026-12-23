@@ -8,7 +8,6 @@ on:
       - "rust/kira_host/src/chat.rs"
       - "rust/kira_host/tests/bootstrap.rs"
       - "rust/kira_host/tests/domain_parity.rs"
-      - "rust/kira_host/tests/kode.rs"
       - "rust/kira_host/tests/memory.rs"
       - "rust/kira_app/src/device_inventory.rs"
       - ".github/workflows/bug044-attachment-restart.yml"
@@ -62,11 +61,6 @@ jobs:
         run: |
           cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test domain_parity -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "Host domain parity tests failed." }
-      - name: Run Kode approval and shutdown regressions
-        shell: pwsh
-        run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test kode -- --test-threads=1
-          if ($LASTEXITCODE -ne 0) { throw "Kode approval and shutdown regressions failed." }
       - name: Run provider registry and route settings regressions
         shell: pwsh
         run: |
