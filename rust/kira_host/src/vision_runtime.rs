@@ -134,7 +134,7 @@ impl ToolPort for LiveVisionFramePort {
                 is_error: true,
             };
         }
-        let freshness_ms = status.expected_frame_interval_ms.saturating_mul(2).clamp(1_000, 30_000);
+        let freshness_ms = status.expected_frame_interval_ms.saturating_mul(2).clamp(1_000, 120_000);
         let Some(frame) = self.vision.latest_frame(Duration::from_millis(freshness_ms)) else {
             return ToolResult {
                 text: "The active Eye Vision stream has no fresh accepted frame. Do not capture a replacement screenshot; report that the live frame is stale or unavailable.".to_owned(),
