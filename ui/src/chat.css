@@ -70,3 +70,24 @@
 @keyframes kira-breathe-glow{0%,100%{box-shadow:0 0 10px rgba(138,66,255,.25)}50%{box-shadow:0 0 24px rgba(150,80,255,.75)}}
 @keyframes kira-pulse{from{box-shadow:0 0 0 0 rgba(91,103,255,.7)}to{box-shadow:0 0 0 10px rgba(91,103,255,0)}}
 @keyframes kira-turn{to{rotate:360deg}}
+
+/* Reading layout: Kira writes as plain text on the reading side, with no avatar,
+   box or time; only your words sit in a bubble, on the opposite side. */
+.kira-app .kira-chat-main :is(.kira-message__body p,.kira-message__bubble,.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error,.kira-composer textarea){font-family:"KiraPlex",var(--kira-font-body)}
+[dir="rtl"] .kira-app .kira-chat-main .kira-message-viewport,[dir="rtl"].kira-app .kira-chat-main .kira-message-viewport,.kira-app .kira-chat-main[dir="rtl"] .kira-message-viewport{direction:rtl}
+.kira-app .kira-chat-main .kira-message--assistant>.kira-mark{display:none!important}
+.kira-app .kira-chat-main .kira-message--assistant .kira-message__body{max-width:92%}
+.kira-app .kira-chat-main .kira-message--assistant .kira-message__bubble{border:0;background:transparent;box-shadow:none;padding:.1rem .25rem;translate:none;color:#fff}
+.kira-app .kira-chat-main .kira-message--assistant time{display:none}
+.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.95;text-align:start}
+.kira-app .kira-chat-main .kira-message.is-streaming .kira-message__bubble{animation:none}
+
+/* Work in progress reads in pale violet */
+.kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text){--kira-shine-base:#b7a6ee;color:#b7a6ee}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#b7a6ee}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running :is(.kira-chat-tool-progress__name,small){color:transparent}
+.kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot){--kira-shine-base:#b7a6ee}
+.kira-app .kira-chat-main .kira-typing-text{font-size:0}
+.kira-app .kira-chat-main .kira-typing-text::after{content:"● ● ●";font-size:.6rem}
+.kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error)) .kira-message__body p,
+.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{color:#fff;background:none;animation:none}
