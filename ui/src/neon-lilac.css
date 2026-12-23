@@ -65,6 +65,4 @@ html,body{background:#14121c}
 .kira-app .kira-chat-main .kira-chat-toolbar>*{pointer-events:auto}
 .kira-app .kira-chat-main .kira-chat-toolbar .kira-today{position:absolute;left:50%;top:50%;translate:-50% -50%;margin:0}
 
-/* Free models are picked automatically, so the catalogue is not something to manage */
-.kira-app .kk-usage:is([aria-label="Model catalogue"],[aria-label="کاتالوگ مدل‌ها"]){display:none}
 .kira-app .kira-settings-memory{display:flex;gap:.5rem;flex-wrap:wrap}
