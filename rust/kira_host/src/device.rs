@@ -62,6 +62,27 @@ fn unavailable(what: &str) -> IpcError {
     )
 }
 
+fn voice_local_fallback_allowed(configured: bool, require_gemini_live: bool) -> bool {
+    configured && !require_gemini_live
+}
+
+#[cfg(test)]
+mod eye_live_route_policy_tests {
+    use super::voice_local_fallback_allowed;
+
+    #[test]
+    fn required_gemini_live_route_never_falls_back_to_local_voice() {
+        assert!(!voice_local_fallback_allowed(true, true));
+        assert!(!voice_local_fallback_allowed(false, true));
+    }
+
+    #[test]
+    fn ordinary_live_voice_keeps_the_owners_local_fallback_preference() {
+        assert!(voice_local_fallback_allowed(true, false));
+        assert!(!voice_local_fallback_allowed(false, false));
+    }
+}
+
 fn invalid(m: &str) -> IpcError {
     IpcError::new("invalid_payload", m, false)
 }
@@ -1146,8 +1167,17 @@ where
                         "gemini_live" => VoiceRoute::GeminiLive,
                         _ => return Err(invalid("unsupported voice route")),
                     };
-                    let allow_local_fallback = setting_value(&command_settings, "voice_local_fallback")
+                    let require_gemini_live = match p(r, "require_gemini_live") {
+                        None => false,
+                        Some(value) => value.as_bool().ok_or_else(|| invalid("require_gemini_live must be a boolean"))?,
+                    };
+                    if require_gemini_live && requested != VoiceRoute::GeminiLive {
+                        return Err(invalid("require_gemini_live only applies to the Gemini Live route"));
+                    }
+                    let configured_local_fallback = setting_value(&command_settings, "voice_local_fallback")
                         .ok().and_then(|value| value.as_bool()).unwrap_or(false);
+                    let allow_local_fallback =
+                        voice_local_fallback_allowed(configured_local_fallback, require_gemini_live);
                     let local_config = if requested == VoiceRoute::Local {
                         Some(local_voice_config(&command_settings, &command_data_dir)?)
                     } else if allow_local_fallback {

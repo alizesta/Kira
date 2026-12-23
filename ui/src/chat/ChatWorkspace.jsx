@@ -23,7 +23,7 @@ import { parseStoredTimestamp } from "./timestamps.js";
 import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
 import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
 import { createMessageLoadGuard } from "./message-load-guard.js";
-import { isGeminiLiveReady } from "./live-status.js";
+import { geminiLiveStartupFailure, isGeminiLiveReady } from "./live-status.js";
 import { screenshotMessageFromEvent } from "./screenshot-delivery.js";
 
 const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
@@ -1184,11 +1184,21 @@ export default function ChatWorkspace({ locale = "fa" }) {
     } catch { /* keep last value */ }
   }, []);
   const waitForLiveReady = async (characterId) => {
-    const deadline = Date.now() + 36_000;
+    const startedAt = Date.now();
+    const deadline = startedAt + 36_000;
     let latest = null;
+    let observedOpening = false;
     while (Date.now() < deadline) {
       latest = await call("voice.status", {}, characterId);
       if (isGeminiLiveReady(latest)) return latest;
+      observedOpening ||= latest?.opening === true;
+      const failure = geminiLiveStartupFailure(latest);
+      // Give the Host's just-spawned route worker time to enter its opening state.
+      // Once opening has been observed, or that scheduling grace has elapsed, stop
+      // waiting as soon as the Host reports a failed route or a non-Gemini fallback.
+      if (failure && (observedOpening || Date.now() - startedAt >= 500)) {
+        throw new Error(failure);
+      }
       await new Promise(resolve => window.setTimeout(resolve, 200));
     }
     const detail = String(latest?.last_error_message || latest?.last_error_code || "").trim();
@@ -1244,9 +1254,21 @@ export default function ChatWorkspace({ locale = "fa" }) {
     window.addEventListener("kira:capture-screen", onCapture);
     return () => window.removeEventListener("kira:capture-screen", onCapture);
   }, []);
-  const startLive = async (characterId = activeCharacterRef.current) => {
+  const startLive = async (characterId = activeCharacterRef.current, options = {}) => {
+    const current = await call("voice.status", {}, characterId);
+    if (isGeminiLiveReady(current)) {
+      setLiveActive(true);
+      return current;
+    }
+    // Voice can still own an older Local session (or an unfinished opening attempt).
+    // It must be released before Gemini Live can claim the same Voice runtime.
+    if (current?.opening === true || (current?.active_route && current.active_route !== "gemini_live")) {
+      await call("voice.command", { operation: "stop_primary" }, characterId);
+    }
     await call("voice.update_settings", { values: { voice_engine: "gemini_live" } }, characterId);
-    await call("voice.command", { operation: "start", route: "gemini_live" }, characterId);
+    const command = { operation: "start", route: "gemini_live" };
+    if (options.requireGeminiLive === true) command.require_gemini_live = true;
+    await call("voice.command", command, characterId);
     await waitForLiveReady(characterId);
     setLiveActive(true);
   };
@@ -1285,7 +1307,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       } else {
         await call("vision.set_eye_enabled", { enabled: true, user_confirmed: true }, id);
         setEyeEnabled(true);
-        if (!liveActive) await startLive(id);
+        if (!liveActive) await startLive(id, { requireGeminiLive: true });
         else await waitForLiveReady(id);
         await call("vision.start_live", { user_confirmed: true }, id);
         const vision = await call("vision.get_state", {}, id);

@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۳ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۴ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
-| Moderate | 14 | ██████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116 |
+| Moderate | 15 | ███████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116، BUG-117 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **23** | **23** | |
+| **جمع یافته‌های فعال** | **24** | **24** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 20 (۱۹ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 21 (۲۰ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **23** |
+| **جمع موارد طبقه‌بندی‌شده** | **24** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -920,4 +920,35 @@ When the active conversation was moved to the trash, the UI first called `create
 - No empty replacement row is created by deleting the active conversation.
 - Trashed rows never reappear in the active/closed list after a refresh or app restart.
 - Existing conversation history remains recoverable through the trash status.
+
+### BUG-117 — Eye Vision startup silently accepts Local fallback and waits until timeout
+**Severity: Moderate | Priority: P2 | Status: SOURCE FIX COMMITTED / WINDOWS RUNTIME VERIFICATION PENDING — GPT-6, 2026-12-23 | Confidence: Confirmed from Voice routing and UI startup path**
+
+**Affected paths**
+- `ui/src/chat/ChatWorkspace.jsx` — `startLive`, `waitForLiveReady`, and `toggleEye`.
+- `ui/src/chat/live-status.js` — startup outcome classification.
+- `rust/kira_host/src/device.rs` — `voice.command` route fallback policy.
+
+**Root cause**
+Eye Vision can only stream frames through a ready `gemini_live` Voice session. The existing UI started Live through the generic `voice.command` path, which always honored `voice_local_fallback`. When Gemini Live failed or its configuration was unavailable, Host could successfully activate the Local route instead. That is a valid Voice fallback but cannot satisfy `VisionLiveController::start`, which explicitly requires `VoiceRoute::GeminiLive`. The UI then ignored the completed Local route and provider startup errors, waiting for the full 36-second deadline before rolling Eye Mode back off. It also attempted to open Gemini Live without first releasing an existing Local Voice session, which can be rejected as `AlreadyOpen`.
+
+**Repair**
+- `voice.command` accepts the restrictive `require_gemini_live: true` option. For that request only, Host disables Local fallback; ordinary Voice starts still honor the owner's `voice_local_fallback` setting.
+- `startLive` reconciles an existing non-Gemini/unfinished Voice session before opening the Gemini Live route and reuses a session already ready on Gemini Live.
+- Eye Vision starts with `require_gemini_live: true`, so it cannot report or treat Local Voice as a working screen stream.
+- `waitForLiveReady` now fails early when Host reports a provider startup error or a Local route instead of waiting the full 36 seconds.
+- Live/Eye startup errors are surfaced in the chat error box and Settings → Errors.
+- Regression tests cover strict no-fallback routing and Voice startup result classification.
+
+**Verification**
+- Source review confirms the strict Eye request disables Local fallback without changing normal Voice fallback preference.
+- UI/Rust test source is added; no tests/build were executed locally in this environment.
+- No new CI run was started, per the daily CI budget. The earlier Eye Vision verification run was triggered on the preceding UI-only change and does not cover this source patch.
+- Runtime acceptance: click Eye Vision with a valid Gemini Live key; the Voice status must become `ready/gemini_live`, Vision worker must start, and at least one frame must be accepted. If Live setup is rejected or credentials are unavailable, the UI must show the actual safe Voice error promptly and leave Eye off, without silently opening Local Voice.
+
+**Acceptance**
+- Eye Vision never treats a Local fallback as a successful screen-sharing session.
+- Existing active Local Voice is released before Eye starts Gemini Live.
+- Provider/route startup errors are visible promptly and Eye remains off on failure.
+- Ordinary Live Voice behavior retains the configured Local fallback preference.
 
