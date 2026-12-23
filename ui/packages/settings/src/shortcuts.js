@@ -37,9 +37,9 @@ const CHAT_TARGETS = {
   "search-chats": { selector: ".kira-conversation-rail .kira-search input", focus: true },
   "focus-composer": { selector: ".kira-composer textarea", focus: true },
   "stop": { selector: ".kira-send-button.is-stop" },
-  "edit-last": { selector: ".kira-message--user button[title='ویرایش نوبت'], .kira-message--user button[title='Edit turn']" },
-  "regenerate": { selector: ".kira-message--assistant button[title='تولید دوباره'], .kira-message--assistant button[title='Regenerate']" },
-  "copy-last": { selector: ".kira-message--assistant button[title='کپی'], .kira-message--assistant button[title='Copy']" }
+  "edit-last": { selector: ".kira-message--user button[aria-label='ویرایش نوبت'], .kira-message--user button[aria-label='Edit turn']" },
+  "regenerate": { selector: ".kira-message--assistant button[aria-label='تولید دوباره'], .kira-message--assistant button[aria-label='Regenerate']" },
+  "copy-last": { selector: ".kira-message--assistant button[aria-label='کپی'], .kira-message--assistant button[aria-label='Copy']" }
 };
 
 /** @param {string} id @param {number} [attempt] */
