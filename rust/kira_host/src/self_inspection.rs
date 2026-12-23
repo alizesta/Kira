@@ -52,13 +52,19 @@ struct SelfInspectionPort {
 
 impl ToolFactory for SelfInspectionTools {
     fn open(&self, ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
+        if ctx.character != "kira" || !source_inspection_requested(&ctx.user_text) {
+            return None;
+        }
         Some(Box::new(SelfInspectionPort {
             root: self.root.clone(),
             cancel: Arc::clone(&ctx.cancel),
         }))
     }
 
-    fn system_guidance(&self, _ctx: &ToolContext) -> Option<String> {
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        if ctx.character != "kira" || !source_inspection_requested(&ctx.user_text) {
+            return None;
+        }
         Some(
             "KIRA SOURCE INTROSPECTION (strictly read-only): Use kira_source_search to find relevant              source locations and kira_source_read to inspect bounded file ranges. These tools can              access only the discovered Kira source checkout, never user projects or arbitrary paths.              They cannot write files, execute commands, compile, or run tests. Use the existing              kira_*_logs and diagnostics tools for runtime logs. If the source checkout is unavailable,              say so explicitly; do not infer that source files were inspected."
                 .to_owned(),
@@ -147,8 +153,51 @@ fn discover_source_root() -> Option<PathBuf> {
 }
 
 fn is_kira_source_root(path: &Path) -> bool {
-    path.join("rust").join("Cargo.toml").is_file()
+    path.join("AGENTS.md").is_file()
+        && path.join("PROJECT_TRACKER.md").is_file()
+        && path.join("rust").join("Cargo.toml").is_file()
+        && path.join("rust").join("kira_host").join("Cargo.toml").is_file()
         && path.join("ui").join("package.json").is_file()
+}
+
+fn source_inspection_requested(text: &str) -> bool {
+    let normalized = text.to_lowercase();
+    let self_reference = ["kira", "yourself", "your own", "خودت", "خودتو", "خودت رو", "کیرا"]
+        .iter().any(|term| normalized.contains(term));
+    let source_reference = ["source", "code", "implementation", "architecture", "file", "files",
+        "سورس", "کد", "پیاده سازی", "پیاده‌سازی", "معماری", "فایل", "فایل‌ها", "ساختار"]
+        .iter().any(|term| normalized.contains(term));
+    self_reference && source_reference
+}
+
+fn safe_source_relative(path: &Path) -> bool {
+    const BLOCKED_DIRS: &[&str] = &[
+        ".git", "target", "node_modules", "dist", "build", ".next", ".turbo",
+        "coverage", "vendor", ".venv", "__pycache__", "secrets", "credentials",
+        "profiles", "characters", "diagnostics", "logs", "data", "cache", "keys",
+        "private", "artifacts",
+    ];
+    let components = path.components().filter_map(|component| component.as_os_str().to_str());
+    for component in components {
+        let lower = component.to_ascii_lowercase();
+        if BLOCKED_DIRS.contains(&lower.as_str()) {
+            return false;
+        }
+        if lower.starts_with(".env")
+            || lower == "credentials.json"
+            || lower == "secrets.json"
+            || lower == "api_key.json"
+            || lower == "token.json"
+            || lower == "passwords.json"
+            || lower.ends_with(".pem")
+            || lower.ends_with(".pfx")
+            || lower.ends_with(".p12")
+            || lower.ends_with(".key")
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn safe_relative_path(value: &str) -> Result<PathBuf, &'static str> {
@@ -172,6 +221,10 @@ fn resolve_file(root: &Path, relative: &str) -> Result<PathBuf, &'static str> {
     let canonical = path.canonicalize().map_err(|_| "source file was not found")?;
     if !canonical.starts_with(root) || !canonical.is_file() {
         return Err("source path is outside the allowed checkout or is not a file");
+    }
+    let relative = canonical.strip_prefix(root).map_err(|_| "source path is outside the allowed checkout")?;
+    if !safe_source_relative(relative) {
+        return Err("source path is excluded from read-only introspection");
     }
     if !is_text_source(&canonical) {
         return Err("only recognized text source files can be read");
@@ -255,8 +308,9 @@ fn search_source(root: &Path, args: &Value, cancel: &AtomicBool, inner_cancel: &
             Err(reason) => return error(reason),
         };
         match root.join(relative).canonicalize() {
-            Ok(path) if path.starts_with(root) && path.is_dir() => path,
-            _ => return error("path_prefix is not a directory inside Kira's source checkout"),
+            Ok(path) if path.starts_with(root) && path.is_dir()
+                && safe_source_relative(path.strip_prefix(root).unwrap_or(&path)) => path,
+            _ => return error("path_prefix is not an allowed directory inside Kira's source checkout"),
         }
     } else {
         root.to_path_buf()
@@ -316,6 +370,10 @@ fn walk_source(
         let path = entry.path();
         let Ok(kind) = entry.file_type() else { continue };
         if kind.is_symlink() {
+            continue;
+        }
+        let relative = path.strip_prefix(root).unwrap_or(&path);
+        if !safe_source_relative(relative) {
             continue;
         }
         if kind.is_dir() {
@@ -408,9 +466,15 @@ mod tests {
     #[test]
     fn only_read_and_search_tools_are_exposed() {
         let factory = SelfInspectionTools::from_root(std::env::current_dir().expect("cwd"));
-        let context = ToolContext::new("kira".into(), "session".into(), "run".into(), "inspect source".into(), Arc::new(AtomicBool::new(false)));
-        let exposed = factory.open(context, Arc::new(|_| false)).expect("port").specs();
+        let context = ToolContext::new("kira".into(), "session".into(), "run".into(), "inspect Kira source code".into(), Arc::new(AtomicBool::new(false)));
+        let exposed = factory.open(context, Arc::new(|_| false)).expect("Kira source request").specs();
         let names = exposed.into_iter().map(|spec| spec.name).collect::<Vec<_>>();
         assert_eq!(names, vec!["kira_source_read", "kira_source_search"]);
+
+        let other_character = ToolContext::new("ren".into(), "session".into(), "run".into(), "inspect Kira source code".into(), Arc::new(AtomicBool::new(false)));
+        assert!(factory.open(other_character, Arc::new(|_| false)).is_none());
+
+        let unrelated_request = ToolContext::new("kira".into(), "session".into(), "run".into(), "hello, how are you?".into(), Arc::new(AtomicBool::new(false)));
+        assert!(factory.open(unrelated_request, Arc::new(|_| false)).is_none());
     }
 }
