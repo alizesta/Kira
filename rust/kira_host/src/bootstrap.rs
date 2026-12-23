@@ -622,20 +622,9 @@ fn build_gateway_and_planner(
     (gateway, planner)
 }
 
-/// Phase 12 (persistence): Presence and shared prompt.
-fn create_presence_prompt(
-    cfg: &HostConfig,
-    gateway: Arc<ModelGateway>,
-    planner: Arc<Planner>,
-    profiles: ProfileHandle,
-) -> Result<(Arc<crate::presence::PresenceService>, Arc<SharedPrompt>), String> {
-    let presence = crate::presence::PresenceService::open(
-        &cfg.data_dir,
-        gateway,
-        planner,
-    );
-    let prompt: Arc<SharedPrompt> = Arc::new(ProfilePrompt::new(profiles));
-    Ok((presence, prompt))
+/// Phase 12 (persistence): shared Kira prompt.
+fn create_shared_prompt(profiles: ProfileHandle) -> Arc<SharedPrompt> {
+    Arc::new(ProfilePrompt::new(profiles))
 }
 
 /// Phase 14 (wiring): Gemini Live sessions get the same bounded memory block as text chat (OPT-085).
@@ -915,7 +904,6 @@ fn register_host_ipc(
     capture: crate::capture::CaptureHandle,
     crash_evidence: CrashEvidenceHandle,
     vision_live: crate::vision_live::VisionLiveController,
-    presence: Arc<crate::presence::PresenceService>,
     route_registry: Arc<crate::providers::RouteRegistry>,
     diagnostics: DiagnosticsHandle,
     emotion: kira_app::memory_emotion::EmotionHandle,
@@ -947,7 +935,6 @@ fn register_host_ipc(
         cfg.data_dir.clone(),
     )?;
     crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
-    crate::presence::register(&mut dispatcher, presence)?;
     crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone(), cfg.data_dir.clone())?;
     crate::model_commands::install_key_project_resolver(cfg.data_dir.clone(), settings_handle.clone());
     crate::model_commands::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
@@ -1097,9 +1084,8 @@ impl Host {
         let (gateway, planner) =
             build_gateway_and_planner(&cfg, settings_handle.clone(), table, route_registry.clone());
         lap(&mut startup_timings, &mut mark, "build_gateway_and_planner");
-        let (presence, prompt) =
-            create_presence_prompt(&cfg, gateway.clone(), planner.clone(), profiles.clone())?;
-        lap(&mut startup_timings, &mut mark, "create_presence_prompt");
+        let prompt = create_shared_prompt(profiles.clone());
+        lap(&mut startup_timings, &mut mark, "create_shared_prompt");
         install_live_memory_provider(memory.clone());
         lap(&mut startup_timings, &mut mark, "install_live_memory_provider");
         let chat = create_chat_service(
@@ -1151,7 +1137,6 @@ impl Host {
             capture.clone(),
             crash_evidence.clone(),
             vision_live.clone(),
-            presence,
             route_registry,
             diagnostics.clone(),
             emotion,
