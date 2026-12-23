@@ -18,3 +18,13 @@ html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-comp
 html[data-kira-companion] .kira-companion-window[data-kira-character] .kira-companion-open:hover{box-shadow:0 0 18px rgba(255,61,154,.6)}
 @keyframes kira-breathe{50%{scale:1.05}}
 html[data-kira-companion] .kira-companion-window[data-kira-character]{height:100vh}
+
+/* Island reply: hangs from the top edge of the screen while another app has focus */
+html[data-kira-companion] .kira-companion-window--island[data-kira-character]{display:flex;justify-content:center;align-items:flex-start;padding:0}
+html[data-kira-companion] .kira-island{display:flex;align-items:flex-start;gap:.6rem;width:100%;max-height:100%;overflow:hidden;padding:.6rem 1.1rem .75rem;border-radius:0 0 22px 22px;background:#05030d;color:#f1ecff;animation:kira-island-open .45s cubic-bezier(.34,1.4,.64,1) both}
+html[data-kira-companion] .kira-island p{margin:0;font:500 .8rem/1.65 var(--kira-font-body);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;animation:kira-island-text .25s .2s both}
+html[data-kira-companion] .kira-island-dot{flex:none;width:8px;height:8px;margin-top:.45rem;border-radius:50%;background:#ff3d9a;box-shadow:0 0 10px #ff3d9a}
+html[data-kira-companion] .kira-island--leaving{animation:kira-island-close .26s ease-in both}
+@keyframes kira-island-open{from{width:28%;max-height:14px}to{width:100%;max-height:100%}}
+@keyframes kira-island-close{to{width:28%;max-height:0;padding-block:0;opacity:0}}
+@keyframes kira-island-text{from{opacity:0}}
