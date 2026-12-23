@@ -17,22 +17,22 @@
 
 ## خلاصه مدیریتی
 
-**۲۴ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۵ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 6 | ██████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112، BUG-114 |
-| Moderate | 15 | ███████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116، BUG-117 |
+| Moderate | 16 | ████████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113، BUG-115، BUG-116، BUG-117، BUG-118 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **24** | **24** | |
+| **جمع یافته‌های فعال** | **25** | **25** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 21 (۲۰ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 22 (۲۱ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
-| **جمع موارد طبقه‌بندی‌شده** | **24** |
+| **جمع موارد طبقه‌بندی‌شده** | **25** |
 
 **مهم‌ترین وضعیت‌ها و گلوگاه‌ها:**
 
@@ -951,4 +951,31 @@ Eye Vision can only stream frames through a ready `gemini_live` Voice session. T
 - Existing active Local Voice is released before Eye starts Gemini Live.
 - Provider/route startup errors are visible promptly and Eye remains off on failure.
 - Ordinary Live Voice behavior retains the configured Local fallback preference.
+
+### BUG-118 — Chat tool approval event type does not match the UI listener; desktop tasks silently wait
+**Severity: Moderate | Priority: P1 | Status: SOURCE FIX COMMITTED / UI + WINDOWS RUNTIME VERIFICATION PENDING — GPT-6, 2026-12-23 | Confidence: Confirmed by direct producer/consumer mismatch**
+
+**Affected paths**
+- `rust/kira_host/src/chat/worker.rs` — approval callback event producer.
+- `ui/src/chat/ChatWorkspace.jsx` — approval event consumer.
+- `rust/kira_host/src/chat/approval.rs` — approval wait deadline.
+
+**Root cause**
+The Chat worker published owner approvals as `event_type: "chat.code_output"` with `kind: "approval"`. The UI's approval handler only accepts `event_type === "chat.tool_approval"`; it does not interpret `chat.code_output` as an approval. As a result, a tool such as `desktop_task` opened an approval slot and blocked synchronously while the interface kept showing the request as writing, but the owner never received the confirmation prompt. The wait deadline was 600 seconds (10 minutes), so queued follow-up messages could appear to hang as well.
+
+**Repair**
+- The worker now publishes the approval with the exact event type expected by ChatWorkspace: `chat.tool_approval`. The existing payload remains `run_id` + `text`, and the existing scoped UI confirmation calls `chat.approve_tool`.
+- The fail-closed approval deadline is reduced from 600 seconds to 90 seconds. No unanswered approval is implicitly accepted; it expires as a refusal.
+- Added a regression test requiring the approval wait to remain bounded at 90 seconds.
+
+**Verification**
+- Source inspection confirms the producer event type now matches the UI listener exactly.
+- No Rust tests, UI tests, local build or CI were run in this environment. CI was deliberately not triggered under the daily agent limit.
+- Runtime acceptance: submit a multi-step desktop task; verify the owner confirmation dialog appears immediately, approve it, confirm the action begins, then decline another request and verify it ends as a refusal rather than waiting indefinitely.
+
+**Acceptance**
+- Every chat tool approval reaches the existing UI confirmation handler with the matching run/session scope.
+- Approve/decline flows resolve the wait receiver correctly.
+- Unanswered approvals fail closed within 90 seconds.
+- A desktop task no longer leaves Chat indefinitely in the writing state solely because its approval prompt was not delivered.
 

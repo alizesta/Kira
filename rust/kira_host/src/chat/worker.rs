@@ -397,7 +397,7 @@ impl ChatService {
             let approve: Approver = Arc::new(move |summary: &str| {
                 let rx = board.open(&rid_a, &sess);
                 hub.publish(HostEvent {
-                    event_type: "chat.code_output",
+                    event_type: "chat.tool_approval",
                     scope: scope.clone(),
                     payload: json!({"run_id": rid_a, "kind": "approval", "text": summary}),
                 });

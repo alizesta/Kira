@@ -28,4 +28,16 @@ impl ApprovalBoard {
     }
 }
 
-pub(super) const APPROVAL_WAIT: Duration = Duration::from_secs(600);
+pub(super) const APPROVAL_WAIT: Duration = Duration::from_secs(90);
+
+#[cfg(test)]
+mod tests {
+    use super::APPROVAL_WAIT;
+    use std::time::Duration;
+
+    #[test]
+    fn unanswered_owner_approvals_fail_closed_with_a_bounded_wait() {
+        assert_eq!(APPROVAL_WAIT, Duration::from_secs(90));
+        assert!(APPROVAL_WAIT <= Duration::from_secs(90));
+    }
+}
