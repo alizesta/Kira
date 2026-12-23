@@ -10,7 +10,7 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
@@ -432,6 +432,56 @@ impl ScreenBackend for WindowsScreen {
             if self.user_takeover_detected(&pressed) {
                 result = Err(BackendError::UserTookControl);
                 break;
+            }
+        }
+        result.and(self.release_owned_inputs())
+    }
+
+    fn wheel(&self, notches: i32) -> Result<(), BackendError> {
+        self.check_kill()?;
+        if self.user_takeover_detected(&[]) {
+            return Err(BackendError::UserTookControl);
+        }
+        // One notch is WHEEL_DELTA (120); positive mouseData scrolls up.
+        send(&[INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: notches.saturating_mul(-120) as u32,
+                    dwFlags: MOUSEEVENTF_WHEEL,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }])
+    }
+
+    fn hold(&self, keys: &[String], duration: Duration, cancel: &AtomicBool) -> Result<(), BackendError> {
+        self.check_kill()?;
+        let mut codes = Vec::with_capacity(keys.len());
+        for key in keys {
+            codes.push(chord_vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?);
+        }
+        let mut pressed: Vec<u16> = Vec::new();
+        let mut result = Ok(());
+        for code in &codes {
+            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
+            if let Err(error) = send(&[vkey(*code, false)]) {
+                result = Err(error);
+                break;
+            }
+            pressed.push(*code);
+        }
+        let started = std::time::Instant::now();
+        while result.is_ok() && started.elapsed() < duration {
+            if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
+                result = Err(BackendError::Failed("interrupted".into()));
+            } else if self.user_takeover_detected(&pressed) {
+                result = Err(BackendError::UserTookControl);
+            } else {
+                std::thread::sleep(Duration::from_millis(16));
             }
         }
         result.and(self.release_owned_inputs())

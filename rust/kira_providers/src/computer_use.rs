@@ -8,6 +8,8 @@ use std::time::Duration;
 /// Tried in order; the next one is used only when a model or key is unavailable.
 pub const MODELS: [&str; 2] = ["gemini-3.8-flash", "gemini-4-neon"];
 const BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
+/// Our own function: the built-in key_down/key_up would leave a key pressed between model turns.
+const HOLD_KEY: &str = "hold_key";
 /// Only the newest screenshots stay in history, to bound request size.
 const KEPT_SCREENSHOTS: usize = 3;
 
@@ -35,6 +37,8 @@ pub enum Action {
     Type { at: Option<(i64, i64)>, text: String, clear: bool, enter: bool },
     /// `ctrl+shift+t` style chord.
     Keys(String),
+    Scroll { at: (i64, i64), direction: String, notches: u32 },
+    Hold { keys: String, millis: u64 },
     Wait(u64),
     Look,
     Unsupported(String),
@@ -112,6 +116,15 @@ pub fn action(call: &Call) -> Action {
             };
             if parts.is_empty() { unsupported() } else { Action::Keys(parts.join("+")) }
         }
+        "scroll" => point(a, "x", "y").map(|at| Action::Scroll {
+            at,
+            direction: a.get("direction").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase(),
+            notches: (a.get("magnitude_in_pixels").and_then(Value::as_f64).unwrap_or(300.0) / 100.0).round().clamp(1.0, 10.0) as u32,
+        }).unwrap_or_else(unsupported),
+        HOLD_KEY => a.get("key").and_then(Value::as_str).map(|k| Action::Hold {
+            keys: k.split('+').map(key_name).collect::<Vec<_>>().join("+"),
+            millis: (a.get("seconds").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.05, 5.0) * 1000.0) as u64,
+        }).unwrap_or_else(unsupported),
         "wait" => Action::Wait((a.get("seconds").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 10.0) * 1000.0) as u64),
         "wait_5_seconds" => Action::Wait(5000),
         "take_screenshot" => Action::Look,
@@ -165,11 +178,25 @@ pub fn request_body(contents: &[Value], system: &str) -> Value {
     json!({
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": contents,
-        // Scrolling, key holding and browser navigation have no desktop backend here.
-        "tools": [{"computerUse": {
-            "environment": "ENVIRONMENT_DESKTOP",
-            "excludedPredefinedFunctions": ["scroll", "mouse_down", "mouse_up", "key_down", "key_up", "go_back", "go_forward"]
-        }}]
+        // Separate press/release and browser navigation have no safe desktop backend here.
+        "tools": [
+            {"computerUse": {
+                "environment": "ENVIRONMENT_DESKTOP",
+                "excludedPredefinedFunctions": ["mouse_down", "mouse_up", "key_down", "key_up", "go_back", "go_forward"]
+            }},
+            {"functionDeclarations": [{
+                "name": HOLD_KEY,
+                "description": "Keep a key or chord pressed for some seconds, then release it. For movement in games.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "key": {"type": "STRING", "description": "for example w, space or shift+w"},
+                        "seconds": {"type": "NUMBER", "description": "0.05 to 5"}
+                    },
+                    "required": ["key"]
+                }
+            }]}
+        ]
     })
 }
 
@@ -233,6 +260,11 @@ mod tests {
         assert_eq!(action(&call("right_click", json!({"x": 10, "y": 20}))), Action::Click { at: (10, 20), button: "right", count: 1 });
         assert_eq!(action(&call("hotkey", json!({"keys": ["Control", "Return"]}))), Action::Keys("ctrl+enter".into()));
         assert!(matches!(action(&call("click", json!({}))), Action::Unsupported(_)));
+        assert_eq!(
+            action(&call("scroll", json!({"x": 1, "y": 2, "direction": "Down"}))),
+            Action::Scroll { at: (1, 2), direction: "down".into(), notches: 3 }
+        );
+        assert_eq!(action(&call("hold_key", json!({"key": "Shift+W", "seconds": 60}))), Action::Hold { keys: "shift+w".into(), millis: 5000 });
         assert!(matches!(action(&call("navigate", json!({}))), Action::Unsupported(_)));
     }
 

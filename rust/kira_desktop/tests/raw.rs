@@ -116,6 +116,15 @@ impl ScreenBackend for Screen {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).typed.push(text.to_owned());
         Ok(())
     }
+    fn wheel(&self, notches: i32) -> Result<(), BackendError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).typed.push(format!("wheel {notches}"));
+        Ok(())
+    }
+    fn hold(&self, keys: &[String], duration: std::time::Duration, _cancel: &AtomicBool) -> Result<(), BackendError> {
+        let entry = format!("hold {} {}", keys.join("+"), duration.as_millis());
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).typed.push(entry);
+        Ok(())
+    }
     fn user_took_control(&self) -> Result<bool, BackendError> {
         let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if state.takeover_probe_fails {
@@ -133,6 +142,18 @@ fn raw() -> (RawInput, Screen, KillSwitch) {
     let screen = Screen::default();
     let kill = KillSwitch::default();
     (RawInput::new(Arc::new(screen.clone()), kill.clone()), screen, kill)
+}
+
+#[test]
+fn scroll_and_hold_are_bounded_and_respect_the_kill_switch() {
+    let (input, screen, kill) = raw();
+    let cancel = AtomicBool::new(false);
+    input.scroll_at(10, 10, "up", 99, &cancel).unwrap();
+    input.hold_keys("w", 60_000, &cancel).unwrap();
+    assert!(input.scroll_at(10, 10, "left", 1, &cancel).is_err());
+    assert_eq!(screen.0.lock().unwrap().typed, ["wheel -10", "hold w 5000"]);
+    kill.trip();
+    assert!(input.hold_keys("w", 100, &cancel).is_err());
 }
 
 #[test]

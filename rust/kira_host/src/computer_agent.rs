@@ -127,7 +127,9 @@ fn confirm_safety(call: &Call, approve: &Approver) -> Result<bool, String> {
 /// Actions that can delete, close or run something are confirmed one by one.
 fn risk(action: &Action) -> Option<String> {
     match action {
-        Action::Keys(keys) if keys == "alt+f4" || keys == "win+r" || keys.ends_with("delete") => {
+        Action::Keys(keys) | Action::Hold { keys, .. }
+            if keys == "alt+f4" || keys == "win+r" || keys.ends_with("delete") =>
+        {
             Some(format!("Press {keys}?"))
         }
         _ => None,
@@ -178,6 +180,11 @@ fn perform(
             Ok("typed".into())
         }
         Action::Keys(keys) => input.key_combo(keys, cancel).map_err(fail),
+        Action::Scroll { at, direction, notches } => {
+            let (x, y) = map(*at);
+            input.scroll_at(x, y, direction, *notches, cancel).map_err(fail)
+        }
+        Action::Hold { keys, millis } => input.hold_keys(keys, *millis, cancel).map_err(fail),
         Action::Wait(ms) => {
             std::thread::sleep(Duration::from_millis(*ms));
             Ok("waited".into())

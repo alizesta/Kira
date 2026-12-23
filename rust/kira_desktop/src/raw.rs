@@ -39,6 +39,15 @@ pub trait ScreenBackend: Send + Sync {
     fn chord(&self, keys: &[String]) -> Result<(), BackendError>;
     /// Type Unicode text into the focused window.
     fn type_text(&self, text: &str) -> Result<(), BackendError>;
+    /// Turn the wheel at the pointer; positive notches scroll down.
+    fn wheel(&self, _notches: i32) -> Result<(), BackendError> {
+        Err(BackendError::Unavailable)
+    }
+    /// Keep a chord pressed for `duration`, then release it on every exit path. Implementations
+    /// must check cancellation and the kill switch while waiting.
+    fn hold(&self, _keys: &[String], _duration: Duration, _cancel: &AtomicBool) -> Result<(), BackendError> {
+        Err(BackendError::Unavailable)
+    }
     /// Handle and process id of the focused window, when the platform can tell.
     fn focused_window(&self) -> Option<(u64, u32)> {
         None
@@ -53,6 +62,10 @@ pub trait ScreenBackend: Send + Sync {
 
 /// Most presses of one button in a single click action (3 = triple click).
 pub const MAX_CLICKS: u32 = 3;
+pub const MAX_SCROLL_NOTCHES: u32 = 10;
+/// A hold is bounded so a model cannot leave a key stuck down.
+pub const MIN_HOLD_MS: u64 = 50;
+pub const MAX_HOLD_MS: u64 = 5_000;
 /// Most modifier keys held in one chord.
 pub const MAX_CHORD_MODIFIERS: usize = 4;
 /// Default time for a natural cursor transition.
@@ -394,6 +407,26 @@ impl RawInput {
         let chord = parse_chord(keys)?;
         self.guarded(cancel, || self.backend.chord(&chord))?;
         Ok(format!("pressed {}", chord.join("+")))
+    }
+
+    pub fn scroll_at(&self, x: i64, y: i64, direction: &str, notches: u32, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let notches = notches.clamp(1, MAX_SCROLL_NOTCHES) as i32;
+        let signed = match direction {
+            "down" => notches,
+            "up" => -notches,
+            _ => return Err(failure("only up and down scrolling is supported")),
+        };
+        self.move_pointer(x, y, None, cancel)?;
+        self.guarded(cancel, || self.backend.wheel(signed))?;
+        Ok(format!("scrolled {direction} {notches} notches"))
+    }
+
+    /// Hold a key or chord, for example to walk in a game.
+    pub fn hold_keys(&self, keys: &str, millis: u64, cancel: &AtomicBool) -> Result<String, DesktopError> {
+        let chord = parse_chord(keys)?;
+        let millis = millis.clamp(MIN_HOLD_MS, MAX_HOLD_MS);
+        self.guarded(cancel, || self.backend.hold(&chord, Duration::from_millis(millis), cancel))?;
+        Ok(format!("held {} for {millis} ms", chord.join("+")))
     }
 
     /// Type into whichever window currently has focus; no element is targeted.
