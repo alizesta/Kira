@@ -29,8 +29,7 @@
 
 /* 3. Selection: replace the solid blue box with a neon outline. */
 .nav button.selected,
-.kira-conversation-row.is-active,
-.kira-character-tabs button.is-active {
+.kira-conversation-row.is-active {
   background: transparent;
   border-color: #35d9f2;
   box-shadow: 0 0 6px rgba(53, 217, 242, 0.55), inset 0 0 8px rgba(53, 217, 242, 0.18);
@@ -72,16 +71,7 @@
   contain-intrinsic-size: auto 72px;
 }
 
-/* 7. Mood string: a canvas (MoodString.jsx); its motion comes from the current emotion. */
-.kira-mood-string {
-  display: block;
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  height: 72px;
-}
-
-/* 8. Scroll ownership: keep one scroll container per visible column.
+/* 7. Scroll ownership: keep one scroll container per visible column.
    The sidebar and conversation rail wrap the conversation list; they must not
    become additional nested scroll containers. */
 .kira-app .nav.kira-side {
@@ -112,7 +102,7 @@
 }
 
 
-/* 9. Horizontal scrolling is not part of the UI: clip horizontal overflow at
+/* 8. Horizontal scrolling is not part of the UI: clip horizontal overflow at
    the viewport and at every independent vertical scroll surface. Keep vertical
    scrolling untouched where it is intentionally used. */
 html,
@@ -131,8 +121,6 @@ body,
 .kira-app .kira-settings-wrap,
 .kira-app .kira-voice-page,
 .kira-app .kira-voice-transcript,
-.kira-app .kira-home-page,
-.kira-app .kira-gallery-page,
 .kira-app .kira-memories-page,
 .kira-app .kira-dialog,
 .kira-app .kira-sheet,
