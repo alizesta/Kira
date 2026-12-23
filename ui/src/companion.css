@@ -21,3 +21,7 @@ html[data-kira-companion] .kira-island--leaving p{animation:none;opacity:0;trans
 @keyframes kira-island-text{from{opacity:0;translate:0 -6px;filter:blur(6px)}}
 @keyframes kira-island-pop{from{scale:0}}
 @keyframes kira-island-pulse{from{box-shadow:0 0 0 0 rgba(91,103,255,.75)}to{box-shadow:0 0 0 9px rgba(91,103,255,0)}}
+
+/* See-through island: the screen behind stays readable */
+html[data-kira-companion] .kira-island{background:rgba(5,3,13,.58);box-shadow:inset 0 0 0 1px rgba(183,140,255,.28);text-shadow:0 1px 3px #000}
+html[data-kira-companion],html[data-kira-companion] :is(body,#root,.kira-app,.kira-companion-window){background:transparent!important}
