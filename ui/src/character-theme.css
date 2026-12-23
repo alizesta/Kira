@@ -42,8 +42,7 @@
 .kira-app .kira-icon-button,
 .kira-app .kira-message-actions button,
 .kira-app .kira-chat-header h1 .kira-icon,
-.kira-app .kira-typing i,
-.kira-app .kira-wave-glow {
+.kira-app .kira-typing i {
   color: var(--kira-character-accent-soft);
   stroke: currentColor;
 }
@@ -127,10 +126,6 @@
 }
 
 /* Other accent-bearing visualizations and cards. */
-.kira-app .kira-wave { stroke: var(--kira-character-accent-soft); }
-.kira-app .kira-wave-core {
-  filter: drop-shadow(0 0 3px var(--kira-character-accent-soft)) drop-shadow(0 0 8px var(--kira-character-accent));
-}
 .kira-app .kira-ring {
   background: radial-gradient(#120a2c 58%, transparent 60%),
     conic-gradient(var(--kira-accent) var(--p), color-mix(in srgb, var(--kira-accent) 16%, #2e1a5e) 0);
