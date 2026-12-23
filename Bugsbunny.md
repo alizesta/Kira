@@ -17,20 +17,20 @@
 
 ## خلاصه مدیریتی
 
-**۱۹ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
+**۲۰ یافتهٔ فعال** پس از ممیزی سورس و CI باقی است؛ BUG-026 به‌دلیل رفع ناسازگاری مستندات و حذف مسیرهای قدیمی از درخت فعلی، و BUG-108 پس از رفع و عبور Regression/Windows CI از فهرست فعال حذف شدند. BUG-097 داخل BUG-044 و BUG-099/BUG-105 داخل BUG-095 ادغام‌اند.
 
 | شدت | تعداد | نمودار | شناسه‌ها |
 |---|---:|---|---|
 | Critical | 1 | █ | BUG-044 |
 | High | 1 | █ | BUG-029 |
 | Major | 5 | █████ | BUG-095، BUG-109، BUG-110، BUG-111، BUG-112 |
-| Moderate | 11 | ███████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043 |
+| Moderate | 12 | ████████████ | BUG-031، BUG-032 تا BUG-037، BUG-039، BUG-040، BUG-042، BUG-043، BUG-113 |
 | Minor | 1 | █ | BUG-041 |
-| **جمع یافته‌های فعال** | **19** | **19** | |
+| **جمع یافته‌های فعال** | **20** | **20** | |
 
 | وضعیت واقعی | تعداد |
 |---|---:|
-| یافته‌های دارای دامنهٔ کدنویسی/معماری | 16 (۱۵ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
+| یافته‌های دارای دامنهٔ کدنویسی/معماری | 17 (۱۶ workstream مستقل؛ BUG-042 با BUG-029 هم‌پوشانی دارد) |
 | فقط پذیرش مالکانه؛ بدون کار سورسی/CI باز | 3 |
 | **جمع موارد طبقه‌بندی‌شده** | **19** |
 
@@ -826,6 +826,14 @@ A render-time exception replaces the whole shell with the retry screen, while th
 3. Preserve the existing report redaction and bounded console capacity; reporting must never throw a second UI error.
 4. Add/adjust focused tests for diagnostic formatting and verify that a controlled render exception creates a useful local console entry while the user-facing screen remains generic.
 5. Separate CI blocker discovered during diagnosis: UI checks run `51270345041` failed before UI tests/build because `ui/src/chat/screenshot-viewer.js` has three fresh TypeScript errors (`tabIndex` on `Element`; `closest` and `matches` on `EventTarget`). Resolve those type errors before claiming UI verification. They are not established as the cause of the displayed runtime exception.
+
+**Source repair — GPT-6, 2026-12-23**
+- `ui/src/platform/error-report.js`: `formatBoundaryError` now creates a bounded (500-character) local diagnostic from the exception name/message and React component stack.
+- `ui/src/App.jsx`: `ShellErrorBoundary.componentDidCatch` sends that detail through the existing `console.report` IPC. The visible fatal screen remains generic.
+- `ui/src/platform/error-report.test.js`: tests added for exception/component-stack formatting, bounds and avoiding stringification of arbitrary thrown values.
+- `ui/src/chat/screenshot-viewer.js`: DOM targets are narrowed to `HTMLElement`/`Element`, repairing the three new JS typecheck errors reported by UI checks run `51270345041` on the earlier commit `ef3985dc`.
+- Source commits: `a693142`, `adff52a`, `881c8d9`, `d397363`, `acce6da`, `fcc62c7`.
+- **Not yet verified:** no UI tests, JS/TS typecheck or production build has been run after these changes. The prior UI check failed before tests/build on the old source; no new CI run was started under the daily CI limit. The Windows Installer run `51270345021` was still pending when inspected.
 
 **Acceptance**
 - A real Error Boundary catch is recorded through `console.snapshot` with exception name/message and a useful component stack.
