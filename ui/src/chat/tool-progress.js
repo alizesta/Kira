@@ -49,8 +49,9 @@ export function updateToolProgress(current, event) {
 
 /** Finalize in-flight rows when the authoritative Chat request ends or is cancelled. */
 export function finishToolProgress(current, status) {
-  if (status !== "failed" && status !== "cancelled") return Array.isArray(current) ? current : [];
+  if (!["failed", "cancelled", "completed"].includes(status)) return Array.isArray(current) ? current : [];
+  const terminalStatus = status === "completed" ? "success" : status;
   return (Array.isArray(current) ? current : []).map(item =>
-    ACTIVE_STATUSES.has(item?.status) ? { ...item, status } : item
+    ACTIVE_STATUSES.has(item?.status) ? { ...item, status: terminalStatus } : item
   );
 }
