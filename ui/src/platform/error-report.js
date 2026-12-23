@@ -38,10 +38,10 @@ export function formatBoundaryError(error, info) {
   const isError = error instanceof Error;
   const name = isError && error.name ? error.name : "UnknownError";
   const message = isError
-    ? String(error.message || "No exception message").replace(/\\s+/g, " ").trim().slice(0, 240)
+    ? String(error.message || "No exception message").replace(/\s+/g, " ").trim().slice(0, 240)
     : "A component threw a non-Error value.";
   const componentStack = typeof info?.componentStack === "string"
-    ? info.componentStack.replace(/\\s+/g, " ").trim().slice(0, 180)
+    ? info.componentStack.replace(/\s+/g, " ").trim().slice(0, 180)
     : "";
   return [
     "react-boundary",
