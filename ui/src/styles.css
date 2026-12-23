@@ -54,7 +54,6 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 .nav button i { display: block; margin-top: 2px; color: var(--violet); font-size: 0.5625rem; font-style: normal; }
 .nav button:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
 .avatar-slot { display: inline-flex; flex: 0 0 auto; overflow: hidden; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--violet), transparent 40%); background: color-mix(in srgb, var(--violet), transparent 86%); box-shadow: 0 0 18px color-mix(in srgb, var(--violet), transparent 78%); }
-.avatar-slot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 24%; }
 .avatar-slot--small { width: 42px; height: 42px; }
 .avatar-slot--large { width: 112px; height: 112px; margin: 0 auto 12px; }
 .preview-page { display: grid; min-width: 0; min-height: 0; flex: 1; align-content: center; justify-items: center; padding: clamp(20px, 5vw, 72px); }
@@ -206,7 +205,6 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
   .kira-chat-workspace { display: flex; min-height: 0; flex-direction: column; }
   .kira-conversation-rail { min-height: 0; max-height: 280px; }
   .kira-conversation-list { min-height: 75px; max-height: 130px; }
-  .kira-character-picker { padding-top: 8px; }
   .kira-chat-main { min-height: 540px; }
   .kira-message-viewport { min-height: 300px; }
   .kira-chat-side-rail { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -1140,11 +1138,10 @@ html[data-kira-companion="true"] #root {
 .kira-conversation-list { flex: 1 1 0 !important; min-height: 0 !important; max-height: none !important; }
 
 /* Mood card keeps its wave; its words are hidden. */
-.kira-mood-card .kira-mood-text, .kira-mood-card .kira-mood-head small { display: none; }
 
 /* Right column: cards share the height evenly and follow the window. */
 .kira-chat-side-rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; height: 100%; }
-.kira-chat-side-rail > .glass-surface, .kira-chat-side-rail > .kira-info-card, .kira-chat-side-rail > .kira-mood-card { flex: 1 1 0; min-height: 0; }
+ .kira-chat-side-rail > .glass-surface, .kira-chat-side-rail > .kira-info-card { flex: 1 1 0; min-height: 0; }
 
 /* Conversation rows: compact, no extra height. */
 .kira-conversation-row { align-items: center; }
@@ -1218,7 +1215,6 @@ html, body { overflow-x: hidden; max-width: 100vw; }
 .kira-app .kira-chat-side-rail { max-width: 100%; min-width: 0; box-sizing: border-box; }
 
 /* Mood wave: spans the full width of its card at its natural size (the card does not stretch). */
-.kira-mood-card .kira-wave { width: 100%; }
 
 /* Conversation item: full width of the list, half the previous height (no stretching). */
 .kira-conversation-row { width: 100% !important; max-width: none !important; flex: 0 0 auto !important; height: 46px !important; }
