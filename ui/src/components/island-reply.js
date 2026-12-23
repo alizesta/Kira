@@ -56,7 +56,6 @@ export function createIslandReply(tauri, render) {
     const main = await tauri.window.Window.getByLabel("main");
     // Nothing to do if the user is already looking at Kira.
     if (main && await main.isFocused()) return;
-    if (!active && await current.isVisible()) return;
     clearTimeout(timer);
     active = true;
     render({ text, leaving: false });
