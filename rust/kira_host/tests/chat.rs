@@ -927,7 +927,7 @@ fn chat_turn_runs_a_tool_after_owner_approval() {
     let sub = submit(&r, &sid, "usetool please");
     let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
     let approval = wait_for_event(&r, |event| {
-        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+        event.event_type == "chat.tool_approval" && event.payload["kind"] == json!("approval")
     });
     assert_eq!(approval.payload["kind"], json!("approval"));
     assert!(!r.chat.approvals().answer("some-other-session", &rid, true), "other sessions cannot approve");
@@ -945,7 +945,7 @@ fn cancel_while_waiting_for_approval_declines_the_tool() {
     let sub = submit(&r, &sid, "usetool please");
     let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
     let approval = wait_for_event(&r, |event| {
-        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+        event.event_type == "chat.tool_approval" && event.payload["kind"] == json!("approval")
     });
     assert_eq!(approval.payload["kind"], json!("approval"));
     let c = call(&r, "chat.cancel_request", Some("kira"), json!({"request_id": rid}));
@@ -1076,7 +1076,7 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
     let sub = submit(&r, &sid, "usetool please");
     let rid = sub["payload"]["request_id"].as_str().unwrap().to_string();
     wait_for_event(&r, |event| {
-        event.event_type == "chat.code_output" && event.payload["kind"] == json!("approval")
+        event.event_type == "chat.tool_approval" && event.payload["kind"] == json!("approval")
     });
     assert!(r.chat.approvals().answer(&sid, &rid, true));
     events_until(&r, 1);

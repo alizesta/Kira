@@ -528,7 +528,7 @@ mod tests {
     fn non_vision_routes_fail_closed_and_keep_the_separate_owner_attachment() {
         let (outcome, _, _, seen, images, attachments) = run_shot(false);
         assert!(matches!(outcome, Outcome::Failed { error, .. } if error.kind == "no_vision_route"));
-        assert_eq!(seen, ["look at my screen"]);
+        assert!(seen.is_empty(), "no tool result ever reaches a text-only route");
         assert!(images.is_empty());
         assert_eq!(attachments, [Some(with_image("", "image/png", "QUJD"))]);
     }
