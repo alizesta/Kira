@@ -788,6 +788,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const payload = event.payload || {};
         const runId = String(payload.run_id || "");
         if (!runId) return;
+        setToolProgress(current => updateToolProgress(current, {
+          kind: "approval",
+          name: "approval",
+          eventId: `${runId}:approval`
+        }));
         const sessionId = String(eventSession || "live");
         const summary = String(payload.text || "Kira requests permission to perform an action.");
         void (async () => {
@@ -808,6 +813,19 @@ export default function ChatWorkspace({ locale = "fa" }) {
             // Fail closed: an unanswered approval must never become an implicit allow.
           }
         })();
+        return;
+      }
+      if (type === "chat.code_output") {
+        const payload = event.payload || {};
+        const runId = String(payload.run_id || "");
+        const kind = String(payload.kind || "");
+        const name = String(payload.text || "").trim();
+        if (!runId || !requestIdRef.current || runId !== requestIdRef.current) return;
+        setToolProgress(current => updateToolProgress(current, {
+          kind,
+          name,
+          eventId: `${runId}:tool:${current.length + 1}`
+        }));
         return;
       }
       if (type === "session_compacted") {
