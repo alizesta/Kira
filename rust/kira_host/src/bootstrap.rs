@@ -326,65 +326,25 @@ fn create_memory_emotion_domain(
     profiles: ProfileHandle,
     crash_evidence: CrashEvidenceHandle,
 ) -> Result<MemoryEmotionServices, String> {
-    // Memory's store allowlist is fixed (kira/ren/mika); profiles are not loaded before start.
-    let supported: Vec<kira_emotional_engine::CharacterProfile> = ["kira", "ren", "mika"]
-        .into_iter()
-        .filter_map(|id| {
-            Some(kira_emotional_engine::CharacterProfile {
-                id: kira_core::CharacterId::new(id).ok()?,
-                display_name: id.to_owned(),
-                identity_version: 1,
-                baseline_traits: canonical_traits(),
-            })
-        })
-        .collect();
-    // Match the exact locations used by the previous production RustEmotionRuntime
-    // and MemoryEngine adapters. Passing no legacy files is only valid for a verified
-    // fresh install; this host may be opening an existing user's data directory.
+    // Kira is the only supported product identity. Retired character sidecars are
+    // deliberately not loaded; their files remain untouched to preserve historical data.
+    let supported = vec![kira_emotional_engine::CharacterProfile {
+        id: kira_core::CharacterId::new("kira")
+            .map_err(|error| format!("invalid built-in character id: {error}"))?,
+        display_name: "Kira".to_owned(),
+        identity_version: 1,
+        baseline_traits: canonical_traits(),
+    }];
     let sidecar_directory = cfg.data_dir.join("rust_feedback_shadow");
-    let legacy_files = [
-        (
-            "kira",
+    let legacy_files = [(
+        kira_core::CharacterId::new("kira")
+            .map_err(|error| format!("invalid built-in character id: {error}"))?,
+        LegacyEmotionFiles::new(
             cfg.data_dir.join("kira_emotional_state.json"),
             cfg.data_dir.join("kira_mood.json"),
+            sidecar_directory,
         ),
-        (
-            "ren",
-            cfg.data_dir
-                .join("characters")
-                .join("ren")
-                .join("emotional_state.json"),
-            cfg.data_dir
-                .join("characters")
-                .join("ren")
-                .join("legacy_mood.json"),
-        ),
-        (
-            "mika",
-            cfg.data_dir
-                .join("characters")
-                .join("mika")
-                .join("emotional_state.json"),
-            cfg.data_dir
-                .join("characters")
-                .join("mika")
-                .join("legacy_mood.json"),
-        ),
-    ]
-    .into_iter()
-    .map(|(id, runtime_state_path, legacy_mood_path)| {
-        let character_id = kira_core::CharacterId::new(id)
-            .map_err(|error| format!("invalid built-in character id: {error}"))?;
-        Ok((
-            character_id,
-            LegacyEmotionFiles::new(
-                runtime_state_path,
-                legacy_mood_path,
-                sidecar_directory.clone(),
-            ),
-        ))
-    })
-    .collect::<Result<HashMap<_, _>, String>>()?;
+    )].into_iter().collect::<HashMap<_, _>>();
     let emotion_profiles = profiles.clone();
     let emotion_directory = cfg.data_dir.join("emotion_runtime");
     let checkpoint_store = Arc::new(
