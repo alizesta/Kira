@@ -24,14 +24,19 @@ export function installScreenshotViewer(doc = document) {
   const prepare = () => {
     for (const image of doc.querySelectorAll(`${SELECTOR}:not([tabindex]) img.kira-message-screenshot`)) {
       const row = image.closest(SELECTOR);
+      if (!(row instanceof HTMLElement)) continue;
       row.tabIndex = 0;
       row.setAttribute("role", "button");
     }
   };
   new MutationObserver(prepare).observe(doc.body, { childList: true, subtree: true });
-  doc.addEventListener("click", event => { open(event.target.closest?.(SELECTOR)); });
+  doc.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target : null;
+    open(target?.closest(SELECTOR));
+  });
   doc.addEventListener("keydown", event => {
+    const target = event.target instanceof Element ? event.target : null;
     if (event.key === "Escape") close();
-    else if ((event.key === "Enter" || event.key === " ") && event.target.matches?.(SELECTOR) && open(event.target)) event.preventDefault();
+    else if ((event.key === "Enter" || event.key === " ") && target?.matches(SELECTOR) && open(target)) event.preventDefault();
   });
 }
