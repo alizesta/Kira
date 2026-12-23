@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
 import { createPortal } from "react-dom";
-import { Quote } from "./Extras.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
@@ -15,7 +14,7 @@ import {
   takeUtf8Prefix,
   flushPendingStreamText
 } from "./stream-buffer.js";
-import { moodCardViewModel, stripInternalEmotionPrefix } from "./display-text.js";
+import { stripInternalEmotionPrefix } from "./display-text.js";
 
 import { mergeSupplementalMessages } from "./message-threading.js";
 import { createLocalIdGenerator } from "./local-id.js";

@@ -39,34 +39,6 @@ function resolveDisplayText(value, locale, fallback, depth) {
 }
 
 /** Maps canonical mood.current data to presentation-safe values. */
-export function moodCardViewModel(payload, locale = "en") {
-  const source = payload && typeof payload === "object" && !Array.isArray(payload)
-    ? payload
-    : {};
-  // Tolerate the older emotion.current envelope without ever stringifying its state object.
-  const nestedState = source.state && typeof source.state === "object" && !Array.isArray(source.state)
-    ? source.state
-    : null;
-  const labelValue = source.label ?? source.mood ?? source.current_state
-    ?? (nestedState ? nestedState.active_emotion : source.state)
-    ?? source.active_emotion;
-  const label = toDisplayText(labelValue, locale, "—");
-  const behaviorValue = source.behavior ?? source.behaviour
-    ?? (nestedState ? strongestNamedValue(nestedState.behaviors) : null);
-  const behavior = toDisplayText(behaviorValue, locale, "");
-  const rawLevel = source.intensity ?? source.focus ?? source.focus_score ?? source.level;
-  const numericLevel = typeof rawLevel === "number" ? rawLevel
-    : typeof rawLevel === "string" && rawLevel.trim() ? Number(rawLevel) : Number.NaN;
-  const moodLevel = Number.isFinite(numericLevel)
-    ? Math.min(1, Math.max(0, numericLevel > 1 ? numericLevel / 100 : numericLevel))
-    : 0.5;
-
-  return {
-    moodName: behavior || label,
-    moodSub: behavior && label !== "—" && label !== behavior ? label : "",
-    moodLevel
-  };
-}
 
 function strongestNamedValue(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
