@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AvatarSlot } from "./AvatarSlot.jsx";
+import { KiraMark } from "./KiraMark.jsx";
 import { Icon } from "./Icon.jsx";
 import { getCurrentWindow } from "../platform/native-platform.js";
 import { call as callCore } from "../bridge/call.js";
@@ -89,7 +89,7 @@ export default function CompanionWindow() {
         </div>
       </header>
       <div className="kira-companion-content">
-        <AvatarSlot size="large" />
+        <KiraMark size="large" />
         <h1>Kira</h1>
         <div className="kira-companion-presence"><span className="kira-companion-presence-dot" /><span>{voiceLabel}</span></div>
         {error && <p className="kira-companion-error" role="status">{error}</p>}
