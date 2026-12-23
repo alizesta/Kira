@@ -10,7 +10,7 @@
 - [معماری Chat](CHAT_ARCHITECTURE_REFERENCE.md) — چرخهٔ درخواست، Streaming، ذخیره‌سازی و پیوست‌ها.
 - [مرجع Runtime](RUNTIME_REFERENCE.md) — صوت، Voice، Emotion، Vision و ابزارها.
 - [مرجع UI](UI_REFERENCE.md)
-- [هوشمندی و شخصیت‌ها](CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [هوشمندی کیرا](CHARACTER_INTELLIGENCE_REFERENCE.md)
 - [معماری Settings و Secrets](SETTINGS_SECRETS_ARCHITECTURE.md)
 - [تاریخچهٔ مهاجرت پلتفرم](PLATFORM_MIGRATION_HISTORY.md)
 - [تاریخچهٔ ممیزی و راستی‌آزمایی](ENGINEERING_VERIFICATION_HISTORY.md)
