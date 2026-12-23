@@ -111,9 +111,6 @@ jobs:
             rust -> rust/target
             ui/src-tauri -> ui/src-tauri/target
 
-      - name: Check Workspace Rust formatting
-        run: rustfmt --check --edition 2021 rust/kira_kode/src/workspace.rs
-
       - name: Check Tauri Host dispatch formatting
         run: rustfmt --check --edition 2021 ui/src-tauri/src/main.rs
 
@@ -136,7 +133,6 @@ jobs:
             "rust/kira_host/tests/chat.rs",
             "rust/kira_host/tests/bootstrap.rs",
             "rust/kira_host/tests/domain_parity.rs",
-            "rust/kira_host/tests/kode.rs",
             "rust/kira_host/tests/memory.rs",
             "rust/kira_app/src/device_inventory.rs",
             "rust/kira_app/src/cancel.rs",
@@ -165,7 +161,6 @@ jobs:
             "rust/kira_host/tests/chat.rs",
             "rust/kira_host/tests/bootstrap.rs",
             "rust/kira_host/tests/domain_parity.rs",
-            "rust/kira_host/tests/kode.rs",
             "rust/kira_host/tests/memory.rs",
             "rust/kira_app/src/device_inventory.rs",
             "rust/kira_app/src/cancel.rs",
@@ -206,7 +201,6 @@ jobs:
             rust/kira_host/src/desktop.rs
             rust/kira_host/src/chat_tools.rs
             rust/kira_host/tests/domain_parity.rs
-            rust/kira_host/tests/kode.rs
             rust/kira_host/tests/memory.rs
             rust/kira_app/src/device_inventory.rs
           if-no-files-found: error
@@ -326,7 +320,7 @@ jobs:
           retention-days: 14
 
       - name: Run product Rust security, storage and Host tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-kode -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
 
 
       - name: Build local speech recognition host
