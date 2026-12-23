@@ -35,7 +35,7 @@ function neonEmoji(text) {
 function listOf(value) {
   if (Array.isArray(value)) return value;
   if (!value || typeof value !== "object") return [];
-  for (const key of ["items", "results", "messages", "conversations", "characters", "sessions", "posts"]) {
+  for (const key of ["items", "results", "messages", "conversations", "sessions", "posts"]) {
     if (Array.isArray(value[key])) return value[key];
   }
   if (["id", "character_id", "session_id", "conversation_id", "message_id"].some(key => value[key] !== undefined)) {
@@ -45,10 +45,6 @@ function listOf(value) {
     if (item && typeof item === "object" && !Array.isArray(item)) return { id, ...item };
     return { id, name: String(item ?? id) };
   });
-}
-
-function characterIdOf(item) {
-  return String(item?.character_id || item?.id || item?.cid || "");
 }
 
 function conversationIdOf(item) {
@@ -318,14 +314,14 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
   </div>;
 }
 
-export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }) {
+export default function ChatWorkspace({ locale = "fa" }) {
   const fa = locale === "fa";
   const text = fa ? {
     welcome: "خوش برگشتی", greeting: "امروز از کجا شروع کنیم؟", conversations: "گفتگوها",
     newChat: "گفتگوی تازه", search: "جستجوی گفتگوها", composer: "پیامت را برای کیرا بنویس...",
     send: "ارسال", stop: "توقف", noMessages: "هنوز پیامی در این گفتگو نیست.",
     noConversation: "برای شروع، یک گفتگوی تازه بساز.", unavailable: "اتصال به هسته کیرا برقرار نیست.",
-    loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
+    loading: "در حال بارگذاری...", retry: "تلاش دوباره",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
     conversationOptions: "گزینه‌های گفتگو", renameConversation: "تغییر نام", shareConversation: "کپی متن گفتگو",
     pinConversation: "سنجاق کردن", unpinConversation: "برداشتن سنجاق", deleteConversation: "انتقال به سطل",
@@ -336,8 +332,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     shareFailed: "کپی متن گفتگو انجام نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۳ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن اسکرین‌شات", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", captureUnavailable: "سرویس تصویربرداری میزبان در دسترس نیست.", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت ابزار",
     refreshVision: "بازخوانی وضعیت",
-    tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
-    chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
+    tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن پنجره کیرا", companionFailed: "کنترل پنجره کیرا در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
+    statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     surprise: "غافلگیرم کن", surpriseLocal: "پیشنهاد محلی · بدون درخواست مدل", voiceLast: "خواندن آخرین پاسخ",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -346,7 +342,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     newChat: "New chat", search: "Search conversations", composer: "Write a message to Kira...",
     send: "Send", stop: "Stop", noMessages: "There are no messages in this conversation yet.",
     noConversation: "Create a new conversation to get started.", unavailable: "Kira Core is not connected.",
-    loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
+    loading: "Loading...", retry: "Retry",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
     conversationOptions: "Conversation options", renameConversation: "Rename", shareConversation: "Copy transcript",
     pinConversation: "Pin conversation", unpinConversation: "Unpin conversation", deleteConversation: "Move to trash",
@@ -357,8 +353,8 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     shareFailed: "Could not copy the conversation transcript.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 3 MB combined", removeAttachment: "Remove attachment", captureScreen: "Take screenshot", captureScreenDone: "Screen capture added", captureUnavailable: "The Host capture service is unavailable.", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Tool activity",
     refreshVision: "Refresh status",
-    tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
-    chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
+    tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle Kira window", companionFailed: "Kira window control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
+    statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     surprise: "Surprise me", surpriseLocal: "Local suggestion · no model request", voiceLast: "Read latest answer",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -374,7 +370,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
     window.addEventListener("kira-native-file-error", onNativeFileError);
     return () => window.removeEventListener("kira-native-file-error", onNativeFileError);
   }, [locale]);
-  const [activeCharacterId, setActiveCharacterId] = useState("");
+  const activeCharacterId = "kira";
   const [sessionId, setSessionId] = useState("");
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState("");
@@ -621,9 +617,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
       setWebSearch(Boolean(settings.web_search));
       setImageSearch(Boolean(settings.image_search));
       const characterId = "kira";
-      setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
-      onActiveCharacterChange?.(characterId);
 
       const sessions = listOf(sessionResult);
       // session.list returns authoritative SessionContext records without a status field.
@@ -1641,7 +1635,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
 
     <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       {(!bridgeReady || loading) && error && <div className="kira-chat-error" role="alert"><span>{error}</span></div>}
-      {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
+      {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" label="Kira" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <GlassSurface className="kira-chat-card" onScrollCapture={event => {
           // Reaching the top of the message list loads the older page automatically.
@@ -1671,7 +1665,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
           </div>
           {messages.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" label={activeCharacterId || "kira"} /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} characterLabel={activeCharacterId || "kira"} />}
+            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} characterLabel="Kira" />}
           {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
             <strong>{fa ? "فعالیت ابزارهای کیرا" : "Kira tool activity"}</strong>
             <div className="kira-chat-tool-progress__items">
@@ -1746,7 +1740,7 @@ export default function ChatWorkspace({ locale = "fa", onActiveCharacterChange }
 
     <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
       <GlassSurface className="kira-hero-card">
-        <div className="kira-hero-portrait">
+        <div className="kira-identity-card">
           <AvatarSlot size="large" label="Kira" />
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{text.profile}</p></div>
         </div>
