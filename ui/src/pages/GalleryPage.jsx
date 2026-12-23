@@ -7,12 +7,6 @@ import { call as callCore, isTauriAvailable } from "../bridge/call.js";
 /** @typedef {{ items?: LibraryScreenshot[] }} ScreenshotListResponse */
 /** @typedef {{ b64?: unknown, mime?: unknown }} ScreenshotImageResponse */
 
-const PORTRAITS = [
-  { id: "kira", name: "Kira", src: "./avatars/kira.jpg", description: "Kira character portrait" },
-  { id: "ren", name: "Ren", src: "./avatars/ren.jpg", description: "Ren character portrait" },
-  { id: "mika", name: "Mika", src: "./avatars/mika.jpg", description: "Mika character portrait" }
-];
-
 function formatCaptureDate(value, fa) {
   const timestamp = Number(value);
   if (!Number.isFinite(timestamp) || timestamp <= 0) return "";
@@ -78,7 +72,7 @@ export default function GalleryPage({ lang }) {
     <header className="kira-gallery-header">
       <div>
         <h1><Icon name="gallery" /> {fa ? "کتابخانه" : "Library"}</h1>
-        <p>{fa ? "اسکرین‌شات‌های ذخیره‌شده و پرتره‌های شخصیت‌ها" : "Saved screenshots and character portraits"}</p>
+        <p>{fa ? "اسکرین‌شات‌های ذخیره‌شده" : "Saved screenshots"}</p>
       </div>
       <span>{screenshots.length} {fa ? "تصویر ذخیره‌شده" : "saved screenshots"}</span>
     </header>
@@ -99,20 +93,6 @@ export default function GalleryPage({ lang }) {
           </button>)}
         </div>}
       {error && <p role="alert">{error}</p>}
-    </section>
-
-    <section aria-labelledby="kira-character-gallery-title">
-      <h2 id="kira-character-gallery-title">{fa ? "پرتره شخصیت‌ها" : "Character portraits"}</h2>
-      <div className="kira-gallery-grid">
-        {PORTRAITS.map(portrait => <button key={portrait.id} type="button"
-          className="kira-gallery-card" onClick={() => setSelected(portrait)}
-          aria-label={(fa ? "نمایش پرتره " : "View portrait of ") + portrait.name}
-          aria-haspopup="dialog">
-          <img src={portrait.src} alt={portrait.description} loading="lazy" />
-          <span>{portrait.name}</span>
-          <small>{fa ? "نمایش بزرگ" : "View full size"}</small>
-        </button>)}
-      </div>
     </section>
 
     <GlassDialog open={Boolean(selected)} title={selected ? selected.name : ""} onClose={() => setSelected(null)}

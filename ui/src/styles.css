@@ -858,7 +858,6 @@ html[data-kira-native-drag="true"] .kira-composer{outline:1px solid rgba(177,145
 .kira-gallery-header p, .kira-memories-header p { margin: 0; color: var(--kira-text-muted); }
 .kira-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .kira-gallery-card { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--kira-border); border-radius: var(--kira-radius-lg); color: var(--kira-text); background: var(--kira-surface); text-align: start; cursor: pointer; }
-.kira-gallery-card img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--kira-radius-md); }
 .kira-gallery-card span { font-weight: 650; }
 .kira-gallery-card small { color: var(--kira-text-muted); }
 .kira-gallery-card:focus-visible, .kira-gallery-lightbox button:focus-visible { outline: 3px solid var(--kira-focus); outline-offset: 3px; }
