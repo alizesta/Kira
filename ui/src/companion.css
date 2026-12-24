@@ -25,3 +25,10 @@ html[data-kira-companion] .kira-island--leaving p{animation:none;opacity:0;trans
 /* See-through island: the screen behind stays readable */
 html[data-kira-companion] .kira-island{background:rgba(5,3,13,.58);box-shadow:inset 0 0 0 1px rgba(183,140,255,.28);text-shadow:0 1px 3px #000}
 html[data-kira-companion],html[data-kira-companion] :is(body,#root,.kira-app,.kira-companion-window){background:transparent!important}
+
+/* Live vision badge: glows only while frames really reach the Live session */
+html[data-kira-companion] .kira-vision-eye{flex:none;width:10px;height:10px;margin:8px;border-radius:50%;border:2px solid #05030d;background:#8a84a0}
+html[data-kira-companion] .kira-vision-eye.is-active{background:#37f0b0;box-shadow:0 0 8px #37f0b0}
+html[data-kira-companion] .kira-vision-eye:is(.is-starting,.is-reconnecting,.is-stalled){background:#ffc15e}
+html[data-kira-companion] .kira-vision-eye.is-error{background:#ff5c7a}
+html[data-kira-companion] .kira-island .kira-vision-eye{margin:.3rem 0 0 auto}

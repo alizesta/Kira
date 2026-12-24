@@ -10,6 +10,7 @@ import { call } from "./bridge/call.js";
 import { keepFreeModelsEnabled } from "./free-models.js";
 import { installEffortPicker } from "./chat/effort-picker.js";
 import { forwardLiveReplies } from "./components/live-island.js";
+import { forwardVisionState } from "./components/vision-indicator.js";
 import { installFontPicker } from "./font-picker.js";
 import "@kira/tokens/styles.css";
 import "@kira/glass/styles.css";
@@ -41,6 +42,7 @@ if (document.documentElement.dataset.kiraCompanion !== "true") {
   keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));
   installEffortPicker((command, payload) => call(command, payload, "kira"));
   forwardLiveReplies((command, payload) => call(command, payload, "kira"));
+  forwardVisionState((command, payload) => call(command, payload, "kira"));
 }
 
 createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);

@@ -3,6 +3,7 @@
 const WIDTH = 380;
 const HEIGHT = 112;
 const LEAVE_MS = 260;
+const BADGE = 26;
 
 export function toastText(text) {
   const clean = String(text || "").replace(/```[\s\S]*?```/g, " … ").replace(/[*_#`>]+/g, "").replace(/\s+/g, " ").trim();
@@ -59,15 +60,41 @@ export function createReplyCollector(onReply) {
 
 export function createIslandReply(tauri, render) {
   let timer = 0;
-  let active = false;
+  let replying = false;
+  let vision = "disabled";
+  let reply = null;
   let queue = Promise.resolve();
   const win = () => tauri.window.getCurrentWindow();
 
+  // Click-through, unfocusable and shadowless, at the top of the screen or next to a point.
+  const place = async (width, height, point) => {
+    const current = win();
+    await current.setShadow(false);
+    await current.setFocusable(false);
+    await current.setIgnoreCursorEvents(true);
+    await current.setMinSize(null);
+    await current.setSize(new tauri.dpi.LogicalSize(width, height));
+    const screen = await tauri.window.primaryMonitor();
+    if (screen) {
+      const at = islandPosition(screen, point);
+      if (width !== WIDTH) at.x += Math.round((WIDTH - width) * screen.scaleFactor / 2);
+      await current.setPosition(new tauri.dpi.PhysicalPosition(at.x, at.y));
+    }
+    await current.show();
+  };
+
+  const badge = async () => {
+    render({ badge: true, vision });
+    await place(BADGE, BADGE);
+  };
+
   const close = async () => {
+    replying = false;
+    reply = null;
+    if (vision !== "disabled") return badge();
     const current = win();
     await current.hide();
     render(null);
-    active = false;
     await current.setIgnoreCursorEvents(false);
     await current.setFocusable(true);
     await current.setShadow(true);
@@ -77,29 +104,28 @@ export function createIslandReply(tauri, render) {
   };
 
   const open = async (text, point) => {
-    const current = win();
     const main = await tauri.window.Window.getByLabel("main");
     // Nothing to do if the user is already looking at Kira, unless the reply points somewhere.
     if (!point && main && await main.isFocused()) return;
     clearTimeout(timer);
-    active = true;
-    render({ text, leaving: false });
-    await current.setShadow(false);
-    await current.setFocusable(false);
-    await current.setIgnoreCursorEvents(true);
-    await current.setMinSize(null);
-    await current.setSize(new tauri.dpi.LogicalSize(WIDTH, HEIGHT));
-    const screen = await tauri.window.primaryMonitor();
-    if (screen) {
-      const { x, y } = islandPosition(screen, point);
-      await current.setPosition(new tauri.dpi.PhysicalPosition(x, y));
-    }
-    await current.show();
+    replying = true;
+    reply = { text, leaving: false };
+    render({ ...reply, vision });
+    await place(WIDTH, HEIGHT, point);
     timer = setTimeout(() => {
-      render({ text, leaving: true });
+      reply = { text, leaving: true };
+      render({ ...reply, vision });
       timer = setTimeout(() => { queue = queue.then(close).catch(() => {}); }, LEAVE_MS);
     }, toastDuration(text));
   };
 
-  return (text, point) => { queue = queue.then(() => open(text, point)).catch(() => {}); return queue; };
+  const run = task => { queue = queue.then(task).catch(() => {}); return queue; };
+  const show = (text, point) => run(() => open(text, point));
+  show.setVision = next => run(async () => {
+    if (next === vision) return;
+    vision = next;
+    if (replying) render({ ...reply, vision });
+    else await close();
+  });
+  return show;
 }
