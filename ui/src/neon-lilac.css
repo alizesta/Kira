@@ -68,9 +68,10 @@ html,body{background:#14121c}
 .kira-app .kira-settings-memory{display:flex;gap:.5rem;flex-wrap:wrap}
 /* Free models are switched on automatically, so the catalogue is not something to manage */
 .kira-app .kk-usage:is([aria-label="Model catalogue"],[aria-label="کاتالوگ مدل‌ها"]){display:none}
-.kira-app .kira-effort{display:flex;justify-content:flex-end;gap:14px;margin:4px 8px 0;font-size:12px;opacity:.8;border:0;background:none}
-.kira-app .kira-effort label{display:flex;align-items:center;gap:4px}
-.kira-app .kira-effort select{background:transparent!important;color:inherit;border:0!important;box-shadow:none!important;padding:2px;font:inherit;cursor:pointer}
+.kira-app .kira-effort{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:right;width:100%;box-sizing:border-box;padding:0;gap:14px;margin:4px 8px 0;font-size:12px;opacity:.8;border:0;background:none}
+.kira-app .kira-effort label{display:inline-flex;flex-direction:row;align-items:center;gap:4px;width:auto;margin:0;white-space:nowrap}
+.kira-app .kira-effort select:disabled{opacity:.45;cursor:default}
+.kira-app .kira-effort select{background:transparent!important;color:inherit;border:0!important;box-shadow:none!important;width:auto!important;min-height:0;margin:0;padding:2px;font:inherit;cursor:pointer}
 .kira-app .kira-effort select:focus-visible{outline:2px solid var(--th-neon);outline-offset:1px}
 .kira-app .kira-effort option{background:var(--th-raised)}
 .kira-app .kira-font-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
