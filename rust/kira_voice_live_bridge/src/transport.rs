@@ -417,6 +417,17 @@ enum SessionExit {
     Stopped,
 }
 
+/// Running without a microphone or speaker is a supported state, although the
+/// reason it reports reads like a device failure. It must not end the session.
+fn is_fatal_audio_event(event: &str) -> bool {
+    let unavailable_from_start = serde_json::from_str::<Value>(event)
+        .is_ok_and(|value| value["type"] == "audio_unavailable");
+    !unavailable_from_start
+        && ["device lost", "device failure", "configuration failed", "could not initialize Live input framer"]
+            .iter()
+            .any(|needle| event.contains(needle))
+}
+
 async fn run_transport(
     mut audio: LiveAudioRuntime,
     control: Arc<TransportControl>,
@@ -744,11 +755,7 @@ async fn run_one_session(
                     return SessionExit::Reconnect("Gemini Live produced no response after input transcription".to_owned());
                 }
                 for event in audio.drain_events() {
-                    if event.contains("device lost")
-                        || event.contains("device failure")
-                        || event.contains("configuration failed")
-                        || event.contains("could not initialize Live input framer")
-                    {
+                    if is_fatal_audio_event(&event) {
                         control.event("device_error", json!({"message": event.clone()}));
                         return SessionExit::Fatal(format!("Rust Gemini Live audio device/runtime failure: {event}"));
                     }
@@ -1364,6 +1371,13 @@ mod backlog_guard_tests {
         assert!(control.queue_video(&[0xff, 0xd8, 9, 2, 3, 4, 0xff, 0xd9]));
         assert_eq!(control.take_video().map(|f| f.bytes[2]), Some(9));
         assert!(control.take_video().is_none());
+    }
+
+    #[test]
+    fn missing_audio_at_start_does_not_end_the_session() {
+        let silent = json!({"type": "audio_unavailable", "message": "audio device failure: Access is denied."});
+        assert!(!is_fatal_audio_event(&silent.to_string()));
+        assert!(is_fatal_audio_event(&json!({"type": "error", "message": "device lost"}).to_string()));
     }
 
     #[test]
