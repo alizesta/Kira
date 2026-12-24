@@ -20,7 +20,7 @@ const APPROVAL_WAIT: Duration = Duration::from_secs(120);
 const MAX_GUIDANCE_CHARS: usize = 4_000;
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
-const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly.";
+const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one.";
 
 /// Keys Gemini accepts in a function parameter schema.
 const SCHEMA_KEYS: &[&str] = &[
@@ -185,18 +185,6 @@ impl PortLiveExecutor {
     }
 }
 
-/// Once a task agent exists, Live only looks, talks and hands every action over to it.
-fn live_may_use(name: &str) -> bool {
-    name == "desktop_task"
-        || is_observation(name)
-        || matches!(
-            name,
-            "desktop_live_frame" | "desktop_screenshot" | "desktop_previous_screenshot" | "desktop_windows" | "desktop_processes"
-        )
-}
-
-const DELEGATE_GUIDANCE: &str = "You only watch and talk. For anything that acts on the computer (opening or closing apps, moving around, clicking, typing, playing, using the game controller) call desktop_task once with the whole goal, then report what it says.";
-
 impl LiveToolExecutor for PortLiveExecutor {
     fn declarations(&self) -> Vec<Value> {
         if !self.kira_is_active() {
@@ -206,14 +194,7 @@ impl LiveToolExecutor for PortLiveExecutor {
         let Some(port) = self.factory.open(ctx, Arc::clone(&self.approve)) else {
             return Vec::new();
         };
-        let specs = port.specs();
-        // Live watches and talks; when the task agent exists, it does the clicking and typing.
-        let delegate = specs.iter().any(|spec| spec.name == "desktop_task");
-        specs
-            .iter()
-            .filter(|spec| allowed(&spec.name) && (!delegate || live_may_use(&spec.name)))
-            .map(live_declaration)
-            .collect()
+        port.specs().iter().filter(|spec| allowed(&spec.name)).map(live_declaration).collect()
     }
 
     fn guidance(&self) -> Option<String> {
@@ -221,15 +202,9 @@ impl LiveToolExecutor for PortLiveExecutor {
             return None;
         }
         let ctx = self.context("live-guidance", Arc::new(AtomicBool::new(false)));
-        let delegate = self
-            .factory
-            .open(ctx.clone(), Arc::clone(&self.approve))
-            .is_some_and(|port| port.specs().iter().any(|spec| spec.name == "desktop_task"));
-        let mut text = if delegate { DELEGATE_GUIDANCE } else { LIVE_GUIDANCE }.to_owned();
-        if !delegate {
-            text.push_str("\n\n");
-            text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
-        }
+        let mut text = LIVE_GUIDANCE.to_owned();
+        text.push_str("\n\n");
+        text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
         // Pushed before the factory guidance, which is truncated, so it always reaches Live.
         text.push_str("\n\n");
         text.push_str(crate::capability_guidance::LIVE);
@@ -265,10 +240,7 @@ impl LiveToolExecutor for PortLiveExecutor {
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), Arc::clone(&cancel));
         let run_id = format!("live-call-{id}");
         let result = match self.factory.open(self.context(&run_id, Arc::clone(&cancel)), Arc::clone(&self.approve)) {
-            Some(port)
-                if port.specs().iter().any(|spec| spec.name == name)
-                    && (live_may_use(name) || !port.specs().iter().any(|spec| spec.name == "desktop_task")) =>
-            {
+            Some(port) if port.specs().iter().any(|spec| spec.name == name) => {
                 let call = ToolCall { id: id.to_owned(), name: name.to_owned(), arguments: args.clone() };
                 Some(port.execute(&call, &cancel))
             }

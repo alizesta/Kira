@@ -528,13 +528,13 @@ fn live_provider_or_default(configured: &str) -> String {
 fn configured_live_model(configured: Option<String>) -> String {
     let model = configured
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "gemini-live-1".to_owned());
+        .unwrap_or_else(|| "gemini-4-live".to_owned());
     let model = model.trim().strip_prefix("models/").unwrap_or(model.trim());
-    if ["gemini-4-live", "gemini-3.8-live"]
+    if ["gemini-live-1", "gemini-3.8-live"]
         .iter()
         .any(|legacy| model.eq_ignore_ascii_case(legacy))
     {
-        return "gemini-live-1".to_owned();
+        return "gemini-4-live".to_owned();
     }
     model.to_owned()
 }
@@ -1750,13 +1750,13 @@ mod live_provider_default_tests {
     }
 
     #[test]
-    fn live_model_defaults_to_live_1_and_preserves_explicit_owner_selection() {
-        assert_eq!(super::configured_live_model(None), "gemini-live-1");
-        assert_eq!(super::configured_live_model(Some(String::new())), "gemini-live-1");
-        assert_eq!(super::configured_live_model(Some("  ".into())), "gemini-live-1");
-        assert_eq!(super::configured_live_model(Some("models/gemini-live-1".into())), "gemini-live-1");
-        assert_eq!(super::configured_live_model(Some("gemini-4-live".into())), "gemini-live-1");
-        assert_eq!(super::configured_live_model(Some("gemini-3.8-live".into())), "gemini-live-1");
+    fn live_model_defaults_to_4_live_and_preserves_explicit_owner_selection() {
+        assert_eq!(super::configured_live_model(None), "gemini-4-live");
+        assert_eq!(super::configured_live_model(Some(String::new())), "gemini-4-live");
+        assert_eq!(super::configured_live_model(Some("  ".into())), "gemini-4-live");
+        assert_eq!(super::configured_live_model(Some("models/gemini-live-1".into())), "gemini-4-live");
+        assert_eq!(super::configured_live_model(Some("gemini-4-live".into())), "gemini-4-live");
+        assert_eq!(super::configured_live_model(Some("gemini-3.8-live".into())), "gemini-4-live");
         assert_eq!(super::configured_live_model(Some("gemini-live-custom".into())), "gemini-live-custom");
     }
 
