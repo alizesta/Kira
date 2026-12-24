@@ -768,6 +768,8 @@ fn create_tool_setup(
     let desktop_kill = kira_desktop::controller::KillSwitch::default();
     // Chat, Live and desktop_task share one pointer and keyboard.
     let input_lease = kira_desktop::lease::InputLease::default();
+    // One "do not ask again" grant for all of them, remembered across restarts.
+    let standing = crate::desktop::StandingAccess::persisted(data_dir.join("desktop_standing_access"));
     {
         let look_settings = settings_handle.clone();
         let look_capture = capture.clone();
@@ -803,7 +805,7 @@ fn create_tool_setup(
             backend,
             desktop_kill.clone(),
             input_lease.clone(),
-        )));
+        ).with_standing_access(standing.clone())));
     }
     let desktop_settings = settings_handle.clone();
     let desktop_pointer_tolerance: kira_desktop::backend::PointerToleranceProvider =
@@ -822,9 +824,9 @@ fn create_tool_setup(
         ),
         desktop_kill.clone(),
         desktop_pointer_tolerance,
-    ).with_input_lease(input_lease.clone())));
+    ).with_input_lease(input_lease.clone()).with_standing_access(standing.clone())));
     if let Some(backend) = crate::gamepad_tool::platform_backend() {
-        tool_factories.push(Arc::new(crate::gamepad_tool::GamepadTools::new(backend, desktop_kill.clone(), input_lease)));
+        tool_factories.push(Arc::new(crate::gamepad_tool::GamepadTools::new(backend, desktop_kill.clone(), input_lease).with_standing_access(standing)));
     }
     ToolSetup { console, diagnostics_files, tool_factories, desktop_kill }
 }

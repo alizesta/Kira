@@ -36,11 +36,17 @@ pub struct ComputerAgentTools {
     backend: BackendSource,
     kill: KillSwitch,
     lease: InputLease,
+    standing: crate::desktop::StandingAccess,
 }
 
 impl ComputerAgentTools {
     pub fn new(screen: ScreenSource, keys: KeySource, backend: BackendSource, kill: KillSwitch, lease: InputLease) -> Self {
-        Self { screen, keys, backend, kill, lease }
+        Self { screen, keys, backend, kill, lease, standing: Default::default() }
+    }
+
+    pub fn with_standing_access(mut self, access: crate::desktop::StandingAccess) -> Self {
+        self.standing = access;
+        self
     }
 
     fn look(&self) -> Result<(String, ScreenRect), String> {
@@ -222,7 +228,9 @@ impl ToolPort for Port {
         if self.cancel.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst) {
             return error("cancelled".into());
         }
-        if !(self.approve)(&format!("Let Kira use the mouse and keyboard, and send screenshots to Google, for this task: {goal}")) {
+        // Only this opening question; risky steps inside the task still ask every time.
+        let start = self.agent.standing.wrap(Arc::clone(&self.approve), self.agent.kill.clone());
+        if !start(&format!("Let Kira use the mouse and keyboard, and send screenshots to Google, for this task: {goal}")) {
             return error("The owner did not approve this task.".into());
         }
         // Taken after approval, so an unanswered prompt never blocks other input.

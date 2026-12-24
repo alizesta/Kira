@@ -812,6 +812,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
           } catch {
             approved = false;
           }
+          // The progress line must not keep saying "waiting" after the owner answered.
+          setToolProgress(current => current.map(item => item.status === "approval" ? { ...item, status: "running" } : item));
           try {
             await callCore("chat.approve_tool", {
               session_id: sessionId, character_id: "kira", run_id: runId, approved

@@ -15,6 +15,8 @@ const TOOL_NAME: &str = "desktop_gamepad";
 pub struct GamepadTools {
     pad: Gamepad,
     lease: InputLease,
+    kill: KillSwitch,
+    standing: crate::desktop::StandingAccess,
 }
 
 /// The virtual controller of this platform, if it has one.
@@ -32,9 +34,16 @@ pub fn platform_backend() -> Option<Arc<dyn GamepadBackend>> {
 impl GamepadTools {
     pub fn new(backend: Arc<dyn GamepadBackend>, kill: KillSwitch, lease: InputLease) -> Self {
         Self {
-            pad: Gamepad::new(backend, kill),
+            pad: Gamepad::new(backend, kill.clone()),
             lease,
+            kill,
+            standing: Default::default(),
         }
+    }
+
+    pub fn with_standing_access(mut self, access: crate::desktop::StandingAccess) -> Self {
+        self.standing = access;
+        self
     }
 }
 
@@ -136,7 +145,7 @@ impl ToolFactory for GamepadTools {
         (ctx.character == "kira").then(|| {
             Box::new(Port {
                 tools: self.clone(),
-                approve,
+                approve: self.standing.wrap(approve, self.kill.clone()),
                 cancel: ctx.cancel,
                 approved: AtomicBool::new(false),
             }) as Box<dyn ToolPort>

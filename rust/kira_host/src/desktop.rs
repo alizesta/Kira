@@ -27,22 +27,74 @@ use std::sync::Arc;
 
 /// Shown once after an approved desktop action. OK grants standing access; Cancel keeps asking.
 pub const STANDING_ACCESS_PROMPT: &str = concat!(
-    "Standing access: allow Kira to use your mouse and keyboard for ALL desktop actions \
-     (click, type, keys, drag, scroll, open apps, close windows and processes) without asking \
-     each time? It stays on until you press the kill button or Ctrl+Alt+Pause, or restart Kira. \
-     OK = allow, Cancel = keep asking.\n\n",
-    "دسترسی دائمی: اجازه می‌دهی کیرا بدون پرسیدن دوباره از موس و کیبورد برای همهٔ کارهای دسکتاپ \
-     (کلیک، تایپ، کلید، کشیدن، اسکرول، باز کردن برنامه، بستن پنجره و پردازش) استفاده کند؟ \
-     تا وقتی دکمهٔ توقف اضطراری یا Ctrl+Alt+Pause را بزنی یا کیرا را ببندی فعال می‌ماند. \
+    "Standing access: allow Kira to use your mouse, keyboard and virtual controller (and send \
+     screenshots to Google for screen tasks) without asking each time? It is remembered after \
+     restarts, until you press the kill button or Ctrl+Alt+Pause. Deleting, closing and \
+     sending actions still ask. OK = allow, Cancel = keep asking.\n\n",
+    "دسترسی دائمی: اجازه می‌دهی کیرا بدون پرسیدن دوباره از موس، کیبورد و دستهٔ مجازی استفاده کند \
+     (و برای کارهای صفحه، اسکرین‌شات به گوگل بفرستد)؟ بعد از بستن برنامه هم یادش می‌ماند، تا وقتی \
+     دکمهٔ توقف اضطراری یا Ctrl+Alt+Pause را بزنی. حذف، بستن و ارسال همچنان تأیید می‌خواهند. \
      تأیید = بله، انصراف = هر بار بپرس."
 );
+
+/// The owner's "do not ask again" grant, shared by every tool that drives input. With a file
+/// it survives restarts; the kill switch removes it.
+#[derive(Clone, Default)]
+pub struct StandingAccess {
+    granted: Arc<AtomicBool>,
+    offered: Arc<AtomicBool>,
+    file: Option<Arc<std::path::PathBuf>>,
+}
+
+impl StandingAccess {
+    pub fn persisted(file: std::path::PathBuf) -> Self {
+        Self {
+            granted: Arc::new(AtomicBool::new(file.is_file())),
+            offered: Arc::default(),
+            file: Some(Arc::new(file)),
+        }
+    }
+
+    pub fn granted(&self) -> bool {
+        self.granted.load(Ordering::SeqCst)
+    }
+
+    /// Wraps an owner-approval callback with the grant. Only pass callbacks for ordinary actions.
+    pub fn wrap(&self, inner: Approver, kill: KillSwitch) -> Approver {
+        let access = self.clone();
+        Arc::new(move |summary| {
+            if kill.tripped() {
+                access.granted.store(false, Ordering::SeqCst);
+                access.offered.store(false, Ordering::SeqCst);
+                if let Some(file) = &access.file {
+                    let _ = std::fs::remove_file(file.as_path());
+                }
+            } else if access.granted() {
+                return true;
+            }
+            if !inner(summary) {
+                return false;
+            }
+            if !kill.tripped()
+                && !access.offered.swap(true, Ordering::SeqCst)
+                && inner(STANDING_ACCESS_PROMPT)
+            {
+                access.granted.store(true, Ordering::SeqCst);
+                if let Some(file) = &access.file {
+                    // Failing to write only means asking again after a restart.
+                    let _ = std::fs::write(file.as_path(), b"granted");
+                }
+            }
+            true
+        })
+    }
+}
 
 pub struct DesktopTools {
     controller: Option<Arc<Controller>>,
     raw: Option<Arc<RawInput>>,
     kill: KillSwitch,
-    standing: Arc<AtomicBool>,
-    offered: Arc<AtomicBool>,
+    standing: StandingAccess,
     lease: InputLease,
 }
 
@@ -69,8 +121,7 @@ impl DesktopTools {
             controller: backend.map(|b| Arc::new(Controller::new(b, kill))),
             raw,
             kill: tripwire,
-            standing: Arc::new(AtomicBool::new(false)),
-            offered: Arc::new(AtomicBool::new(false)),
+            standing: StandingAccess::default(),
             lease: InputLease::default(),
         }
     }
@@ -81,38 +132,15 @@ impl DesktopTools {
         self
     }
 
+    pub fn with_standing_access(mut self, access: StandingAccess) -> Self {
+        self.standing = access;
+        self
+    }
+
     /// True while the owner's standing desktop access is granted.
     pub fn standing_access(&self) -> bool {
-        self.standing.load(Ordering::SeqCst)
+        self.standing.granted()
     }
-}
-
-/// Wraps one desktop port's owner-approval callback with the standing grant. A tripped kill
-/// switch revokes the grant and re-arms the offer; the grant never reaches other tool families.
-fn with_standing_access(
-    inner: Approver,
-    standing: Arc<AtomicBool>,
-    offered: Arc<AtomicBool>,
-    kill: KillSwitch,
-) -> Approver {
-    Arc::new(move |summary| {
-        if kill.tripped() {
-            standing.store(false, Ordering::SeqCst);
-            offered.store(false, Ordering::SeqCst);
-        } else if standing.load(Ordering::SeqCst) {
-            return true;
-        }
-        if !inner(summary) {
-            return false;
-        }
-        if !kill.tripped()
-            && !offered.swap(true, Ordering::SeqCst)
-            && inner(STANDING_ACCESS_PROMPT)
-        {
-            standing.store(true, Ordering::SeqCst);
-        }
-        true
-    })
 }
 
 struct RiskGate {
@@ -300,12 +328,7 @@ impl ToolFactory for DesktopTools {
         }
         // Two ports over the same capabilities: standing access applies to ordinary actions only,
         // risky ones always reach the owner.
-        let standing = with_standing_access(
-            Arc::clone(&approve),
-            Arc::clone(&self.standing),
-            Arc::clone(&self.offered),
-            self.kill.clone(),
-        );
+        let standing = self.standing.wrap(Arc::clone(&approve), self.kill.clone());
         let ordinary = self.capability_port(controller, ctx.clone(), standing)?;
         let strict = self.capability_port(controller, ctx, approve)?;
         let lease = self.lease.clone();
@@ -535,6 +558,21 @@ mod tests {
         kill.reset();
         let _ = launch(port.as_ref(), "Notepad");
         assert!(tools.standing_access(), "the offer is made again after a revocation");
+    }
+
+    #[test]
+    fn a_persisted_grant_survives_restart_until_the_kill_switch() {
+        let dir = std::env::temp_dir().join(format!("kira-standing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("grant");
+        let kill = KillSwitch::default();
+        assert!(StandingAccess::persisted(file.clone()).wrap(Arc::new(|_| true), kill.clone())("act"));
+        let restarted = StandingAccess::persisted(file.clone());
+        assert!(restarted.granted());
+        kill.trip();
+        assert!(!restarted.wrap(Arc::new(|_| false), kill)("act"));
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
