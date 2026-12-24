@@ -68,16 +68,57 @@ impl ChatService {
 
     /// Bounded long-term memory block for this turn (OPT-085). Memory is best effort: any
     /// failure or missing handle yields an empty block and never fails or delays Chat.
-    pub(super) fn memory_block(&self, character: &str, user_text: &str) -> String {
+    pub(super) fn memory_block(&self, character: &str, user_text: &str, request_id: &str) -> String {
         let Some(memory) = lock(&self.memory).clone() else {
             return String::new();
         };
         let Ok(cid) = CharacterId::new(character) else {
             return String::new();
         };
-        memory
-            .build_context(&cid, &[], false, Some(user_text), MEMORY_PROMPT_BUDGET)
-            .unwrap_or_default()
+
+        // Chat observations are committed asynchronously. Drain them before reading the
+        // character-scoped store so a new conversation cannot outrun a fact learned in another.
+        let sync_started = std::time::Instant::now();
+        match memory.flush_observations() {
+            Ok(diagnostics) if !diagnostics.is_empty() => {
+                telemetry::record(RuntimeEvent {
+                    component: "memory".to_owned(),
+                    operation: "chat_memory_sync".to_owned(),
+                    status: "degraded".to_owned(),
+                    duration_ms: Some(sync_started.elapsed().as_secs_f64() * 1_000.0),
+                    trace_id: Some(request_id.to_owned()),
+                    details: vec![("diagnostic_count".to_owned(), diagnostics.len().to_string())],
+                });
+            }
+            Ok(_) => {}
+            Err(_) => {
+                // Keep using the last durable snapshot, but never hide that queued observations
+                // could not be synchronized for this turn.
+                telemetry::record(RuntimeEvent {
+                    component: "memory".to_owned(),
+                    operation: "chat_memory_sync".to_owned(),
+                    status: "unavailable".to_owned(),
+                    duration_ms: Some(sync_started.elapsed().as_secs_f64() * 1_000.0),
+                    trace_id: Some(request_id.to_owned()),
+                    details: vec![("stage".to_owned(), "flush".to_owned())],
+                });
+            }
+        }
+
+        match memory.build_context(&cid, &[], false, Some(user_text), MEMORY_PROMPT_BUDGET) {
+            Ok(block) => block,
+            Err(_) => {
+                telemetry::record(RuntimeEvent {
+                    component: "memory".to_owned(),
+                    operation: "chat_memory_context".to_owned(),
+                    status: "failed".to_owned(),
+                    duration_ms: None,
+                    trace_id: Some(request_id.to_owned()),
+                    details: vec![("stage".to_owned(), "build_context".to_owned())],
+                });
+                String::new()
+            }
+        }
     }
 
     /// The chord the owner agreed to run for exactly this phrase; conflicts resolve to nothing.

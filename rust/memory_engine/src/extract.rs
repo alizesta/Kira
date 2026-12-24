@@ -73,7 +73,7 @@ fn build_patterns() -> Result<Patterns, regex::Error> {
         },
         FactRule {
             regex: Regex::new(
-                r"(?:اسم\s*من|اسمم|اسم\s*خودم)\s*(?:رو\s*)?(?:هست\s*|ـه\s*)?[:،]?\s*([^\s.,!؟?،]{2,20})",
+                r"(?:(?:اسم|نام)\s*(?:من|م|خودم))\s*(?:رو\s*)?(?:هست\s*|است\s*|ـه\s*)?[:،]?\s*([^\s.,!؟?،]{2,20})",
             )?,
             kind: "name",
         },
@@ -595,6 +595,29 @@ pub fn language_rule_text(rule: &LanguageRule) -> String {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn extracts_explicit_persian_name_declarations() {
+        for (input, expected) in [
+            ("اسمم علیرضاست.", "علیرضا"),
+            ("اسم من علی است.", "علی"),
+            ("اسم خودم سارا است.", "سارا"),
+            ("نامم رضاست.", "رضا"),
+            ("نام من نیما است.", "نیما"),
+        ] {
+            let facts = extract_facts_detailed(input).expect("name extraction");
+            assert!(
+                facts.iter().any(|fact| fact.kind == "name" && fact.value == expected),
+                "input: {input}; extracted: {facts:?}"
+            );
+        }
+
+        let question = extract_facts_detailed("اسمم چیه؟").expect("question extraction");
+        assert!(
+            !question.iter().any(|fact| fact.kind == "name"),
+            "a question must not be learned as a name: {question:?}"
+        );
+    }
 
     #[test]
     fn frozen_python_extraction_fixture_matches() {

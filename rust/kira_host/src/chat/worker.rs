@@ -264,7 +264,7 @@ impl ChatService {
             &ContextRequest {
                 messages: history,
                 character_id: character.into(),
-                memory: self.memory_block(character, &user_text),
+                memory: self.memory_block(character, &user_text, &rid),
                 mood,
                 turn_extra: Some(TurnExtra {
                     text: user_text.clone(),

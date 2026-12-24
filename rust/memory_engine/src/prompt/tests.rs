@@ -156,6 +156,20 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     assert!(small_talk.contains("His name is Arman"));
     assert!(!small_talk.contains("exam tomorrow"));
 
+    // A new conversation has no older transcript, but must still see identity from
+    // the same character-scoped persistent store.
+    let new_conversation = build_block(
+        &kira_store,
+        &kira,
+        &[],
+        false,
+        now,
+        Some("اسمم چیه؟"),
+        DEFAULT_BLOCK_BUDGET,
+    )
+    .unwrap();
+    assert!(new_conversation.contains("His name is Arman"));
+
     drop(kira_store);
     drop(ren_store);
     let _ = fs::remove_dir_all(root);
