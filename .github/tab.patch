@@ -1,0 +1,172 @@
+diff --git a/ui/src/chat/ChatWorkspace.jsx b/ui/src/chat/ChatWorkspace.jsx
+index 9784585..067fac6 100644
+--- a/ui/src/chat/ChatWorkspace.jsx
++++ b/ui/src/chat/ChatWorkspace.jsx
+@@ -471,4 +471,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
+   const [restorableId, setRestorableId] = useState("");
+   const isBusy = busy || activityActive;
++  // The conversation the running reply belongs to; other tabs stay free meanwhile.
++  const [runConversation, setRunConversation] = useState("");
++  const runConversationRef = useRef("");
++  const markRunConversation = useCallback(id => { runConversationRef.current = id; setRunConversation(id); }, []);
++  useEffect(() => { if (!isBusy) markRunConversation(""); }, [isBusy, markRunConversation]);
+   // Messages typed while a reply is still running; sent one by one afterwards.
+   const [queue, setQueue] = useState([]);
+@@ -476,6 +481,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
+   const lastSentRef = useRef("");
+   const supplementalMessages = useMemo(
+-    () => [...localMessages],
+-    [localMessages]
++    () => localMessages.filter(item => !item.conversationId || item.conversationId === activeConversationId),
++    [localMessages, activeConversationId]
+   );
+   const visibleMessages = useMemo(() => {
+@@ -712,4 +717,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       // Never let that stale result replace the new turn's optimistic/streaming state.
+       if (expectedGeneration !== undefined && expectedGeneration !== streamGenerationRef.current) return false;
++      // The user switched tabs while this was loading: that tab loads its own history.
++      if (conversationId !== activeConversationRef.current) return true;
+       const loaded = listOf(result).map(normalizeMessage);
+       setMessages(loaded);
+@@ -840,5 +847,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       if (type === "session_compacted") {
+         const payload = event.payload || {};
+-        if (String(payload.conversation_id || "") !== activeConversationRef.current) return;
++        const compacted = String(payload.conversation_id || "");
++        if (compacted === runConversationRef.current) setBusy(false);
++        if (compacted !== activeConversationRef.current) return;
+         void refreshActiveConversation();
+         if (payload.automatic !== true) {
+@@ -853,5 +862,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       if (type === "session_compaction_failed") {
+         const payload = event.payload || {};
+-        if (String(payload.conversation_id || "") !== activeConversationRef.current) return;
++        const failed = String(payload.conversation_id || "");
++        if (failed === runConversationRef.current) setBusy(false);
++        if (failed !== activeConversationRef.current) return;
+         setBusy(false);
+         setStatusMessage("");
+@@ -880,7 +891,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
+         });
+         if (screenshot) {
++          const conversationId = runConversationRef.current || activeConversationRef.current;
+           setLocalMessages(current => current.some(item => item.id === screenshot.id)
+             ? current
+-            : [...current, screenshot]);
++            : [...current, { ...screenshot, conversationId }]);
+         }
+       }
+@@ -972,5 +984,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+   const selectConversation = async item => {
+     const id = conversationIdOf(item);
+-    if (isBusy || !id || id === activeConversationRef.current) return;
++    if (!id || id === activeConversationRef.current) return;
+     setError("");
+     try {
+@@ -985,5 +997,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       setAttachments([]);
+       setMessages([]);
+-      setLocalMessages([]);
++      setLocalMessages(current => current.filter(item => item.conversationId));
+       await loadMessages(activeCharacterRef.current, id);
+     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+@@ -991,5 +1003,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+ 
+   const createConversation = async () => {
+-    if (isBusy || !activeCharacterRef.current) return false;
++    if (!activeCharacterRef.current) return false;
+     setError("");
+     try {
+@@ -1009,5 +1021,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       setAttachments([]);
+       setMessages([]);
+-      setLocalMessages([]);
++      setLocalMessages(current => current.filter(item => item.conversationId));
+       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
+       return true;
+@@ -1122,4 +1134,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       setError("");
+       setDraft("");
++      markRunConversation(conversationId);
+       setBusy(true);
+       setStatusMessage(fa ? "در حال فشرده‌سازی نشست..." : "Compacting session...");
+@@ -1182,4 +1195,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       if (!fromQueue) setDraft("");
+       streamGenerationRef.current += 1;
++      markRunConversation(conversationId);
+       setBusy(true);
+       setToolProgress([]);
+@@ -1199,5 +1213,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       }, activeCharacterRef.current);
+       if (result?.accepted === false) throw new Error(fa ? "هسته پیام یا پیوست‌ها را نپذیرفت." : "Core rejected the message or attachments.");
+-      if (!fromQueue) {
++      if (!fromQueue && activeConversationRef.current === conversationId) {
+         setAttachments([]);
+         setPendingEditTurn(null);
+@@ -1220,5 +1234,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       setToolProgress(current => finishToolProgress(current, "failed"));
+       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
+-      setDraft(current => current || messageText);
++      if (activeConversationRef.current === conversationId) setDraft(current => current || messageText);
+       setError(cause instanceof Error ? cause.message : String(cause));
+       if (replacementTurnId && activeConversationRef.current === conversationId) {
+@@ -1482,4 +1496,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       setPendingEditTurn(null);
+       streamGenerationRef.current += 1;
++      markRunConversation(conversationId);
+       setBusy(true);
+       setToolProgress([]);
+@@ -1564,4 +1579,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
+   }, [isBusy, loading, queue, activeConversationId]);
+ 
++  const viewingRun = !runConversation || runConversation === activeConversationId;
++  const shownStreamingText = viewingRun ? streamingText : "";
++
+   const selectedConversation = id => conversations.find(item => conversationIdOf(item) === id);
+ 
+@@ -1772,5 +1790,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+       <div className="kira-rail-heading">
+         <div><span className="kira-eyebrow">KIRA · CHAT</span><h2>{text.conversations}</h2></div>
+-        <button className="kira-icon-button" type="button" disabled={isBusy || loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}><Icon name="plus" /></button>
++        <button className="kira-icon-button" type="button" disabled={loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}><Icon name="plus" /></button>
+       </div>
+       <label className="kira-search">
+@@ -1783,5 +1801,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
+           return <React.Fragment key={id || index}><div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} role="listitem">
+-            <button type="button" className="kira-conversation-select" disabled={isBusy} aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
++            <button type="button" className="kira-conversation-select" aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
+               <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
+               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
+@@ -1832,11 +1850,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
+             {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { setFindOpen(false); setFind(""); } }} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
+             <button type="button" title={text.companion} aria-label={text.companion} onClick={() => void callShell("toggleCompanion").catch(() => setError(text.companionFailed))}><Icon name="person" /></button>
+-            <span className="kira-ready"><Icon name="sparkle" /> {isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</span>
++            <span className="kira-ready"><Icon name="sparkle" /> {isBusy && viewingRun ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</span>
+             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
+             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
+           </div>
+-          {messages.length === 0 && localMessages.length === 0 && !streamingText ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+-            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+-          {isBusy && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
++          {messages.length === 0 && supplementalMessages.length === 0 && !shownStreamingText ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
++            <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={shownStreamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
++          {isBusy && viewingRun && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
+             <strong>{fa ? "فعالیت ابزارهای کیرا" : "Kira tool activity"}</strong>
+             <div className="kira-chat-tool-progress__items">
+@@ -1859,5 +1877,5 @@ export default function ChatWorkspace({ locale = "fa" }) {
+           </div>}
+           {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><small>{fa ? "در تنظیمات ← خطاها ثبت شد" : "Saved in Settings → Errors"}</small><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
+-          {isBusy && <p className="kira-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
++          {isBusy && viewingRun && <p className="kira-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
+           {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
+           {attachments.length > 0 && <div className="kira-pending-attachments">
+@@ -1902,6 +1920,6 @@ export default function ChatWorkspace({ locale = "fa" }) {
+                 }
+               }} />
+-            {isBusy && <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button>}
+-            {(!isBusy || draft.trim()) && <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
++            {isBusy && viewingRun && <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button>}
++            {(!isBusy || !viewingRun || draft.trim()) && <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
+           </form>
+           {(statusMessage || pendingEditTurn || restorableId) && <div className="kira-composer-footer">
