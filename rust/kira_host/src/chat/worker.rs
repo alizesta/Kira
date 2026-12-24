@@ -199,6 +199,7 @@ impl ChatService {
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             history.push(Message::new("user", &user_text));
         }
+        close_unanswered_requests(&mut history);
         if estimate_history_tokens(&history) >= AUTO_COMPACT_THRESHOLD_TOKENS {
             let mut compaction_history = history.clone();
             if compaction_history.last().is_some_and(|message| message.role == "user") {
@@ -901,5 +902,32 @@ mod screenshot_delivery_tests {
         assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&oversized_image), "run-1").is_none());
         assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&image), "").is_none());
         assert!(screenshot_attachment_payload(&screenshot, &successful, None, "run-1").is_none());
+    }
+}
+
+/// A failed turn leaves its request in history without a reply, and the model then carries it
+/// out again together with the next one. Tell it that such a request is over.
+fn close_unanswered_requests(history: &mut Vec<Message>) {
+    const NOTE: &str = "(That request failed and is closed. Do not carry it out unless asked again.)";
+    let mut index = 1;
+    while index < history.len() {
+        if history[index - 1].role == "user" && history[index].role == "user" {
+            history.insert(index, Message::new("assistant", NOTE));
+            index += 1;
+        }
+        index += 1;
+    }
+}
+
+#[cfg(test)]
+mod unanswered_tests {
+    use super::*;
+
+    #[test]
+    fn a_request_without_a_reply_is_marked_closed() {
+        let mut history = vec![Message::new("user", "open Madify"), Message::new("user", "open Make Drama")];
+        close_unanswered_requests(&mut history);
+        let roles: Vec<&str> = history.iter().map(|message| message.role.as_str()).collect();
+        assert_eq!(roles, ["user", "assistant", "user"]);
     }
 }
