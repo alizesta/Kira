@@ -1233,6 +1233,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setLiveActive(isGeminiLiveReady(st));
     } catch { /* keep last value */ }
   }, []);
+  // A session that drops later lands in the Errors tab with the Host's reason.
+  useEffect(() => {
+    if (!liveActive) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const st = await call("voice.status", {}, activeCharacterRef.current);
+        if (isGeminiLiveReady(st) || st?.opening === true) return;
+        const reason = [st?.last_error_message, st?.last_error_detail].filter(Boolean).join(" — ");
+        if (reason) setError(reason);
+        setLiveActive(false);
+      } catch { /* try again on the next tick */ }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [liveActive]);
   const waitForLiveReady = async (characterId) => {
     const startedAt = Date.now();
     // Longer than the Host's 75 s startup budget, so its real error arrives before we give up.

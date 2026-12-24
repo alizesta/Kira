@@ -1220,6 +1220,7 @@ impl VoiceRuntimeService {
                                     match handle.drain_live_events() {
                                     Ok(items) => {
                                         for message in items {
+                                            record_live_failure(&message);
                                             enqueue_voice_event(&events, json!({
                                                 "kind": "live",
                                                 "message": message
@@ -1387,6 +1388,30 @@ impl crate::Service for VoiceRuntimeService {
         drop(state);
         drop(session);
     }
+}
+
+/// Live errors, with their reason, go to the diagnostic log. Reasons are already redacted.
+fn record_live_failure(message: &str) {
+    let Ok(event) = serde_json::from_str::<Value>(message) else { return };
+    let kind = event["type"].as_str().unwrap_or_default();
+    if !matches!(
+        kind,
+        "fatal_error" | "startup_failed" | "reconnecting" | "session_reset" | "device_error" | "recoverable_error"
+    ) {
+        return;
+    }
+    let reason = event["details"]["message"]
+        .as_str()
+        .or_else(|| event["details"]["reason"].as_str())
+        .unwrap_or_default();
+    crate::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
+        component: "voice_live".to_owned(),
+        operation: kind.to_owned(),
+        status: "error".to_owned(),
+        duration_ms: None,
+        trace_id: None,
+        details: vec![("reason".to_owned(), reason.chars().take(500).collect())],
+    });
 }
 
 fn enqueue_voice_event(events: &Arc<Mutex<VecDeque<Value>>>, event: Value) {
