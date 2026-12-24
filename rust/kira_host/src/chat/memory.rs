@@ -66,8 +66,9 @@ impl ChatService {
         }
     }
 
-    /// Bounded long-term memory block for this turn (OPT-085). Memory is best effort: any
-    /// failure or missing handle yields an empty block and never fails or delays Chat.
+    /// Bounded long-term memory block for this turn (OPT-085). Pending observations are
+    /// drained with the worker's bounded flush timeout before reading shared character memory.
+    /// Sync or context failures are reported through telemetry and never fail the Chat request.
     pub(super) fn memory_block(&self, character: &str, user_text: &str, request_id: &str) -> String {
         let Some(memory) = lock(&self.memory).clone() else {
             return String::new();
