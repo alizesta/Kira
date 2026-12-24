@@ -1,0 +1,21 @@
+name: apply-eye-patch
+on:
+  push:
+    branches: [new-main]
+    paths: [.github/workflows/apply-eye-patch.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git apply .github/eye.patch
+          rm .github/eye.patch
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A .github/eye.patch Bugsbunny.md ui/src
+          git commit -m "feat(island): live vision badge from runtime state (BUG-122)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -m "Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull --rebase
+          git push
