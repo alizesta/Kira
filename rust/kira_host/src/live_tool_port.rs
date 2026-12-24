@@ -185,6 +185,12 @@ impl PortLiveExecutor {
     }
 }
 
+/// Pointer and keyboard tools that Live hands to `desktop_task`.
+fn is_direct_input(name: &str) -> bool {
+    name.starts_with("desktop_mouse_")
+        || matches!(name, "desktop_click" | "desktop_type" | "desktop_type_text" | "desktop_key" | "desktop_key_combo" | "desktop_open_and_type")
+}
+
 impl LiveToolExecutor for PortLiveExecutor {
     fn declarations(&self) -> Vec<Value> {
         if !self.kira_is_active() {
@@ -194,7 +200,14 @@ impl LiveToolExecutor for PortLiveExecutor {
         let Some(port) = self.factory.open(ctx, Arc::clone(&self.approve)) else {
             return Vec::new();
         };
-        port.specs().iter().filter(|spec| allowed(&spec.name)).map(live_declaration).collect()
+        let specs = port.specs();
+        // Live watches and talks; when the task agent exists, it does the clicking and typing.
+        let delegate = specs.iter().any(|spec| spec.name == "desktop_task");
+        specs
+            .iter()
+            .filter(|spec| allowed(&spec.name) && !(delegate && is_direct_input(&spec.name)))
+            .map(live_declaration)
+            .collect()
     }
 
     fn guidance(&self) -> Option<String> {
@@ -240,7 +253,10 @@ impl LiveToolExecutor for PortLiveExecutor {
         self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), Arc::clone(&cancel));
         let run_id = format!("live-call-{id}");
         let result = match self.factory.open(self.context(&run_id, Arc::clone(&cancel)), Arc::clone(&self.approve)) {
-            Some(port) if port.specs().iter().any(|spec| spec.name == name) => {
+            Some(port)
+                if port.specs().iter().any(|spec| spec.name == name)
+                    && !(is_direct_input(name) && port.specs().iter().any(|spec| spec.name == "desktop_task")) =>
+            {
                 let call = ToolCall { id: id.to_owned(), name: name.to_owned(), arguments: args.clone() };
                 Some(port.execute(&call, &cancel))
             }

@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Tried in order; the next one is used only when a model or key is unavailable.
-pub const MODELS: [&str; 2] = ["gemini-3.8-flash", "gemini-4-neon"];
+pub const MODELS: [&str; 4] =
+    ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon"];
 const BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 /// Our own function: the built-in key_down/key_up would leave a key pressed between model turns.
 const HOLD_KEY: &str = "hold_key";
@@ -234,7 +235,8 @@ pub fn generate(key: &str, model: &str, body: &Value) -> Result<Value, Failure> 
             .map_err(|_| Failure { message: format!("{model}: unreadable response"), try_next: false }),
         Err(ureq::Error::Status(status, _)) => Err(Failure {
             message: format!("{model}: HTTP {status}"),
-            try_next: matches!(status, 401 | 403 | 404 | 429 | 500 | 502 | 503),
+            // 400: a model without computer use must not stop the ones after it.
+            try_next: matches!(status, 400 | 401 | 403 | 404 | 429 | 500 | 502 | 503),
         }),
         Err(ureq::Error::Transport(_)) => Err(Failure { message: format!("{model}: network error"), try_next: true }),
     }

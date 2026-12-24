@@ -61,17 +61,24 @@ impl ComputerAgentTools {
     fn ask(&self, keys: &[String], model: &mut usize, contents: &[Value]) -> Result<cu::Turn, String> {
         let body = cu::request_body(contents, SYSTEM);
         let mut last = "no Google API key is configured".to_owned();
+        // Reported over later failures: only a rate limit is worth waiting out.
+        let mut limited = None;
         while let Some(name) = cu::MODELS.get(*model) {
             for key in keys {
                 match cu::generate(key, name, &body) {
                     Ok(response) => return cu::parse_turn(&response),
-                    Err(failure) if failure.try_next => last = failure.message,
+                    Err(failure) if failure.try_next => {
+                        if failure.message.ends_with("HTTP 429") {
+                            limited = Some(failure.message.clone());
+                        }
+                        last = failure.message;
+                    }
                     Err(failure) => return Err(failure.message),
                 }
             }
             *model += 1;
         }
-        Err(last)
+        Err(limited.unwrap_or(last))
     }
 
     fn ask_patiently(&self, keys: &[String], model: &mut usize, contents: &[Value], cancel: &AtomicBool) -> Result<cu::Turn, String> {
