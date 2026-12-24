@@ -450,7 +450,10 @@ fn run_live_worker(
                     ("last_error_code".to_owned(), voice_status.last_error_code.unwrap_or("none").to_owned()),
                 ],
             );
-            return Err("gemini_live_voice_session_lost".to_owned());
+            return Err(match voice_status.last_error_detail {
+                Some(reason) => format!("gemini_live_voice_session_lost: {reason}"),
+                None => "gemini_live_voice_session_lost".to_owned(),
+            });
         }
 
         let frame = match capture.capture_frame(
@@ -553,7 +556,10 @@ fn run_live_worker(
                         "rejected",
                         vec![("reason".to_owned(), "transport_rejected_frame".to_owned())],
                     );
-                    return Err("gemini_live_video_rejected_frame".into());
+                    return Err(match voice.reap_stopped_live() {
+                        Some(reason) => format!("gemini_live_video_rejected_frame: {reason}"),
+                        None => "gemini_live_video_rejected_frame".to_owned(),
+                    });
                 }
                 let accepted_at_unix_ms = unix_now_ms();
                 last_frame_sent_unix_ms.store(accepted_at_unix_ms, Ordering::Release);

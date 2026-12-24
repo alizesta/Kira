@@ -482,6 +482,10 @@ fn start_transport(
 }
 
 impl LiveVoiceTransport for HostGeminiLiveTransport {
+    fn failure_reason(&self) -> Option<String> {
+        self.transport.last_failure()
+    }
+
     fn send_video_frame(&self, jpeg: &[u8]) -> bool {
         self.transport.send_video_frame(jpeg)
     }

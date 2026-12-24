@@ -301,6 +301,10 @@ pub trait LiveVoiceTransport: Send {
     fn interrupt(&self) -> Result<u64, VoiceError>;
     fn output_level(&self) -> f32;
     fn is_stopped(&self) -> bool;
+    /// Why the transport last lost its session, when it knows.
+    fn failure_reason(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Host-owned factory for the live transport implementation.
@@ -901,6 +905,31 @@ impl VoiceHandle {
         Ok(())
     }
 
+    /// Release a Live session whose transport has given up, so status stops claiming
+    /// "ready" and the next start opens a new one. Returns the reason if it did.
+    pub fn reap_stopped_live(&self) -> Option<String> {
+        let (session, reason) = {
+            let mut state = self.lock().ok()?;
+            let reason = match state.session.as_ref() {
+                Some(ActiveVoiceSession::GeminiLive(runtime)) if runtime.is_stopped() => runtime
+                    .failure_reason()
+                    .unwrap_or_else(|| "Gemini Live session ended".to_owned()),
+                _ => return None,
+            };
+            state.last_error_code = Some("voice.live_operation_failed");
+            state.last_error_message = Some("Gemini Live disconnected.");
+            state.last_error_detail = Some(reason.clone());
+            (state.session.take(), reason)
+        };
+        drop(session);
+        enqueue_voice_event(&self.events, json!({
+            "kind": "error",
+            "code": "voice.live_operation_failed",
+            "message": reason.clone()
+        }));
+        Some(reason)
+    }
+
     pub fn drain_live_events(&self) -> Result<Vec<String>, VoiceError> {
         let state = self.lock()?;
         Ok(Self::live(&state)?.drain_events())
@@ -1202,6 +1231,7 @@ impl VoiceRuntimeService {
                                         let _ = handle.close_active();
                                     }
                                     }
+                                    let _ = handle.reap_stopped_live();
                                 }
                                 None => {}
                             }

@@ -92,6 +92,7 @@ struct TransportControl {
     first_audio_recorded: AtomicBool,
     stable_session: AtomicBool,
     reconnect_delay_ms: AtomicU64,
+    last_failure: Mutex<Option<String>>,
 }
 
 impl TransportControl {
@@ -110,10 +111,17 @@ impl TransportControl {
             first_audio_recorded: AtomicBool::new(false),
             stable_session: AtomicBool::new(false),
             reconnect_delay_ms: AtomicU64::new(0),
+            last_failure: Mutex::new(None),
         }
     }
 
     fn event(&self, kind: &str, details: Value) {
+        if matches!(kind, "fatal_error" | "reconnecting" | "session_reset") {
+            // Already redacted by the callers (see safe_api_error).
+            if let Some(reason) = details["message"].as_str().or_else(|| details["reason"].as_str()) {
+                *lock(&self.last_failure) = Some(reason.chars().take(300).collect());
+            }
+        }
         let value = json!({"type": kind, "details": details});
         let mut events = lock(&self.events);
         if events.len() >= EVENT_CAPACITY {
@@ -369,6 +377,11 @@ impl GeminiLiveTransport {
 
     pub fn send_video_frame(&self, image: &[u8]) -> bool {
         self.control.queue_video(image)
+    }
+
+    /// Why the last session ended or had to reconnect.
+    pub fn last_failure(&self) -> Option<String> {
+        lock(&self.control.last_failure).clone()
     }
 
     pub fn clear_video_frame(&self) {
