@@ -1,7 +1,8 @@
 import { tauriApi } from "../platform/native-platform.js";
 import React, { useEffect, useState } from "react";
 import { subscribeEvents } from "../bridge/call.js";
-import { createIslandReply, createReplyCollector } from "./island-reply.js";
+import { createIslandReply, createReplyCollector, toastText } from "./island-reply.js";
+import { listenLiveReplies } from "./live-island.js";
 
 // The second window only ever shows the island reply; it stays hidden otherwise.
 export default function CompanionWindow() {
@@ -12,10 +13,12 @@ export default function CompanionWindow() {
     if (!tauri?.window) return undefined;
     let active = true;
     let unlisten;
-    void subscribeEvents(createReplyCollector(createIslandReply(tauri, setIsland)))
+    const show = createIslandReply(tauri, setIsland);
+    const stopLive = listenLiveReplies(text => show(toastText(text)));
+    void subscribeEvents(createReplyCollector(show))
       .then(stop => { if (active) unlisten = stop; else stop(); })
       .catch(() => {});
-    return () => { active = false; unlisten?.(); };
+    return () => { active = false; unlisten?.(); stopLive(); };
   }, []);
 
   return <main className="kira-companion-window" data-kira-character="kira">
