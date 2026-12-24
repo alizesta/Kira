@@ -778,11 +778,16 @@ fn register<A: SettingsAuthorizer + 'static>(
         if values.get("desktop_vision_enabled").and_then(Value::as_bool) != Some(true) {
             return Err(IpcError::new("vision.eye_disabled", "Enable Eye Mode before starting live screen sharing.", false));
         }
+        // The former defaults (one frame every 6 s) stay stored on existing installs.
+        let old_defaults = values.get("eye_live_min_interval_seconds").and_then(Value::as_f64) == Some(5.0)
+            && values.get("eye_live_max_frames_per_minute").and_then(Value::as_u64) == Some(10);
         let interval_seconds = values.get("eye_live_min_interval_seconds")
             .and_then(Value::as_f64).filter(|value| value.is_finite())
-            .unwrap_or(1.0).clamp(0.5, 60.0);
+            .unwrap_or(2.0).clamp(0.5, 60.0);
         let frames_per_minute = values.get("eye_live_max_frames_per_minute")
-            .and_then(Value::as_u64).unwrap_or(12).clamp(1, 60) as usize;
+            .and_then(Value::as_u64).unwrap_or(30).clamp(1, 60) as usize;
+        let (interval_seconds, frames_per_minute) =
+            if old_defaults { (2.0, 30) } else { (interval_seconds, frames_per_minute) };
         let allowlist = crate::device::parse_vision_rules(
             values.get("desktop_vision_allowlist").cloned().unwrap_or(Value::Null)
         );
