@@ -1,0 +1,322 @@
+diff --git a/rust/kira_host/src/model_commands.rs b/rust/kira_host/src/model_commands.rs
+index e7717a3..0e22880 100644
+--- a/rust/kira_host/src/model_commands.rs
++++ b/rust/kira_host/src/model_commands.rs
+@@ -222,12 +222,21 @@ pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
+         .map(|entry| (entry.priority.unwrap_or(u32::MAX), entry.model.id.clone()))
+         .collect();
+     ranked.sort();
++    // The chat box stores its pick as a priority: 0 is the model's default thinking, 9001..=9005
++    // is a level. "!" tells the planner to lead with that model.
++    const LEVELS: [&str; 5] = ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"];
++    let is_pick = |priority: u32| priority == 0 || (9001..=9005).contains(&priority);
++    kira_providers::gemini::set_picked_thinking(
++        ranked.iter().find(|(priority, _)| is_pick(*priority)).and_then(|(priority, id)| {
++            let level = LEVELS.get(priority.checked_sub(9001)? as usize)?;
++            Some((id.clone(), *level))
++        }),
++    );
+     let mut seen = std::collections::BTreeSet::new();
+     ranked
+         .into_iter()
+         .filter(|(_, id)| seen.insert(id.clone()))
+-        // priority 0 is the model picked next to the chat box; "!" tells the planner to lead with it
+-        .map(|(priority, id)| if priority == 0 { format!("!{id}") } else { id })
++        .map(|(priority, id)| if is_pick(priority) { format!("!{id}") } else { id })
+         .collect()
+ }
+ 
+diff --git a/rust/kira_providers/src/gemini.rs b/rust/kira_providers/src/gemini.rs
+index 752c058..05237b2 100644
+--- a/rust/kira_providers/src/gemini.rs
++++ b/rust/kira_providers/src/gemini.rs
+@@ -339,6 +339,35 @@ fn effective_request_model(route_model: &str, is_google: bool, bounded_question:
+     }
+ }
+ 
++/// The thinking level the owner picked next to the chat box, and the model it was picked for.
++static PICKED_THINKING: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
++
++pub fn set_picked_thinking(picked: Option<(String, &'static str)>) {
++    *PICKED_THINKING.lock().unwrap_or_else(|e| e.into_inner()) = picked;
++}
++
++/// `None` unless a level was picked for exactly this model.
++fn picked_thinking_config(model: &str) -> Option<Value> {
++    let guard = PICKED_THINKING.lock().unwrap_or_else(|e| e.into_inner());
++    let (picked, level) = guard.as_ref()?;
++    picked.eq_ignore_ascii_case(model).then(|| level_config(model, level))
++}
++
++/// Gemini 2.5 takes a token budget; later generations take a named level.
++fn level_config(model: &str, level: &str) -> Value {
++    if model.starts_with("gemini-2.5") {
++        let budget = match level {
++            "MINIMAL" => 0,
++            "LOW" => 1024,
++            "MEDIUM" => 8192,
++            _ => 24576,
++        };
++        json!({"thinkingBudget": budget})
++    } else {
++        json!({"thinkingLevel": level})
++    }
++}
++
+ /// Choose a thinking control supported by the selected Gemini model generation.
+ fn minimal_thinking_config(model: &str) -> Option<Value> {
+     let model = model.trim().to_ascii_lowercase();
+@@ -668,6 +697,7 @@ impl ModelProvider for GeminiProvider {
+             let needs_signature = {
+                 let model = model.trim().to_ascii_lowercase();
+                 model.starts_with("gemini-3") || model.starts_with("gemini-4")
++                    || picked_thinking_config(&model).is_some()
+             };
+             let calls: Vec<Value> = history
+                 .iter()
+@@ -699,10 +729,13 @@ impl ModelProvider for GeminiProvider {
+             let decls: Vec<Value> = tools.iter().map(gemini_function_declaration).collect();
+             body["tools"] = json!([{"functionDeclarations": decls}]);
+         }
+-        if q.minimal_thinking || route.minimal_thinking {
+-            if let Some(thinking_config) = minimal_thinking_config(&model) {
+-                body["generationConfig"] = json!({"thinkingConfig": thinking_config});
+-            }
++        let thinking = picked_thinking_config(&model).or_else(|| {
++            (q.minimal_thinking || route.minimal_thinking)
++                .then(|| minimal_thinking_config(&model))
++                .flatten()
++        });
++        if let Some(thinking_config) = thinking {
++            body["generationConfig"] = json!({"thinkingConfig": thinking_config});
+         }
+         let url = format!(
+             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
+@@ -1288,3 +1321,17 @@ mod sse_quota_retry_policy_tests {
+         assert!(!can_retry_sse_quota(&unavailable, false, false, true));
+     }
+ }
++
++#[cfg(test)]
++mod picked_thinking_tests {
++    use super::*;
++
++    #[test]
++    fn a_picked_level_applies_only_to_its_model() {
++        set_picked_thinking(Some(("gemini-4-neon".to_owned(), "XHIGH")));
++        assert_eq!(picked_thinking_config("gemini-4-neon"), Some(json!({"thinkingLevel": "XHIGH"})));
++        assert_eq!(picked_thinking_config("gemini-flash-lite-latest"), None);
++        set_picked_thinking(None);
++        assert_eq!(level_config("gemini-2.5-flash", "LOW"), json!({"thinkingBudget": 1024}));
++    }
++}
+diff --git a/ui/src/chat/effort-picker.js b/ui/src/chat/effort-picker.js
+index 1a4082f..f75c0b3 100644
+--- a/ui/src/chat/effort-picker.js
++++ b/ui/src/chat/effort-picker.js
+@@ -1,13 +1,32 @@
+-// Model and effort switches under the chat composer. The picked model is stored as catalogue
+-// priority 0; effort is the live `minimal_thinking` setting.
++// Model and effort switches under the chat composer. The pick is stored as the model's catalogue
++// priority: 0 keeps the model's own thinking default, 9001..9005 asks for a level.
+ import { normalizeSettingsSnapshot } from "../../packages/settings/src/settings-snapshot.js";
+ 
+-const KEY = "minimal_thinking";
++const LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
++const BASE = 9001;
+ const TEXT = {
+-  en: { model: "Model", auto: "Auto", label: "Effort", fast: "Fast", normal: "Normal" },
+-  fa: { model: "مدل", auto: "خودکار", label: "تلاش فکری", fast: "سریع", normal: "معمولی" },
++  en: { model: "Model", auto: "Auto", label: "Effort", none: "This model has no effort control",
++    default: "Default", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh" },
++  fa: { model: "مدل", auto: "خودکار", label: "تلاش فکری", none: "برای تنظیم تلاش فکری یک مدل انتخاب کن",
++    default: "پیش‌فرض", minimal: "حداقل", low: "کم", medium: "متوسط", high: "زیاد", xhigh: "خیلی زیاد" },
+ };
+ 
++// Levels each model family accepts, from Google's thinking guide. Unknown models get none,
++// because an unsupported level makes the whole request fail.
++export function effortLevels(id) {
++  const [all, upToHigh, noMinimal] = [LEVELS, LEVELS.slice(0, 4), LEVELS.slice(1, 4)];
++  if (id.includes("image") || id.includes("tts") || id.includes("live")) return [];
++  if (id.startsWith("gemini-helium")) return all;
++  if (/^gemini-4-(neon|hydrogen)/.test(id)) return LEVELS.slice(1);
++  if (/^gemini-(4|3\.[78]|2\.5-pro)/.test(id)) return noMinimal;
++  if (/^gemini-3(\.1)?-pro/.test(id)) return noMinimal;
++  if (/^gemini-(2\.5-flash|3\.1-flash-lite|3\.[56]|3-flash|flash-lite-latest)/.test(id)) return upToHigh;
++  if (/^gemini-(flash|pro)-latest/.test(id)) return noMinimal;
++  return [];
++}
++
++const isPick = (priority) => priority === 0 || (priority >= BASE && priority < BASE + LEVELS.length);
++
+ const isChatModel = (model) => model.tier === "free" && model.present !== false
+   && model.id.startsWith("gemini-")
+   && (model.api_capability?.workload ?? "chat") === "chat"
+@@ -15,26 +34,22 @@ const isChatModel = (model) => model.tier === "free" && model.present !== false
+ 
+ export function chatModels(view) {
+   const all = (view?.projects ?? []).flatMap(({ models }) => models ?? []).filter(isChatModel);
++  const picked = all.find((model) => isPick(model.priority));
+   return {
+     ids: [...new Set(all.map((model) => model.id))].sort(),
+-    picked: all.find((model) => model.priority === 0)?.id ?? "",
++    picked: picked?.id ?? "",
++    level: LEVELS[(picked?.priority ?? 0) - BASE] ?? "",
+   };
+ }
+ 
+-// Mirrors the Google driver: only these models receive a thinking control, so on any other one
+-// (including Auto, which is Flash-Lite) the effort switch would change nothing.
+-export function effortApplies(id) {
+-  if (id === "gemini-flash-lite-latest" || id.startsWith("gemini-3.5-flash-lite")) return false;
+-  return /^gemini-(3\.|4)/.test(id) || (id.startsWith("gemini-2.5-flash") && !id.includes("pro"));
+-}
+-
+-export async function pickModel(call, picked) {
++export async function pickModel(call, picked, level = "") {
++  const priority = effortLevels(picked).includes(level) ? BASE + LEVELS.indexOf(level) : 0;
+   const view = await call("providers.list_models", {});
+   for (const { project, models } of view?.projects ?? []) {
+     for (const model of models ?? []) {
+       if (model.id === picked && isChatModel(model)) {
+-        await call("providers.set_model_pref", { project, model: model.id, enabled: true, priority: 0 });
+-      } else if (model.priority === 0) {
++        await call("providers.set_model_pref", { project, model: model.id, enabled: true, priority });
++      } else if (isPick(model.priority)) {
+         await call("providers.set_model_pref", { project, model: model.id, priority: null });
+       }
+     }
+@@ -48,72 +63,62 @@ export function installEffortPicker(call, doc = document) {
+   const models = doc.createElement("select");
+   models.append(new Option("", ""));
+   const name = doc.createElement("span");
+-  const select = doc.createElement("select");
+-  const fast = new Option("", "fast");
+-  const normal = new Option("", "normal");
+-  select.append(fast, normal);
++  const effort = doc.createElement("select");
+   const group = (title, control) => {
+     const label = doc.createElement("label");
+     label.append(title, control);
+     return label;
+   };
+-  row.append(group(modelName, models), group(name, select));
++  row.append(group(modelName, models), group(name, effort));
+ 
+-  const sync = () => {
+-    select.disabled = !effortApplies(models.value);
+-    select.parentElement.title = !select.disabled ? ""
+-      : doc.documentElement.lang === "fa" ? "این مدل تنظیم تلاش فکری ندارد" : "This model has no effort control";
++  const text = () => TEXT[doc.documentElement.lang === "fa" ? "fa" : "en"];
++  const showLevels = (level) => {
++    const levels = effortLevels(models.value);
++    effort.replaceChildren(...["", ...levels].map((id) => new Option(text()[id || "default"], id)));
++    effort.value = levels.includes(level) ? level : "";
++    effort.disabled = levels.length === 0;
++    effort.parentElement.title = effort.disabled ? text().none : "";
+   };
+   const paint = () => {
+-    const text = TEXT[doc.documentElement.lang === "fa" ? "fa" : "en"];
+-    modelName.textContent = text.model;
+-    models.options[0].textContent = text.auto;
+-    name.textContent = text.label;
+-    fast.textContent = text.fast;
+-    normal.textContent = text.normal;
+-    sync();
++    modelName.textContent = text().model;
++    models.options[0].textContent = text().auto;
++    name.textContent = text().label;
++    showLevels(effort.value);
+   };
+-  const loadModels = async () => {
++  const load = async () => {
+     try {
+-      const { ids, picked } = chatModels(await call("providers.list_models", {}));
++      const { ids, picked, level } = chatModels(await call("providers.list_models", {}));
+       const known = [...models.options].slice(1).map((option) => option.value);
+       if (ids.join() !== known.join()) {
+         models.length = 1;
+         models.append(...ids.map((id) => new Option(id.replace("gemini-", "Gemini "), id)));
+       }
+       models.value = picked;
+-      sync();
++      showLevels(level);
+     } catch { /* discovery may not have run yet */ }
+   };
+-  models.addEventListener("change", async () => {
+-    sync();
+-    try { await pickModel(call, models.value); }
+-    catch { await loadModels(); }
+-  });
+-  models.addEventListener("focus", loadModels);
+-
+-  const load = async () => {
+-    // Keep the control usable while the core is still starting.
++  const save = async (level) => {
+     try {
+-      const { values } = normalizeSettingsSnapshot(await call("settings.get", { keys: [KEY] }));
+-      select.value = values[KEY] ? "fast" : "normal";
+-    } catch { /* read again the next time the composer mounts */ }
++      // The older on/off effort setting would otherwise still apply under "Default".
++      const { values } = normalizeSettingsSnapshot(await call("settings.get", { keys: ["minimal_thinking"] }));
++      if (values.minimal_thinking) await call("settings.set", { key: "minimal_thinking", value: false });
++      await pickModel(call, models.value, level);
++    } catch { await load(); }
+   };
+-
+-  select.addEventListener("change", async () => {
+-    try { await call("settings.set", { key: KEY, value: select.value === "fast" }); }
+-    catch { await load(); }
++  models.addEventListener("change", () => {
++    const level = effort.value;
++    showLevels(level);
++    void save(effort.value);
+   });
+-  // The same setting is editable in Settings, so re-read it before the list opens.
+-  select.addEventListener("focus", load);
++  effort.addEventListener("change", () => void save(effort.value));
++  models.addEventListener("focus", load);
+ 
+   const attach = () => {
+     const composer = doc.querySelector(".kira-chat-main .kira-composer");
+     if (!composer || composer.nextElementSibling === row) return;
+-    paint();
+     composer.after(row);
++    paint();
+     void load();
+-    void loadModels();
+   };
+   new MutationObserver(attach).observe(doc.body, { childList: true, subtree: true });
+   new MutationObserver(paint).observe(doc.documentElement, { attributes: true, attributeFilter: ["lang"] });
+diff --git a/ui/src/chat/effort-picker.test.js b/ui/src/chat/effort-picker.test.js
+index 1300c79..c3af217 100644
+--- a/ui/src/chat/effort-picker.test.js
++++ b/ui/src/chat/effort-picker.test.js
+@@ -1,12 +1,12 @@
+ import test from "node:test";
+ import assert from "node:assert/strict";
+-import { chatModels, effortApplies, pickModel } from "./effort-picker.js";
++import { chatModels, effortLevels, pickModel } from "./effort-picker.js";
+ 
+ const free = (id, priority = null) => ({ id, priority, tier: "free", present: true });
+ const view = { projects: [{ project: "a", models: [free("gemini-b", 0), free("gemini-a"), { id: "gemini-paid", tier: "paid" }] }] };
+ 
+ test("lists free Gemini chat models and the picked one", () => {
+-  assert.deepEqual(chatModels(view), { ids: ["gemini-a", "gemini-b"], picked: "gemini-b" });
++  assert.deepEqual(chatModels(view), { ids: ["gemini-a", "gemini-b"], picked: "gemini-b", level: "" });
+ });
+ 
+ test("moves priority 0 to the newly picked model", async () => {
+@@ -21,7 +21,9 @@ test("moves priority 0 to the newly picked model", async () => {
+   ]);
+ });
+ 
+-test("enables effort only where the driver sends a thinking control", () => {
+-  assert.deepEqual(["", "gemini-flash-lite-latest", "gemini-2.5-pro", "gemini-3.1-pro", "gemini-2.5-flash"].map(effortApplies),
+-    [false, false, false, true, true]);
++test("offers only the levels a model accepts", () => {
++  assert.deepEqual(effortLevels("gemini-4-neon"), ["low", "medium", "high", "xhigh"]);
++  assert.deepEqual(effortLevels("gemini-3.8-flash"), ["low", "medium", "high"]);
++  assert.deepEqual(effortLevels("gemini-3.6-flash"), ["minimal", "low", "medium", "high"]);
++  assert.deepEqual(effortLevels(""), []);
+ });
