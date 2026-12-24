@@ -76,7 +76,7 @@ One-shot desktop screenshots and continuous Eye Vision are separate capabilities
 
 ## 7. Desktop and diagnostics wiring
 
-Mutating mouse/keyboard actions share one `kira_desktop::lease::InputLease`. The lease does not queue stale input: a competing action is refused. Live tool calls are scoped to their session and cancelled when that session ends or the model cancels. Screen privacy rules have one Host-owned reader.
+Mutating mouse/keyboard actions share one `kira_desktop::lease::InputLease`. The lease does not queue stale input: a competing action is refused. Live tool calls are scoped to their session and cancelled when that session ends or the model cancels. Standing Access can persist an Owner grant across restarts for ordinary permitted input; the Kill Switch revokes it. Destructive or externally consequential actions still require separate approval. Screen privacy rules have one Host-owned reader.
 
 The UI reports visible error alerts through the versioned `console.report` command. The Help panel's Errors view reads the Host console; it is not a second log store. Diagnostics tools share one guidance source.
 

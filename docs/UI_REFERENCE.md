@@ -1,17 +1,17 @@
 # UI Architecture and Performance Reference
 
-This reference describes the current React/TypeScript UI hosted by Tauri 2. Qt/WebShell inventories and old UI handoffs are historical, not production guidance.
+This reference describes the current React/TypeScript UI hosted by Tauri 2.
 
 ## 1. Workspace and ownership
 
 The single UI workspace is `ui/`.
 
 - `ui/src/App.jsx` owns shell composition, page selection, shared providers and top-level lifecycle.
-- `ui/src/navigation/pageRegistry.js` is the canonical page/navigation registry.
+- `ui/src/navigation/pageRegistry.js` is the canonical page registry; `NAVIGATION_ITEMS` defines the visible sidebar.
 - `ui/src/bridge/` owns the Tauri IPC client and generated contract types.
 - `ui/src/chat/` contains Chat presentation and pure helpers for streaming, conversation contracts, timestamps, message threading, tool progress and stale-load protection.
-- `ui/src/pages/` contains the current product pages.
-- `ui/src/components/` contains shared shell, titlebar, identity and utility surfaces.
+- `ui/src/pages/` contains product pages.
+- `ui/src/components/` contains shared shell, titlebar, identity, companion and utility surfaces.
 - `ui/packages/` contains shared tokens, glass, i18n, icons and settings packages.
 
 There is one production desktop host in `ui/src-tauri/`. Do not add a parallel Qt, WebShell or second React workspace.
@@ -25,69 +25,78 @@ All Core communication goes through the typed bridge:
 
 UI owns rendering, local interaction state, navigation and view models. Rust Host/Application own domain rules, persistence, provider access, secrets, process/device operations and authorization. UI must not access Rust internals, SQLite, credential storage or privileged OS APIs directly.
 
-Commands/events carry protocol version, request correlation and Kira/session/conversation scope. Validate response envelopes and surface typed recoverable errors; never silently treat malformed responses as success.
+## 3. Navigation and product surfaces
 
-## 3. Product surfaces
+The visible sidebar currently contains Chat, Library and Settings. Voice is not a sidebar destination; its controls/page are opened from Settings. The page registry still contains the Voice route for internal navigation.
 
 | Area | UI location | Responsibility |
 |---|---|---|
-| Shell/navigation | `App.jsx`, `navigation/` | Page registry, layout and lazy loading |
-| Chat | `chat/ChatWorkspace.jsx`, `chat/` | Transcript, composer, queue, Stop, stream and tool progress |
+| Shell/navigation | `App.jsx`, `navigation/` | Page registry, visible navigation and layout |
+| Chat | `chat/ChatWorkspace.jsx`, `chat/` | Transcript, composer, queue, Stop, stream, model/effort controls and tool progress |
 | Home/AIWU | `pages/`, `home/`, `news/` | Dashboard and news presentation |
-| Memory | `pages/MemoriesPage.jsx`, `memory/` | Read-only Memory views |
-| Voice | `pages/VoicePage.jsx`, Voice controls | Voice status and user controls |
+| Memory | `pages/MemoriesPage.jsx`, `memory/` | Memory views |
+| Voice | `pages/VoiceControlPage.jsx` and Settings entry | Voice status and user controls |
 | Settings | `packages/settings/`, `pages/SettingsPage.jsx` | Typed settings/provider/MCP clients |
 | Shared visual system | `packages/tokens`, glass, icons | Tokens, surfaces and icon rendering |
 | Localization | `packages/i18n` | English/Persian strings, direction and accessibility |
 
 There is no Kira Code IDE, writable project workspace, code editor or project registry surface in the product.
 
-## 4. Identity and visual scope
+## 4. Chat model and effort controls
+
+- The model picker is mounted beneath the Chat composer.
+- It lists present, eligible Free Gemini models with Chat workload and `generateContent` support.
+- Auto removes the manual model preference; a chosen model is stored as a priority preference.
+- The Effort selector is derived from supported levels for the selected model family. Unsupported/unknown, Live, image and TTS models have no Effort control.
+- The UI's startup helper periodically enables newly discovered eligible Free models. It must not change Paid model preferences.
+- A Free label does not guarantee quota or successful inference; route health and provider response remain authoritative.
+
+## 5. Appearance and typography
+
+Appearance Settings include a selectable font row. Current font identifiers are Estedad, Vazirmatn, Dast, Sahel, Arad and Mikhak. An option is enabled only when a matching font asset exists in `ui/src/fonts/`; file naming determines weight. The selected ID is persisted locally and shared by Main and Companion windows. If the chosen font file is absent, the UI falls back to Vazirmatn.
+
+Persian uses RTL direction and English uses LTR. UI language is separate from response, ASR and TTS language. High contrast, reduced transparency, reduced motion and font scale remain explicit preferences.
+
+## 6. Identity and visual scope
 
 - Kira is the only active identity. Do not add character selectors, alternate persona palettes or profile activation.
-- A single static Kira portrait may appear in the Chat identity card. It must not animate or become an avatar runtime.
+- A single static Kira portrait may appear in the Chat identity card. It must not animate.
 - No Live2D/VRM, 2D/3D character model, dance, motion, emote, mood card or visual Emotion controller belongs to the UI.
 - Remove floating aura/orb/light presentation; do not reintroduce it as a loading or idle decoration.
 - Emotion is internal state and must not create a visual character-performance surface.
-- The current visual direction uses the smoky-lilac/neon palette and compact navigation. Keep the UI readable and avoid oversized shell chrome.
+- The smoky-lilac/neon visual system remains the current direction; keep the UI readable and avoid oversized shell chrome.
 
-## 5. Localization, accessibility and motion
+## 7. Chat and Reply Island interaction
 
-- Persian uses RTL direction and Vazirmatn; English uses LTR.
-- UI language is separate from response, ASR and TTS language.
-- High contrast, reduced transparency, reduced motion and font scale are explicit preferences.
-- Glass tiers are progressive enhancement. Flat mode must remain readable and fully functional when blur/refraction is disabled or unsupported.
-- Motion communicates state only; respect reduced-motion settings and avoid layout shifts during streaming. No character or decorative aura animation is allowed.
-
-## 6. Chat interaction
-
-- Message queue is bounded and visible; Stop must reliably cancel the active request.
-- Global shortcuts must be discoverable and configurable through Settings.
+- Message queue is bounded; Stop must reliably cancel the active request.
 - Tool execution and approval progress must be distinguishable from ordinary typing.
 - Only the authoritative terminal request event clears busy/activity state.
-- Screenshot viewer and image attachments must remain scoped to the active Conversation.
-- Errors should remain visible in Chat and be available through the Host-backed Errors view.
+- Screenshot viewer and image attachments remain scoped to the active Conversation.
+- When another application has focus, a completed Kira reply may appear in a small click-through Reply Island.
+- A full-screen visual answer may include one internal normalized point marker `[[at:X,Y]]`. The collector removes it before display and positions the Island beside the referenced point. Invalid/out-of-range markers are ignored; without a point, the default top-center placement is used.
+- The marker is not displayed to the owner and is not used for a single-window capture or a general answer.
 
-## 7. Performance and diagnostics
+## 8. Motion, accessibility and performance
 
-The in-app PerformanceProbe supports workload phases such as startup, idle, chat-scroll, chat-typing, page-switch, streaming-chat, DPI scaling and glass tiers.
+- Glass tiers are progressive enhancement. Flat mode must remain readable and functional when blur/refraction is disabled or unsupported.
+- Motion communicates state only; respect reduced-motion settings and avoid layout shifts during streaming. No character or decorative aura animation is allowed.
+- The in-app PerformanceProbe measures browser frame samples, p50/p95, frames over 16.7 ms, long tasks and stream activity. It is not a complete Windows CPU/GPU or native freeze detector.
+- Correlate browser reports with the Windows sampler by commit/time. Record Windows build, WebView2/runtime, GPU driver, power mode, display scale and workload.
 
-The browser report records frame samples and p50/p95, frames over 16.7 ms, long tasks and stream activity. It is not a complete Windows CPU/GPU or native freeze detector. Capture system CPU/GPU separately with the Windows sampler and correlate reports by commit/time.
+## 9. Required UI acceptance
 
-For each run, record commit, Windows build, WebView2/runtime, GPU driver, power mode, display scale and workload. Use the same data size, warm/cold state and duration. Do not call a session a freeze unless an independent native/process trace confirms it.
-
-## 8. Required UI acceptance
-
-- Page registry resolves each exposed page exactly once.
+- Visible navigation contains only intended product destinations; Voice opens through Settings.
 - Bridge rejects malformed envelopes and mismatched request IDs.
 - Chat queue, Stop, terminal cleanup and streaming work without lost/reordered chunks.
+- Model picker preserves the chosen eligible model; unsupported effort levels cannot be submitted.
+- Free models can be enabled automatically without changing Paid preferences.
+- Font selection persists and falls back when an asset is missing.
 - Kira remains the only exposed identity; legacy profile data is not selectable.
 - Persian RTL, English LTR, font scaling and accessibility preferences work at supported DPI.
 - Flat glass mode remains usable; blur/refraction does not block input or cause unacceptable frame loss.
-- Settings/provider panels use typed clients and preserve secret redaction.
-- Packaged WebView2 build is checked on supported Windows hardware.
+- Packaged WebView2 behavior is checked on supported Windows hardware.
 
-## 9. Development checks
+## 10. Development checks
 
 From `ui/`:
 - `npm test`
@@ -97,6 +106,6 @@ From `ui/`:
 
 A passing browser test does not prove packaged WebView2 behavior or Windows desktop performance. Record exact environment and output in the root tracker.
 
-## 10. خلاصهٔ فارسی
+## 11. خلاصهٔ فارسی
 
-رابط فعلی فقط Workspace موجود در `ui/` و میزبان Tauri 2 است. Bridge تایپ‌شده تنها مسیر ارتباط با Rust است. Kira تنها هویت فعال است؛ IDE کدنویسی، Workspace قابل‌نوشتن، شخصیت متحرک، رقص، ایموت و نور/Orb شناور در UI جایی ندارند. Chat صف پیام، Stop، میانبرها، پیشرفت ابزار و نمایش Screenshot دارد. Emotion فقط State داخلی است. PerformanceProbe برای تحلیل فریم و Long Task است و به‌تنهایی Freeze ویندوز یا CPU/GPU را اثبات نمی‌کند.
+Sidebar فعلی فقط Chat، Library و Settings را نشان می‌دهد؛ Voice از Settings باز می‌شود. انتخاب مدل و Effort زیر Composer است؛ فقط مدل‌های Free Gemini با قابلیت Chat نمایش داده می‌شوند و Effort به قابلیت هر مدل وابسته است. مدل‌های Free کشف‌شده خودکار فعال می‌شوند، اما مدل‌های Paid تغییر نمی‌کنند. فونت از Appearance انتخاب می‌شود و فقط گزینه‌های دارای فایل واقعی فعال‌اند. Reply Island می‌تواند کنار نقطهٔ مورد اشاره در Screenshot تمام‌صفحه قرار بگیرد؛ marker داخلی هرگز در متن کاربر نمایش داده نمی‌شود. شخصیت متحرک و نور/Orb شناور خارج از دامنه‌اند.

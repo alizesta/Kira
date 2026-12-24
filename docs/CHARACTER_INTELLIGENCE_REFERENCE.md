@@ -74,7 +74,7 @@ Kira can inspect its own source checkout through bounded `kira_source_search` an
 
 These tools are read-only and restricted to Kira's own source checkout. They cannot write files, access arbitrary user projects, execute shell commands, compile, run tests or start a code agent. If the source checkout or logs are unavailable, Kira must say so rather than claim to have inspected them.
 
-All mutating desktop actions remain behind typed capabilities, the shared authorizer/broker and explicit owner approval where required.
+All mutating desktop actions remain behind typed capabilities and the shared authorizer/broker. An explicit Owner Standing Access grant may suppress repeated prompts for ordinary permitted input; the Kill Switch revokes it, and destructive or externally consequential actions still require separate approval.
 
 ## 9. Acceptance
 

@@ -1,41 +1,40 @@
 # Kira Rust workspace
 
 **Active branch:** `new-main`  
-**Status:** source implementation is present; Windows builds, PyO3 imports, runtime behavior and owner-managed tests remain unverified.
+**Production path:** React/TypeScript UI → Tauri 2 → Rust Host → Rust Application Runtime → domain crates.
 
-## Workspace crates
+This workspace contains the production Rust application and its domain/adaptor crates. Source presence is not proof that a feature is registered, reachable or accepted on Windows.
 
-- `kira-core/`: shared Kira identity, versioned cross-domain contracts, policy versioning, time and SQLite primitives.
-- `emotional_engine/`: Kira-scoped internal emotional state, transitions, relationship, emotional memories, learning, self-model, behavior policy, persistence and PyO3 bridge.
-- `memory_engine/`: Kira-scoped long-term facts, evidence, summaries, habits, voice samples, extraction, ingestion, retrieval, prompt construction, lifecycle and PyO3 bridge.
+## Main crate responsibilities
 
-The production application boundary is the Rust Host/Application Runtime. The PyO3 bridge remains an integration edge for the emotion and memory crates; it is not a character/avatar runtime and does not own desktop lifecycle, provider routing or tool authorization.
+- `kira-core/`: shared identity, typed contracts, policy/version primitives and boundary abstractions.
+- `kira-ipc/`: canonical IPC schema, validation, dispatch metadata and safe envelopes.
+- `kira-chat/`: provider-neutral context, route/gateway contracts, queueing, cancellation and tool orchestration.
+- `kira-memory-engine/`: Kira-scoped Memory state, retrieval and typed operations.
+- `kira_emotional_engine/`: Kira-scoped internal Emotion state and persistence contract.
+- `kira_vision/` and `kira_capability/`: consent/frame policy and capability authorization/execution contracts.
+- `kira_app/`: use cases, Settings, lifecycle and typed ports.
+- `kira_providers/`: provider-specific protocol and streaming adapters, including Gemini Live and Computer Use.
+- `kira_voice_runtime/` and `kira_voice_live_bridge/`: audio runtime and Live transport mechanics.
+- `kira_desktop/`: desktop backend and shared input lease.
+- `kira_host/`: production composition root, concrete adapters, IPC registration and event delivery.
 
-See:
-- [Architecture](ARCHITECTURE.md) for ownership and invariants.
-- [Python bridge](PYTHON_BRIDGE.md) for lifecycle and native API contracts.
-- [Memory architecture](MEMORY_ARCHITECTURE.md) for the fresh schema-v3 memory store and intentional non-import of legacy memory files.
-- [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) for versioned DTO and event rules.
-- [Parity matrix](PARITY_MATRIX.md) for authored parity coverage and owner acceptance gates.
-- [Capability and introspection architecture](../docs/ARCHITECTURE_REFERENCE.md) for shared authorization and read-only self-inspection.
-- [Active project tracker](../PROJECT_TRACKER.md) for the Kira Optimization program (40 evidence-gated architecture, reliability, security and performance tasks).
+The PyO3 bridge remains an integration edge for the Memory and Emotion crates where used; it is not a character/avatar runtime and does not own desktop lifecycle, provider routing or tool authorization.
 
-## Migration history
+## Maintained references
 
-- [KRP-010–029 migration summary](docs/MIGRATION_HISTORY_KRP_010_029.md)
-- [Voice and runtime architecture](../docs/RUNTIME_REFERENCE.md)
-- [Current task specification](docs/TASKS_SPEC.md)
-- [Stage acceptance records](docs/STAGE4_ACCEPTANCE.md) · [Stage 5](docs/STAGE5_ACCEPTANCE.md)
+- [Architecture](ARCHITECTURE.md) — ownership and dependency invariants.
+- [Python bridge](PYTHON_BRIDGE.md) — lifecycle and native API contracts.
+- [Memory architecture](MEMORY_ARCHITECTURE.md) — Memory schema and migration boundaries.
+- [Cross-domain contract](CROSS_DOMAIN_CONTRACT.md) — versioned DTO and event rules.
+- [Parity matrix](PARITY_MATRIX.md) — authored coverage and owner acceptance gates.
+- [Root architecture reference](../docs/ARCHITECTURE_REFERENCE.md).
+- [Runtime reference](../docs/RUNTIME_REFERENCE.md).
+- [Active tracker](../PROJECT_TRACKER.md) — only active task queue.
 
-## Toolchain
+## Toolchain and checks
 
-- Rust 1.85 or newer.
-- Python 3.11 or newer for the memory extension; the emotion crate declares Python 3.9+.
-- Maturin 1.7 or newer.
-
-## Workspace verification
-
-Run from the repository root in the Windows development environment:
+Use the repository-pinned Rust toolchain and lockfile. From the repository root, the workspace checks are:
 
 ```powershell
 cargo fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -44,32 +43,14 @@ cargo test --manifest-path rust/Cargo.toml --workspace --locked
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
 ```
 
-These commands are owner-run acceptance checks. They have **not** been executed as part of this source-only review.
-
-## Build and install both Python extensions
-
-From the repository root:
+The supported Windows extension build entry point, where PyO3 artifacts are required, is:
 
 ```bat
 scripts\build_rust_extension.bat
 ```
 
-The script is the supported Windows build entry point. It builds and installs both the emotional and memory PyO3 wheels into the selected Python environment and runs the extension smoke test. Use `.venv\Scripts\python.exe` by default, or set `KIRA_PYTHON` to the target interpreter.
+These commands were not executed as part of the documentation review. Do not claim a Build, test, benchmark, import or Windows runtime pass without recording its actual command, commit and environment.
 
-For a single crate, run from its directory:
+## Owner acceptance boundaries
 
-```powershell
-python -m pip install maturin
-maturin develop --release --features python-extension
-```
-
-## Owner acceptance still required
-
-1. Run the locked workspace format/check/test/Clippy commands.
-2. Build and import both native extensions using the supported Windows interpreter.
-3. Run Python/Rust boundary, persistence, lifecycle and parity suites.
-4. Verify Kira-only operations, restart/restore, corrupt-store preservation and backup recovery.
-5. Run the memory retrieval benchmark at 1k/10k/100k facts and record measured results.
-6. Verify Kira-only emotion legacy migration against copied real Kira data before retiring compatibility readers. Ren/Mika profile definitions are excluded from the active registry; their separate conversation and memory data directories remain preserved. No new persona memory stores are created.
-
-No build, test, benchmark or Windows runtime pass is claimed by this document.
+Windows-only Credential Manager, audio device, capture, installer, WebView2, migration and native extension behavior must be checked on supported Windows hardware. Linux tests or CI compilation do not establish Windows acceptance. Use [LOCAL_TESTER.md](../LOCAL_TESTER.md) only for owner-run acceptance and [PROJECT_TRACKER.md](../PROJECT_TRACKER.md) for official task status.

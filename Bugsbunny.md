@@ -1,64 +1,66 @@
 # Bugsbunny — Active Defect Ledger
 
-این فایل فقط باگ‌های حل‌نشده یا نیازمند پذیرش واقعی را نگه می‌دارد. گزارش‌های قدیمیِ حل‌شده، تسک‌های Refactor معماری و تاریخچهٔ طولانی CI از فهرست فعال حذف شده‌اند؛ وضعیت فعلی را از سورس و تست همان HEAD بررسی کنید.
+این فایل فقط باگ‌های حل‌نشده یا نیازمند تست/پذیرش واقعی را نگه می‌دارد. گزارش‌های حل‌شده و تاریخچهٔ CI در این دفتر جایی ندارند.
 
-**آخرین بازبینی:** 2026-12-23  
-**HEAD بازبینی:** `ece45cdb18b387454bf0fa1fac20d2e370146d6f`  
-**یادآوری:** نتیجهٔ CI روی commit قدیمی، سبز بودن HEAD فعلی را ثابت نمی‌کند. برای این HEAD نتیجهٔ کامل CI/Windows در این بازبینی تأیید نشده است.
+**آخرین بازبینی:** 2026-12-24  
+**HEAD بازبینی‌شده:** `3e034073e5f5275a32d15e1847e7147184ebe53d`  
+**دامنهٔ بررسی:** تغییرات پس از `d22648fa55b6521768a353fc8391339a092368c1`
+
+تغییرات سورس و تست‌های اضافه‌شده بررسی شده‌اند؛ در این بازبینی هیچ تستی اجرا نشده و Pass بودن CI/Windows تأیید نشده است.
 
 ## خلاصهٔ فعال
 
 | شناسه | شدت | وضعیت | موضوع |
 |---|---|---|---|
 | BUG-044 | Critical | [~] | Self-Observation و چرخهٔ عمر Host/Bootstrap |
-| BUG-095 | Major | [a] | Desktop Agent، کشف برنامه و تأیید/راستی‌آزمایی عمل |
-| BUG-109 | Major | [~] | مجوز Eye و ترتیب شروع Voice/Gemini Live |
-| BUG-110 | Moderate | [~] | آگاهی Kira از وضعیت واقعی Eye/Vision |
-| BUG-111 | Major | [~] | قرارداد رسمی Screenshot attachment در UI Bridge |
-| BUG-112 | Moderate | [a] | خروج امن Kira هنگام Update |
-| BUG-119 | Major | [~] | پیوستگی فریم Eye با Chat و پایان درست وضعیت Tool |
+| BUG-095 | Major | [~] | Desktop Agent، App discovery و دسترسی مستمر |
+| BUG-109 | Major | [~] | Consent و ترتیب شروع Voice/Gemini Live/Eye |
+| BUG-110 | Moderate | [~] | وضعیت واقعی Eye و علت قطع Live |
+| BUG-111 | Major | [~] | Screenshot attachment در UI Bridge |
+| BUG-112 | Moderate | [~] | خروج امن Kira هنگام Update |
+| BUG-119 | Major | [~] | پیوستگی Eye → Chat، Vision routing و Tool terminal state |
 
 ## BUG-044 — Self-Observation و چرخهٔ عمر Host/Bootstrap
 
-**ریشه/اثر:** لغو درخواست، cache و worker lifecycle باید به‌صورت یکپارچه رعایت شوند. Worker رهاشده یا shutdown ناقص می‌تواند باعث پاسخ دیررس، ثبت شواهد نامعتبر یا ناپایداری Host شود.
+**ریشه/اثر:** لغو درخواست، Cache و چرخهٔ عمر Worker باید هماهنگ باشند. Worker رهاشده یا Shutdown ناقص می‌تواند پاسخ دیررس، شواهد نامعتبر یا ناپایداری Host ایجاد کند.
 
-**باقی‌مانده:** پذیرش نصب‌شدهٔ Windows برای سخت‌افزار صوتی، restart/shutdown و رفتار واقعی سرویس‌ها. آمار p50/p95/p99 فقط از اجرای واقعی و با تعداد نمونهٔ ثبت‌شده پذیرفته است.
+**باقی‌مانده:** تست‌های regression روی HEAD فعلی و پذیرش نصب‌شدهٔ Windows برای سخت‌افزار صوتی، Restart/Shutdown و رفتار واقعی سرویس‌ها. آمار p50/p95/p99 فقط با تعداد نمونه و روش اندازه‌گیری ثبت‌شده پذیرفته است.
 
-**معیار بستن:** cancellation در تمام مرزها رعایت شود؛ shutdown همهٔ workerها را جمع کند؛ تست‌های regression و پذیرش صوت/Windows نتیجهٔ واقعی داشته باشند.
+**معیار بستن:** cancellation در تمام مرزها رعایت شود؛ shutdown Workerها را جمع کند؛ تست regression و پذیرش واقعی Windows نتیجهٔ مستند داشته باشند.
 
-## BUG-095 — Desktop Agent و ابزارهای Chat
+## BUG-095 — Desktop Agent و ابزارهای Chat/Live
 
-**ریشه/اثر:** کشف برنامه، رفع ابهام نام، تأیید مالک و بررسی نتیجه باید یک مسیر امن و قابل‌ردیابی باشند. صرف ارسال input یا پاسخ launcher اثبات اجرای برنامه نیست.
+**تغییرات سورس:** `desktop_task` چرخهٔ Look → Act → Look دارد؛ پیش از اولین عمل کل صفحه را می‌خواند، کوتاه‌ترین مسیر را انتخاب می‌کند، درخواست‌های مبهم یا دارای هزینهٔ ناخواسته را متوقف می‌کند و پس از هر مرحله نتیجه را بررسی می‌کند. سقف فعلی ۶۰ مرحله و ۱۰ دقیقه است. Live می‌تواند ابزارهای مستقیم Desktop را استفاده کند و در صورت ناتوانی، کل هدف را به `desktop_task` واگذار کند. مدل‌های Computer Use به‌ترتیب Flash-Lite، Flash، Helium و Argon امتحان می‌شوند.
 
-**باقی‌مانده:** روی Windows واقعی Steam/Paint و برنامه‌های معمولی را با approve/deny، نام تکراری، هدف stale، UIA scan/click و مشاهدهٔ تازهٔ Process/Window بررسی کنید. یادگیری Alias فقط پس از اجرای موفق و مشاهدهٔ هم‌هویت مجاز است.
+دسترسی مستمر Owner در فایل دادهٔ برنامه نگه‌داری می‌شود و پس از Restart باقی می‌ماند. Kill Switch فایل Grant را حذف می‌کند. حذف، بستن و ارسال همچنان Approval جدا می‌خواهند.
 
-**معیار بستن:** رد تأیید هیچ عملی انجام ندهد؛ تأیید فقط برنامهٔ موردنظر را اجرا کند؛ Kira نتیجه را از مشاهدهٔ تازه تأیید کند؛ ورودی مبهم یا stale fail-closed باشد.
+**باقی‌مانده:** تست Windows برای کشف نام برنامه، ابهام/هدف stale، Deny/Approve، تأیید Process/Window پس از Launch، Gamepad، ورودی هم‌زمان، ماندگاری Grant پس از Restart و لغو آن با Kill Switch.
 
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
+**معیار بستن:** Deny هیچ عملی انجام ندهد؛ ورودی مبهم fail-closed باشد؛ نتیجه با مشاهدهٔ تازه تأیید شود؛ Grant فقط در محدودهٔ مجاز عمل کند و Kill Switch آن را لغو کند.
 
-## BUG-109 — مجوز Eye و ترتیب شروع Voice/Gemini Live
+## BUG-109 — Consent و ترتیب شروع Voice/Gemini Live/Eye
 
-**ریشه/اثر:** تغییر تنظیمات محافظت‌شدهٔ Eye باید فقط از عملیات صریح و تأییدشدهٔ مالک مجاز باشد. شروع Vision پیش از Ready شدن Voice باعث وضعیت نیمه‌فعال یا خطای گمراه‌کننده می‌شود.
+**تغییرات سورس:** مسیر شروع Eye همچنان به consent صریح، تنظیم فعال، Capture در دسترس و Voice Live آماده وابسته است. Gemini Live اکنون `gemini-4-live` را به‌عنوان مدل اصلی شروع می‌کند و در صورت شکست Handshake به `gemini-live-1` و سپس `gemini-3.8-live` می‌رود؛ fallback فقط هنگام شروع نشست است. startup budget کلی ۷۵ ثانیه است. شروع Live در نبود میکروفن یا بلندگو نباید صرفاً به‌خاطر نبود دستگاه شکست بخورد.
 
-**باقی‌مانده:** تست‌های مجوز بدون تأیید، readiness، rollback هنگام شکست Capture/Provider و اجرای واقعی start/stop روی Windows.
+**باقی‌مانده:** اجرای تست‌های consent/rollback/cancellation روی HEAD و پذیرش Windows برای شروع و توقف Live/Eye، نبود دستگاه، permission و قطع شبکه.
 
-**معیار بستن:** بدون تأیید مالک mutation رد شود؛ Vision فقط پس از Ready شدن Gemini Live شروع شود؛ شکست startup وضعیت Eye را خاموش و خطای واقعی را گزارش کند.
+**معیار بستن:** بدون consent هیچ capture پیوسته‌ای شروع نشود؛ Eye قبل از Ready شدن Live فعال نشود؛ شکست startup یا قطع نشست وضعیت واقعی و خطای قابل‌فهم بدهد.
 
-## BUG-110 — آگاهی از وضعیت واقعی Eye/Vision
+## BUG-110 — وضعیت واقعی Eye/Vision و خطای Live
 
-**ریشه/اثر:** وجود تنظیم فعال یا روشن بودن دکمه به معنی دریافت فریم نیست. Kira نباید وضعیت فعال، stalled، unavailable یا unknown را حدس بزند.
+**تغییرات سورس:** Transport علت redacted آخرین شکست را نگه می‌دارد؛ Host نشست Live متوقف‌شده را reap می‌کند، status را از Ready خارج می‌کند و خطا را به Diagnostics می‌فرستد. Voice UI افت نشست را پایش می‌کند و علت خطا را نمایش می‌دهد. Eye با تنظیم پیش‌فرض هر ۲ ثانیه و سقف ۳۰ فریم در دقیقه کار می‌کند؛ روشن بودن Setting به‌تنهایی active بودن Eye را ثابت نمی‌کند.
 
-**باقی‌مانده:** تطبیق snapshot داخلی با آخرین فریم پذیرفته‌شده، freshness و خطاهای Capture/Provider؛ پاسخ Chat باید فقط بر شواهد Runtime تکیه کند.
+**باقی‌مانده:** تست‌های stale/stalled/error، قطع Transport و restart روی HEAD فعلی؛ بررسی اینکه accepted-frame count و freshness با تصویر واقعاً رسیده به Live منطبق باشند.
 
-**معیار بستن:** حالت‌های disabled/connecting/starting/active-with-fresh-frame/stalled/error/unknown بدون false-positive تشخیص داده شوند.
+**معیار بستن:** Live مرده Ready گزارش نشود؛ علت قطع تا حد امن حفظ شود؛ active فقط با فریم پذیرفته‌شده و تازه گزارش شود.
 
 ## BUG-111 — Screenshot attachment در قرارداد UI Bridge
 
-**ریشه/اثر:** تصویر Captureشده باید از مسیر typed و versioned به Conversation فعال برسد؛ رویداد UI بدون ثبت در Schema/Generated TypeScript می‌تواند در Runtime ناپدید شود.
+**ریشه/اثر:** Screenshot باید از مسیر typed/versioned به Conversation هدف برسد و از transcript یا scope اشتباه نشت نکند.
 
-**باقی‌مانده:** parity بین Schema، generated contracts، Rust producer و UI listener؛ تأیید یک‌باره بودن capture، محدودیت اندازه و عدم ذخیرهٔ ناخواستهٔ payload تصویر در transcript.
+**باقی‌مانده:** parity بین Schema، Generated TypeScript، Rust producer و UI listener؛ تست end-to-end اندازه/یک‌باره بودن Capture، ارسال به Conversation صحیح و رفتار Route بدون Vision.
 
-**معیار بستن:** regression end-to-end نشان دهد تصویر فقط به Conversation هدف متصل می‌شود و متن/route بدون قابلیت Vision تصویر دریافت نمی‌کند.
+**معیار بستن:** Screenshot دقیقاً به Conversation هدف برسد؛ payload تصویر به Route متنی ارسال نشود؛ شکست/رد Capture به‌درستی گزارش شود.
 
 ## BUG-112 — Updater graceful shutdown
 
@@ -68,18 +70,14 @@
 
 **معیار بستن:** هیچ فایل در حال استفاده‌ای هنگام Update جایگزین نشود؛ رد Force Close به توقف Update منجر شود؛ ادامه فقط پس از خروج واقعی انجام شود.
 
-کدنویسی تکمیل شده؛ فقط تست لوکال ویندوز باقی مانده.
-
 ## BUG-119 — پیوستگی Eye → Chat و وضعیت Tool
 
-**ریشه/اثر:** Chat باید بتواند فریم تازهٔ Eye را از Tool فقط‌خواندنی دریافت کند و سؤال پیگیری دربارهٔ همان تصویر را بدون Capture مجدد پاسخ دهد. Cache تصویر باید به Conversation جاری محدود باشد. تصویر فقط به Route دارای قابلیت Vision ارسال شود. رویداد نهایی درخواست باید busy/activity را آزاد کند.
+**تغییرات سورس:** Chat می‌تواند فریم پذیرفته‌شدهٔ Eye را از Tool فقط‌خواندنی بخواند؛ Screenshot قبلی بدون Capture مجدد و فقط در همان Conversation قابل‌استفاده است؛ cache با Privacy denial پاک می‌شود؛ Gateway تصویر را بر اساس capability واقعی Vision route می‌کند؛ UI تا terminal event معتبر busy/activity را آزاد نمی‌کند. برای اشاره به نقطه‌ای از تصویر تمام‌صفحه، marker داخلی `[[at:X,Y]]` از متن نمایش‌داده‌شده حذف می‌شود و Reply Island کنار نقطه قرار می‌گیرد.
 
-**تغییرات ثبت‌شده از آخرین مستندات:** فریم Eye به Tool Chat متصل شده؛ cache تصویر قبلی به Conversation محدود شده؛ route تصویر بر اساس capability انتخاب می‌شود؛ مسیرهای privacy و terminal-state UI اصلاح شده‌اند.
+**باقی‌مانده:** اجرای تست‌های Rust/Host/UI روی HEAD فعلی و پذیرش Windows برای Eye تازه، سؤال پیگیری، Conversation دیگر، Route متنی، لغو درخواست و جای‌گذاری Island در DPI/چندمانیتور.
 
-**باقی‌مانده:** اجرای Rust/Host و UI regressionهای مرتبط روی HEAD فعلی، تست route متنی که نباید image bytes بگیرد، و پذیرش واقعی Windows برای تصویر اولیه/سؤال پیگیری/Conversation دیگر/لغو درخواست.
-
-**معیار بستن:** تصویر stale یا متعلق به Conversation دیگر قابل‌استفاده نباشد؛ route متنی هیچ image payload نگیرد؛ هر درخواست دقیقاً یک terminal event داشته باشد و UI پس از success/failure/cancel آزاد شود.
+**معیار بستن:** فریم stale یا متعلق به Conversation دیگر استفاده نشود؛ Route متنی image bytes نگیرد؛ هر درخواست دقیقاً یک terminal event داشته باشد؛ marker داخلی هرگز به کاربر نمایش داده نشود.
 
 ---
 
-باگ حل‌شده را پس از اجرای تست مرتبط از این فهرست حذف کنید؛ شرح تاریخیِ باگ‌های بسته‌شده را در این فایل نگه ندارید. تسک‌های معماری یا بهینه‌سازی که باگ نیستند باید در `PROJECT_TRACKER.md` باشند.
+باگ را فقط پس از تست مرتبط و تأیید معیار بستن حذف کنید. کار معماری/بهینه‌سازی که باگ نیست در `PROJECT_TRACKER.md` می‌ماند.

@@ -1,86 +1,89 @@
 # Kira Operations and User Guide
 
-This is the concise bilingual guide for installing, configuring and using the production desktop application. Detailed capability behavior is documented in the linked references.
+This guide covers the current Kira desktop product. Detailed architecture and acceptance rules live in the linked references.
 
 ## 1. Install, launch and update
 
-- Use the repository's supported Windows installer and launcher scripts: install.bat, start_kira.bat and update_kira.bat.
-- Select the data root deliberately during setup. Updates must reuse the selected root; do not silently switch to another directory if it is unavailable.
-- Keep the application, user data and optional model assets in their documented locations. Do not manually move databases or credential files while Kira is running.
-- Review installer/update output. A successful file copy is not proof that migration, startup or rollback succeeded.
+- Use the supported Windows scripts: `install.bat`, `start_kira.bat` and `update_kira.bat`.
+- Select the data root deliberately. Updates must reuse the selected root.
+- Do not move databases or credential files while Kira is running.
+- A successful file copy is not proof that migration, startup or rollback succeeded.
 
-## 2. Configure providers and models
+## 2. Chat and model selection
 
-1. Open provider/route settings.
-2. Add a supported provider and enter its credential through the protected field.
-3. Run the provider connection check and inspect its typed status.
-4. Select an available model, enable a route and configure priority/fallback.
-5. Save and verify the active route.
+- Chat supports scoped conversations, attachments, a bounded message queue, Stop and tool progress/approval feedback.
+- The model picker under the composer lists eligible Free Gemini Chat models. Auto clears the manual model preference.
+- Thinking effort is model-specific. Unsupported models do not expose an Effort choice.
+- Newly discovered eligible Free models are enabled automatically by the UI. Paid model preferences are not modified by this process.
+- Automatic Free enablement does not guarantee quota, availability or a successful response.
 
-A provider entry or model catalog item does not automatically mean that the route is enabled or reachable. Do not paste credentials into Chat, logs or ordinary settings exports. See [Character and Intelligence](CHARACTER_INTELLIGENCE_REFERENCE.md), [Route Manager](ROUTE_MANAGER_GUIDE.md) and [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md).
+## 3. Providers and credentials
 
-## 3. Local models and optional components
+Add a supported Provider in Settings, enter credentials only through protected fields, and use Check All when a fresh model catalogue is needed. A listed Provider/model does not automatically mean that a route is enabled or reachable. Review the actual model and route used after fallback.
 
-Local inference engines and model weights are separate installations. Check engine availability, service status, installed model identity and a real inference probe independently. Downloading a model requires explicit consent and enough disk space. Optional voice/OCR components must not be treated as installed merely because their configuration exists.
+See [Provider and Route Manager](ROUTE_MANAGER_GUIDE.md) and [Settings and Secrets](SETTINGS_SECRETS_ARCHITECTURE.md).
 
-## 4. Language, characters and conversations
+## 4. Voice and Gemini Live
 
-- UI language controls interface text and direction only.
-- Response language, ASR language and TTS voice are independent.
-- Kira, Ren and Mika have separate character profiles and conversation state.
-- Switching character must not mix conversation history, Memory, Emotion or voice settings.
-- Create a new conversation when a separate thread is needed; do not delete history to change the active thread.
+Voice controls are opened from Settings rather than the main sidebar. UI language, response language, ASR language and TTS voice are independent.
 
-## 5. Chat, research and attachments
+Gemini Live is a real-time voice session, separate from ordinary Chat and local TTS. The current startup chain prefers `gemini-4-live`, then `gemini-live-1`, then `gemini-3.8-live` when an earlier handshake fails. The chain is startup-only and shares a bounded startup budget.
 
-Quick web search and multi-source Research are different operations. The Rust Research foundation is currently documented as an opt-in prototype pending production Host integration; do not assume a complete user-facing Research workflow is enabled. When available, reports must expose sources, uncertainty and disagreement.
+Live can start when a microphone or speaker is unavailable; that device absence must not be mistaken for successful audio input/output. A dropped Live transport should leave Ready state, expose its safe failure reason in UI/Diagnostics and release the dead session before another start.
 
-Use the attachment control or supported drag/drop/paste path. Respect file type and size limits. Do not attach credentials or unrelated private data. Image understanding requires an enabled, permitted vision route and explicit capture permission where applicable.
+Local ASR/TTS components require their actual runtime assets and device checks; a configured engine is not proof that its model files are installed.
 
-## 6. Voice, desktop tools and coding
+## 5. Vision and Eye
 
-- Voice settings select the speech engine, microphone and output device; Gemini Live requires its own provider configuration.
-- Eye/Vision capture is permission-gated and bounded; do not assume continuous recording.
-- Desktop actions and file operations are capability-based. Sensitive actions require confirmation.
-- Kira Code operates within an approved workspace and bounded execution policy. Review the diff and test results; it is not an unrestricted administrator shell.
+A one-shot Screenshot is an explicit temporary capture; it does not enable Eye or activate the microphone. Continuous Eye requires its own setting and explicit consent, available Capture and a ready Gemini Live session.
 
-See [Runtime Reference](RUNTIME_REFERENCE.md), [MCP Server Integration](MCP_AGENTS.md) and [KSE Operations](KSE_OPERATIONS_REFERENCE.md).
+Current default Eye cadence is one frame every 2 seconds, with a maximum of 30 frames per minute. These are configurable defaults, not a guarantee of actual frame delivery. Active status must be based on a recently accepted frame. Images are scoped to the current Conversation and only sent to a route with actual Vision capability.
 
-## 7. Troubleshooting
+See [Runtime Reference](RUNTIME_REFERENCE.md) and [Chat Architecture](CHAT_ARCHITECTURE_REFERENCE.md).
+
+## 6. Desktop tools
+
+Live can use the permitted Desktop observation/action tools directly. It should inspect the screen before coordinate input, verify the result after a mutation and avoid repeating an action that already worked. When the direct path cannot safely complete the task, it can delegate the whole goal to `desktop_task`, a bounded Gemini Computer Use loop.
+
+The task agent reads the screen before acting, chooses the shortest safe path, checks each result and stops to ask if the control is ambiguous or would spend something not requested. The current limits are 60 steps and 10 minutes.
+
+Standing Access can persist across restarts after the owner accepts it. The Kill Switch removes that grant. Deleting, closing and sending actions still require separate approval. Never report success based only on dispatch; verify the resulting process, window or state.
+
+## 7. Appearance and typography
+
+Appearance Settings include a font picker. A font option is available only when matching font files exist under `ui/src/fonts/`. The selection is persisted locally and shared by Main and Companion windows; if the chosen font file is absent, a readable fallback is used.
+
+The Chat reply island can appear over another app. For a full-screen visual answer, an internal normalized point marker positions the island near the referenced location; the marker is removed from user-visible text.
+
+## 8. Troubleshooting and verification
 
 | Symptom | First checks |
 |---|---|
-| No model available | Active provider, credential status, enabled route, model ID and network reachability |
-| Local inference unavailable | Engine process/service, installed model and actual inference probe |
-| Voice unavailable | Engine selection, microphone/output device, permission, model assets and provider status |
-| Wrong interface language | Saved language preference, settings save and page reload |
-| Desktop capability denied | Feature permission, target-window policy, user approval and Windows API availability |
-| Update/startup failure | Exact log, selected data root, active commit and rollback state; preserve user data |
+| No model available | Provider credential, model discovery, eligibility, enabled route and network policy |
+| Free model not selected | Catalogue discovery, Free eligibility and actual route diagnostics |
+| Voice unavailable | Voice engine, Live provider/model, consent, device availability and safe error detail |
+| Eye inactive | Explicit consent, enabled setting, Capture availability, Live readiness and last accepted frame |
+| Desktop action denied | Capability policy, target-window privacy, Approval, Kill Switch and Windows backend |
+| Update/startup failure | Exact log, selected data root, active commit and rollback state |
 
-Do not report an OS action as successful until the resulting process, window, device or file state is verified.
-
-## 8. Logs, performance and verification
-
-Keep logs bounded and redact secrets and private payloads. A startup or performance report must identify the exact commit, environment, workload and capture method. Compare like-for-like runs; do not treat fixture timings as hardware benchmarks.
-
-For development checks use the repository's current README and [Rust workspace verification guide](../rust/README.md). Hardware-dependent audio, capture, installer, migration and WebView behavior must be checked on the supported Windows machine. Never reuse an old test command without confirming that its runner still exists.
+Keep logs bounded and redact secrets and private payloads. A performance report must identify the exact commit, environment, workload and capture method. Hardware-dependent audio, capture, installer, migration and WebView behavior must be checked on supported Windows hardware. Do not treat source inspection or a test definition as a test pass.
 
 ## 9. راهنمای فارسی
 
 ### نصب و اجرا
-از اسکریپت‌های پشتیبانی‌شدهٔ نصب، اجرا و به‌روزرسانی ویندوز استفاده کنید. مسیر Data را هنگام نصب با دقت انتخاب کنید؛ Update نباید بی‌اجازه مسیر دیگری بسازد یا داده‌ها را جابه‌جا کند. هنگام اجرا یا مهاجرت، فایل‌های دیتابیس و Credential را دستی تغییر ندهید.
+از اسکریپت‌های پشتیبانی‌شدهٔ نصب، اجرا و Update ویندوز استفاده کنید. مسیر Data را هنگام نصب با دقت انتخاب کنید؛ Update باید همان مسیر را حفظ کند. هنگام اجرای برنامه دیتابیس و Credential را دستی جابه‌جا نکنید.
 
-### Provider و مدل
-Provider را از تنظیمات اضافه کنید، کلید را فقط در فیلد محافظت‌شده وارد کنید، تست اتصال را اجرا کنید و سپس Model و Route را فعال کنید. وجود Provider یا Model به معنی فعال یا در دسترس بودن Route نیست. کلید را در Chat، لاگ یا Export عادی قرار ندهید.
+### Chat و مدل
+مدل Chat از انتخاب‌گر کنار Composer انتخاب می‌شود. مدل‌های Free واجد شرایط پس از کشف به‌صورت خودکار فعال می‌شوند؛ مدل‌های Paid تغییر نمی‌کنند. Effort فقط برای مدل‌هایی نمایش داده می‌شود که واقعاً از آن پشتیبانی می‌کنند. Free بودن به معنی تضمین سهمیه یا پاسخ موفق نیست.
 
-### زبان و شخصیت
-زبان رابط فقط متن و جهت UI را کنترل می‌کند. زبان پاسخ، ASR و صدای TTS تنظیمات جدا هستند. Kira، Ren و Mika تاریخچه، حافظه، احساسات و پروفایل صدای مستقل دارند.
+### Voice و Gemini Live
+Voice از Settings باز می‌شود. Gemini Live نشست صوتی بلادرنگ است و با Chat معمولی یا TTS محلی یکی نیست. مدل اصلی شروع `gemini-4-live` است و در صورت شکست اتصال، fallbackهای `gemini-live-1` و `gemini-3.8-live` امتحان می‌شوند. نبود میکروفون یا بلندگو نباید به‌تنهایی شروع نشست را متوقف کند؛ اما نباید نبود ورودی/خروجی صدا را موفقیت صوتی تلقی کرد.
 
-### Chat، Research و پیوست
-جست‌وجوی سریع با Research چندمنبعی متفاوت است. گزارش Research باید منبع، عدم‌قطعیت و اختلاف منابع را نشان دهد. فایل را فقط از مسیرهای پشتیبانی‌شده پیوست کنید و محدودیت حجم/نوع را رعایت کنید. اطلاعات محرمانه یا Credential را ارسال نکنید.
+### Vision و Eye
+Screenshot یک‌باره Eye را روشن نمی‌کند. Eye پیوسته به تنظیم فعال، consent صریح، Capture در دسترس و Gemini Live آماده نیاز دارد. نرخ پیش‌فرض هر ۲ ثانیه و سقف ۳۰ فریم در دقیقه است. تصویر فقط در Conversation جاری نگه داشته می‌شود و به Route دارای Vision می‌رسد.
 
-### Voice و ابزارهای دسکتاپ
-Voice به انتخاب Engine، میکروفون، خروجی صدا و در حالت Gemini Live به Provider نیاز دارد. Vision و Eye Mode باید مجوز و محدودیت داشته باشند. عملیات فایل، دسکتاپ و کدنویسی از Capabilityهای محدود اجرا می‌شوند و اقدامات حساس تأیید کاربر می‌خواهند.
+### ابزارهای دسکتاپ
+Live می‌تواند ابزارهای مجاز دسکتاپ را مستقیماً اجرا کند؛ ابتدا صفحه را می‌خواند و پس از عمل نتیجه را بررسی می‌کند. در صورت نیاز، کل هدف به `desktop_task` واگذار می‌شود. دسترسی مستمر پس از موافقت مالک بین Restartها حفظ می‌شود و Kill Switch آن را لغو می‌کند. حذف، بستن و ارسال همچنان تأیید جدا می‌خواهند.
 
-### عیب‌یابی و تست
-برای نبود مدل، Route و Credential را بررسی کنید؛ برای Voice دستگاه، مجوز و مدل محلی را؛ برای قابلیت دسکتاپ مجوز و وضعیت Windows API را. گزارش عملکرد باید Commit، محیط و روش اندازه‌گیری را ثبت کند. تست‌های وابسته به صدا، Capture، Installer، Migration و WebView باید روی Windows واقعی اجرا شوند.
+### ظاهر و عیب‌یابی
+فونت از Appearance انتخاب می‌شود و فقط گزینه‌هایی که فایل واقعی دارند فعال‌اند. برای خطای Voice علت امن در UI/Diagnostics نمایش داده می‌شود. تست‌های وابسته به صدا، Capture، Installer، Migration و WebView باید روی Windows واقعی انجام شوند.
