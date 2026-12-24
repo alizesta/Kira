@@ -4,8 +4,12 @@ const INTERNAL_EMOTION_PREFIX = /^\s*\[(?:emotion[=:]\s*)?(?:neutral|happy|excit
  * Remove the legacy model-only emotion prefix from assistant text.
  * It is presentation metadata, not part of the user's conversation.
  */
+// `[[at:X,Y]]` tells the island where on screen a reply points; it is never shown or spoken.
+// The second alternative hides a marker that is still streaming in.
+const SCREEN_POINT = /\s*(\[\[at:\s*\d+\s*,\s*\d+\s*\]\]|\[\[a?t?:?[\d\s,]*\]?$)/g;
+
 export function stripInternalEmotionPrefix(value) {
-  return typeof value === "string" ? value.replace(INTERNAL_EMOTION_PREFIX, "") : "";
+  return typeof value === "string" ? value.replace(INTERNAL_EMOTION_PREFIX, "").replace(SCREEN_POINT, "") : "";
 }
 
 const DISPLAY_VALUE_KEYS = Object.freeze([
