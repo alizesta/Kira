@@ -1193,6 +1193,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
         return [...retained, optimistic];
       });
       if (!fromQueue) setDraft("");
+      // Name a placeholder tab right away; the Host stores the same kind of title.
+      const topic = messageText.replace(/\s+/g, " ").trim();
+      if (topic.length >= 8) {
+        setConversations(current => current.map(row => conversationIdOf(row) === conversationId
+          && ["", "New chat", "New conversation", "گفتگوی تازه", "گفتگوی جدید"].includes(String(row.title || ""))
+          ? { ...row, title: topic.length > 40 ? topic.slice(0, 40) + "…" : topic } : row));
+      }
       streamGenerationRef.current += 1;
       markRunConversation(conversationId);
       setBusy(true);

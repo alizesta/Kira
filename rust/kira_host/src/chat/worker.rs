@@ -908,7 +908,7 @@ mod screenshot_delivery_tests {
 /// A failed turn leaves its request in history without a reply, and the model then carries it
 /// out again together with the next one. Tell it that such a request is over.
 fn close_unanswered_requests(history: &mut Vec<Message>) {
-    const NOTE: &str = "(That request failed and is closed. Do not carry it out unless asked again.)";
+    const NOTE: &str = "(No reply was given to the message above. Treat it as over: do not carry it out unless asked again, do not quote this note, and if asked why, say you do not know the cause.)";
     let mut index = 1;
     while index < history.len() {
         if history[index - 1].role == "user" && history[index].role == "user" {

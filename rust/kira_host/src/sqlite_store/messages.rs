@@ -32,7 +32,18 @@ impl SqliteChatStore {
             [conversation],
         )
         .map_err(e)?;
-        Ok(con.last_insert_rowid() as u64)
+        let id = con.last_insert_rowid() as u64;
+        if role == "user" {
+            if let Some(title) = topic_title(text) {
+                // Only a placeholder is replaced; a name the owner chose stays.
+                con.execute(
+                    "UPDATE conversations SET title=? WHERE id=? AND title IN ('', 'New chat', 'New Chat', 'New conversation', 'گفتگوی تازه', 'گفتگوی جدید')",
+                    params![title, conversation],
+                )
+                .map_err(e)?;
+            }
+        }
+        Ok(id)
     }
 
 
@@ -317,5 +328,34 @@ impl ChatStore for SqliteChatStore {
         Ok(v.iter()
             .filter_map(|m| Some(Message::new(m["role"].as_str()?, m["content"].as_str()?)))
             .collect())
+    }
+}
+
+/// A short tab title from the owner's message; greetings and commands are too little to name a chat.
+pub(super) fn topic_title(text: &str) -> Option<String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() < 8 || line.starts_with('/') {
+        return None;
+    }
+    let mut title: String = line.chars().take(40).collect();
+    if line.chars().count() > 40 {
+        if let Some(space) = title.rfind(' ').filter(|space| *space > 20) {
+            title.truncate(space);
+        }
+        title.push('…');
+    }
+    Some(title)
+}
+
+#[cfg(test)]
+mod topic_title_tests {
+    use super::*;
+
+    #[test]
+    fn greetings_and_commands_do_not_name_a_tab() {
+        assert_eq!(topic_title("سلام"), None);
+        assert_eq!(topic_title("/compact now"), None);
+        assert_eq!(topic_title("برنامهٔ   سفر شیراز").as_deref(), Some("برنامهٔ سفر شیراز"));
+        assert!(topic_title(&"کلمه ".repeat(20)).unwrap().ends_with('…'));
     }
 }
