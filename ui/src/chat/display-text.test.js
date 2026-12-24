@@ -33,3 +33,8 @@ test("unknown objects and malformed values use safe fallbacks", () => {
   assert.equal(toDisplayText({ en: "  " }, "en", "—"), "—");
   assert.equal(toDisplayText(["not", "a", "label"], "en", "—"), "—");
 });
+
+test("hides the screen point marker, also while it streams in", () => {
+  assert.equal(stripInternalEmotionPrefix("click Save [[at:10,20]]"), "click Save");
+  assert.equal(stripInternalEmotionPrefix("click Save [[at:1"), "click Save");
+});
