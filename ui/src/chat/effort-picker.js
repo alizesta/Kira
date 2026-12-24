@@ -1,12 +1,31 @@
-// Model and effort switches under the chat composer. The picked model is stored as catalogue
-// priority 0; effort is the live `minimal_thinking` setting.
+// Model and effort switches under the chat composer. The pick is stored as the model's catalogue
+// priority: 0 keeps the model's own thinking default, 9001..9005 asks for a level.
 import { normalizeSettingsSnapshot } from "../../packages/settings/src/settings-snapshot.js";
 
-const KEY = "minimal_thinking";
+const LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
+const BASE = 9001;
 const TEXT = {
-  en: { model: "Model", auto: "Auto", label: "Effort", fast: "Fast", normal: "Normal" },
-  fa: { model: "مدل", auto: "خودکار", label: "تلاش فکری", fast: "سریع", normal: "معمولی" },
+  en: { model: "Model", auto: "Auto", label: "Effort", none: "This model has no effort control",
+    default: "Default", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh" },
+  fa: { model: "مدل", auto: "خودکار", label: "تلاش فکری", none: "برای تنظیم تلاش فکری یک مدل انتخاب کن",
+    default: "پیش‌فرض", minimal: "حداقل", low: "کم", medium: "متوسط", high: "زیاد", xhigh: "خیلی زیاد" },
 };
+
+// Levels each model family accepts, from Google's thinking guide. Unknown models get none,
+// because an unsupported level makes the whole request fail.
+export function effortLevels(id) {
+  const [all, upToHigh, noMinimal] = [LEVELS, LEVELS.slice(0, 4), LEVELS.slice(1, 4)];
+  if (id.includes("image") || id.includes("tts") || id.includes("live")) return [];
+  if (id.startsWith("gemini-helium")) return all;
+  if (/^gemini-4-(neon|hydrogen)/.test(id)) return LEVELS.slice(1);
+  if (/^gemini-(4|3\.[78]|2\.5-pro)/.test(id)) return noMinimal;
+  if (/^gemini-3(\.1)?-pro/.test(id)) return noMinimal;
+  if (/^gemini-(2\.5-flash|3\.1-flash-lite|3\.[56]|3-flash|flash-lite-latest)/.test(id)) return upToHigh;
+  if (/^gemini-(flash|pro)-latest/.test(id)) return noMinimal;
+  return [];
+}
+
+const isPick = (priority) => priority === 0 || (priority >= BASE && priority < BASE + LEVELS.length);
 
 const isChatModel = (model) => model.tier === "free" && model.present !== false
   && model.id.startsWith("gemini-")
@@ -15,26 +34,22 @@ const isChatModel = (model) => model.tier === "free" && model.present !== false
 
 export function chatModels(view) {
   const all = (view?.projects ?? []).flatMap(({ models }) => models ?? []).filter(isChatModel);
+  const picked = all.find((model) => isPick(model.priority));
   return {
     ids: [...new Set(all.map((model) => model.id))].sort(),
-    picked: all.find((model) => model.priority === 0)?.id ?? "",
+    picked: picked?.id ?? "",
+    level: LEVELS[(picked?.priority ?? 0) - BASE] ?? "",
   };
 }
 
-// Mirrors the Google driver: only these models receive a thinking control, so on any other one
-// (including Auto, which is Flash-Lite) the effort switch would change nothing.
-export function effortApplies(id) {
-  if (id === "gemini-flash-lite-latest" || id.startsWith("gemini-3.5-flash-lite")) return false;
-  return /^gemini-(3\.|4)/.test(id) || (id.startsWith("gemini-2.5-flash") && !id.includes("pro"));
-}
-
-export async function pickModel(call, picked) {
+export async function pickModel(call, picked, level = "") {
+  const priority = effortLevels(picked).includes(level) ? BASE + LEVELS.indexOf(level) : 0;
   const view = await call("providers.list_models", {});
   for (const { project, models } of view?.projects ?? []) {
     for (const model of models ?? []) {
       if (model.id === picked && isChatModel(model)) {
-        await call("providers.set_model_pref", { project, model: model.id, enabled: true, priority: 0 });
-      } else if (model.priority === 0) {
+        await call("providers.set_model_pref", { project, model: model.id, enabled: true, priority });
+      } else if (isPick(model.priority)) {
         await call("providers.set_model_pref", { project, model: model.id, priority: null });
       }
     }
@@ -48,72 +63,62 @@ export function installEffortPicker(call, doc = document) {
   const models = doc.createElement("select");
   models.append(new Option("", ""));
   const name = doc.createElement("span");
-  const select = doc.createElement("select");
-  const fast = new Option("", "fast");
-  const normal = new Option("", "normal");
-  select.append(fast, normal);
+  const effort = doc.createElement("select");
   const group = (title, control) => {
     const label = doc.createElement("label");
     label.append(title, control);
     return label;
   };
-  row.append(group(modelName, models), group(name, select));
+  row.append(group(modelName, models), group(name, effort));
 
-  const sync = () => {
-    select.disabled = !effortApplies(models.value);
-    select.parentElement.title = !select.disabled ? ""
-      : doc.documentElement.lang === "fa" ? "این مدل تنظیم تلاش فکری ندارد" : "This model has no effort control";
+  const text = () => TEXT[doc.documentElement.lang === "fa" ? "fa" : "en"];
+  const showLevels = (level) => {
+    const levels = effortLevels(models.value);
+    effort.replaceChildren(...["", ...levels].map((id) => new Option(text()[id || "default"], id)));
+    effort.value = levels.includes(level) ? level : "";
+    effort.disabled = levels.length === 0;
+    effort.parentElement.title = effort.disabled ? text().none : "";
   };
   const paint = () => {
-    const text = TEXT[doc.documentElement.lang === "fa" ? "fa" : "en"];
-    modelName.textContent = text.model;
-    models.options[0].textContent = text.auto;
-    name.textContent = text.label;
-    fast.textContent = text.fast;
-    normal.textContent = text.normal;
-    sync();
+    modelName.textContent = text().model;
+    models.options[0].textContent = text().auto;
+    name.textContent = text().label;
+    showLevels(effort.value);
   };
-  const loadModels = async () => {
+  const load = async () => {
     try {
-      const { ids, picked } = chatModels(await call("providers.list_models", {}));
+      const { ids, picked, level } = chatModels(await call("providers.list_models", {}));
       const known = [...models.options].slice(1).map((option) => option.value);
       if (ids.join() !== known.join()) {
         models.length = 1;
         models.append(...ids.map((id) => new Option(id.replace("gemini-", "Gemini "), id)));
       }
       models.value = picked;
-      sync();
+      showLevels(level);
     } catch { /* discovery may not have run yet */ }
   };
-  models.addEventListener("change", async () => {
-    sync();
-    try { await pickModel(call, models.value); }
-    catch { await loadModels(); }
-  });
-  models.addEventListener("focus", loadModels);
-
-  const load = async () => {
-    // Keep the control usable while the core is still starting.
+  const save = async (level) => {
     try {
-      const { values } = normalizeSettingsSnapshot(await call("settings.get", { keys: [KEY] }));
-      select.value = values[KEY] ? "fast" : "normal";
-    } catch { /* read again the next time the composer mounts */ }
+      // The older on/off effort setting would otherwise still apply under "Default".
+      const { values } = normalizeSettingsSnapshot(await call("settings.get", { keys: ["minimal_thinking"] }));
+      if (values.minimal_thinking) await call("settings.set", { key: "minimal_thinking", value: false });
+      await pickModel(call, models.value, level);
+    } catch { await load(); }
   };
-
-  select.addEventListener("change", async () => {
-    try { await call("settings.set", { key: KEY, value: select.value === "fast" }); }
-    catch { await load(); }
+  models.addEventListener("change", () => {
+    const level = effort.value;
+    showLevels(level);
+    void save(effort.value);
   });
-  // The same setting is editable in Settings, so re-read it before the list opens.
-  select.addEventListener("focus", load);
+  effort.addEventListener("change", () => void save(effort.value));
+  models.addEventListener("focus", load);
 
   const attach = () => {
     const composer = doc.querySelector(".kira-chat-main .kira-composer");
     if (!composer || composer.nextElementSibling === row) return;
-    paint();
     composer.after(row);
+    paint();
     void load();
-    void loadModels();
   };
   new MutationObserver(attach).observe(doc.body, { childList: true, subtree: true });
   new MutationObserver(paint).observe(doc.documentElement, { attributes: true, attributeFilter: ["lang"] });

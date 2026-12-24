@@ -339,6 +339,35 @@ fn effective_request_model(route_model: &str, is_google: bool, bounded_question:
     }
 }
 
+/// The thinking level the owner picked next to the chat box, and the model it was picked for.
+static PICKED_THINKING: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
+
+pub fn set_picked_thinking(picked: Option<(String, &'static str)>) {
+    *PICKED_THINKING.lock().unwrap_or_else(|e| e.into_inner()) = picked;
+}
+
+/// `None` unless a level was picked for exactly this model.
+fn picked_thinking_config(model: &str) -> Option<Value> {
+    let guard = PICKED_THINKING.lock().unwrap_or_else(|e| e.into_inner());
+    let (picked, level) = guard.as_ref()?;
+    picked.eq_ignore_ascii_case(model).then(|| level_config(model, level))
+}
+
+/// Gemini 2.5 takes a token budget; later generations take a named level.
+fn level_config(model: &str, level: &str) -> Value {
+    if model.starts_with("gemini-2.5") {
+        let budget = match level {
+            "MINIMAL" => 0,
+            "LOW" => 1024,
+            "MEDIUM" => 8192,
+            _ => 24576,
+        };
+        json!({"thinkingBudget": budget})
+    } else {
+        json!({"thinkingLevel": level})
+    }
+}
+
 /// Choose a thinking control supported by the selected Gemini model generation.
 fn minimal_thinking_config(model: &str) -> Option<Value> {
     let model = model.trim().to_ascii_lowercase();
@@ -668,6 +697,7 @@ impl ModelProvider for GeminiProvider {
             let needs_signature = {
                 let model = model.trim().to_ascii_lowercase();
                 model.starts_with("gemini-3") || model.starts_with("gemini-4")
+                    || picked_thinking_config(&model).is_some()
             };
             let calls: Vec<Value> = history
                 .iter()
@@ -699,10 +729,13 @@ impl ModelProvider for GeminiProvider {
             let decls: Vec<Value> = tools.iter().map(gemini_function_declaration).collect();
             body["tools"] = json!([{"functionDeclarations": decls}]);
         }
-        if q.minimal_thinking || route.minimal_thinking {
-            if let Some(thinking_config) = minimal_thinking_config(&model) {
-                body["generationConfig"] = json!({"thinkingConfig": thinking_config});
-            }
+        let thinking = picked_thinking_config(&model).or_else(|| {
+            (q.minimal_thinking || route.minimal_thinking)
+                .then(|| minimal_thinking_config(&model))
+                .flatten()
+        });
+        if let Some(thinking_config) = thinking {
+            body["generationConfig"] = json!({"thinkingConfig": thinking_config});
         }
         let url = format!(
             "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
@@ -1286,5 +1319,19 @@ mod sse_quota_retry_policy_tests {
 
         let unavailable = ProviderError::new("server_error", "HTTP 503", true);
         assert!(!can_retry_sse_quota(&unavailable, false, false, true));
+    }
+}
+
+#[cfg(test)]
+mod picked_thinking_tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_level_applies_only_to_its_model() {
+        set_picked_thinking(Some(("gemini-4-neon".to_owned(), "XHIGH")));
+        assert_eq!(picked_thinking_config("gemini-4-neon"), Some(json!({"thinkingLevel": "XHIGH"})));
+        assert_eq!(picked_thinking_config("gemini-flash-lite-latest"), None);
+        set_picked_thinking(None);
+        assert_eq!(level_config("gemini-2.5-flash", "LOW"), json!({"thinkingBudget": 1024}));
     }
 }

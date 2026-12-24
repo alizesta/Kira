@@ -222,12 +222,21 @@ pub fn chat_fallback_models(data_dir: &Path) -> Vec<String> {
         .map(|entry| (entry.priority.unwrap_or(u32::MAX), entry.model.id.clone()))
         .collect();
     ranked.sort();
+    // The chat box stores its pick as a priority: 0 is the model's default thinking, 9001..=9005
+    // is a level. "!" tells the planner to lead with that model.
+    const LEVELS: [&str; 5] = ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"];
+    let is_pick = |priority: u32| priority == 0 || (9001..=9005).contains(&priority);
+    kira_providers::gemini::set_picked_thinking(
+        ranked.iter().find(|(priority, _)| is_pick(*priority)).and_then(|(priority, id)| {
+            let level = LEVELS.get(priority.checked_sub(9001)? as usize)?;
+            Some((id.clone(), *level))
+        }),
+    );
     let mut seen = std::collections::BTreeSet::new();
     ranked
         .into_iter()
         .filter(|(_, id)| seen.insert(id.clone()))
-        // priority 0 is the model picked next to the chat box; "!" tells the planner to lead with it
-        .map(|(priority, id)| if priority == 0 { format!("!{id}") } else { id })
+        .map(|(priority, id)| if is_pick(priority) { format!("!{id}") } else { id })
         .collect()
 }
 

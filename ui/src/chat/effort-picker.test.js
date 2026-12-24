@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatModels, effortApplies, pickModel } from "./effort-picker.js";
+import { chatModels, effortLevels, pickModel } from "./effort-picker.js";
 
 const free = (id, priority = null) => ({ id, priority, tier: "free", present: true });
 const view = { projects: [{ project: "a", models: [free("gemini-b", 0), free("gemini-a"), { id: "gemini-paid", tier: "paid" }] }] };
 
 test("lists free Gemini chat models and the picked one", () => {
-  assert.deepEqual(chatModels(view), { ids: ["gemini-a", "gemini-b"], picked: "gemini-b" });
+  assert.deepEqual(chatModels(view), { ids: ["gemini-a", "gemini-b"], picked: "gemini-b", level: "" });
 });
 
 test("moves priority 0 to the newly picked model", async () => {
@@ -21,7 +21,9 @@ test("moves priority 0 to the newly picked model", async () => {
   ]);
 });
 
-test("enables effort only where the driver sends a thinking control", () => {
-  assert.deepEqual(["", "gemini-flash-lite-latest", "gemini-2.5-pro", "gemini-3.1-pro", "gemini-2.5-flash"].map(effortApplies),
-    [false, false, false, true, true]);
+test("offers only the levels a model accepts", () => {
+  assert.deepEqual(effortLevels("gemini-4-neon"), ["low", "medium", "high", "xhigh"]);
+  assert.deepEqual(effortLevels("gemini-3.8-flash"), ["low", "medium", "high"]);
+  assert.deepEqual(effortLevels("gemini-3.6-flash"), ["minimal", "low", "medium", "high"]);
+  assert.deepEqual(effortLevels(""), []);
 });
