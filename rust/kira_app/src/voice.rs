@@ -550,7 +550,7 @@ impl VoiceHandle {
         state.opening = false;
         state.open_cancel = None;
         let result = match opened {
-            Ok(session) if state.phase == VoicePhase::Ready => {
+            Ok(session) if state.phase == VoicePhase::Ready && !state.cancel_requested => {
                 enqueue_voice_event(&self.events, json!({
                     "kind": "started",
                     "route": session.route().as_str()
@@ -757,12 +757,19 @@ impl VoiceHandle {
                 return Err(VoiceError::NotReady);
             }
             if state.opening {
-                state.phase = VoicePhase::Stopping;
+                // Only the attempt is cancelled. The service stays Ready, otherwise every
+                // later start/stop fails with voice.not_ready until the worker unwinds.
                 state.cancel_requested = true;
                 if let Some(cancel) = state.open_cancel.as_ref() {
                     cancel.store(true, Ordering::Release);
                 }
                 self.shared.changed.notify_all();
+                // Give the worker a moment, so an immediate restart is not rejected.
+                let _ = self.shared.changed.wait_timeout_while(
+                    state,
+                    std::time::Duration::from_secs(5),
+                    |state| state.opening,
+                );
                 return Ok(());
             }
             state.session.take()
@@ -1565,9 +1572,11 @@ mod tests {
 
         assert_eq!(handle.close_active(), Ok(()));
         assert!(cancel.load(Ordering::Acquire));
-        let stopping = handle.status().unwrap();
-        assert_eq!(stopping.phase, VoicePhase::Stopping);
-        assert!(stopping.opening);
+        let cancelling = handle.status().unwrap();
+        assert_eq!(cancelling.phase, VoicePhase::Ready);
+        assert!(cancelling.opening);
+        // a second stop while the worker unwinds must not fail
+        assert_eq!(handle.close_active(), Ok(()));
 
         assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::NotReady));
         let cancelled = handle.status().unwrap();
