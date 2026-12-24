@@ -243,8 +243,8 @@ impl ModelGateway {
         if let Some(timeout) = self.limits_for(&route.id).timeout {
             routed.timeout = timeout;
         }
-        // Apply minimal_thinking from route and bounded question detection
-        routed.minimal_thinking = request.minimal_thinking || route.minimal_thinking;
+        // `request.minimal_thinking` marks a bounded question, which the Google driver serves with a
+        // cheaper model. The owner's effort setting stays on the route so it never swaps the model.
         routed
     }
 
