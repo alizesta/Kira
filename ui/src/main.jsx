@@ -9,6 +9,7 @@ import { installShortcuts } from "../packages/settings/src/shortcuts.js";
 import { call } from "./bridge/call.js";
 import { keepFreeModelsEnabled } from "./free-models.js";
 import { installEffortPicker } from "./chat/effort-picker.js";
+import { installFontPicker } from "./font-picker.js";
 import "@kira/tokens/styles.css";
 import "@kira/glass/styles.css";
 import "./styles.css";
@@ -33,6 +34,7 @@ installNativePlatform();
 installErrorReporter((command, payload) => call(command, payload, "kira"));
 installTooltips();
 installScreenshotViewer();
+installFontPicker(import.meta.glob("./fonts/*.{ttf,otf,woff,woff2}", { eager: true, query: "?url", import: "default" }));
 if (document.documentElement.dataset.kiraCompanion !== "true") {
   installShortcuts();
   keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));
