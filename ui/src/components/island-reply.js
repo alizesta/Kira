@@ -9,6 +9,29 @@ export function toastText(text) {
   return clean.length > 200 ? clean.slice(0, 199) + "…" : clean;
 }
 
+// The point is given in thousandths of the screen, from its left and top edge.
+export function screenPoint(text) {
+  const match = /\[\[at:\s*(\d+)\s*,\s*(\d+)\s*\]\]/.exec(String(text || ""));
+  if (!match) return null;
+  const [x, y] = [Number(match[1]), Number(match[2])];
+  return x <= 1000 && y <= 1000 ? { x, y } : null;
+}
+
+// Top centre by default; otherwise just under the point, or above it near the bottom edge.
+export function islandPosition(screen, point) {
+  const { position, size, scaleFactor: scale } = screen;
+  const [width, height, gap] = [WIDTH * scale, HEIGHT * scale, 24 * scale];
+  let left = position.x + (size.width - width) / 2;
+  let top = position.y;
+  if (point) {
+    const x = position.x + size.width * point.x / 1000;
+    const y = position.y + size.height * point.y / 1000;
+    left = Math.min(Math.max(x - width / 2, position.x), position.x + size.width - width);
+    top = y + gap + height <= position.y + size.height ? y + gap : Math.max(y - gap - height, position.y);
+  }
+  return { x: Math.round(left), y: Math.round(top) };
+}
+
 export const toastDuration = text => Math.min(14000, 4000 + text.length * 50);
 
 // Feed bridge events in; calls onReply(text) once per completed request.
@@ -26,9 +49,11 @@ export function createReplyCollector(onReply) {
     const type = event?.event_type;
     if (type !== "request_completed" && type !== "request_failed" && type !== "request_cancelled") return;
     const id = event.request_id || event.payload?.request_id;
-    const text = toastText(type === "request_failed" ? event.payload?.message : buffers.get(id));
+    const raw_text = type === "request_failed" ? event.payload?.message : buffers.get(id);
+    const point = screenPoint(raw_text);
+    const text = toastText(String(raw_text || "").replace(/\[\[at:[^\]]*\]\]/g, ""));
     buffers.delete(id);
-    if (text && type !== "request_cancelled") onReply(text);
+    if (text && type !== "request_cancelled") onReply(text, point);
   };
 }
 
@@ -51,11 +76,11 @@ export function createIslandReply(tauri, render) {
     await current.center();
   };
 
-  const open = async text => {
+  const open = async (text, point) => {
     const current = win();
     const main = await tauri.window.Window.getByLabel("main");
-    // Nothing to do if the user is already looking at Kira.
-    if (main && await main.isFocused()) return;
+    // Nothing to do if the user is already looking at Kira, unless the reply points somewhere.
+    if (!point && main && await main.isFocused()) return;
     clearTimeout(timer);
     active = true;
     render({ text, leaving: false });
@@ -66,10 +91,8 @@ export function createIslandReply(tauri, render) {
     await current.setSize(new tauri.dpi.LogicalSize(WIDTH, HEIGHT));
     const screen = await tauri.window.primaryMonitor();
     if (screen) {
-      const scale = screen.scaleFactor;
-      await current.setPosition(new tauri.dpi.PhysicalPosition(
-        Math.round(screen.position.x + (screen.size.width - WIDTH * scale) / 2),
-        screen.position.y));
+      const { x, y } = islandPosition(screen, point);
+      await current.setPosition(new tauri.dpi.PhysicalPosition(x, y));
     }
     await current.show();
     timer = setTimeout(() => {
@@ -78,5 +101,5 @@ export function createIslandReply(tauri, render) {
     }, toastDuration(text));
   };
 
-  return text => { queue = queue.then(() => open(text)).catch(() => {}); return queue; };
+  return (text, point) => { queue = queue.then(() => open(text, point)).catch(() => {}); return queue; };
 }
