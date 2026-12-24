@@ -73,3 +73,5 @@ html,body{background:#14121c}
 .kira-app .kira-effort select{background:transparent!important;color:inherit;border:0!important;box-shadow:none!important;padding:2px;font:inherit;cursor:pointer}
 .kira-app .kira-effort select:focus-visible{outline:2px solid var(--th-neon);outline-offset:1px}
 .kira-app .kira-effort option{background:var(--th-raised)}
+.kira-app .kira-font-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kira-app .kira-font-row select{background:var(--th-raised);color:inherit;border:1px solid var(--th-line);border-radius:8px;padding:4px 10px;font:inherit}
