@@ -21,6 +21,13 @@ export function chatModels(view) {
   };
 }
 
+// Mirrors the Google driver: only these models receive a thinking control, so on any other one
+// (including Auto, which is Flash-Lite) the effort switch would change nothing.
+export function effortApplies(id) {
+  if (id === "gemini-flash-lite-latest" || id.startsWith("gemini-3.5-flash-lite")) return false;
+  return /^gemini-(3\.|4)/.test(id) || (id.startsWith("gemini-2.5-flash") && !id.includes("pro"));
+}
+
 export async function pickModel(call, picked) {
   const view = await call("providers.list_models", {});
   for (const { project, models } of view?.projects ?? []) {
@@ -52,6 +59,11 @@ export function installEffortPicker(call, doc = document) {
   };
   row.append(group(modelName, models), group(name, select));
 
+  const sync = () => {
+    select.disabled = !effortApplies(models.value);
+    select.parentElement.title = !select.disabled ? ""
+      : doc.documentElement.lang === "fa" ? "این مدل تنظیم تلاش فکری ندارد" : "This model has no effort control";
+  };
   const paint = () => {
     const text = TEXT[doc.documentElement.lang === "fa" ? "fa" : "en"];
     modelName.textContent = text.model;
@@ -59,6 +71,7 @@ export function installEffortPicker(call, doc = document) {
     name.textContent = text.label;
     fast.textContent = text.fast;
     normal.textContent = text.normal;
+    sync();
   };
   const loadModels = async () => {
     try {
@@ -69,9 +82,11 @@ export function installEffortPicker(call, doc = document) {
         models.append(...ids.map((id) => new Option(id.replace("gemini-", "Gemini "), id)));
       }
       models.value = picked;
+      sync();
     } catch { /* discovery may not have run yet */ }
   };
   models.addEventListener("change", async () => {
+    sync();
     try { await pickModel(call, models.value); }
     catch { await loadModels(); }
   });
