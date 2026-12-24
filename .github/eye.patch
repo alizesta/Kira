@@ -1,0 +1,260 @@
+diff --git a/Bugsbunny.md b/Bugsbunny.md
+index 46874fb..ef34b02 100644
+--- a/Bugsbunny.md
++++ b/Bugsbunny.md
+@@ -157,4 +157,6 @@
+ **نیاز مشاهده‌پذیری UI:** در Island یک نشانگر بسیار کوچک و ثابت در لبهٔ بالایی صفحه نمایش داده شود تا کاربر فوراً بفهمد Real-time Vision واقعاً فعال است یا نه. این نشانگر تزئینی یا متصل به toggle نیست؛ باید از state معتبر Backend/Runtime تغذیه شود.
+ 
++**پیشرفت 2026-12-25:** نشانگر دید زنده در Island از وضعیت Runtime (vision.live_status و voice.status) اضافه شد؛ کلیک‌گذر است و در حالت خاموش پنهان می‌شود. نیازمند تست واقعی روی Windows، DPI و چندمانیتور.
++
+ **باقی‌مانده:**
+ - یک آیکون/نشانگر جمع‌وجور و همیشه‌قابل‌مشاهده در بالای صفحه/Island پیاده‌سازی شود؛ در حالت فعال با glow ظریف متمایز باشد.
+diff --git a/ui/src/companion.css b/ui/src/companion.css
+index 8df4c2e..87eb9a2 100644
+--- a/ui/src/companion.css
++++ b/ui/src/companion.css
+@@ -26,2 +26,9 @@ html[data-kira-companion] .kira-island--leaving p{animation:none;opacity:0;trans
+ html[data-kira-companion] .kira-island{background:rgba(5,3,13,.58);box-shadow:inset 0 0 0 1px rgba(183,140,255,.28);text-shadow:0 1px 3px #000}
+ html[data-kira-companion],html[data-kira-companion] :is(body,#root,.kira-app,.kira-companion-window){background:transparent!important}
++
++/* Live vision badge: glows only while frames really reach the Live session */
++html[data-kira-companion] .kira-vision-eye{flex:none;width:10px;height:10px;margin:8px;border-radius:50%;border:2px solid #05030d;background:#8a84a0}
++html[data-kira-companion] .kira-vision-eye.is-active{background:#37f0b0;box-shadow:0 0 8px #37f0b0}
++html[data-kira-companion] .kira-vision-eye:is(.is-starting,.is-reconnecting,.is-stalled){background:#ffc15e}
++html[data-kira-companion] .kira-vision-eye.is-error{background:#ff5c7a}
++html[data-kira-companion] .kira-island .kira-vision-eye{margin:.3rem 0 0 auto}
+diff --git a/ui/src/components/CompanionWindow.jsx b/ui/src/components/CompanionWindow.jsx
+index c90f967..68dec2c 100644
+--- a/ui/src/components/CompanionWindow.jsx
++++ b/ui/src/components/CompanionWindow.jsx
+@@ -4,6 +4,9 @@ import { subscribeEvents } from "../bridge/call.js";
+ import { createIslandReply, createReplyCollector, toastText } from "./island-reply.js";
+ import { listenLiveReplies } from "./live-island.js";
++import { listenVisionState } from "./vision-indicator.js";
+ 
+-// The second window only ever shows the island reply; it stays hidden otherwise.
++// The second window shows the island reply and the live vision badge; it stays hidden otherwise.
++const eye = state => state && state !== "disabled" &&
++  <span className={"kira-vision-eye is-" + state} role="img" aria-label={"Real-time Vision: " + state} />;
+ export default function CompanionWindow() {
+   const [island, setIsland] = useState(null);
+@@ -16,14 +19,17 @@ export default function CompanionWindow() {
+     const show = createIslandReply(tauri, setIsland);
+     const stopLive = listenLiveReplies(text => show(toastText(text)));
++    const stopVision = listenVisionState(state => show.setVision(state));
+     void subscribeEvents(createReplyCollector(show))
+       .then(stop => { if (active) unlisten = stop; else stop(); })
+       .catch(() => {});
+-    return () => { active = false; unlisten?.(); stopLive(); };
++    return () => { active = false; unlisten?.(); stopLive(); stopVision(); };
+   }, []);
+ 
+   return <main className="kira-companion-window" data-kira-character="kira">
+-    {island && <div className={"kira-island" + (island.leaving ? " kira-island--leaving" : "")} role="status">
++    {island?.badge && eye(island.vision)}
++    {island && !island.badge && <div className={"kira-island" + (island.leaving ? " kira-island--leaving" : "")} role="status">
+       <span className="kira-island-dot" aria-hidden="true" />
+       <p dir="auto">{island.text}</p>
++      {eye(island.vision)}
+     </div>}
+   </main>;
+diff --git a/ui/src/components/island-reply.js b/ui/src/components/island-reply.js
+index 867d4ff..ba0e4c3 100644
+--- a/ui/src/components/island-reply.js
++++ b/ui/src/components/island-reply.js
+@@ -4,4 +4,5 @@ const WIDTH = 380;
+ const HEIGHT = 112;
+ const LEAVE_MS = 260;
++const BADGE = 26;
+ 
+ export function toastText(text) {
+@@ -60,13 +61,39 @@ export function createReplyCollector(onReply) {
+ export function createIslandReply(tauri, render) {
+   let timer = 0;
+-  let active = false;
++  let replying = false;
++  let vision = "disabled";
++  let reply = null;
+   let queue = Promise.resolve();
+   const win = () => tauri.window.getCurrentWindow();
+ 
++  // Click-through, unfocusable and shadowless, at the top of the screen or next to a point.
++  const place = async (width, height, point) => {
++    const current = win();
++    await current.setShadow(false);
++    await current.setFocusable(false);
++    await current.setIgnoreCursorEvents(true);
++    await current.setMinSize(null);
++    await current.setSize(new tauri.dpi.LogicalSize(width, height));
++    const screen = await tauri.window.primaryMonitor();
++    if (screen) {
++      const at = islandPosition(screen, point);
++      if (width !== WIDTH) at.x += Math.round((WIDTH - width) * screen.scaleFactor / 2);
++      await current.setPosition(new tauri.dpi.PhysicalPosition(at.x, at.y));
++    }
++    await current.show();
++  };
++
++  const badge = async () => {
++    render({ badge: true, vision });
++    await place(BADGE, BADGE);
++  };
++
+   const close = async () => {
++    replying = false;
++    reply = null;
++    if (vision !== "disabled") return badge();
+     const current = win();
+     await current.hide();
+     render(null);
+-    active = false;
+     await current.setIgnoreCursorEvents(false);
+     await current.setFocusable(true);
+@@ -78,28 +105,27 @@ export function createIslandReply(tauri, render) {
+ 
+   const open = async (text, point) => {
+-    const current = win();
+     const main = await tauri.window.Window.getByLabel("main");
+     // Nothing to do if the user is already looking at Kira, unless the reply points somewhere.
+     if (!point && main && await main.isFocused()) return;
+     clearTimeout(timer);
+-    active = true;
+-    render({ text, leaving: false });
+-    await current.setShadow(false);
+-    await current.setFocusable(false);
+-    await current.setIgnoreCursorEvents(true);
+-    await current.setMinSize(null);
+-    await current.setSize(new tauri.dpi.LogicalSize(WIDTH, HEIGHT));
+-    const screen = await tauri.window.primaryMonitor();
+-    if (screen) {
+-      const { x, y } = islandPosition(screen, point);
+-      await current.setPosition(new tauri.dpi.PhysicalPosition(x, y));
+-    }
+-    await current.show();
++    replying = true;
++    reply = { text, leaving: false };
++    render({ ...reply, vision });
++    await place(WIDTH, HEIGHT, point);
+     timer = setTimeout(() => {
+-      render({ text, leaving: true });
++      reply = { text, leaving: true };
++      render({ ...reply, vision });
+       timer = setTimeout(() => { queue = queue.then(close).catch(() => {}); }, LEAVE_MS);
+     }, toastDuration(text));
+   };
+ 
+-  return (text, point) => { queue = queue.then(() => open(text, point)).catch(() => {}); return queue; };
++  const run = task => { queue = queue.then(task).catch(() => {}); return queue; };
++  const show = (text, point) => run(() => open(text, point));
++  show.setVision = next => run(async () => {
++    if (next === vision) return;
++    vision = next;
++    if (replying) render({ ...reply, vision });
++    else await close();
++  });
++  return show;
+ }
+diff --git a/ui/src/components/vision-indicator.js b/ui/src/components/vision-indicator.js
+new file mode 100644
+index 0000000..bd83fa0
+--- /dev/null
++++ b/ui/src/components/vision-indicator.js
+@@ -0,0 +1,42 @@
++// Live vision badge for the island. The state comes from the Host runtime, never from the Eye toggle.
++import { isGeminiLiveReady } from "../chat/live-status.js";
++
++const CHANNEL = "kira.vision";
++const SILENCE_MS = 8000;
++
++export function visionState(vision, voice, now = Date.now()) {
++  if (!vision?.running) return "disabled";
++  if (vision.last_error) return "error";
++  const sent = Number(vision.last_frame_sent_unix_ms || 0);
++  if (!isGeminiLiveReady(voice)) {
++    if (voice?.opening === true) return sent ? "reconnecting" : "starting";
++    return "stalled";
++  }
++  if (!sent) return "starting";
++  const limit = Math.max(3 * Number(vision.expected_frame_interval_ms || 0), 5000);
++  return now - sent <= limit ? "active" : "stalled";
++}
++
++export function forwardVisionState(call, channel = new BroadcastChannel(CHANNEL)) {
++  let busy = false;
++  return setInterval(async () => {
++    if (busy) return;
++    busy = true;
++    try {
++      const vision = await call("vision.live_status", {});
++      channel.postMessage(visionState(vision, vision?.running ? await call("voice.status", {}) : null));
++    } catch { /* silence makes the island drop the badge */ }
++    busy = false;
++  }, 1000);
++}
++
++export function listenVisionState(show) {
++  const channel = new BroadcastChannel(CHANNEL);
++  let timer = 0;
++  channel.onmessage = ({ data }) => {
++    clearTimeout(timer);
++    show(data);
++    timer = setTimeout(() => show("disabled"), SILENCE_MS);
++  };
++  return () => { clearTimeout(timer); channel.close(); };
++}
+diff --git a/ui/src/components/vision-indicator.test.js b/ui/src/components/vision-indicator.test.js
+new file mode 100644
+index 0000000..d11873b
+--- /dev/null
++++ b/ui/src/components/vision-indicator.test.js
+@@ -0,0 +1,34 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { visionState } from "./vision-indicator.js";
++import { createIslandReply } from "./island-reply.js";
++
++const run = { running: true, last_frame_sent_unix_ms: 10_000, expected_frame_interval_ms: 2000 };
++const ready = { active_route: "gemini_live", phase: "ready", opening: false };
++
++test("active needs a fresh frame and a live session", () => {
++  assert.equal(visionState({ running: false }, ready, 11_000), "disabled");
++  assert.equal(visionState({ ...run, last_error: "x" }, ready, 11_000), "error");
++  assert.equal(visionState({ ...run, last_frame_sent_unix_ms: null }, ready, 11_000), "starting");
++  assert.equal(visionState(run, { opening: true }, 11_000), "reconnecting");
++  assert.equal(visionState(run, null, 11_000), "stalled");
++  assert.equal(visionState(run, ready, 60_000), "stalled");
++});
++
++test("the badge shows while vision is on and hides when it is off", async () => {
++  const log = [];
++  const win = new Proxy({}, { get: (_, name) => async () => { log.push(name); } });
++  class Size {}
++  const tauri = {
++    window: { getCurrentWindow: () => win, primaryMonitor: async () => null },
++    dpi: { LogicalSize: Size, PhysicalPosition: Size }
++  };
++  let view;
++  const show = createIslandReply(tauri, next => { view = next; });
++  await show.setVision("stalled");
++  assert.deepEqual(view, { badge: true, vision: "stalled" });
++  assert.ok(log.includes("show"));
++  await show.setVision("disabled");
++  assert.equal(view, null);
++  assert.ok(log.includes("hide"));
++});
+diff --git a/ui/src/main.jsx b/ui/src/main.jsx
+index d0958e9..458bef1 100644
+--- a/ui/src/main.jsx
++++ b/ui/src/main.jsx
+@@ -11,4 +11,5 @@ import { keepFreeModelsEnabled } from "./free-models.js";
+ import { installEffortPicker } from "./chat/effort-picker.js";
+ import { forwardLiveReplies } from "./components/live-island.js";
++import { forwardVisionState } from "./components/vision-indicator.js";
+ import { installFontPicker } from "./font-picker.js";
+ import "@kira/tokens/styles.css";
+@@ -42,4 +43,5 @@ if (document.documentElement.dataset.kiraCompanion !== "true") {
+   installEffortPicker((command, payload) => call(command, payload, "kira"));
+   forwardLiveReplies((command, payload) => call(command, payload, "kira"));
++  forwardVisionState((command, payload) => call(command, payload, "kira"));
+ }
+ 
