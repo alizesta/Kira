@@ -6,8 +6,10 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 /// Tried in order; the next one is used only when a model or key is unavailable.
+/// Flash-Lite leads: it is the fastest and its free limit is the highest (Helium has 5 a minute).
 pub const MODELS: [&str; 4] =
-    ["gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon"];
+    ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-helium", "gemini-4-argon"];
+const GAMEPAD: &str = "gamepad";
 const BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 /// Our own function: the built-in key_down/key_up would leave a key pressed between model turns.
 const HOLD_KEY: &str = "hold_key";
@@ -42,6 +44,8 @@ pub enum Action {
     Hold { keys: String, millis: u64 },
     Wait(u64),
     Look,
+    /// Buttons and sticks of the virtual controller, as the model sent them.
+    Gamepad(Value),
     Unsupported(String),
 }
 
@@ -129,6 +133,7 @@ pub fn action(call: &Call) -> Action {
         "wait" => Action::Wait((a.get("seconds").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 10.0) * 1000.0) as u64),
         "wait_5_seconds" => Action::Wait(5000),
         "take_screenshot" => Action::Look,
+        GAMEPAD => Action::Gamepad(a.clone()),
         _ => unsupported(),
     }
 }
@@ -195,6 +200,19 @@ pub fn request_body(contents: &[Value], system: &str) -> Value {
                         "seconds": {"type": "NUMBER", "description": "0.05 to 5"}
                     },
                     "required": ["key"]
+                }
+            }, {
+                "name": GAMEPAD,
+                "description": "Press buttons or move sticks on the virtual Xbox controller, then release. For games played with a controller.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "buttons": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "a b x y lb rb ls rs start back guide up down left right"},
+                        "left_x": {"type": "NUMBER"}, "left_y": {"type": "NUMBER"},
+                        "right_x": {"type": "NUMBER"}, "right_y": {"type": "NUMBER"},
+                        "left_trigger": {"type": "NUMBER"}, "right_trigger": {"type": "NUMBER"},
+                        "seconds": {"type": "NUMBER", "description": "up to 5; default is a tap"}
+                    }
                 }
             }]}
         ]

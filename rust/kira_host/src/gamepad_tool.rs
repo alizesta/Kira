@@ -47,6 +47,15 @@ impl GamepadTools {
     }
 }
 
+impl GamepadTools {
+    /// One bounded press for a caller that already has approval and holds the input lease.
+    pub(crate) fn press_args(&self, args: &Value, cancel: &AtomicBool) -> Result<String, String> {
+        let (state, millis) = parse(args)?;
+        let held = self.pad.press(&state, millis, cancel).map_err(|reason| format!("{reason:?}"))?;
+        Ok(format!("held for {held} ms and released"))
+    }
+}
+
 fn number(args: &Value, key: &str) -> f32 {
     args.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32
 }

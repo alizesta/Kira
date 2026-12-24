@@ -799,13 +799,17 @@ fn create_tool_setup(
         let backend_kill = desktop_kill.clone();
         let backend: crate::computer_agent::BackendSource =
             Arc::new(move || crate::desktop::screen_backend(&backend_kill));
-        tool_factories.push(Arc::new(crate::computer_agent::ComputerAgentTools::new(
+        let mut agent = crate::computer_agent::ComputerAgentTools::new(
             screen,
             keys,
             backend,
             desktop_kill.clone(),
             input_lease.clone(),
-        ).with_standing_access(standing.clone())));
+        ).with_standing_access(standing.clone());
+        if let Some(pad) = crate::gamepad_tool::platform_backend() {
+            agent = agent.with_gamepad(crate::gamepad_tool::GamepadTools::new(pad, desktop_kill.clone(), input_lease.clone()));
+        }
+        tool_factories.push(Arc::new(agent));
     }
     let desktop_settings = settings_handle.clone();
     let desktop_pointer_tolerance: kira_desktop::backend::PointerToleranceProvider =

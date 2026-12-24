@@ -185,11 +185,17 @@ impl PortLiveExecutor {
     }
 }
 
-/// Pointer and keyboard tools that Live hands to `desktop_task`.
-fn is_direct_input(name: &str) -> bool {
-    name.starts_with("desktop_mouse_")
-        || matches!(name, "desktop_click" | "desktop_type" | "desktop_type_text" | "desktop_key" | "desktop_key_combo" | "desktop_open_and_type")
+/// Once a task agent exists, Live only looks, talks and hands every action over to it.
+fn live_may_use(name: &str) -> bool {
+    name == "desktop_task"
+        || is_observation(name)
+        || matches!(
+            name,
+            "desktop_live_frame" | "desktop_screenshot" | "desktop_previous_screenshot" | "desktop_windows" | "desktop_processes"
+        )
 }
+
+const DELEGATE_GUIDANCE: &str = "You only watch and talk. For anything that acts on the computer (opening or closing apps, moving around, clicking, typing, playing, using the game controller) call desktop_task once with the whole goal, then report what it says.";
 
 impl LiveToolExecutor for PortLiveExecutor {
     fn declarations(&self) -> Vec<Value> {
@@ -205,7 +211,7 @@ impl LiveToolExecutor for PortLiveExecutor {
         let delegate = specs.iter().any(|spec| spec.name == "desktop_task");
         specs
             .iter()
-            .filter(|spec| allowed(&spec.name) && !(delegate && is_direct_input(&spec.name)))
+            .filter(|spec| allowed(&spec.name) && (!delegate || live_may_use(&spec.name)))
             .map(live_declaration)
             .collect()
     }
@@ -215,9 +221,15 @@ impl LiveToolExecutor for PortLiveExecutor {
             return None;
         }
         let ctx = self.context("live-guidance", Arc::new(AtomicBool::new(false)));
-        let mut text = LIVE_GUIDANCE.to_owned();
-        text.push_str("\n\n");
-        text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
+        let delegate = self
+            .factory
+            .open(ctx.clone(), Arc::clone(&self.approve))
+            .is_some_and(|port| port.specs().iter().any(|spec| spec.name == "desktop_task"));
+        let mut text = if delegate { DELEGATE_GUIDANCE } else { LIVE_GUIDANCE }.to_owned();
+        if !delegate {
+            text.push_str("\n\n");
+            text.push_str(crate::desktop::DESKTOP_TOOL_ORDER);
+        }
         // Pushed before the factory guidance, which is truncated, so it always reaches Live.
         text.push_str("\n\n");
         text.push_str(crate::capability_guidance::LIVE);
@@ -255,7 +267,7 @@ impl LiveToolExecutor for PortLiveExecutor {
         let result = match self.factory.open(self.context(&run_id, Arc::clone(&cancel)), Arc::clone(&self.approve)) {
             Some(port)
                 if port.specs().iter().any(|spec| spec.name == name)
-                    && !(is_direct_input(name) && port.specs().iter().any(|spec| spec.name == "desktop_task")) =>
+                    && (live_may_use(name) || !port.specs().iter().any(|spec| spec.name == "desktop_task")) =>
             {
                 let call = ToolCall { id: id.to_owned(), name: name.to_owned(), arguments: args.clone() };
                 Some(port.execute(&call, &cancel))
