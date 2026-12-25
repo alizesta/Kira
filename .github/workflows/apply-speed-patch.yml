@@ -1,0 +1,21 @@
+name: apply-speed-patch
+on:
+  push:
+    branches: [new-main]
+    paths: [.github/workflows/apply-speed-patch.yml]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git apply .github/speed.patch
+          rm .github/speed.patch
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A .github/speed.patch rust/kira_host/src/chat/worker.rs
+          git commit -m "perf(chat): no tools for bare greetings; record memory time and tool count" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -m "Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull --rebase
+          git push
