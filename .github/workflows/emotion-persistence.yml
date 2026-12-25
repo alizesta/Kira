@@ -17,6 +17,7 @@ on:
       - "rust/kira_host/Cargo.toml"
       - "rust/kira_host/src/bootstrap.rs"
       - "rust/kira_host/src/chat_tools.rs"
+      - "rust/kira_host/src/chat_tools/**"
       - "rust/kira_host/src/brain_reflection.rs"
       - "rust/kira_host/src/chat.rs"
       - "rust/kira_host/src/memory_observer.rs"
