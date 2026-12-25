@@ -26,6 +26,8 @@ import "./motion.css";
 import "./color.css";
 import "./companion.css";
 import "./chat.css";
+import "./mobile.css";
+import { installMobileShell } from "./mobile.js";
 import "./neon-lilac.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
@@ -39,6 +41,7 @@ installScreenshotViewer();
 installFontPicker(import.meta.glob("./fonts/*.{ttf,otf,woff,woff2}", { eager: true, query: "?url", import: "default" }));
 if (document.documentElement.dataset.kiraCompanion !== "true") {
   installShortcuts();
+  installMobileShell();
   keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));
   installEffortPicker((command, payload) => call(command, payload, "kira"));
   forwardLiveReplies((command, payload) => call(command, payload, "kira"));
