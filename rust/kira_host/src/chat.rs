@@ -208,6 +208,9 @@ pub use attachments::image_data_uri;
 use attachments::*;
 const AUTO_COMPACT_THRESHOLD_TOKENS: u64 = 32_000;
 const MAX_CONTEXT_TOKENS: u64 = 200_000;
+// Whole turn, counted from submission: queue wait, approvals and tool work (`desktop_task` alone may
+// run ten minutes). Each model call keeps its own shorter `timeout`.
+const TURN_DEADLINE: Duration = Duration::from_secs(900);
 // Character-based fallback is intentionally conservative for mixed Persian/English text.
 // It is an estimate, not provider-reported tokenizer usage.
 const COMPACTION_HISTORY_LIMIT: usize = 100_000;
@@ -1079,7 +1082,7 @@ impl ChatService {
             .registry
             .begin(
                 request_id.clone(),
-                Some(Deadline::after(&self.clock, self.timeout)),
+                Some(Deadline::after(&self.clock, TURN_DEADLINE)),
             )
             .map_err(|_| IpcError::new("rate_limited", "Too many active requests", true))?;
         if self
