@@ -1114,7 +1114,8 @@ where
                 Err(error) => return Err(map_google_vault_error(error)),
             }
         }
-        let last_previous = previous.iter().rposition(Option::is_some).unwrap_or(0);
+        // A count, not an index: with the index the highest old key survived a shrink.
+        let last_previous = previous.iter().rposition(Option::is_some).map_or(0, |index| index + 1);
         let write_count = current.len().max(last_previous);
         for index in 1..=write_count {
             let target = kira_app::credentials::CredentialTarget::google_key_slot(index).map_err(|_| SettingsError::InvalidProvider)?;
@@ -1137,7 +1138,9 @@ where
                 return Err(if rollback_failed { SettingsError::SecretProtection } else { error });
             }
         }
-        for index in current.len() + 1..=last_previous {
+        // Highest first so a failed removal never hides a later slot behind a gap; the extra
+        // slots clear keys orphaned by the old off-by-one.
+        for index in (current.len() + 1..=(write_count + 8).min(1024)).rev() {
             if let Ok(target) = kira_app::credentials::CredentialTarget::google_key_slot(index) { let _ = vault.remove(&target); }
         }
         Ok(result)
@@ -1595,6 +1598,35 @@ mod tests {
                 .remove(target.as_str());
             Ok(())
         }
+    }
+
+    #[test]
+    fn removing_google_keys_leaves_no_old_key_behind() {
+        let state: Shared = Arc::new(Mutex::new(None));
+        let commits = Arc::new(AtomicU64::new(0));
+        let make = {
+            let (state, commits) = (state.clone(), commits.clone());
+            move || MemRepo { state: state.clone(), commits: commits.clone() }
+        };
+        let vault = Arc::new(FakeCredentialVault::default());
+        let service = SettingsRuntimeService::with_adapters(make, FakeVault, AllowAll)
+            .with_credential_vault(vault.clone());
+        let handle = service.handle();
+        let mut runtime = kira_app::RuntimeBuilder::new().register(service).build().expect("runtime");
+        runtime.start().expect("start");
+        let set = |names: &[&str]| {
+            handle
+                .update_google_key_leases(|keys| {
+                    *keys = names.iter().map(|n| zeroize::Zeroizing::new(n.as_bytes().to_vec())).collect();
+                    Ok(())
+                })
+                .expect("save keys");
+        };
+        set(&["one", "two", "three"]);
+        set(&["one"]);
+        let stored: Vec<Vec<u8>> = vault.values.lock().unwrap().values().cloned().collect();
+        assert!(!stored.iter().any(|v| v == b"two" || v == b"three"));
+        runtime.shutdown();
     }
 
     #[test]
