@@ -981,6 +981,8 @@ fn install_composite_tools(
     sessions_for_live: kira_app::session::SessionHandle,
     vision_live: crate::vision_live::VisionLiveController,
     live_tools: Arc<crate::voice_live::DeferredLiveTools>,
+    text_settings: SettingsHandleArc,
+    text_capture: crate::capture::CaptureHandle,
 ) {
     let composite_tools: Arc<dyn crate::chat_tools::ToolFactory> =
         Arc::new(crate::chat_tools::CompositeToolFactory::new(tool_factories));
@@ -988,6 +990,29 @@ fn install_composite_tools(
     // OPT-081: the live voice model gets the Kira desktop tools through this same factory,
     // authorizer and owner-approval flow; it is a no-op for every other character.
     let live_profiles = profiles.clone();
+    let find_text: crate::live_tool_port::TextFinder = Arc::new(move |target: &str| {
+        let get = |key: &str| {
+            text_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
+        };
+        let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
+        let monitor_id = get("desktop_vision_monitor_id")?.as_str().unwrap_or_default().trim().to_owned();
+        let frame = text_capture
+            .capture_frame("kira-ocr", "ocr", monitor_id, allowlist, blocklist, 30, std::time::Duration::ZERO)
+            .map_err(|e| e.safe_message().to_owned())?;
+        let screen = frame.transform.ok_or_else(|| "screen position unknown".to_owned())?.screen_rect();
+        let (lines, width, height) = kira_desktop::ocr::recognize(&frame.image)?;
+        let [left, top, right, bottom] = kira_desktop::ocr::find_in_lines(&lines, target)
+            .ok_or_else(|| "text not found on screen".to_owned())?;
+        let sx = f64::from(screen.right - screen.left) / f64::from(width.max(1));
+        let sy = f64::from(screen.bottom - screen.top) / f64::from(height.max(1));
+        Ok(format!(
+            "[[px:{},{},{},{}]]",
+            (f64::from(screen.left) + f64::from(left + right) / 2.0 * sx).round() as i64,
+            (f64::from(screen.top) + f64::from(top + bottom) / 2.0 * sy).round() as i64,
+            (f64::from(right - left) * sx).round() as i64,
+            (f64::from(bottom - top) * sy).round() as i64,
+        ))
+    });
     live_tools.install(Arc::new(crate::live_tool_port::PortLiveExecutor::new(
         composite_tools,
         crate::live_tool_port::live_approver(
@@ -1013,7 +1038,7 @@ fn install_composite_tools(
     ).with_frames_active({
         let vision = vision_live.clone();
         Arc::new(move || vision.is_running())
-    })));
+    }).with_text_finder(find_text)));
 }
 
 /// Phase 22 (IPC registration): Settings and Brain-reflection commands.
@@ -1165,6 +1190,8 @@ impl Host {
             sessions_for_live,
             vision_live.clone(),
             live_tools,
+            settings_handle.clone(),
+            capture.clone(),
         );
         lap(&mut startup_timings, &mut mark, "install_composite_tools");
         register_settings_and_brain_ipc(&mut dispatcher, settings_handle, profiles, brain_handle)?;

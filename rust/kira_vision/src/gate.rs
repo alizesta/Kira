@@ -24,6 +24,8 @@ pub fn policy_for(name: &str) -> VisionPolicy {
         jpeg_quality: q,
     };
     match name.trim().to_lowercase().as_str() {
+        // Full resolution for reading screen text on demand; never streamed.
+        "ocr" => p("ocr", 1.0, 3.0, 0.035, 2560, 1440, 92),
         "smart" => p("smart", 1.0, 3.0, 0.035, 768, 432, 78),
         "fast" => p("fast", 0.5, 1.0, 0.025, 960, 540, 80),
         _ => p("economic", 5.0, 10.0, 0.045, 768, 432, 75),

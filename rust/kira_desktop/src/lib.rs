@@ -10,6 +10,7 @@ pub mod gamepad;
 #[cfg(windows)]
 pub mod gamepad_vigem;
 pub mod lease;
+pub mod ocr;
 pub mod raw;
 pub mod resolve;
 #[cfg(windows)]
