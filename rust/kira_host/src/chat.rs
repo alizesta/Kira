@@ -866,7 +866,7 @@ impl ChatService {
         conversation: &str,
     ) -> Result<(u64, u64, u64), String> {
         let history = self.store.recent(character, conversation, COMPACTION_HISTORY_LIMIT)?;
-        self.compact_messages(character, conversation, history)
+        self.compact_messages(character, conversation, history, &self.compaction_cancel)
     }
 
     fn compact_messages(
@@ -874,6 +874,7 @@ impl ChatService {
         character: &str,
         conversation: &str,
         history: Vec<Message>,
+        cancel: &AtomicBool,
     ) -> Result<(u64, u64, u64), String> {
         if history.is_empty() || (history.len() == 1 && history[0].role == "assistant") {
             return Err("There is no new conversation history to compact.".to_owned());
@@ -884,8 +885,7 @@ impl ChatService {
             return Err("No model route is available for session compaction.".to_owned());
         }
         let request = compaction_model_request(history, self.timeout);
-        let cancelled = AtomicBool::new(false);
-        let (outcome, _) = self.gateway.run(&plan, &request, &cancelled, &mut |_| {});
+        let (outcome, _) = self.gateway.run(&plan, &request, cancel, &mut |_| {});
         let raw_summary = match outcome {
             Run::Completed { text, .. } if !text.trim().is_empty() => text.trim().to_owned(),
             Run::Completed { .. } => return Err("The compaction model returned an empty summary.".to_owned()),

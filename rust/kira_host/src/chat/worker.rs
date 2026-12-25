@@ -212,7 +212,7 @@ impl ChatService {
             if compaction_history.last().is_some_and(|message| message.role == "user") {
                 compaction_history.pop();
             }
-            match self.compact_messages(character, &job.conversation, compaction_history) {
+            match self.compact_messages(character, &job.conversation, compaction_history, &job.token.flag()) {
                 Ok((message_id, input_tokens, output_tokens)) => {
                     self.publish_compaction_event(
                         "session_compacted",
@@ -227,7 +227,9 @@ impl ChatService {
                         }),
                     );
                     if let Ok(mut compacted) = self.store.recent(character, &job.conversation, COMPACTION_HISTORY_LIMIT) {
-                        compacted.push(Message::new("user", &user_text));
+                        if compacted.last().is_none_or(|message| message.role != "user") {
+                            compacted.push(Message::new("user", &user_text));
+                        }
                         history = compacted;
                     }
                 }

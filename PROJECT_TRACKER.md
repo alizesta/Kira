@@ -64,3 +64,9 @@
 - `LOCAL_TESTER.md` فقط مراحل پذیرش مالک روی Windows را نگه می‌دارد؛ وضعیت رسمی در همین Tracker یا Bugsbunny است.
 - باگ‌های محصول در [Bugsbunny.md](Bugsbunny.md) نگه‌داری می‌شوند؛ شرح تکراری در Tracker ننویسید.
 - CI سهمیهٔ روزانهٔ اجباری ندارد. برای تغییر کوچک مستنداتی/کم‌ریسک Actions را دستی اجرا نکنید؛ ابتدا بررسی محلی متناسب انجام دهید. نبود CI به معنی Pass نیست.
+
+## Line-by-line code review (owner request 2026-12-25)
+
+Reviewed files are listed here so no agent re-reads them.
+
+- [x] `rust/kira_host/src/chat/worker.rs` (Claude)

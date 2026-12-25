@@ -309,7 +309,21 @@ impl ChatStore for SqliteChatStore {
                     .split_once('\n')
                     .map(|(_, summary)| summary.to_owned())
                     .unwrap_or_default();
-                (id, vec![json!({"role":"assistant","content":summary})])
+                let mut rows = vec![json!({"role":"assistant","content":summary})];
+                // Auto compaction runs after the turn's question is saved but leaves it out of
+                // the summary, so keep it or its reply would later stand without a question.
+                let pending: Option<(String, String)> = con
+                    .query_row(
+                        "SELECT role, content FROM messages WHERE character_id=? AND conversation_id=? AND id<? ORDER BY id DESC LIMIT 1",
+                        params![character, conversation, id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(e)?;
+                if let Some((role, content)) = pending.filter(|(role, _)| role == "user") {
+                    rows.push(json!({"role": role, "content": content}));
+                }
+                (id, rows)
             } else {
                 (0, Vec::new())
             };
