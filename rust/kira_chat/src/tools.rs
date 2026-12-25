@@ -106,7 +106,55 @@ fn clip(text: &str, max: usize) -> String {
 const TASK_GUIDANCE: &str = "When the request holds several tasks or steps, first tell the user your \
 short numbered plan in their language, then carry the steps out one at a time in the order they depend \
 on. Read each tool result before the next step, and if a step fails, try another way or say so. Do not \
-give the final answer until every step is done or reported as failed, then list what was actually done.";
+give the final answer until every step is done or reported as failed, then list what was actually done. \
+A successful click, key, typing or launch only means the input was sent: look at the screen or window list \
+before you say it worked.";
+
+/// Actions whose success result only confirms that input was dispatched, not that it had an effect.
+const INPUT_ACTIONS: &[&str] = &[
+    "desktop_open_app", "desktop_open_and_type", "desktop_launch_discovered_app", "desktop_click",
+    "desktop_mouse_click", "desktop_type", "desktop_type_text", "desktop_key", "desktop_key_combo",
+    "desktop_drag", "desktop_mouse_drag",
+];
+
+fn is_observation(name: &str) -> bool {
+    ["snapshot", "scan", "screen", "windows", "processes"].iter().any(|word| name.contains(word))
+}
+
+/// What the runtime itself knows about this turn's actions, added under the model's answer so a
+/// failed or unchecked action can never read as done. Empty when everything is accounted for.
+fn evidence_note(exchanges: &[ToolExchange], answer: &str) -> String {
+    let mut failed: Vec<&str> = Vec::new();
+    let mut unchecked: Vec<&str> = Vec::new();
+    for (index, done) in exchanges.iter().enumerate() {
+        let name = done.call.name.as_str();
+        let later = &exchanges[index + 1..];
+        let list = if done.is_error {
+            // A later success of the same tool means the retry worked.
+            let retried = later.iter().any(|next| next.call.name == name && !next.is_error);
+            if retried || is_observation(name) { continue; }
+            &mut failed
+        } else {
+            let checked = later.iter().any(|next| !next.is_error && is_observation(&next.call.name));
+            if checked || !INPUT_ACTIONS.contains(&name) { continue; }
+            &mut unchecked
+        };
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    let persian = answer.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
+    let mut note = String::new();
+    if !failed.is_empty() {
+        let label = if persian { "⚠️ انجام نشد" } else { "⚠️ Not done" };
+        note.push_str(&format!("\n\n{label}: {}", failed.join(", ")));
+    }
+    if !unchecked.is_empty() {
+        let label = if persian { "ℹ️ فرستاده شد ولی نتیجه‌اش بررسی نشد" } else { "ℹ️ Sent but not verified" };
+        note.push_str(&format!("\n\n{label}: {}", unchecked.join(", ")));
+    }
+    note
+}
 
 pub fn run_tool_loop(
     gateway: &ModelGateway,
@@ -155,11 +203,16 @@ pub fn run_tool_loop(
             }
             TurnOutcome::Completed { route_id, output } => {
                 if output.calls.is_empty() {
-                    let text = if streamed.is_empty() {
+                    let mut text = if streamed.is_empty() {
                         output.text
                     } else {
                         streamed
                     };
+                    let note = evidence_note(&exchanges, &text);
+                    if !note.is_empty() {
+                        emit(&note);
+                        text.push_str(&note);
+                    }
                     return (Outcome::Completed { route_id, text }, exchanges);
                 }
                 rounds += 1;
@@ -560,5 +613,32 @@ mod tests {
         assert!(seen.is_empty(), "no tool result ever reaches a text-only route");
         assert!(images.is_empty());
         assert_eq!(attachments, [Some(with_image("", "image/png", "QUJD"))]);
+    }
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+
+    fn exchange(name: &str, is_error: bool) -> ToolExchange {
+        ToolExchange {
+            call: ToolCall { id: name.into(), name: name.into(), arguments: Default::default() },
+            result: String::new(),
+            is_error,
+        }
+    }
+
+    #[test]
+    fn reports_failed_and_unchecked_actions_only() {
+        let note = |list: &[(&str, bool)]| {
+            let all: Vec<_> = list.iter().map(|(n, e)| exchange(n, *e)).collect();
+            evidence_note(&all, "done")
+        };
+        assert!(note(&[("desktop_open_app", true)]).contains("Not done: desktop_open_app"));
+        assert!(note(&[("desktop_click", false)]).contains("not verified: desktop_click"));
+        assert!(note(&[("desktop_click", false), ("desktop_snapshot", false)]).is_empty());
+        assert!(note(&[("desktop_click", true), ("desktop_click", false), ("desktop_scan", false)]).is_empty());
+        assert!(note(&[("web_search", false)]).is_empty());
+        assert!(evidence_note(&[exchange("desktop_type", true)], "شد").contains("انجام نشد"));
     }
 }
