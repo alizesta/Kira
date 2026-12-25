@@ -1,0 +1,35 @@
+name: apply live memory patch
+on:
+  push:
+    branches: [new-main]
+    paths: [".github/workflows/apply-live-memory-patch.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: edit and push
+        run: |
+          cat > /tmp/w.py <<'EOF'
+          import pathlib
+          def sub(p, a, b):
+              f = pathlib.Path(p); s = f.read_text(encoding="utf-8"); assert a in s, (p, a); f.write_text(s.replace(a, b, 1), encoding="utf-8")
+          h = "rust/kira_host/src/"
+          t = h + "live_tool_port.rs"
+          sub(t, "    name.starts_with(TOOL_PREFIX)\n", "    name.starts_with(TOOL_PREFIX) || name == MEMORY_TOOL\n")
+          sub(t, 'const TOOL_PREFIX: &str = "desktop_";\n', 'const TOOL_PREFIX: &str = "desktop_";\n/// Voice must be able to save lasting facts, as chat does.\nconst MEMORY_TOOL: &str = "kira_remember";\n')
+          sub(t, 'when there is one.";', 'when there is one. When the owner tells you something lasting about themselves or asks you to remember it, call kira_remember; never say you will remember it unless that call succeeded, and never store passwords, keys or account numbers.";')
+          g = h + "capability_guidance.rs"
+          sub(g, "only the desktop tools are declared;", "only the desktop tools and kira_remember are declared;")
+          sub(g, '"CAN: chat by text;', '"CAN: remember lasting facts about the owner across conversations (kira_remember); chat by text;')
+          EOF
+          python3 -I /tmp/w.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rust/kira_host/src/live_tool_port.rs rust/kira_host/src/capability_guidance.rs
+          git commit -m "feat(live): let Live voice save long-term memory with kira_remember" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull --rebase origin new-main
+          git push origin HEAD:new-main
