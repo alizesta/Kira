@@ -3,7 +3,11 @@
 const WIDTH = 380;
 const HEIGHT = 112;
 const LEAVE_MS = 260;
-const BADGE = 26;
+const BAR_WIDTH = 96;
+const BAR_HEIGHT = 24;
+const ALERT_MS = 6000;
+const LINGER_MS = 2500;
+const REPEAT_MS = 30000;
 
 export function toastText(text) {
   const clean = String(text || "").replace(/```[\s\S]*?```/g, " … ").replace(/[*_#`>]+/g, "").replace(/\s+/g, " ").trim();
@@ -61,7 +65,13 @@ export function createReplyCollector(onReply) {
 export function createIslandReply(tauri, render) {
   let timer = 0;
   let replying = false;
-  let vision = "disabled";
+  let vision = null;
+  let alert = "";
+  let alertTimer = 0;
+  let linger = false;
+  let lingerTimer = 0;
+  let shown = false;
+  const alerted = new Map();
   let reply = null;
   let queue = Promise.resolve();
   const win = () => tauri.window.getCurrentWindow();
@@ -81,17 +91,22 @@ export function createIslandReply(tauri, render) {
       await current.setPosition(new tauri.dpi.PhysicalPosition(at.x, at.y));
     }
     await current.show();
+    shown = true;
   };
 
-  const badge = async () => {
-    render({ badge: true, vision });
-    await place(BADGE, BADGE);
-  };
-
-  const close = async () => {
-    replying = false;
-    reply = null;
-    if (vision !== "disabled") return badge();
+  // What the window holds when no reply is up: an error, the cat bar, or nothing.
+  const sync = async () => {
+    if (replying) return;
+    if (alert) {
+      render({ bar: true, eyes: "error", error: alert });
+      return place(WIDTH, HEIGHT);
+    }
+    if (vision?.on || linger) {
+      render({ bar: true, eyes: vision.eyes });
+      return place(BAR_WIDTH, BAR_HEIGHT);
+    }
+    if (!shown) return;
+    shown = false;
     const current = win();
     await current.hide();
     render(null);
@@ -103,6 +118,12 @@ export function createIslandReply(tauri, render) {
     await current.center();
   };
 
+  const close = async () => {
+    replying = false;
+    reply = null;
+    await sync();
+  };
+
   const open = async (text, point) => {
     const main = await tauri.window.Window.getByLabel("main");
     // Nothing to do if the user is already looking at Kira, unless the reply points somewhere.
@@ -110,22 +131,38 @@ export function createIslandReply(tauri, render) {
     clearTimeout(timer);
     replying = true;
     reply = { text, leaving: false };
-    render({ ...reply, vision });
+    render({ ...reply, eyes: vision?.eyes });
     await place(WIDTH, HEIGHT, point);
     timer = setTimeout(() => {
       reply = { text, leaving: true };
-      render({ ...reply, vision });
+      render({ ...reply, eyes: vision?.eyes });
       timer = setTimeout(() => { queue = queue.then(close).catch(() => {}); }, LEAVE_MS);
     }, toastDuration(text));
   };
 
   const run = task => { queue = queue.then(task).catch(() => {}); return queue; };
   const show = (text, point) => run(() => open(text, point));
+  const stay = () => {
+    clearTimeout(lingerTimer);
+    linger = true;
+    lingerTimer = setTimeout(() => run(() => { linger = false; return sync(); }), LINGER_MS);
+  };
   show.setVision = next => run(async () => {
-    if (next === vision) return;
+    const before = vision;
+    if (before && before.on === next.on && before.eyes === next.eyes && before.error === next.error) return;
     vision = next;
-    if (replying) render({ ...reply, vision });
-    else await close();
+    // An error left over from before the app opened is not news.
+    if (!before && !next.on) { if (next.error) alerted.set(next.error, Date.now()); return; }
+    if (next.error && Date.now() - (alerted.get(next.error) ?? -REPEAT_MS) >= REPEAT_MS) {
+      alerted.set(next.error, Date.now());
+      alert = next.error;
+      clearTimeout(alertTimer);
+      alertTimer = setTimeout(() => run(() => { alert = ""; if (!vision.on) stay(); return sync(); }), ALERT_MS);
+    }
+    if (before?.on && !next.on) stay();
+    if (replying) render({ ...reply, eyes: next.eyes });
+    else await sync();
   });
+  show.idle = () => queue;
   return show;
 }

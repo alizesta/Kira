@@ -6,16 +6,19 @@ import { createIslandReply } from "./island-reply.js";
 const run = { running: true, last_frame_sent_unix_ms: 10_000, expected_frame_interval_ms: 2000 };
 const ready = { active_route: "gemini_live", phase: "ready", opening: false };
 
-test("active needs a fresh frame and a live session", () => {
-  assert.equal(visionState({ running: false }, ready, 11_000), "disabled");
-  assert.equal(visionState({ ...run, last_error: "x" }, ready, 11_000), "error");
-  assert.equal(visionState({ ...run, last_frame_sent_unix_ms: null }, ready, 11_000), "starting");
-  assert.equal(visionState(run, { opening: true }, 11_000), "reconnecting");
-  assert.equal(visionState(run, null, 11_000), "stalled");
-  assert.equal(visionState(run, ready, 60_000), "stalled");
+test("eyes follow Gemini Live and frame delivery", () => {
+  const eyes = (vision, voice, now = 11_000) => visionState(vision, voice, now).eyes;
+  assert.equal(eyes(run, ready), "seeing");
+  assert.equal(eyes(run, ready, 60_000), "connecting");
+  assert.equal(eyes(run, { opening: true }), "connecting");
+  assert.equal(eyes({ running: false }, ready), "closed");
+  assert.equal(eyes({ ...run, last_error: "x" }, ready), "error");
+  assert.equal(visionState({ running: false }, { phase: "stopped", last_error_message: "bad key" }).error, "bad key");
+  assert.equal(visionState({ running: false }, null).on, false);
 });
 
-test("the badge shows while vision is on and hides when it is off", async () => {
+test("the cat bar follows the state and opens for an error", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const log = [];
   const win = new Proxy({}, { get: (_, name) => async () => { log.push(name); } });
   class Size {}
@@ -25,10 +28,19 @@ test("the badge shows while vision is on and hides when it is off", async () => 
   };
   let view;
   const show = createIslandReply(tauri, next => { view = next; });
-  await show.setVision("stalled");
-  assert.deepEqual(view, { badge: true, vision: "stalled" });
-  assert.ok(log.includes("show"));
-  await show.setVision("disabled");
+  await show.setVision({ on: false, eyes: "error", error: "old" });
+  assert.equal(view, undefined);
+  await show.setVision({ on: true, eyes: "seeing", error: "" });
+  assert.deepEqual(view, { bar: true, eyes: "seeing" });
+  await show.setVision({ on: true, eyes: "error", error: "boom" });
+  assert.deepEqual(view, { bar: true, eyes: "error", error: "boom" });
+  t.mock.timers.tick(6000);
+  await show.idle();
+  assert.deepEqual(view, { bar: true, eyes: "error" });
+  await show.setVision({ on: false, eyes: "closed", error: "" });
+  assert.deepEqual(view, { bar: true, eyes: "closed" });
+  t.mock.timers.tick(2500);
+  await show.idle();
   assert.equal(view, null);
   assert.ok(log.includes("hide"));
 });
