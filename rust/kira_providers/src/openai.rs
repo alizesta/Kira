@@ -145,12 +145,14 @@ impl ModelProvider for OpenAiProvider {
         let resp = request.send_json(body).map_err(map_error)?;
         let mut full = String::new();
         let mut acc = ToolAcc::default();
+        let mut finished = false;
         for_each_line(BufReader::new(resp.into_reader()), cancel, |line| {
             let Some(data) = line.strip_prefix("data:") else {
                 return Ok(false);
             };
             let data = data.trim();
             if data == "[DONE]" {
+                finished = true;
                 return Ok(true);
             }
             let v: Value = serde_json::from_str(data).map_err(|_| {
@@ -159,6 +161,7 @@ impl ModelProvider for OpenAiProvider {
             if v.get("error").is_some() {
                 return Err(ProviderError::new("server_error", "provider failed", true));
             }
+            finished |= v["choices"][0]["finish_reason"].is_string();
             let delta = &v["choices"][0]["delta"];
             if let Some(t) = delta["content"].as_str().filter(|t| !t.is_empty()) {
                 full.push_str(t);
@@ -177,6 +180,10 @@ impl ModelProvider for OpenAiProvider {
         let calls = if cancel.load(std::sync::atomic::Ordering::SeqCst) {
             Vec::new()
         } else {
+            // A dropped connection must not pass a half answer off as complete.
+            if !finished {
+                return Err(ProviderError::new("stream_incomplete", "provider stream ended early", true));
+            }
             acc.finish()?
         };
         Ok(TurnOutput { text: full, calls })
