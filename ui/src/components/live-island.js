@@ -8,7 +8,8 @@ const MARK_MS = 10000;
 
 // The marker text the island understands, from a desktop_mark_screen call.
 function markOf(args) {
-  const { x1, y1, x2, y2 } = args ?? {};
+  const { x1, y1, x2, y2, cx, cy, width, height } = args ?? {};
+  if (cx !== undefined && cy !== undefined) return `[[px:${cx},${cy},${width ?? 0},${height ?? 0}]]`;
   if (x2 === undefined || y2 === undefined) return `[[at:${x1},${y1}]]`;
   return `[[box:${x1},${y1},${x2},${y2}]]`;
 }

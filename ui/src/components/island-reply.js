@@ -16,15 +16,28 @@ export function toastText(text) {
 
 // A spot [[at:X,Y]] or an area [[box:X1,Y1,X2,Y2]], in thousandths of the screen from its left
 // and top edge. An area also carries its width and height around the centre x, y.
+// [[px:CX,CY,W,H]] is exact screen pixels (from desktop_scan); fromPixels converts it.
 export function screenPoint(text) {
-  const match = /\[\[(at|box):\s*([\d\s,]+)\]\]/.exec(String(text || ""));
+  const match = /\[\[(at|box|px):\s*([-\d\s,]+)\]\]/.exec(String(text || ""));
   if (!match) return null;
   const n = match[2].split(",").map(Number);
-  if (n.length !== (match[1] === "at" ? 2 : 4) || n.some(v => !Number.isInteger(v) || v > 1000)) return null;
+  if (match[1] === "px") return n.length === 4 && n.every(Number.isInteger) ? { px: n } : null;
+  if (n.length !== (match[1] === "at" ? 2 : 4) || n.some(v => !Number.isInteger(v) || v < 0 || v > 1000)) return null;
   if (match[1] === "at") return { x: n[0], y: n[1] };
   const [x1, y1, x2, y2] = n;
   if (x2 <= x1 || y2 <= y1) return null;
   return { x: (x1 + x2) / 2, y: (y1 + y2) / 2, w: x2 - x1, h: y2 - y1 };
+}
+
+// Screen pixels to thousandths of this screen; null when the spot is not on it.
+export function fromPixels(point, screen) {
+  if (!point.px) return point;
+  const { position, size } = screen;
+  const [cx, cy, width, height] = point.px;
+  const x = (cx - position.x) * 1000 / size.width;
+  const y = (cy - position.y) * 1000 / size.height;
+  if (x < 0 || x > 1000 || y < 0 || y > 1000) return null;
+  return width > 0 && height > 0 ? { x, y, w: width * 1000 / size.width, h: height * 1000 / size.height } : { x, y };
 }
 
 // Where the bubble goes inside a window covering the whole screen, in CSS pixels, with the side
@@ -74,7 +87,7 @@ export function createReplyCollector(onReply) {
     const id = event.request_id || event.payload?.request_id;
     const raw_text = type === "request_failed" ? event.payload?.message : buffers.get(id);
     const point = screenPoint(raw_text);
-    const text = toastText(String(raw_text || "").replace(/\[\[(?:at|box):[^\]]*\]\]/g, ""));
+    const text = toastText(String(raw_text || "").replace(/\[\[(?:at|box|px):[^\]]*\]\]/g, ""));
     buffers.delete(id);
     if (text && type !== "request_cancelled") onReply(text, point);
   };
@@ -153,9 +166,10 @@ export function createIslandReply(tauri, render) {
     clearTimeout(timer);
     replying = true;
     const screen = point && await tauri.window.primaryMonitor();
-    reply = { text, leaving: false, ...(screen && { point, bubble: bubblePosition(screen, point) }) };
+    const spot = screen && fromPixels(point, screen);
+    reply = { text, leaving: false, ...(spot && { point: spot, bubble: bubblePosition(screen, spot) }) };
     render({ ...reply, eyes: vision?.eyes });
-    await place(WIDTH, HEIGHT, screen);
+    await place(WIDTH, HEIGHT, spot ? screen : null);
     timer = setTimeout(() => {
       reply = { text, leaving: true };
       render({ ...reply, eyes: vision?.eyes });

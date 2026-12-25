@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bubblePosition, createReplyCollector, islandPosition, screenPoint } from "./island-reply.js";
+import { bubblePosition, createReplyCollector, fromPixels, islandPosition, screenPoint } from "./island-reply.js";
 
 test("collects streamed chunks into one reply and ignores cancelled requests", () => {
   const replies = [];
@@ -27,4 +27,10 @@ test("outlines an area and puts the bubble on the free side of it", () => {
   assert.equal(screenPoint("[[box:300,200,100,400]]"), null);
   assert.equal(bubblePosition(screen, { x: 500, y: 100 }).below, true);
   assert.equal(bubblePosition(screen, { x: 500, y: 980 }).below, false);
+});
+
+test("exact pixel marks are converted with the real screen size", () => {
+  const screen = { position: { x: 0, y: 0 }, size: { width: 2000, height: 1000 }, scaleFactor: 1 };
+  assert.deepEqual(fromPixels(screenPoint("[[px:1500,500,200,100]]"), screen), { x: 750, y: 500, w: 100, h: 100 });
+  assert.equal(fromPixels(screenPoint("[[px:2500,500,10,10]]"), screen), null);
 });

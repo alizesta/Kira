@@ -28,7 +28,7 @@ export default function CompanionWindow() {
     let active = true;
     let unlisten;
     const show = createIslandReply(tauri, setIsland);
-    const stopLive = listenLiveReplies(text => show(toastText(text.replace(/\[\[(?:at|box):[^\]]*\]\]/g, "")), screenPoint(text)));
+    const stopLive = listenLiveReplies(text => show(toastText(text.replace(/\[\[(?:at|box|px):[^\]]*\]\]/g, "")), screenPoint(text)));
     const stopVision = listenVisionState(state => show.setVision(state));
     void subscribeEvents(createReplyCollector(show))
       .then(stop => { if (active) unlisten = stop; else stop(); })
