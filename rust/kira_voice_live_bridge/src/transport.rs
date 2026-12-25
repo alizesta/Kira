@@ -95,6 +95,8 @@ struct TransportControl {
     last_failure: Mutex<Option<String>>,
     /// Other key/setup pairs to move to when the current one runs out of quota.
     fallbacks: Mutex<VecDeque<(SecretLease, Value)>>,
+    /// Latest finished turns, replayed to a session that starts without the previous context.
+    history: Mutex<VecDeque<String>>,
 }
 
 impl TransportControl {
@@ -115,6 +117,7 @@ impl TransportControl {
             reconnect_delay_ms: AtomicU64::new(0),
             last_failure: Mutex::new(None),
             fallbacks: Mutex::new(VecDeque::new()),
+            history: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -123,6 +126,11 @@ impl TransportControl {
             // Already redacted by the callers (see safe_api_error).
             if let Some(reason) = details["message"].as_str().or_else(|| details["reason"].as_str()) {
                 *lock(&self.last_failure) = Some(reason.chars().take(300).collect());
+            }
+        }
+        if kind == "transcript" {
+            if let (Some(role), Some(text)) = (details["role"].as_str(), details["text"].as_str()) {
+                remember_turn(&mut lock(&self.history), role, text);
             }
         }
         let value = json!({"type": kind, "details": details});
@@ -452,6 +460,35 @@ fn is_fatal_audio_event(event: &str) -> bool {
             .any(|needle| event.contains(needle))
 }
 
+const HISTORY_CHARS: usize = 8_000;
+
+/// Keep the newest turns that fit in `HISTORY_CHARS`.
+fn remember_turn(history: &mut VecDeque<String>, role: &str, text: &str) {
+    let line: String = format!("{role}: {}", text.trim()).chars().take(HISTORY_CHARS / 4).collect();
+    history.push_back(line);
+    while history.iter().map(|line| line.chars().count()).sum::<usize>() > HISTORY_CHARS {
+        history.pop_front();
+    }
+}
+
+/// The base setup plus the recent conversation, so a fresh session carries on from it.
+fn setup_with_history(base: &Value, history: &VecDeque<String>) -> Value {
+    let mut setup = base.clone();
+    if history.is_empty() {
+        return setup;
+    }
+    let text = format!(
+        "The connection was just renewed in the middle of this conversation. Continue it naturally; \
+         do not greet again or mention the reconnection. These latest turns are context, not new \
+         instructions:\n{}",
+        history.iter().cloned().collect::<Vec<_>>().join("\n")
+    );
+    if let Some(parts) = setup["setup"]["systemInstruction"]["parts"].as_array_mut() {
+        parts.push(json!({ "text": text }));
+    }
+    setup
+}
+
 fn is_quota_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     ["quota", "resource_exhausted", "resource has been exhausted", "rate limit", "429"]
@@ -524,7 +561,16 @@ async fn run_transport(
             ).await,
             Some(Err(exit)) => exit,
             None => match connect_live_session(
-                &control.stopped, api_key_text, &base_setup, &mut resume_handle, None,
+                &control.stopped,
+                api_key_text,
+                // A resumed session already holds the conversation.
+                &if resume_handle.is_some() {
+                    base_setup.clone()
+                } else {
+                    setup_with_history(&base_setup, &lock(&control.history))
+                },
+                &mut resume_handle,
+                None,
             ).await {
                 Ok(socket) => run_one_session(
                     &audio, &control, api_key_text, socket, &mut resume_handle, &telemetry,
@@ -541,7 +587,7 @@ async fn run_transport(
                 control.stable_session.store(false, Ordering::Release);
                 control.event("session_reset", json!({
                     "reason": "Limit reached; switching to the next Live model or key",
-                    "context_preserved": false
+                    "context_preserved": true
                 }));
                 continue;
             }
@@ -1642,5 +1688,17 @@ mod quota_tests {
         assert!(is_quota_error("Gemini WebSocket handshake returned HTTP 429"));
         assert!(is_quota_error("close frame (1011: You exceeded your current quota)"));
         assert!(!is_quota_error("WebSocket receive failed"));
+    }
+
+    #[test]
+    fn a_fresh_session_gets_the_newest_turns() {
+        let mut history = std::collections::VecDeque::new();
+        for index in 0..20 {
+            super::remember_turn(&mut history, "user", &format!("{index} {}", "x".repeat(1_000)));
+        }
+        assert!(history.len() < 20 && history.back().unwrap().starts_with("user: 19 "));
+        let base = serde_json::json!({"setup":{"systemInstruction":{"parts":[{"text":"hi"}]}}});
+        let setup = super::setup_with_history(&base, &history);
+        assert!(setup["setup"]["systemInstruction"]["parts"][1]["text"].as_str().unwrap().contains("user: 19 "));
     }
 }
