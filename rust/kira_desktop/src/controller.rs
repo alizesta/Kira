@@ -140,11 +140,21 @@ fn near(rect: &Rect, x: i64, y: i64) -> bool {
 
 /// User interrupt. Tripped by a hotkey/UI button; blocks all input until `reset`.
 #[derive(Clone, Default)]
-pub struct KillSwitch(Arc<AtomicBool>);
+pub struct KillSwitch(Arc<AtomicBool>, Arc<Mutex<Vec<TripHook>>>);
+
+type TripHook = Box<dyn Fn() + Send + Sync>;
 
 impl KillSwitch {
     pub fn trip(&self) {
         self.0.store(true, Ordering::SeqCst);
+        for hook in self.1.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            hook();
+        }
+    }
+    /// Runs `hook` at every trip, so a grant is revoked even if the switch is reset again before
+    /// anything asks for input.
+    pub fn on_trip(&self, hook: impl Fn() + Send + Sync + 'static) {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(hook));
     }
     pub fn reset(&self) {
         self.0.store(false, Ordering::SeqCst);

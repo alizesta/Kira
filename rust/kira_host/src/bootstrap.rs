@@ -770,6 +770,8 @@ fn create_tool_setup(
     let input_lease = kira_desktop::lease::InputLease::default();
     // One "do not ask again" grant for all of them, remembered across restarts.
     let standing = crate::desktop::StandingAccess::persisted(data_dir.join("desktop_standing_access"));
+    let revoked = standing.clone();
+    desktop_kill.on_trip(move || revoked.revoke());
     {
         let look_settings = settings_handle.clone();
         let look_capture = capture.clone();

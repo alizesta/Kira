@@ -71,3 +71,4 @@ Reviewed files are listed here so no agent re-reads them.
 
 - [x] `rust/kira_host/src/chat/worker.rs` (Claude)
 - [x] `rust/kira_host/src/chat.rs` (Claude)
+- [x] `rust/kira_host/src/{computer_agent,gamepad_tool,desktop}.rs`, `chat/approval.rs` (Claude)
