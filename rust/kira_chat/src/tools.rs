@@ -107,8 +107,9 @@ const TASK_GUIDANCE: &str = "When the request holds several tasks or steps, firs
 short numbered plan in their language, then carry the steps out one at a time in the order they depend \
 on. Read each tool result before the next step, and if a step fails, try another way or say so. Do not \
 give the final answer until every step is done or reported as failed, then list what was actually done. \
-A successful click, key, typing or launch only means the input was sent: look at the screen or window list \
-before you say it worked.";
+To answer fast, \
+call independent tools together in one turn. A successful click, key or typing only means the input was \
+sent: look at the screen only when the next step depends on it or the outcome is doubtful.";
 
 /// Actions whose success result only confirms that input was dispatched, not that it had an effect.
 const INPUT_ACTIONS: &[&str] = &[
@@ -135,7 +136,8 @@ fn evidence_note(exchanges: &[ToolExchange], answer: &str) -> String {
             if retried || is_observation(name) { continue; }
             &mut failed
         } else {
-            let checked = later.iter().any(|next| !next.is_error && is_observation(&next.call.name));
+            let checked = done.result.contains(AUTO_CHECK)
+                || later.iter().any(|next| !next.is_error && is_observation(&next.call.name));
             if checked || !INPUT_ACTIONS.contains(&name) { continue; }
             &mut unchecked
         };
@@ -154,6 +156,31 @@ fn evidence_note(exchanges: &[ToolExchange], answer: &str) -> String {
         note.push_str(&format!("\n\n{label}: {}", unchecked.join(", ")));
     }
     note
+}
+
+const LAUNCH_ACTIONS: &[&str] = &["desktop_open_app", "desktop_launch_discovered_app"];
+const WINDOW_LIST: &str = "desktop_windows";
+const AUTO_CHECK: &str = "\n[Open windows right after the launch; a slow app may not show yet]\n";
+/// Time a launched app gets to create its window before the list is read.
+const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Verify a launch without spending a model round on it: the runtime reads the window list itself
+/// (a read-only tool that needs no approval) and returns it together with the launch result.
+fn launch_check(tools: &dyn ToolPort, call: &ToolCall, limit: usize, cancel: &AtomicBool) -> Option<String> {
+    if !LAUNCH_ACTIONS.contains(&call.name.as_str()) || !tools.specs().iter().any(|s| s.name == WINDOW_LIST) {
+        return None;
+    }
+    std::thread::sleep(LAUNCH_SETTLE);
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let check = ToolCall {
+        id: format!("check-{}", call.name),
+        name: WINDOW_LIST.to_owned(),
+        arguments: serde_json::json!({}),
+    };
+    let seen = tools.execute(&check, cancel);
+    (!seen.is_error).then(|| format!("{AUTO_CHECK}{}", clip(&seen.text, limit)))
 }
 
 pub fn run_tool_loop(
@@ -260,9 +287,13 @@ pub fn run_tool_loop(
                         r
                     };
                     observer.call_finished_with_attachment(call, &result, attached.as_deref());
+                    let seen = (!result.is_error)
+                        .then(|| launch_check(tools, call, config.max_result_chars, cancel))
+                        .flatten()
+                        .unwrap_or_default();
                     let stored = match attached.take() {
-                        Some(tail) => format!("{}{tail}", result.text),
-                        None => result.text,
+                        Some(tail) => format!("{}{seen}{tail}", result.text),
+                        None => format!("{}{seen}", result.text),
                     };
                     exchanges.push(ToolExchange {
                         call: call.clone(),
@@ -626,6 +657,24 @@ mod evidence_tests {
             result: String::new(),
             is_error,
         }
+    }
+
+    #[test]
+    fn a_launch_is_checked_by_the_runtime() {
+        struct Port;
+        impl ToolPort for Port {
+            fn specs(&self) -> Vec<ToolSpec> {
+                vec![ToolSpec { name: WINDOW_LIST.into(), description: String::new(), schema: Default::default() }]
+            }
+            fn execute(&self, _: &ToolCall, _: &AtomicBool) -> ToolResult {
+                ToolResult { text: "Notepad".into(), is_error: false }
+            }
+        }
+        let mut done = exchange("desktop_open_app", false);
+        done.result = launch_check(&Port, &done.call, 100, &AtomicBool::new(false)).expect("checked");
+        assert!(done.result.ends_with("Notepad"));
+        assert!(launch_check(&Port, &exchange("desktop_click", false).call, 100, &AtomicBool::new(false)).is_none());
+        assert!(evidence_note(&[done], "done").is_empty());
     }
 
     #[test]
