@@ -155,8 +155,8 @@ fn mark_spec() -> ToolSpec {
     let coordinate = json!({"type": "integer", "minimum": 0, "maximum": 1000});
     ToolSpec {
         name: MARK_TOOL_NAME.to_owned(),
-        description: "Draw on the owner's screen to show a spot you are talking about. For a button, field, link or window, first call desktop_scan and pass its exact centre and size as cx, cy, width, height (screen pixels). Only for something desktop_scan does not list (part of a picture, a game) estimate x1,y1 (and x2,y2 for an area) as thousandths 0-1000 of the live video frame. This draws only; it clicks nothing.".to_owned(),
-        schema: json!({"type": "object", "properties": {"x1": coordinate, "y1": coordinate, "x2": coordinate, "y2": coordinate, "cx": {"type": "integer"}, "cy": {"type": "integer"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "label": {"type": "string", "description": "A few words shown next to the mark, in the owner's language."}}, "additionalProperties": false}),
+        description: "Draw on the owner's screen to show a spot you are talking about. For a button, field or link, pass just its visible name as target; the exact position is found for you. Only for something that is not a named control (part of a picture, a game) estimate x1,y1 (and x2,y2 for an area) as thousandths 0-1000 of the live video frame. This draws only; it clicks nothing.".to_owned(),
+        schema: json!({"type": "object", "properties": {"target": {"type": "string", "description": "Visible name of the button, field or link to mark."}, "x1": coordinate, "y1": coordinate, "x2": coordinate, "y2": coordinate, "cx": {"type": "integer"}, "cy": {"type": "integer"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "label": {"type": "string", "description": "A few words shown next to the mark, in the owner's language."}}, "additionalProperties": false}),
     }
 }
 

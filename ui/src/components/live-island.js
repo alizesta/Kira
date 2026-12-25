@@ -20,12 +20,17 @@ export function liveReplies(result, state = {}, now = Date.now()) {
     if (event?.kind !== "live") return [];
     try {
       const { type, details } = JSON.parse(event.message);
+      const show = (label, mark) => {
+        state.mark = mark;
+        state.at = now;
+        return `${String(label || "").trim() || "👇"} ${mark}`;
+      };
+      // A named target is resolved by the host, which then sends its own "mark" event.
+      if (type === "mark") return details?.mark ? [show(details.label, details.mark)] : [];
       if (type === "tool_call") {
-        return (details?.functionCalls ?? []).filter(call => call?.name === "desktop_mark_screen").map(call => {
-          state.mark = markOf(call.args);
-          state.at = now;
-          return `${String(call.args?.label || "").trim() || "👇"} ${state.mark}`;
-        });
+        return (details?.functionCalls ?? [])
+          .filter(call => call?.name === "desktop_mark_screen" && !call.args?.target)
+          .map(call => show(call.args?.label, markOf(call.args)));
       }
       const text = type === "transcript" && details?.role === "assistant" ? String(details.text || "").trim() : "";
       if (!text) return [];

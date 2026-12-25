@@ -120,6 +120,8 @@ pub struct LiveToolRelay {
     sink: Arc<dyn LiveToolSink>,
     in_flight: Arc<AtomicUsize>,
     running: Arc<Mutex<Vec<String>>>,
+    /// Marks the host resolved to screen positions, waiting to reach the island as events.
+    marks: Arc<Mutex<Vec<String>>>,
 }
 
 /// A session that ends must not leave its tool calls driving the computer.
@@ -134,7 +136,11 @@ impl Drop for LiveToolRelay {
 
 impl LiveToolRelay {
     pub fn new(executor: Arc<dyn LiveToolExecutor>, sink: Arc<dyn LiveToolSink>) -> Self {
-        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)), running: Arc::default() }
+        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)), running: Arc::default(), marks: Arc::default() }
+    }
+
+    pub fn take_marks(&self) -> Vec<String> {
+        std::mem::take(&mut *self.marks.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
     pub fn in_flight(&self) -> usize {
@@ -182,6 +188,7 @@ impl LiveToolRelay {
                         (Arc::clone(&self.executor), Arc::clone(&self.sink), Arc::clone(&self.in_flight));
                     let (worker_id, worker_name) = (id.clone(), name.clone());
                     let running = Arc::clone(&self.running);
+                    let marks = Arc::clone(&self.marks);
                     running.lock().unwrap_or_else(|p| p.into_inner()).push(id.clone());
                     let spawned = std::thread::Builder::new()
                         .name("kira-live-tool".to_owned())
@@ -191,6 +198,10 @@ impl LiveToolRelay {
                             }))
                             .unwrap_or_else(|_| json!({"error": "tool failed unexpectedly"}));
                             running.lock().unwrap_or_else(|p| p.into_inner()).retain(|id| id != &worker_id);
+                            if let Some(mark) = response.get("mark").and_then(Value::as_str) {
+                                let event = json!({"type": "mark", "details": {"mark": mark, "label": response["label"]}});
+                                marks.lock().unwrap_or_else(|p| p.into_inner()).push(event.to_string());
+                            }
                             Self::reply(&sink, &worker_id, &worker_name, response);
                             in_flight.fetch_sub(1, Ordering::AcqRel);
                         });
@@ -520,6 +531,7 @@ impl LiveVoiceTransport for HostGeminiLiveTransport {
             for event in &events {
                 relay.handle_event(event);
             }
+            events.extend(relay.take_marks());
         }
         events
     }
