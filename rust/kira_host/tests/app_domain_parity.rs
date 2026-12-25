@@ -10,7 +10,7 @@ use kira_core::kernel::{ConversationId, ManualClock, RequestId, SessionId};
 use kira_core::CharacterId;
 use kira_emotional_engine::{CharacterProfile, EmotionCheckpointStore, SelfAwarenessRuntime};
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
