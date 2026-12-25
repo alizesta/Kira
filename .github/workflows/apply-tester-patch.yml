@@ -1,0 +1,31 @@
+name: apply tester patch
+on:
+  push:
+    branches: [new-main]
+    paths: [".github/workflows/apply-tester-patch.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: edit and push
+        run: |
+          cat >> LOCAL_TESTER.md <<'EOF'
+
+          ## سیم‌کشی Live (۲۰۲۶-۱۲-۲۶)
+          - [ ] در Live بگو «یادت باشه قهوه دوست دارم»؛ در چت جدید بپرس چه دوست داری.
+          - [ ] بعد از گفتگوی صوتی، گفتگوی «Voice (Live)» در فهرست چت‌ها باشد و متن دو طرف را داشته باشد.
+          - [ ] در Live بگو «لاگ‌هات رو نگاه کن، خطایی داری؟» (باید بدون رفتن به چت انجام شود).
+          - [ ] اگر MCP وصل است، یک کار آن را با صدا بخواه؛ برای عملیات غیرخواندنی تأیید بخواهد.
+          - [ ] «پاسخ صوتی پیش‌دستانه» را خاموش کن، Live را دوباره شروع کن و پنجره را عوض کن: نباید خودش حرف بزند.
+          - [ ] بعد بپرس «کدام ابزارت کند بود؟»؛ زمان‌ها در لاگ تله‌متری با component برابر live_tool هستند.
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add LOCAL_TESTER.md
+          git commit -m "docs(tester): Live wiring checks" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull --rebase origin new-main
+          git push origin HEAD:new-main
