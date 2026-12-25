@@ -1,0 +1,42 @@
+name: apply ocr patch
+on:
+  push:
+    branches: [new-main]
+    paths: [".github/workflows/apply-ocr-patch.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+      - run: git apply .github/ocr.patch
+      - name: Render an OCR test image
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 600, 200
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.Clear([System.Drawing.Color]::White)
+          $g.DrawString("Kira Settings", (New-Object System.Drawing.Font "Arial", 32), [System.Drawing.Brushes]::Black, 150, 70)
+          $bmp.Save("$env:RUNNER_TEMP\ocr.png", [System.Drawing.Imaging.ImageFormat]::Png)
+      - name: Test OCR and build the host on Windows
+        shell: bash
+        working-directory: rust
+        run: |
+          KIRA_OCR_TEST_PNG="$RUNNER_TEMP/ocr.png" cargo test -p kira-desktop --lib ocr -- --nocapture
+          cargo check -p kira-host
+      - name: Commit
+        shell: bash
+        run: |
+          git rm -q .github/ocr.patch
+          git add rust
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "feat(live): find unlisted screen text with Windows OCR" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull -q --rebase origin new-main
+          git push origin HEAD:new-main
