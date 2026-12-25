@@ -1129,6 +1129,7 @@ impl Host {
             voice.clone(),
         )?;
         lap(&mut startup_timings, &mut mark, "attach_chat_runtime");
+        let memory_tools = crate::memory_tool::MemoryTools::new(memory.clone());
         let sessions_for_live = sessions.clone();
         let (mut dispatcher, voice_tasks) = register_host_ipc(
             &cfg,
@@ -1153,6 +1154,7 @@ impl Host {
         lap(&mut startup_timings, &mut mark, "register_host_ipc");
         register_skills_and_mcp(&mut dispatcher, &cfg, &mut tool_factories)?;
         lap(&mut startup_timings, &mut mark, "register_skills_and_mcp");
+        tool_factories.push(Arc::new(memory_tools));
         install_composite_tools(
             tool_factories,
             chat.clone(),
