@@ -1,11 +1,13 @@
 use kira_chat::context::Message;
 use kira_chat::gateway::ToolCall;
 use kira_chat::retry::{ProviderError, QuotaWindow};
+use std::collections::HashMap;
 use std::io::{self, BufRead};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant};
 use url::{Host, Url};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Never includes response bodies or URLs (they can echo keys or prompts).
 static SYNTHETIC_CALL_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -402,6 +404,7 @@ pub fn guarded_agent(
         format!("{host}:{port}")
     };
     let pinned = addresses.clone();
+    let key = format!("{expected_netloc} {connect_timeout:?} {read_timeout:?} {loopback}");
     let resolver = move |netloc: &str| {
         if netloc.eq_ignore_ascii_case(&expected_netloc)
             || netloc.eq_ignore_ascii_case(&expected_host)
@@ -411,14 +414,41 @@ pub fn guarded_agent(
             Err(io::Error::new(io::ErrorKind::PermissionDenied, "unvalidated provider destination"))
         }
     };
-    Ok(ureq::AgentBuilder::new()
-        .redirects(0)
-        .try_proxy_from_env(false)
-        .max_idle_connections(0)
-        .timeout_connect(connect_timeout.min(Duration::from_secs(5)))
-        .timeout_read(read_timeout)
-        .resolver(resolver)
-        .build())
+    Ok(pooled_agent(key, Instant::now(), || {
+        ureq::AgentBuilder::new()
+            .redirects(0)
+            .try_proxy_from_env(false)
+            .max_idle_connections(4)
+            .max_idle_connections_per_host(2)
+            .timeout_connect(connect_timeout.min(Duration::from_secs(5)))
+            .timeout_read(read_timeout)
+            .resolver(resolver)
+            .build()
+    }))
+}
+
+/// A warm connection skips the TCP and TLS handshake, which costs a noticeable fraction of a
+/// second per model round on slow or tunneled links.
+const POOL_IDLE_LIMIT: Duration = Duration::from_secs(45);
+const POOL_AGE_LIMIT: Duration = Duration::from_secs(300);
+
+/// Reuse one agent per destination while it is fresh. The caller has validated this call's DNS
+/// answer already; a reused agent only ever connects to addresses that passed the same check.
+/// Idle and age limits drop connections a changed network or VPN may have silently broken.
+fn pooled_agent(key: String, now: Instant, build: impl FnOnce() -> ureq::Agent) -> ureq::Agent {
+    type Pool = HashMap<String, (ureq::Agent, Instant, Instant)>;
+    static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+    let mut pool = POOL
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    pool.retain(|_, (_, born, used)| {
+        now.saturating_duration_since(*used) < POOL_IDLE_LIMIT
+            && now.saturating_duration_since(*born) < POOL_AGE_LIMIT
+    });
+    let entry = pool.entry(key).or_insert_with(|| (build(), now, now));
+    entry.2 = now;
+    entry.0.clone()
 }
 
 #[cfg(test)]
