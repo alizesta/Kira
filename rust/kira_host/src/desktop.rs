@@ -178,11 +178,16 @@ impl ToolPort for RiskGate {
             Err(refusal) => return refusal,
         };
         let title = || self.controller.foreground_title().unwrap_or_default();
-        if is_risky(&call.name, &call.arguments, title) {
+        let result = if is_risky(&call.name, &call.arguments, title) {
             self.strict.execute(call, cancel)
         } else {
             self.ordinary.execute(call, cancel)
+        };
+        // A launched app needs a moment to create its window before anything looks for it.
+        if !result.is_error && matches!(call.name.as_str(), "desktop_open_app" | "desktop_launch_discovered_app") {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
         }
+        result
     }
 }
 

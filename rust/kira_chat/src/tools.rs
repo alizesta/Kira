@@ -138,8 +138,6 @@ fn evidence_note(exchanges: &[ToolExchange], answer: &str) -> String {
 const LAUNCH_ACTIONS: &[&str] = &["desktop_open_app", "desktop_launch_discovered_app"];
 const WINDOW_LIST: &str = "desktop_windows";
 const AUTO_CHECK: &str = "\n[Open windows right after the launch; a slow app may not show yet]\n";
-/// Time a launched app gets to create its window before the list is read.
-const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Verify a launch without spending a model round on it: the runtime reads the window list itself
 /// (a read-only tool that needs no approval) and returns it together with the launch result.
@@ -147,7 +145,6 @@ fn launch_check(tools: &dyn ToolPort, call: &ToolCall, limit: usize, cancel: &At
     if !LAUNCH_ACTIONS.contains(&call.name.as_str()) || !tools.specs().iter().any(|s| s.name == WINDOW_LIST) {
         return None;
     }
-    std::thread::sleep(LAUNCH_SETTLE);
     if cancel.load(Ordering::SeqCst) {
         return None;
     }
