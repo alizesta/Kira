@@ -572,6 +572,9 @@ where
     R: CharacterProfileRepository + 'static,
     C: ProfileDataCleaner + 'static,
 {
+    kira_voice_live_bridge::set_screen_reactions(
+        setting_value(settings, "gemini_live_proactive_audio").ok().and_then(|v| v.as_bool()).unwrap_or(true),
+    );
     let provider = live_provider_or_default(&setting_string(settings, "gemini_live_provider").ok()?);
     let legacy_key = || {
         let secret_key = format!("providers.{provider}.api_key");

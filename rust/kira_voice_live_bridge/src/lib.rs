@@ -22,7 +22,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 mod transport;
-pub use transport::GeminiLiveTransport;
+pub use transport::{set_screen_reactions, GeminiLiveTransport};
 
 const INPUT_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;

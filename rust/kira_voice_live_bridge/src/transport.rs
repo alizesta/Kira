@@ -837,6 +837,13 @@ fn screen_changed(seen: usize, now: usize) -> bool {
     now.abs_diff(seen) * 100 >= seen.max(1) * 5
 }
 
+/// The owner's "proactive audio responses" switch; applies to the next screen change.
+static SCREEN_REACTIONS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_screen_reactions(enabled: bool) {
+    SCREEN_REACTIONS.store(enabled, Ordering::Release);
+}
+
 fn may_react(quiet_for: Duration, changed_for: Option<Duration>, awaiting_reply: bool) -> bool {
     !awaiting_reply && quiet_for >= REACT_QUIET && changed_for.is_some_and(|age| age >= REACT_SETTLE)
 }
@@ -951,7 +958,7 @@ async fn run_one_session(
                         return SessionExit::Reconnect("WebSocket video send failed or timed out".to_owned());
                     }
                 }
-                if may_react(last_talk.elapsed(), changed_at.map(|at| at.elapsed()), pending_response_since.is_some() || open_tools > 0) {
+                if SCREEN_REACTIONS.load(Ordering::Acquire) && may_react(last_talk.elapsed(), changed_at.map(|at| at.elapsed()), pending_response_since.is_some() || open_tools > 0) {
                     last_talk = Instant::now();
                     changed_at = None;
                     seen_size = frame_size;

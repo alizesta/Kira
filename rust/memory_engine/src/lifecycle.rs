@@ -823,6 +823,5 @@ mod summary_cursor_tests {
         store.clear_all_memory(&id, "90").unwrap();
         assert_eq!(summary_cursor(&store, &id).unwrap(), 90);
         drop(store);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
