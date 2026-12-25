@@ -144,6 +144,20 @@ struct ScreenshotToolPort {
     cache_key: ScreenshotCacheKey,
     allow_new_capture: bool,
     cancel: Arc<AtomicBool>,
+    live: bool,
+}
+
+/// Live voice has no reply text to carry a `[[at:…]]` marker, so it marks spots with this call;
+/// the island draws it from the tool-call event.
+const MARK_TOOL_NAME: &str = "desktop_mark_screen";
+
+fn mark_spec() -> ToolSpec {
+    let coordinate = json!({"type": "integer", "minimum": 0, "maximum": 1000});
+    ToolSpec {
+        name: MARK_TOOL_NAME.to_owned(),
+        description: "Draw on the owner's screen to show a spot you are talking about. Coordinates are thousandths (0-1000) of the live video frame from its left and top edge. Give x1,y1 alone to ring a point, or also x2,y2 to outline an area. This draws only; it clicks nothing.".to_owned(),
+        schema: json!({"type": "object", "properties": {"x1": coordinate, "y1": coordinate, "x2": coordinate, "y2": coordinate, "label": {"type": "string", "description": "A few words shown next to the mark, in the owner's language."}}, "required": ["x1", "y1"], "additionalProperties": false}),
+    }
 }
 
 fn err(text: &str) -> ToolResult {
@@ -155,6 +169,7 @@ impl ToolFactory for ScreenshotTools {
         if !ctx.character.eq_ignore_ascii_case("kira") {
             return None;
         }
+        let live = ctx.session == "live";
         let cache_key = (ctx.character, ctx.session, ctx.conversation_id);
         Some(Box::new(ScreenshotToolPort {
             source: Arc::clone(&self.source),
@@ -162,6 +177,7 @@ impl ToolFactory for ScreenshotTools {
             cache_key,
             allow_new_capture: explicitly_requests_new_screenshot(&ctx.user_text),
             cancel: Arc::clone(&ctx.cancel),
+            live,
         }))
     }
 
@@ -177,7 +193,7 @@ impl ToolFactory for ScreenshotTools {
 
 impl ToolPort for ScreenshotToolPort {
     fn specs(&self) -> Vec<ToolSpec> {
-        vec![
+        let mut specs = vec![
             ToolSpec {
                 name: SCREENSHOT_TOOL_NAME.to_owned(),
                 description: "Take one new screenshot only when the owner explicitly requests a fresh one-shot capture. Captures the whole screen by default; use target=window only when the owner asks for a single app or window. Sensitive windows are blocked by the privacy rules.".to_owned(),
@@ -188,12 +204,19 @@ impl ToolPort for ScreenshotToolPort {
                 description: "Reuse the exact most recent owner-requested screenshot from this same conversation. This never captures a new image.".to_owned(),
                 schema: json!({"type": "object", "properties": {}, "additionalProperties": false}),
             },
-        ]
+        ];
+        if self.live {
+            specs.push(mark_spec());
+        }
+        specs
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
         if cancel.load(Ordering::Acquire) || self.cancel.load(Ordering::Acquire) {
             return err("cancelled");
+        }
+        if self.live && call.name == MARK_TOOL_NAME {
+            return ToolResult { text: "Marked on the screen.".into(), is_error: false };
         }
         if call.name == PREVIOUS_SCREENSHOT_TOOL_NAME {
             return match previous_screenshot(&self.cache, &self.cache_key) {
@@ -254,6 +277,7 @@ mod tests {
             cache_key: ("kira".into(), "session-test".into(), "conversation-test".into()),
             allow_new_capture: true,
             cancel: Arc::new(AtomicBool::new(false)),
+            live: false,
         }
     }
 

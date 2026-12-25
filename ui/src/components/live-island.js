@@ -4,13 +4,33 @@ import { isGeminiLiveReady } from "../chat/live-status.js";
 
 const CHANNEL = "kira.island";
 
-export function liveReplies(result) {
+const MARK_MS = 10000;
+
+// The marker text the island understands, from a desktop_mark_screen call.
+function markOf(args) {
+  const { x1, y1, x2, y2 } = args ?? {};
+  if (x2 === undefined || y2 === undefined) return `[[at:${x1},${y1}]]`;
+  return `[[box:${x1},${y1},${x2},${y2}]]`;
+}
+
+// `state` keeps the last mark so the spoken answer that follows it stays beside the same spot.
+export function liveReplies(result, state = {}, now = Date.now()) {
   return (result?.events ?? []).flatMap(event => {
     if (event?.kind !== "live") return [];
     try {
       const { type, details } = JSON.parse(event.message);
+      if (type === "tool_call") {
+        return (details?.functionCalls ?? []).filter(call => call?.name === "desktop_mark_screen").map(call => {
+          state.mark = markOf(call.args);
+          state.at = now;
+          return `${String(call.args?.label || "").trim() || "👇"} ${state.mark}`;
+        });
+      }
       const text = type === "transcript" && details?.role === "assistant" ? String(details.text || "").trim() : "";
-      return text ? [text] : [];
+      if (!text) return [];
+      const mark = state.mark && now - state.at < MARK_MS ? " " + state.mark : "";
+      state.mark = null;
+      return [text + mark];
     } catch { return []; }
   });
 }
@@ -19,13 +39,14 @@ export function forwardLiveReplies(call, channel = new BroadcastChannel(CHANNEL)
   let live = false;
   let ticks = 0;
   let busy = false;
+  const state = {};
   return setInterval(async () => {
     if (busy) return;
     busy = true;
     try {
       // Reading events empties the queue, so leave it alone unless Live is running.
       if (ticks++ % 4 === 0) live = isGeminiLiveReady(await call("voice.status", {}));
-      if (live) liveReplies(await call("voice.events", { limit: 64 })).forEach(text => channel.postMessage(text));
+      if (live) liveReplies(await call("voice.events", { limit: 64 }), state).forEach(text => channel.postMessage(text));
     } catch { /* the core is not ready; the next tick retries */ }
     busy = false;
   }, 500);

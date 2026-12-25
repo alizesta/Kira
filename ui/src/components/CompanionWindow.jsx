@@ -1,7 +1,7 @@
 import { tauriApi } from "../platform/native-platform.js";
 import React, { useEffect, useState } from "react";
 import { subscribeEvents } from "../bridge/call.js";
-import { createIslandReply, createReplyCollector, toastText } from "./island-reply.js";
+import { createIslandReply, createReplyCollector, screenPoint, toastText } from "./island-reply.js";
 import { listenLiveReplies } from "./live-island.js";
 import { listenVisionState } from "./vision-indicator.js";
 
@@ -28,7 +28,7 @@ export default function CompanionWindow() {
     let active = true;
     let unlisten;
     const show = createIslandReply(tauri, setIsland);
-    const stopLive = listenLiveReplies(text => show(toastText(text)));
+    const stopLive = listenLiveReplies(text => show(toastText(text.replace(/\[\[(?:at|box):[^\]]*\]\]/g, "")), screenPoint(text)));
     const stopVision = listenVisionState(state => show.setVision(state));
     void subscribeEvents(createReplyCollector(show))
       .then(stop => { if (active) unlisten = stop; else stop(); })
