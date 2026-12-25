@@ -104,6 +104,13 @@ impl ChatService {
                 if let Some(first) = first_token_ms.get() {
                     details.push(("first_token_ms".to_owned(), first.to_string()));
                 }
+                // The real cause, so a failure can be explained from the log by its trace id.
+                if let Some(code) = payload["code"].as_str() {
+                    details.push(("error_code".to_owned(), code.to_owned()));
+                }
+                if let Some(detail) = payload["detail"].as_str() {
+                    details.push(("error_detail".to_owned(), detail.chars().take(300).collect()));
+                }
                 telemetry::record(RuntimeEvent {
                     component: "chat".to_owned(),
                     operation: "request".to_owned(),

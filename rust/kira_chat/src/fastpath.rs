@@ -434,7 +434,7 @@ pub enum Dispatch {
 }
 
 fn valid_call(call: &ToolCall) -> Result<(), String> {
-    if call.id.trim().is_empty() || call.id.chars().count() > 256 {
+    if !crate::tools::valid_call_id(&call.id) {
         return Err("invalid call id".into());
     }
     if call.name.trim().is_empty() || call.name.chars().count() > 128 {

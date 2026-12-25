@@ -169,7 +169,7 @@ pub fn run_tool_loop(
                         return (Outcome::Cancelled { partial: streamed }, exchanges);
                     }
                     let mut attached: Option<String> = None;
-                    let result = if call.id.trim().is_empty() || call.id.chars().count() > 256 {
+                    let result = if !valid_call_id(&call.id) {
                         ToolResult {
                             text: "rejected: invalid tool call id".into(),
                             is_error: true,
@@ -207,6 +207,23 @@ pub fn run_tool_loop(
                 }
             }
         }
+    }
+}
+
+/// A provider may append its own opaque token after `|` (Gemini's thought signature, often
+/// hundreds of characters). Only the id itself is bounded; the token is capped generously.
+pub(crate) fn valid_call_id(id: &str) -> bool {
+    let (name, token) = id.split_once('|').unwrap_or((id, ""));
+    !name.trim().is_empty() && name.chars().count() <= 256 && token.len() <= 32 * 1024
+}
+
+#[cfg(test)]
+mod call_id_tests {
+    #[test]
+    fn a_long_provider_token_does_not_reject_the_call() {
+        assert!(super::valid_call_id(&format!("call-1|{}", "A".repeat(2000))));
+        assert!(!super::valid_call_id(&"a".repeat(300)));
+        assert!(!super::valid_call_id(" |sig"));
     }
 }
 

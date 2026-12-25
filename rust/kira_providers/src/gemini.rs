@@ -499,6 +499,49 @@ fn gemini_stream_error(event: &Value) -> Option<ProviderError> {
     }
 }
 
+/// Drops leading model turns and joins neighbours with the same role, keeping every part.
+fn normalize_turns(contents: &mut Vec<Value>) {
+    let first_user = contents.iter().position(|turn| turn["role"] == "user").unwrap_or(0);
+    contents.drain(..first_user);
+    let mut merged: Vec<Value> = Vec::with_capacity(contents.len());
+    for turn in contents.drain(..) {
+        if let Some(last) = merged.last_mut().filter(|last| last["role"] == turn["role"]) {
+            if let (Some(parts), Some(more)) = (last["parts"].as_array_mut(), turn["parts"].as_array()) {
+                parts.extend(more.iter().cloned());
+                continue;
+            }
+        }
+        merged.push(turn);
+    }
+    *contents = merged;
+}
+
+/// The structure of a refused request, never its text, so a 400 can be traced.
+fn request_shape(model: &str, body: &Value) -> String {
+    let turns: String = body["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|turn| {
+            let parts = turn["parts"].as_array().into_iter().flatten();
+            let kind = if parts.clone().any(|part| part.get("functionCall").is_some()) {
+                "C"
+            } else if parts.clone().any(|part| part.get("functionResponse").is_some()) {
+                "R"
+            } else if parts.clone().any(|part| part.get("inlineData").is_some()) {
+                "I"
+            } else if turn["role"] == "user" {
+                "u"
+            } else {
+                "m"
+            };
+            kind
+        })
+        .collect();
+    let tools = body["tools"][0]["functionDeclarations"].as_array().map_or(0, Vec::len);
+    format!("[model={model} turns={turns} tools={tools}]")
+}
+
 /// Parse a Gemini functionCall part strictly before handing it to the tool runtime.
 fn parse_function_call_part(part: &Value) -> Result<Option<ToolCall>, ProviderError> {
     let Some(function_call) = part.get("functionCall") else {
@@ -690,13 +733,18 @@ impl ModelProvider for GeminiProvider {
                 json!({"role": role, "parts": parts})
             })
             .collect();
+        // A turn list that starts with a reply, or repeats a role, can be refused with 400
+        // INVALID_ARGUMENT, above all before a function call.
+        normalize_turns(&mut contents);
         if !history.is_empty() {
             // Gemini 3.x/4.x reject a replayed functionCall without a thoughtSignature. The real
             // one is echoed when the model sent it; otherwise the first call of the turn carries
             // Google's documented validator bypass value.
             let needs_signature = {
                 let model = model.trim().to_ascii_lowercase();
-                model.starts_with("gemini-3") || model.starts_with("gemini-4")
+                // Everything but 1.x/2.x, including names without a number
+                // (gemini-helium, gemini-flash-latest), which point at signature models.
+                !(model.starts_with("gemini-1") || model.starts_with("gemini-2"))
                     || picked_thinking_config(&model).is_some()
             };
             let calls: Vec<Value> = history
@@ -816,6 +864,10 @@ impl ModelProvider for GeminiProvider {
                     last_error = Some(error);
                 }
                 None => {
+                    let mut error = error;
+                    if error.kind == "bad_request" {
+                        error.message = format!("{} {}", error.message, request_shape(&model, &body));
+                    }
                     self.usage.record_error(&route.model, &error.kind, &error.message);
                     return Err(error);
                 }
@@ -1183,8 +1235,19 @@ mod function_call_payload_tests {
 
 #[cfg(test)]
 mod stream_error_event_tests {
-    use super::gemini_stream_error;
+    use super::{gemini_stream_error, normalize_turns, request_shape};
     use serde_json::json;
+
+    #[test]
+    fn turns_start_with_the_owner_and_alternate() {
+        let turn = |role: &str| json!({"role": role, "parts": [{"text": role}]});
+        let mut contents = vec![turn("model"), turn("user"), turn("model"), turn("model")];
+        normalize_turns(&mut contents);
+        assert_eq!(contents.len(), 2);
+        assert_eq!(contents[1]["parts"].as_array().unwrap().len(), 2);
+        let body = json!({"contents": contents});
+        assert_eq!(request_shape("m", &body), "[model=m turns=um tools=0]");
+    }
 
     #[test]
     fn maps_sse_http_200_quota_error_to_retryable_quota() {
