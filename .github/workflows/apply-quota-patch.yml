@@ -1,0 +1,24 @@
+name: apply quota patch
+on:
+  push:
+    branches: [new-main]
+    paths: [".github/workflows/apply-quota-patch.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+      - run: |
+          git apply .github/quota.patch
+          git rm -q .github/quota.patch
+          git add rust/kira_host/src/voice_live.rs rust/kira_voice_live_bridge/src/transport.rs
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "feat(live): move to the next model/key when a session hits a limit" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE"
+          git pull -q --rebase origin new-main
+          git push origin HEAD:new-main
