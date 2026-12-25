@@ -1,0 +1,29 @@
+name: apply names patch
+on:
+  push:
+    branches: [new-main]
+    paths: [".github/workflows/apply-names-patch.yml"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: new-main
+      - run: |
+          python3 - <<'EOF'
+          p = 'rust/kira_host/src/live_tool_port.rs'
+          s = open(p, encoding='utf-8').read()
+          anchor = 'Read the whole screen before acting:'
+          add = 'The owner may speak Persian about an English screen (\\"ستینگ\\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner\'s language. '
+          assert s.count(anchor) == 1
+          open(p, 'w', encoding='utf-8').write(s.replace(anchor, add + anchor))
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "fix(live): pass on-screen names as written when the owner speaks Persian" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+          Claude-Session: https://claude.ai/code/session_01KTVDCAJzrbUcAEuT7XS2CE" rust/kira_host/src/live_tool_port.rs
+          git pull -q --rebase origin new-main
+          git push origin HEAD:new-main
