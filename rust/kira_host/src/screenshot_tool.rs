@@ -206,6 +206,9 @@ impl ToolPort for ScreenshotToolPort {
             },
         ];
         if self.live {
+            // Live watches the video and has no user text to authorise a new capture, so offering
+            // the one-shot screenshot there only produces refused calls.
+            specs.retain(|spec| spec.name != SCREENSHOT_TOOL_NAME);
             specs.push(mark_spec());
         }
         specs

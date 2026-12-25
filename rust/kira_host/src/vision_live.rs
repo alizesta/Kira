@@ -501,14 +501,14 @@ fn run_live_worker(
         if stop.load(Ordering::Acquire) || !(config.eye_enabled)() {
             break;
         }
-        let window = frame.window.as_ref()
-            .ok_or_else(|| "foreground_window_identity_unavailable".to_owned())?;
         let sample_stride = (frame.image.len() / 512).max(1);
         let sample = frame.image.iter().step_by(sample_stride).take(512).copied().collect::<Vec<_>>();
         let now = started.elapsed();
         match vision.submit(
             &config.session_id,
-            Some(window),
+            // A briefly unidentifiable window (task switch, lock screen) drops this frame at the
+            // privacy gate; it must not end the whole session.
+            frame.window.as_ref(),
             frame.image,
             &sample,
             true,
