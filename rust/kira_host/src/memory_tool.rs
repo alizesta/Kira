@@ -89,10 +89,8 @@ impl MemoryPort {
                 stamp.as_secs() as i64,
                 &flags,
             )
-            .map_err(|error| error.to_string())?;
-        self.memory
-            .flush_observations()
-            .map(|_| ())
+            // Queued only, never waited on: this may run on the chat or Live turn thread, and the
+            // next turn's memory block drains the worker before reading.
             .map_err(|error| error.to_string())
     }
 }
@@ -166,6 +164,7 @@ mod tests {
         runtime.start().unwrap();
         let port = MemoryPort { memory: memory.clone(), character: CharacterId::new("kira").unwrap() };
         port.store("name", "زستا").unwrap();
+        memory.flush_observations().unwrap();
         let block = memory
             .build_context(&port.character, &[], false, Some("اسمم چیه؟"), 4_000)
             .unwrap();

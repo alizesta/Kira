@@ -42,7 +42,7 @@ Context budgets and optional-segment drop order must be deterministic. Stable pr
 
 Long-term memory is one store (`memory_engine`, per character). It is written by pattern extraction on committed user messages and by the model's `kira_remember` tool (`kira_host/src/memory_tool.rs`), and read into context each turn. Extend these; do not add a second memory or memory tool.
 
-Every tool spec and guidance line costs tokens and latency on each turn. A new tool factory opens only for the character or request that needs it, keeps guidance short and static, and does no I/O in `open` or `system_guidance`.
+Every tool spec and guidance line costs tokens and latency on each turn. A new tool factory opens only for the character or request that needs it, keeps guidance short and static, and does no I/O in `open` or `system_guidance`. Nothing on the turn path may become a bottleneck: hand writes to the owning worker's bounded queue instead of waiting on them, and hold no shared lock across I/O or a provider call.
 
 ## 5. Provider gateway and modality routing
 
