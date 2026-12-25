@@ -206,7 +206,7 @@ use approval::*;
 pub use attachments::image_data_uri;
 #[allow(unused_imports)]
 use attachments::*;
-const AUTO_COMPACT_THRESHOLD_TOKENS: u64 = 160_000;
+const AUTO_COMPACT_THRESHOLD_TOKENS: u64 = 32_000;
 const MAX_CONTEXT_TOKENS: u64 = 200_000;
 // Character-based fallback is intentionally conservative for mixed Persian/English text.
 // It is an estimate, not provider-reported tokenizer usage.
