@@ -65,6 +65,20 @@ Do not use this handoff while implementation, root-cause analysis or any other r
 
 Production flow: React/TypeScript UI → Tauri 2 → Rust Host → Rust Application Runtime → domain services/adapters. The UI uses the versioned bridge; Host owns concrete OS/persistence adapters; domains own their state and contracts.
 
+### Mandatory architecture and performance guardrails
+
+- Every change MUST conform to the existing Kira architecture, module boundaries, data ownership, runtime lifecycle and established contracts. Read the relevant architecture documentation and inspect the actual call path before changing code; do not introduce a competing design merely because it is locally convenient.
+- Architecture compliance is a release requirement, not a preference. A change that bypasses the Rust Application Runtime, duplicates an existing owner/service, creates a parallel execution path, or moves domain responsibilities into the wrong layer must be redesigned before it is accepted.
+- No change may knowingly reduce Kira's responsiveness, throughput or resource efficiency, or introduce a new bottleneck. Treat performance regressions and bottleneck risks as correctness defects.
+- Keep UI and latency-sensitive request paths non-blocking. Do not perform blocking I/O, filesystem/database work, network calls, expensive computation, synchronous waits or long-held locks on UI/event-loop threads or other latency-critical paths. Use the existing async/background execution patterns and bounded worker facilities.
+- Avoid lock contention, lock-order hazards, unbounded queues, uncontrolled task spawning, excessive polling, redundant serialization/copying, repeated context construction, unnecessary model calls and retry loops. Preserve cancellation, backpressure, bounded concurrency and timeouts.
+- Reuse existing services, schedulers, stores, caches, adapters and diagnostics instead of creating duplicates. Do not add abstraction layers, dependencies, background workers or indirection without a demonstrated architectural need and measured benefit.
+- Before implementation, identify the affected hot paths, shared resources, concurrency/locking behavior and expected cost. For performance-sensitive changes, capture a relevant baseline and compare after the change using focused benchmarks, profiling or runtime diagnostics. If measurement is not practical, document the reason and the concrete risk analysis.
+- Validate that the change does not add avoidable latency to the Fast Path or unrelated requests. Expensive planning, memory retrieval, tool discovery and verification must run only when required and must not serialize independent work unnecessarily.
+- Any newly introduced queue, cache, worker pool, retry policy or concurrency mechanism must have explicit capacity/bounds, lifecycle, cancellation and failure behavior, plus observability where appropriate.
+- If an architectural or performance trade-off is unavoidable, document the trade-off, evidence, affected paths and mitigation. Do not silently accept a regression; escalate it for owner approval before merging.
+- Acceptance requires both functional correctness and architectural/performance safety. Passing unit tests alone does not prove that a change preserves runtime responsiveness or avoids bottlenecks.
+
 - Define observable acceptance before editing. If the task is clear, do not ask for confirmation.
 - Inspect narrowly; reuse current evidence and avoid dumping large files or repeating passing checks.
 - Choose the smallest safe change. Preserve unmentioned behavior and user decisions.
