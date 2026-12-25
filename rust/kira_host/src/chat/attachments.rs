@@ -183,6 +183,7 @@ impl ChatService {
         let character = job.scope.character.as_str();
         let session = job.scope.session.as_str();
         let mut keep = lock(&self.turn_attachments);
+        let before = keep.len();
         if let Some(replaced) = &job.replaces {
             keep.retain(|(turn, owner, owner_session, _)| {
                 !(turn == replaced
@@ -195,6 +196,8 @@ impl ChatService {
                 && owner == character
                 && (owner_session == session || owner_session.is_empty()))
         });
+        // Ordinary turns change nothing; do not rewrite megabytes of kept images after each one.
+        let unchanged = keep.len() == before && job.attachments.is_empty();
         if !job.attachments.is_empty() {
             keep.push_back((
                 turn_id.to_owned(),
@@ -206,7 +209,9 @@ impl ChatService {
         while keep.len() > MAX_KEPT_TURNS {
             keep.pop_front();
         }
-        self.persist_attachments(&mut keep);
+        if !unchanged {
+            self.persist_attachments(&mut keep);
+        }
     }
 
     /// Attachments of one turn of this session, or empty when none were kept.

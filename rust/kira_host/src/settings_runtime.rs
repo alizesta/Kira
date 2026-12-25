@@ -78,6 +78,13 @@ fn record_settings_latency(operation: &str, duration: Duration, status: &str, lo
     });
 }
 
+/// Reads happen many times per turn; recording each one would bury every other telemetry event.
+fn record_slow_settings_read(operation: &str, duration: Duration, ok: bool, lock: &str) {
+    if !ok || duration >= Duration::from_millis(5) {
+        record_settings_latency(operation, duration, if ok { "success" } else { "error" }, lock);
+    }
+}
+
 /// Atomic JSON repository that retains the historical settings.json root shape. Its owner is the
 /// single Runtime service; callers must not construct parallel writers for the same path.
 fn version_of(value: &Value) -> Option<u64> {
@@ -763,12 +770,7 @@ where
         let guard = self.snapshot.read().map_err(|_| SettingsError::LockPoisoned)?;
         let snapshot = guard.as_ref().cloned();
         drop(guard);
-        record_settings_latency(
-            "snapshot_lock_wait",
-            wait_started.elapsed(),
-            if snapshot.is_some() { "success" } else { "not_ready" },
-            "reader",
-        );
+        record_slow_settings_read("snapshot_lock_wait", wait_started.elapsed(), snapshot.is_some(), "reader");
         snapshot.ok_or(SettingsError::NotReady)
     }
 
@@ -780,12 +782,7 @@ where
         let snapshot = self.read_snapshot()?;
         let started = Instant::now();
         let result = action(&snapshot);
-        record_settings_latency(
-            operation,
-            started.elapsed(),
-            if result.is_ok() { "success" } else { "error" },
-            "snapshot",
-        );
+        record_slow_settings_read(operation, started.elapsed(), result.is_ok(), "snapshot");
         result
     }
 
