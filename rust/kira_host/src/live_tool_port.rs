@@ -31,6 +31,9 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Finds visible text on screen and returns its island marker; the image never leaves the PC.
 pub type TextFinder = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
+/// Saves one spoken turn: `(role, text)`.
+pub type TurnRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
 const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. When you tell the owner where something is, or point something out on the screen, call desktop_mark_screen so they see the spot while you speak; for a button, field or link pass its name as `target` and the exact position is found for you. The owner may speak Persian about an English screen (\"ستینگ\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner's language. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one. When the owner tells you something lasting about themselves or asks you to remember it, call kira_remember; never say you will remember it unless that call succeeded, and never store passwords, keys or account numbers. You have more tools than are declared: your own logs and health, your own source (read-only) and the services the owner connected. When a request needs one of them, call kira_find_tool, then kira_use_tool, without asking the owner to switch to chat.";
 
 /// Keys Gemini accepts in a function parameter schema.
@@ -149,6 +152,7 @@ pub struct PortLiveExecutor {
     /// Focused window at the last look; a coordinate action is refused once it differs.
     observed_focus: Mutex<Option<String>>,
     find_text: Option<TextFinder>,
+    record: Option<TurnRecorder>,
 }
 
 /// A coordinate action must follow an observation at most this old.
@@ -229,7 +233,12 @@ impl PortLiveExecutor {
         approve: Approver,
         active_character: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
-        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None, observed_at: Mutex::new(None), observed_focus: Mutex::new(None), find_text: None }
+        Self { factory, approve, active_character, cancels: Mutex::new(HashMap::new()), frames_active: None, observed_at: Mutex::new(None), observed_focus: Mutex::new(None), find_text: None, record: None }
+    }
+
+    pub fn with_recorder(mut self, recorder: TurnRecorder) -> Self {
+        self.record = Some(recorder);
+        self
     }
 
     pub fn with_text_finder(mut self, finder: TextFinder) -> Self {
@@ -354,6 +363,15 @@ impl LiveToolExecutor for PortLiveExecutor {
         self.run(id, name, args)
     }
 
+    fn record_turn(&self, role: &str, text: &str) {
+        let text = text.trim();
+        if let Some(record) = &self.record {
+            if !text.is_empty() && matches!(role, "user" | "assistant") && self.kira_is_active() {
+                record(role, text);
+            }
+        }
+    }
+
     fn cancel(&self, ids: &[String]) {
         let cancels = self.cancels.lock().unwrap_or_else(|p| p.into_inner());
         for id in ids {
@@ -394,7 +412,12 @@ impl PortLiveExecutor {
         let result = match self.factory.open(self.context(&run_id, Arc::clone(&cancel)), Arc::clone(&self.approve)) {
             Some(port) if port.specs().iter().any(|spec| spec.name == name) => {
                 let call = ToolCall { id: id.to_owned(), name: name.to_owned(), arguments: args.clone() };
-                Some(port.execute(&call, &cancel))
+                // Timed per tool, so slow voice actions show in kira_telemetry_logs.
+                let timed: Result<_, ()> = kira_app::telemetry_runtime::measure_result("live_tool", name, None, Vec::new(), || {
+                    let result = port.execute(&call, &cancel);
+                    Ok(result)
+                });
+                timed.ok()
             }
             _ => None,
         };
@@ -513,6 +536,21 @@ mod tests {
         assert!(params.get("additionalProperties").is_none() && params.get("$schema").is_none());
         assert!(decls[1].get("parameters").is_none());
         assert!(exec.guidance().unwrap().contains("coordinates are absolute"));
+    }
+
+    #[test]
+    fn spoken_turns_are_recorded_for_kira_only() {
+        for (character, expected) in [("kira", 1), ("mika", 0)] {
+            let turns = Arc::new(Mutex::new(Vec::new()));
+            let sink = Arc::clone(&turns);
+            let exec = executor(character).0.with_recorder(Arc::new(move |role: &str, text: &str| {
+                sink.lock().unwrap().push(format!("{role}:{text}"));
+            }));
+            exec.record_turn("user", " hi ");
+            exec.record_turn("system", "x");
+            exec.record_turn("assistant", "  ");
+            assert_eq!(turns.lock().unwrap().len(), expected);
+        }
     }
 
     #[test]

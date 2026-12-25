@@ -27,6 +27,8 @@ pub trait LiveToolExecutor: Send + Sync {
     fn guidance(&self) -> Option<String> {
         None
     }
+    /// A finished spoken turn (`user` or `assistant`), so voice is remembered like text.
+    fn record_turn(&self, _role: &str, _text: &str) {}
 }
 
 /// Executor installed after the Host has built its tool factories (the voice service is
@@ -57,6 +59,11 @@ impl LiveToolExecutor for DeferredLiveTools {
     }
     fn guidance(&self) -> Option<String> {
         self.0.get().and_then(|executor| executor.guidance())
+    }
+    fn record_turn(&self, role: &str, text: &str) {
+        if let Some(executor) = self.0.get() {
+            executor.record_turn(role, text);
+        }
     }
 }
 
@@ -166,6 +173,12 @@ impl LiveToolRelay {
                     .collect();
                 if !ids.is_empty() {
                     self.executor.cancel(&ids);
+                }
+            }
+            Some("transcript") => {
+                let details = &event["details"];
+                if let (Some(role), Some(text)) = (details["role"].as_str(), details["text"].as_str()) {
+                    self.executor.record_turn(role, text);
                 }
             }
             Some("tool_call") => {
