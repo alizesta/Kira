@@ -245,6 +245,23 @@ fn set_of(list: Option<&Vec<String>>) -> HashSet<String> {
 /// Bounded questions that should use minimal thinking (fast model).
 /// These are short, factual questions about action status.
 /// Returns true for Persian/English patterns matching action-status questions.
+/// A bare greeting or thanks, which never needs a tool. Deliberately an exact list: words like
+/// "ok" or "باشه" can approve a pending action, so they are not small talk.
+pub fn is_small_talk(text: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "hi", "hello", "hey", "hi kira", "hello kira", "hey kira", "good morning", "good night",
+        "how are you", "thanks", "thank you", "سلام", "سلام کیرا", "درود", "خوبی", "سلام خوبی",
+        "چطوری", "سلام چطوری", "صبح بخیر", "شب بخیر", "مرسی", "ممنون", "ممنونم", "دمت گرم",
+    ];
+    let normalized = text
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\u{200c}'))
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    PHRASES.contains(&normalized.as_str())
+}
+
 pub fn is_bounded_question(text: &str) -> bool {
     let text = text.trim().to_lowercase();
     // Keep this fast path deliberately narrow: a long/compound prompt must use the normal
@@ -646,5 +663,19 @@ mod prefer_model_tests {
         assert_eq!(names(prefer_model(plan.clone(), "gemini-b")), ["gemini-b", "gemini-a"]);
         assert_eq!(names(prefer_model(plan.clone(), "gemini-c")), ["gemini-c", "gemini-a", "gemini-b"]);
         assert_eq!(names(prefer_model(plan, "")), ["gemini-a", "gemini-b"]);
+    }
+}
+
+#[cfg(test)]
+mod small_talk_tests {
+    use super::is_small_talk;
+
+    #[test]
+    fn only_bare_greetings_and_thanks_skip_tools() {
+        assert!(is_small_talk("سلام، خوبی؟"));
+        assert!(is_small_talk("Hello Kira!"));
+        assert!(!is_small_talk("سلام، کروم رو باز کن"));
+        assert!(!is_small_talk("باشه"));
+        assert!(!is_small_talk(""));
     }
 }
