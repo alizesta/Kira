@@ -63,7 +63,7 @@ pub struct LoopConfig {
 impl Default for LoopConfig {
     fn default() -> Self {
         Self {
-            max_rounds: 6,
+            max_rounds: 12,
             max_calls_per_round: 4,
             max_result_chars: 20_000,
         }
@@ -102,6 +102,12 @@ fn clip(text: &str, max: usize) -> String {
 /// Run until the model answers without asking for tools. Returns the outcome and every exchange.
 /// `text` of a completed run is all text streamed across rounds, so it equals the streamed content.
 #[allow(clippy::too_many_arguments)]
+/// Without this a model tends to answer after the first action of a multi-part request.
+const TASK_GUIDANCE: &str = "When the request holds several tasks or steps, first tell the user your \
+short numbered plan in their language, then carry the steps out one at a time in the order they depend \
+on. Read each tool result before the next step, and if a step fails, try another way or say so. Do not \
+give the final answer until every step is done or reported as failed, then list what was actually done.";
+
 pub fn run_tool_loop(
     gateway: &ModelGateway,
     plan: &[Route],
@@ -113,6 +119,12 @@ pub fn run_tool_loop(
     emit: &mut dyn FnMut(&str),
 ) -> (Outcome, Vec<ToolExchange>) {
     let specs = tools.specs();
+    let mut request = request.clone();
+    if !specs.is_empty() {
+        request.system_prompt.push_str("\n\n");
+        request.system_prompt.push_str(TASK_GUIDANCE);
+    }
+    let request = &request;
     let mut exchanges: Vec<ToolExchange> = Vec::new();
     let mut streamed = String::new();
     // Provider tool-call IDs are idempotency keys for this user turn. A replayed ID must
