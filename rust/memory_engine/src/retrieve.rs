@@ -59,13 +59,13 @@ pub fn retrieve_lexical(
         return Ok(Vec::new());
     }
     if !text::needs_recall(&query) {
-        return pinned_only(connection, character_id, limit, now);
+        return pinned_only(connection, character_id, now);
     }
     let mut features = text::query_tokens(&query);
     features.sort_unstable();
     features.dedup();
     if features.is_empty() {
-        return pinned_only(connection, character_id, limit, now);
+        return pinned_only(connection, character_id, now);
     }
 
     let doc_count: i64 = connection
@@ -80,7 +80,7 @@ pub fn retrieve_lexical(
         ));
     }
     if doc_count == 0 {
-        return pinned_only(connection, character_id, limit, now);
+        return pinned_only(connection, character_id, now);
     }
     let total_len: i64 = connection
         .query_row(
@@ -104,21 +104,19 @@ pub fn retrieve_lexical(
     };
     let mut term_data = Vec::new();
     let mut candidate_tf: HashMap<String, HashMap<String, i64>> = HashMap::new();
+    let mut df_statement =
+        connection.prepare("SELECT df FROM term_stats WHERE character_id=?1 AND term=?2")?;
+    let mut statement = connection.prepare(
+        "SELECT fact_id,tf FROM postings WHERE character_id=?1 AND term=?2 ORDER BY tf DESC,fact_id LIMIT ?3",
+    )?;
     for term in &features {
-        let df: i64 = connection
-            .query_row(
-                "SELECT df FROM term_stats WHERE character_id=?1 AND term=?2",
-                params![character_id.as_str(), term],
-                |row| row.get(0),
-            )
+        let df: i64 = df_statement
+            .query_row(params![character_id.as_str(), term], |row| row.get(0))
             .optional()?
             .unwrap_or(0);
         if df <= 0 || df as usize > effective_df_cap.max(1) {
             continue;
         }
-        let mut statement = connection.prepare(
-            "SELECT fact_id,tf FROM postings WHERE character_id=?1 AND term=?2 ORDER BY tf DESC,fact_id LIMIT ?3",
-        )?;
         let rows = statement.query_map(
             params![character_id.as_str(), term, effective_df_cap.max(1) as i64],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
@@ -133,7 +131,7 @@ pub fn retrieve_lexical(
         term_data.push((term.as_str().to_owned(), df as f64));
     }
     if candidate_tf.is_empty() {
-        return pinned_only(connection, character_id, limit, now);
+        return pinned_only(connection, character_id, now);
     }
 
     let candidate_ids: Vec<String> = candidate_tf.keys().cloned().collect();
@@ -287,7 +285,7 @@ pub fn retrieve_lexical(
     scored.retain(|item| item.1 >= best * MIN_BM25_RATIO);
     scored.truncate(limit.max(1).saturating_mul(2));
 
-    let mut output = pinned_only(connection, character_id, limit, now)?;
+    let mut output = pinned_only(connection, character_id, now)?;
     let output_limit = limit.max(1).saturating_add(output.len());
     let mut seen: HashSet<String> = output.iter().map(|item| item.id.clone()).collect();
     for (candidate, mut score) in scored {
@@ -326,7 +324,6 @@ pub fn retrieve_lexical(
 fn pinned_only(
     connection: &Connection,
     character_id: &CharacterId,
-    _limit: usize,
     now: i64,
 ) -> Result<Vec<RetrievedFact>, MemoryError> {
     let mut statement = connection.prepare(

@@ -140,7 +140,8 @@ fn build_patterns() -> Result<Patterns, regex::Error> {
         },
         PreferenceRule {
             regex: Regex::new(
-                r"(?i)(?:صدام\s*کن|بهم\s*بگو|منو\s*صدا\s*کن)\s+([^\s.,!؟?،]{2,20})|call\s+me\s+([A-Za-z][\w'-]{1,20})",
+                // The name must end the clause: "بهم بگو چطور ..." or "call me when ..." are not nicknames.
+                r"(?i)(?:(?:صدام\s*کن|بهم\s*بگو|منو\s*صدا\s*کن)\s+([^\s.,!؟?،]{2,20})|call\s+me\s+([A-Za-z][\w'-]{1,20}))(?:\s+(?:جان|جون|از\s+این\s+به\s+بعد|لطفا|لطفاً|please|from\s+now\s+on))*\s*(?:[،,]|$)",
             )?,
             kind: "nick",
             template: "He likes to be called {}",
@@ -179,6 +180,11 @@ fn build_patterns() -> Result<Patterns, regex::Error> {
         )?,
     })
 }
+
+const NOT_A_NICK: &[&str] = &[
+    "چی", "چیه", "چرا", "چطور", "کی", "کجا", "وقتی", "اگه", "اگر", "بعدا", "بعداً", "فردا",
+    "امشب", "ساعت", "جوک", "later", "tomorrow", "tonight", "back", "when", "if", "now",
+];
 
 fn normalize_part(text: &str) -> String {
     text.replace('ي', "ی")
@@ -335,7 +341,9 @@ pub fn extract_facts_detailed(text: &str) -> Result<Vec<ExtractedFact>, MemoryEr
         for rule in &patterns.preference_rules {
             if let Some(captures) = rule.regex.captures(&normalize_part(part)) {
                 let value = captures_value(&captures);
-                if rule.kind == "nick" && value.is_empty() {
+                if rule.kind == "nick"
+                    && (value.is_empty() || NOT_A_NICK.contains(&value.to_lowercase().as_str()))
+                {
                     continue;
                 }
                 let label = if rule.template.contains("{}") {
@@ -753,5 +761,21 @@ mod name_separator_tests {
         assert!(names("اسم منو فراموش نکن").is_empty());
         assert_eq!(names("اسم من علی است"), ["علی"]);
         assert_eq!(names("اسمم: علی"), ["علی"]);
+    }
+    #[test]
+    fn requests_are_not_nicknames() {
+        let nicks = |text: &str| {
+            extract_facts_detailed(text)
+                .unwrap()
+                .into_iter()
+                .filter(|fact| fact.kind == "nick")
+                .map(|fact| fact.value)
+                .collect::<Vec<_>>()
+        };
+        assert!(nicks("بهم بگو چطور اینو درست کنم").is_empty());
+        assert!(nicks("call me when it is done").is_empty());
+        assert!(nicks("صدام کن وقتی تموم شد").is_empty());
+        assert_eq!(nicks("صدام کن رئیس از این به بعد"), ["رئیس"]);
+        assert_eq!(nicks("call me Ali"), ["Ali"]);
     }
 }

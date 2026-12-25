@@ -58,9 +58,11 @@ impl MemoryPort {
     fn store(&self, kind: &str, value: &str) -> Result<(), String> {
         // Name and nickname go through the extractor so they become pinned identity facts that
         // supersede older ones; everything else is kept as a note.
+        // The extractor reads one token, so keep compound names ("علی رضا") whole.
+        let token = value.split_whitespace().collect::<Vec<_>>().join("\u{200c}");
         let sentence = match kind {
-            "name" => format!("اسم من {value} است"),
-            "nickname" => format!("صدام کن {value}"),
+            "name" => format!("اسم من {token} است"),
+            "nickname" => format!("صدام کن {token}"),
             "note" => {
                 return self
                     .memory
