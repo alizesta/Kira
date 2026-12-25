@@ -405,8 +405,14 @@ fn start_transport(
     let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
     let startup_deadline = Instant::now() + LIVE_STARTUP_BUDGET;
 
+    // Every model/key pair in preference order, so a running session can move on from a limit.
+    let pairs: Vec<(usize, String)> = setup_payloads
+        .iter()
+        .flat_map(|payload| (0..keys.len()).map(move |key| (key, payload.clone())))
+        .collect();
+
     let mut last_error = String::new();
-    'models: for model_payload in setup_payloads {
+    'models: for (model_index, model_payload) in setup_payloads.iter().cloned().enumerate() {
         let model_label = live_model_label(&model_payload);
         for (key_index, key) in keys.iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
@@ -453,6 +459,16 @@ fn start_transport(
                     continue;
                 }
             };
+            let current = model_index * keys.len() + key_index;
+            let fallbacks = pairs[current + 1..]
+                .iter()
+                .chain(&pairs[..current])
+                .filter_map(|(slot, payload)| {
+                    let lease = SecretLease::new(keys[*slot].as_bytes().to_vec()).ok()?;
+                    Some((lease, payload.clone()))
+                })
+                .collect();
+            transport.set_fallbacks(fallbacks);
             let relay = executor.as_ref().map(|executor| {
                 LiveToolRelay::new(
                     Arc::clone(executor),

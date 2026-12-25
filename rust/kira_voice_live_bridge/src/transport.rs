@@ -93,6 +93,8 @@ struct TransportControl {
     stable_session: AtomicBool,
     reconnect_delay_ms: AtomicU64,
     last_failure: Mutex<Option<String>>,
+    /// Other key/setup pairs to move to when the current one runs out of quota.
+    fallbacks: Mutex<VecDeque<(SecretLease, Value)>>,
 }
 
 impl TransportControl {
@@ -112,6 +114,7 @@ impl TransportControl {
             stable_session: AtomicBool::new(false),
             reconnect_delay_ms: AtomicU64::new(0),
             last_failure: Mutex::new(None),
+            fallbacks: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -384,6 +387,14 @@ impl GeminiLiveTransport {
         lock(&self.control.last_failure).clone()
     }
 
+    /// Key/setup pairs tried in order if the running one hits a limit mid-session.
+    pub fn set_fallbacks(&self, fallbacks: Vec<(SecretLease, String)>) {
+        let parsed = fallbacks
+            .into_iter()
+            .filter_map(|(key, setup)| Some((key, serde_json::from_str(&setup).ok()?)));
+        lock(&self.control.fallbacks).extend(parsed);
+    }
+
     pub fn clear_video_frame(&self) {
         self.control.clear_video();
     }
@@ -441,11 +452,39 @@ fn is_fatal_audio_event(event: &str) -> bool {
             .any(|needle| event.contains(needle))
 }
 
+fn is_quota_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    ["quota", "resource_exhausted", "resource has been exhausted", "rate limit", "429"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+/// The next key/setup to use after `exit`, if this failure is one another pair can avoid.
+fn next_fallback(
+    control: &TransportControl,
+    exit: &SessionExit,
+    reconnect_attempt: u32,
+) -> Option<(SecretLease, Value)> {
+    let switch = match exit {
+        SessionExit::Stopped => false,
+        SessionExit::Reconnect(reason) => is_quota_error(reason) || reconnect_attempt >= MAX_RECONNECTS,
+        SessionExit::Fatal(message) => {
+            is_quota_error(message)
+                || message.contains("handshake rejected")
+                || message.contains("rejected Live setup")
+        }
+    };
+    if !switch {
+        return None;
+    }
+    lock(&control.fallbacks).pop_front()
+}
+
 async fn run_transport(
     mut audio: LiveAudioRuntime,
     control: Arc<TransportControl>,
-    api_key: SecretLease,
-    base_setup: Value,
+    mut api_key: SecretLease,
+    mut base_setup: Value,
     initial_session: Result<LiveWebSocket, SessionExit>,
     mut resume_handle: Option<String>,
     telemetry: LiveTelemetryObserver,
@@ -493,6 +532,20 @@ async fn run_transport(
                 Err(exit) => exit,
             },
         };
+        if !initial_handshake && !control.stopped.load(Ordering::Acquire) {
+            if let Some((key, setup)) = next_fallback(&control, &exit, reconnect_attempt) {
+                api_key = key;
+                base_setup = setup;
+                resume_handle = None;
+                reconnect_attempt = 0;
+                control.stable_session.store(false, Ordering::Release);
+                control.event("session_reset", json!({
+                    "reason": "Limit reached; switching to the next Live model or key",
+                    "context_preserved": false
+                }));
+                continue;
+            }
+        }
         match exit {
             SessionExit::Stopped => break,
             SessionExit::Fatal(message) => {
@@ -1022,7 +1075,10 @@ async fn run_one_session(
                             return SessionExit::Reconnect("WebSocket ping response failed or timed out".to_owned());
                         }
                     }
-                    Message::Close(_) => return SessionExit::Reconnect("Gemini Live sent a WebSocket close frame".to_owned()),
+                    Message::Close(frame) => {
+                        let detail = close_detail(frame.map(|f| (u16::from(f.code), f.reason.to_string())), api_key);
+                        return SessionExit::Reconnect(format!("Gemini Live sent a WebSocket close frame{detail}"));
+                    }
                     Message::Binary(_) => {
                         control.event("recoverable_error", json!({"message": "Unexpected binary WebSocket frame; expected JSON text"}));
                     }
@@ -1574,5 +1630,17 @@ mod proactive_tests {
         assert!(!may_react(long, Some(short), false));
         assert!(!may_react(long, None, false));
         assert!(!may_react(long, Some(long), true));
+    }
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use super::is_quota_error;
+
+    #[test]
+    fn quota_failures_are_recognised() {
+        assert!(is_quota_error("Gemini WebSocket handshake returned HTTP 429"));
+        assert!(is_quota_error("close frame (1011: You exceeded your current quota)"));
+        assert!(!is_quota_error("WebSocket receive failed"));
     }
 }
