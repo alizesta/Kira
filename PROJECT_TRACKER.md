@@ -75,3 +75,4 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `rust/kira_host/src/{live_tool_port,screenshot_tool,vision_live}.rs`; `chat_tools.rs` lines 130-330 only (Claude)
 - [x] `rust/kira_voice_live_bridge/src/transport.rs` lines 200-1180 (Claude)
 - [x] `rust/kira_host/src/voice_live.rs` (Claude)
+- [x] `rust/memory_engine`: `store/{connection,facts}.rs`, `retrieve.rs`, `prompt/{build,render}.rs`, `text.rs`, `ingest/{common,observation}.rs`, `extract.rs` (rest of crate pending) (Claude)

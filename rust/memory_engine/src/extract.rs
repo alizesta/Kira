@@ -73,7 +73,8 @@ fn build_patterns() -> Result<Patterns, regex::Error> {
         },
         FactRule {
             regex: Regex::new(
-                r"(?:(?:اسم|نام)\s*(?:من|م|خودم))\s*(?:رو\s*)?(?:هست\s*|است\s*|ـه\s*)?[:،]?\s*([^\s.,!؟?،]{2,20})",
+                // The separator is required: without it "اسم منو ..." saved "نو" as the name.
+                r"(?:(?:اسم|نام)\s*(?:من|م|خودم))(?:\s+|\s*[:،]\s*)(?:رو\s+)?(?:(?:هست|است|ـه)\s+)?[:،]?\s*([^\s.,!؟?،]{2,20})",
             )?,
             kind: "name",
         },
@@ -733,5 +734,24 @@ mod tests {
                 && contains_laughter(case["user_message"].as_str().unwrap()).unwrap();
             assert_eq!(admitted, case["expected"].as_bool().unwrap());
         }
+    }
+}
+
+#[cfg(test)]
+mod name_separator_tests {
+    use super::*;
+    fn names(text: &str) -> Vec<String> {
+        extract_facts_detailed(text)
+            .unwrap()
+            .into_iter()
+            .filter(|fact| fact.kind == "name")
+            .map(|fact| fact.value)
+            .collect()
+    }
+    #[test]
+    fn object_form_is_not_a_name() {
+        assert!(names("اسم منو فراموش نکن").is_empty());
+        assert_eq!(names("اسم من علی است"), ["علی"]);
+        assert_eq!(names("اسمم: علی"), ["علی"]);
     }
 }
