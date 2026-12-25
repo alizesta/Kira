@@ -24,13 +24,20 @@ impl MemoryTools {
 
 impl ToolFactory for MemoryTools {
     fn open(&self, ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
+        // Kira only, like the other chat tools: a route without tool support rejects any tool turn.
+        if ctx.character != "kira" {
+            return None;
+        }
         Some(Box::new(MemoryPort {
             memory: self.memory.clone(),
             character: CharacterId::new(&ctx.character).ok()?,
         }))
     }
 
-    fn system_guidance(&self, _ctx: &ToolContext) -> Option<String> {
+    fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
+        if ctx.character != "kira" {
+            return None;
+        }
         Some(
             "LONG-TERM MEMORY: when the user tells you something lasting about themselves (their \
              name, what to call them, age, job, home, likes, plans) or asks you to remember \

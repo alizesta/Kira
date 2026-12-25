@@ -40,6 +40,10 @@ Every request carries a unique request ID and explicit Kira session/conversation
 
 Context budgets and optional-segment drop order must be deterministic. Stable prefixes should remain stable when only conversation history changes. Memory and Emotion are distinct from the Chat transcript.
 
+Long-term memory is one store (`memory_engine`, per character). It is written by pattern extraction on committed user messages and by the model's `kira_remember` tool (`kira_host/src/memory_tool.rs`), and read into context each turn. Extend these; do not add a second memory or memory tool.
+
+Every tool spec and guidance line costs tokens and latency on each turn. A new tool factory opens only for the character or request that needs it, keeps guidance short and static, and does no I/O in `open` or `system_guidance`.
+
 ## 5. Provider gateway and modality routing
 
 The single gateway owns execution ordering, provider runtime state, cooldown/quota gates, cancellation, retry and alternate-route failover.
