@@ -148,6 +148,10 @@ impl MemoryStore {
         let source = open_verified_backup(&backup_path, character_id)?;
         kira_sqlite::restore_online_backup(&source, &mut destination)?;
         verify_identity(&destination, character_id)?;
+        *self
+            .vector_index
+            .lock()
+            .map_err(|_| MemoryError::LockPoisoned)? = None;
         destination.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
         )?;

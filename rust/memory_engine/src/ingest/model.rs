@@ -164,6 +164,8 @@ fn validate_model_fact(
         Some(Value::String(value)) if value.trim().is_empty() => None,
         Some(Value::String(value)) => Some(
             parse_date_epoch(value)
+                // Valid through the named day, not until its first second.
+                .map(|midnight| midnight.saturating_add(86_399))
                 .map_err(|_| "valid_to must be a valid YYYY-MM-DD calendar date".to_owned())?,
         ),
         _ => return Err("valid_to must be an ISO date string".to_owned()),

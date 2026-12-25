@@ -379,6 +379,21 @@ impl MemoryStore {
         };
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Saying the same thing again must not pile up identical notes.
+        let existing: Option<String> = transaction
+            .query_row(
+                "SELECT id FROM facts WHERE character_id=?1 AND predicate='note' AND value=?2
+                 AND status='active' AND tier='active' LIMIT 1",
+                params![character_id.as_str(), draft.value],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(existing) = existing {
+            let id = FactId::parse(character_id, existing)?;
+            return query_fact(&transaction, character_id, &id)?.ok_or_else(|| {
+                MemoryError::CorruptDatabase("existing note could not be read back".to_owned())
+            });
+        }
         let id = FactId::generate(character_id);
         insert_fact(&transaction, character_id, &id, &draft, now)?;
         if let Some(source) = quote {
@@ -393,5 +408,23 @@ impl MemoryStore {
         })?;
         transaction.commit()?;
         Ok(record)
+    }
+}
+
+#[cfg(test)]
+mod note_dedup_tests {
+    use crate::{CharacterId, MemoryStore};
+
+    #[test]
+    fn repeating_a_note_keeps_one_row() {
+        let dir = std::env::temp_dir().join(format!("kira-note-dedup-{}", std::process::id()));
+        let id = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&dir, &id).unwrap();
+        let first = store.add_note(&id, "likes green tea", None, 10).unwrap();
+        let again = store.add_note(&id, "likes  green tea", None, 20).unwrap();
+        assert_eq!(first.id, again.id);
+        assert_eq!(store.list_facts(&id, false, 10).unwrap().len(), 1);
+        drop(store);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
