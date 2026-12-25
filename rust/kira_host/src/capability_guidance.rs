@@ -9,7 +9,7 @@ macro_rules! ability_map {
         concat!(
             "\n\nYOUR ABILITY MAP (answer from it when asked what you can or cannot do; a declared tool ",
             "always wins over this list).\n",
-            "CAN: chat by text; talk in Live voice (the Live button, needs a Gemini key); see the screen: ",
+            "CAN: remember lasting facts about the owner across conversations (kira_remember); chat by text; talk in Live voice (the Live button, needs a Gemini key); see the screen: ",
             "one screenshot on request any time, or continuously with Eye Vision (Eye button); desktop_screenshot (send=true shows ",
             "it in chat; the owner can also press Alt+S); control this Windows PC with the mouse and keyboard, ",
             "open apps and manage windows (desktop_* tools), play as a second player on your own virtual ",
@@ -54,7 +54,7 @@ pub const CHAT: &str = concat!(protocol!(), ability_map!());
 pub const LIVE: &str = concat!(
     protocol!(),
     ability_map!(),
-    "\nIn this voice session only the desktop tools are declared; for logs or source, ask the owner to use Chat."
+    "\nIn this voice session only the desktop tools and kira_remember are declared; for logs or source, ask the owner to use Chat."
 );
 
 #[cfg(test)]

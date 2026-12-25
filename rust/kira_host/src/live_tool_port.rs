@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const TOOL_PREFIX: &str = "desktop_";
+/// Voice must be able to save lasting facts, as chat does.
+const MEMORY_TOOL: &str = "kira_remember";
 const KIRA: &str = "kira";
 const APPROVAL_WAIT: Duration = Duration::from_secs(120);
 const MAX_GUIDANCE_CHARS: usize = 4_000;
@@ -23,7 +25,7 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Finds visible text on screen and returns its island marker; the image never leaves the PC.
 pub type TextFinder = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
-const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. When you tell the owner where something is, or point something out on the screen, call desktop_mark_screen so they see the spot while you speak; for a button, field or link pass its name as `target` and the exact position is found for you. The owner may speak Persian about an English screen (\"ستینگ\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner's language. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one.";
+const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. When you tell the owner where something is, or point something out on the screen, call desktop_mark_screen so they see the spot while you speak; for a button, field or link pass its name as `target` and the exact position is found for you. The owner may speak Persian about an English screen (\"ستینگ\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner's language. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one. When the owner tells you something lasting about themselves or asks you to remember it, call kira_remember; never say you will remember it unless that call succeeded, and never store passwords, keys or account numbers.";
 
 /// Keys Gemini accepts in a function parameter schema.
 const SCHEMA_KEYS: &[&str] = &[
@@ -94,7 +96,7 @@ fn find_in_scan(scan: &str, target: &str) -> Result<String, Vec<String>> {
 }
 
 fn allowed(name: &str) -> bool {
-    name.starts_with(TOOL_PREFIX)
+    name.starts_with(TOOL_PREFIX) || name == MEMORY_TOOL
 }
 
 /// Approver for Live tool calls. The owner answers the scoped `chat.tool_approval` event
