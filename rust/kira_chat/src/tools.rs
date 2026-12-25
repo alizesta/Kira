@@ -111,51 +111,28 @@ To answer fast, \
 call independent tools together in one turn. A successful click, key or typing only means the input was \
 sent: look at the screen only when the next step depends on it or the outcome is doubtful.";
 
-/// Actions whose success result only confirms that input was dispatched, not that it had an effect.
-const INPUT_ACTIONS: &[&str] = &[
-    "desktop_open_app", "desktop_open_and_type", "desktop_launch_discovered_app", "desktop_click",
-    "desktop_mouse_click", "desktop_type", "desktop_type_text", "desktop_key", "desktop_key_combo",
-    "desktop_drag", "desktop_mouse_drag",
-];
-
 fn is_observation(name: &str) -> bool {
     ["snapshot", "scan", "screen", "windows", "processes"].iter().any(|word| name.contains(word))
 }
 
-/// What the runtime itself knows about this turn's actions, added under the model's answer so a
-/// failed or unchecked action can never read as done. Empty when everything is accounted for.
+/// What the runtime itself knows failed this turn, added under the model's answer so a failed
+/// action can never read as done. Empty when nothing failed.
 fn evidence_note(exchanges: &[ToolExchange], answer: &str) -> String {
     let mut failed: Vec<&str> = Vec::new();
-    let mut unchecked: Vec<&str> = Vec::new();
     for (index, done) in exchanges.iter().enumerate() {
         let name = done.call.name.as_str();
-        let later = &exchanges[index + 1..];
-        let list = if done.is_error {
-            // A later success of the same tool means the retry worked.
-            let retried = later.iter().any(|next| next.call.name == name && !next.is_error);
-            if retried || is_observation(name) { continue; }
-            &mut failed
-        } else {
-            let checked = done.result.contains(AUTO_CHECK)
-                || later.iter().any(|next| !next.is_error && is_observation(&next.call.name));
-            if checked || !INPUT_ACTIONS.contains(&name) { continue; }
-            &mut unchecked
-        };
-        if !list.contains(&name) {
-            list.push(name);
+        // A later success of the same tool means the retry worked.
+        let retried = || exchanges[index + 1..].iter().any(|next| next.call.name == name && !next.is_error);
+        if done.is_error && !is_observation(name) && !retried() && !failed.contains(&name) {
+            failed.push(name);
         }
     }
+    if failed.is_empty() {
+        return String::new();
+    }
     let persian = answer.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
-    let mut note = String::new();
-    if !failed.is_empty() {
-        let label = if persian { "⚠️ انجام نشد" } else { "⚠️ Not done" };
-        note.push_str(&format!("\n\n{label}: {}", failed.join(", ")));
-    }
-    if !unchecked.is_empty() {
-        let label = if persian { "ℹ️ فرستاده شد ولی نتیجه‌اش بررسی نشد" } else { "ℹ️ Sent but not verified" };
-        note.push_str(&format!("\n\n{label}: {}", unchecked.join(", ")));
-    }
-    note
+    let label = if persian { "⚠️ انجام نشد" } else { "⚠️ Not done" };
+    format!("\n\n{label}: {}", failed.join(", "))
 }
 
 const LAUNCH_ACTIONS: &[&str] = &["desktop_open_app", "desktop_launch_discovered_app"];
@@ -674,18 +651,16 @@ mod evidence_tests {
         done.result = launch_check(&Port, &done.call, 100, &AtomicBool::new(false)).expect("checked");
         assert!(done.result.ends_with("Notepad"));
         assert!(launch_check(&Port, &exchange("desktop_click", false).call, 100, &AtomicBool::new(false)).is_none());
-        assert!(evidence_note(&[done], "done").is_empty());
     }
 
     #[test]
-    fn reports_failed_and_unchecked_actions_only() {
+    fn reports_only_failed_actions() {
         let note = |list: &[(&str, bool)]| {
             let all: Vec<_> = list.iter().map(|(n, e)| exchange(n, *e)).collect();
             evidence_note(&all, "done")
         };
         assert!(note(&[("desktop_open_app", true)]).contains("Not done: desktop_open_app"));
-        assert!(note(&[("desktop_click", false)]).contains("not verified: desktop_click"));
-        assert!(note(&[("desktop_click", false), ("desktop_snapshot", false)]).is_empty());
+        assert!(note(&[("desktop_click", false)]).is_empty());
         assert!(note(&[("desktop_click", true), ("desktop_click", false), ("desktop_scan", false)]).is_empty());
         assert!(note(&[("web_search", false)]).is_empty());
         assert!(evidence_note(&[exchange("desktop_type", true)], "شد").contains("انجام نشد"));
