@@ -1,3 +1,4 @@
+import { onVoiceEvents, pullVoiceEvents } from "../bridge/voice-events.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   GlassButton,
@@ -454,8 +455,7 @@ export default function VoicePage() {
       timer = window.setTimeout(() => { void pump(); }, delay);
     };
 
-    const pollVoiceEvents = async () => {
-      const result = await call("voice.events", { limit: 32 });
+    const handleVoiceEvents = result => {
       if (!running) return;
       const batch = normalizeVoiceEvents(result);
       if (!batch.length) return;
@@ -498,6 +498,9 @@ export default function VoicePage() {
         }
       }
     };
+
+    const stopListening = onVoiceEvents(handleVoiceEvents);
+    const pollVoiceEvents = () => pullVoiceEvents(call, 32);
 
     const pump = async () => {
       if (!running) return;
@@ -587,6 +590,7 @@ export default function VoicePage() {
     schedule(0);
     return () => {
       running = false;
+      stopListening();
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

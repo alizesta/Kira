@@ -1018,12 +1018,24 @@ fn install_composite_tools(
     // Voice turns go to one "Voice (Live)" conversation, through the same observer as typed chat,
     // so they show up in history and feed automatic memory.
     let voice_store = crate::memory_observer::ObservingStore::new(store.clone(), memory);
+    // Written on its own thread: the caller holds the voice lock and must not wait for the disk.
+    let (turns, incoming) = std::sync::mpsc::sync_channel::<(String, String)>(256);
+    let writer = std::thread::Builder::new().name("kira-voice-history".to_owned()).spawn(move || {
+        for (role, text) in incoming {
+            let saved = store
+                .create_conversation("kira", "conv-live-voice", "Voice (Live)", &serde_json::json!({}))
+                .and_then(|id| crate::chat::ChatStore::append(&voice_store, "kira", &id, &role, &text));
+            if let Err(error) = saved {
+                eprintln!("Kira: a voice turn was not saved: {error}");
+            }
+        }
+    });
+    if let Err(error) = writer {
+        eprintln!("Kira: voice history is off: {error}");
+    }
     let record: crate::live_tool_port::TurnRecorder = Arc::new(move |role: &str, text: &str| {
-        let saved = store
-            .create_conversation("kira", "conv-live-voice", "Voice (Live)", &serde_json::json!({}))
-            .and_then(|id| crate::chat::ChatStore::append(&voice_store, "kira", &id, role, text));
-        if let Err(error) = saved {
-            eprintln!("Kira: a voice turn was not saved: {error}");
+        if turns.try_send((role.to_owned(), text.to_owned())).is_err() {
+            eprintln!("Kira: a voice turn was not saved: the history queue is unavailable");
         }
     });
     live_tools.install(Arc::new(crate::live_tool_port::PortLiveExecutor::new(

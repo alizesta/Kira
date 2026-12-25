@@ -1,3 +1,4 @@
+import { onVoiceEvents, pullVoiceEvents } from "../bridge/voice-events.js";
 // Gemini Live transcripts for the island. The main window owns the voice bridge, so it reads them
 // and hands each finished answer to the island window.
 import { isGeminiLiveReady } from "../chat/live-status.js";
@@ -46,13 +47,14 @@ export function forwardLiveReplies(call, channel = new BroadcastChannel(CHANNEL)
   let ticks = 0;
   let busy = false;
   const state = {};
+  onVoiceEvents(result => liveReplies(result, state).forEach(text => channel.postMessage(text)));
   return setInterval(async () => {
     if (busy) return;
     busy = true;
     try {
       // Reading events empties the queue, so leave it alone unless Live is running.
       if (ticks++ % 4 === 0) live = isGeminiLiveReady(await call("voice.status", {}));
-      if (live) liveReplies(await call("voice.events", { limit: 64 }), state).forEach(text => channel.postMessage(text));
+      if (live) await pullVoiceEvents(call, 64);
     } catch { /* the core is not ready; the next tick retries */ }
     busy = false;
   }, 500);
