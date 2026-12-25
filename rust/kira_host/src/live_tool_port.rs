@@ -1,6 +1,8 @@
 //! Live voice tools (OPT-081): lets the Gemini Live model call the Kira desktop tools through
 //! the same `ToolFactory`/`ToolPort`, Capability Authorizer and owner-approval path chat uses.
-//! Only `desktop_*` tools of the Kira character are exposed; everything else is refused.
+//! `desktop_*` and `kira_remember` are declared directly. Kira's other chat tools (logs, source,
+//! MCP) stay out of the session until needed: the model looks them up and runs them through two
+//! small gateway tools, with the same approval path.
 use crate::chat::{ApprovalBoard, HostEvent};
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use crate::voice_live::LiveToolExecutor;
@@ -17,6 +19,10 @@ use std::time::{Duration, Instant};
 const TOOL_PREFIX: &str = "desktop_";
 /// Voice must be able to save lasting facts, as chat does.
 const MEMORY_TOOL: &str = "kira_remember";
+const FIND_TOOL: &str = "kira_find_tool";
+const USE_TOOL: &str = "kira_use_tool";
+/// Logs and service replies can be huge; a voice turn only needs the head.
+const MAX_EXTRA_OUTPUT_CHARS: usize = 12_000;
 const KIRA: &str = "kira";
 const APPROVAL_WAIT: Duration = Duration::from_secs(120);
 const MAX_GUIDANCE_CHARS: usize = 4_000;
@@ -25,7 +31,7 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Finds visible text on screen and returns its island marker; the image never leaves the PC.
 pub type TextFinder = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
-const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. When you tell the owner where something is, or point something out on the screen, call desktop_mark_screen so they see the spot while you speak; for a button, field or link pass its name as `target` and the exact position is found for you. The owner may speak Persian about an English screen (\"ستینگ\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner's language. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one. When the owner tells you something lasting about themselves or asks you to remember it, call kira_remember; never say you will remember it unless that call succeeded, and never store passwords, keys or account numbers.";
+const LIVE_GUIDANCE: &str = "You can control the owner's computer with the desktop_* tools while you watch the screen through live video. Look at the video and call desktop_screen or desktop_scan before any click, drag, mouse move or scroll (they are refused without a fresh look, and again after you change focus or windows), then act with one tool call, then check the next frames to confirm the effect before claiming success. If an action is refused or the screen did not change, say so plainly and do not repeat it blindly. Do the actions yourself, including games; call desktop_task only when you cannot hit the target yourself, because it is slower and has a small quota. When you tell the owner where something is, or point something out on the screen, call desktop_mark_screen so they see the spot while you speak; for a button, field or link pass its name as `target` and the exact position is found for you. The owner may speak Persian about an English screen (\"ستینگ\" means Settings): every name you pass to a tool (target, element name) must be written exactly as it appears on screen, never transliterated or translated into the owner's language. Read the whole screen before acting: a number in a request is the amount wanted, so use one button that does it at once (for example a x10 button) when there is one. When the owner tells you something lasting about themselves or asks you to remember it, call kira_remember; never say you will remember it unless that call succeeded, and never store passwords, keys or account numbers. You have more tools than are declared: your own logs and health, your own source (read-only) and the services the owner connected. When a request needs one of them, call kira_find_tool, then kira_use_tool, without asking the owner to switch to chat.";
 
 /// Keys Gemini accepts in a function parameter schema.
 const SCHEMA_KEYS: &[&str] = &[
@@ -148,6 +154,42 @@ pub struct PortLiveExecutor {
 /// A coordinate action must follow an observation at most this old.
 const OBSERVATION_TTL: Duration = Duration::from_secs(20);
 
+fn gateway_declarations() -> [Value; 2] {
+    [
+        json!({"name": FIND_TOOL, "description": "Find extra tools that are not declared: logs, diagnostics, own source, connected services. Returns names and parameters.",
+            "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "English keywords; omit to list everything."}}}}),
+        json!({"name": USE_TOOL, "description": "Run a tool returned by kira_find_tool.",
+            "parameters": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "arguments_json": {"type": "string", "description": "The tool arguments as a JSON object."}}, "required": ["name"]}}),
+    ]
+}
+
+/// Tools matching any query word; with no match, every tool, so nothing is hidden by wording.
+fn find_extra(specs: &[ToolSpec], query: &str) -> Value {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let extra: Vec<&ToolSpec> = specs.iter().filter(|spec| !allowed(&spec.name)).collect();
+    let mut found: Vec<&ToolSpec> = extra
+        .iter()
+        .copied()
+        .filter(|spec| {
+            let text = format!("{} {}", spec.name, spec.description).to_lowercase();
+            words.iter().any(|word| text.contains(word.as_str()))
+        })
+        .collect();
+    if found.is_empty() {
+        found = extra;
+    }
+    let tools: Vec<Value> = found
+        .iter()
+        .map(|spec| {
+            let short: String = spec.description.chars().take(300).collect();
+            json!({"name": spec.name, "description": short, "parameters": clean_schema(&spec.schema)})
+        })
+        .collect();
+    json!({"tools": tools})
+}
+
 fn is_observation(name: &str) -> bool {
     matches!(name, "desktop_screen" | "desktop_scan" | "desktop_snapshot")
 }
@@ -251,7 +293,12 @@ impl LiveToolExecutor for PortLiveExecutor {
         let Some(port) = self.factory.open(ctx, Arc::clone(&self.approve)) else {
             return Vec::new();
         };
-        port.specs().iter().filter(|spec| allowed(&spec.name)).map(live_declaration).collect()
+        let specs = port.specs();
+        let mut declared: Vec<Value> = specs.iter().filter(|spec| allowed(&spec.name)).map(live_declaration).collect();
+        if specs.iter().any(|spec| !allowed(&spec.name)) {
+            declared.extend(gateway_declarations());
+        }
+        declared
     }
 
     fn guidance(&self) -> Option<String> {
@@ -273,9 +320,52 @@ impl LiveToolExecutor for PortLiveExecutor {
     }
 
     fn call(&self, id: &str, name: &str, args: &Value) -> Value {
-        if !allowed(name) || !self.kira_is_active() {
+        if !self.kira_is_active() {
             return json!({"error": "this tool is not available in live voice"});
         }
+        if name == FIND_TOOL {
+            let ctx = self.context("live-find", Arc::new(AtomicBool::new(false)));
+            return match self.factory.open(ctx, Arc::clone(&self.approve)) {
+                Some(port) => find_extra(&port.specs(), args["query"].as_str().unwrap_or("")),
+                None => json!({"error": "no extra tools are available"}),
+            };
+        }
+        if name == USE_TOOL {
+            // Desktop tools are refused here so they cannot skip the fresh-look checks.
+            let Some(real) = args["name"].as_str().filter(|n| !allowed(n) && *n != FIND_TOOL && *n != USE_TOOL) else {
+                return json!({"error": "name must be a tool returned by kira_find_tool"});
+            };
+            let text = args["arguments_json"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or("{}");
+            let Ok(parsed @ Value::Object(_)) = serde_json::from_str::<Value>(text) else {
+                return json!({"error": "arguments_json must be a JSON object"});
+            };
+            let mut reply = self.run(id, real, &parsed);
+            for key in ["output", "error"] {
+                if let Some(long) = reply[key].as_str().filter(|t| t.chars().count() > MAX_EXTRA_OUTPUT_CHARS) {
+                    let head: String = long.chars().take(MAX_EXTRA_OUTPUT_CHARS).collect();
+                    reply[key] = Value::String(head + "\n(truncated)");
+                }
+            }
+            return reply;
+        }
+        if !allowed(name) {
+            return json!({"error": "call this tool through kira_use_tool"});
+        }
+        self.run(id, name, args)
+    }
+
+    fn cancel(&self, ids: &[String]) {
+        let cancels = self.cancels.lock().unwrap_or_else(|p| p.into_inner());
+        for id in ids {
+            if let Some(flag) = cancels.get(id) {
+                flag.store(true, Ordering::Release);
+            }
+        }
+    }
+}
+
+impl PortLiveExecutor {
+    fn run(&self, id: &str, name: &str, args: &Value) -> Value {
         if name == "desktop_mark_screen" {
             if let Some(target) = args["target"].as_str().filter(|t| !t.trim().is_empty()) {
                 return self.mark_by_name(target, args["label"].as_str().unwrap_or(target));
@@ -341,15 +431,6 @@ impl LiveToolExecutor for PortLiveExecutor {
             }
         }
     }
-
-    fn cancel(&self, ids: &[String]) {
-        let cancels = self.cancels.lock().unwrap_or_else(|p| p.into_inner());
-        for id in ids {
-            if let Some(flag) = cancels.get(id) {
-                flag.store(true, Ordering::Release);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -410,11 +491,23 @@ mod tests {
     }
 
     #[test]
+    fn extra_tools_are_reached_through_the_gateway_only() {
+        let (exec, seen) = executor("kira");
+        assert!(exec.declarations().iter().any(|d| d["name"] == "kira_use_tool"));
+        assert_eq!(exec.call("1", "kira_find_tool", &json!({"query": "code"}))["tools"][0]["name"], "kode_agent_run");
+        assert!(exec.call("2", "kode_agent_run", &json!({}))["error"].is_string());
+        assert!(exec.call("3", "kira_use_tool", &json!({"name": "desktop_click"}))["error"].is_string());
+        assert!(seen.lock().unwrap().is_empty());
+        exec.call("4", "kira_use_tool", &json!({"name": "kode_agent_run", "arguments_json": "{\"a\":1}"}));
+        assert_eq!(seen.lock().unwrap().as_slice(), ["kode_agent_run:{\"a\":1}"]);
+    }
+
+    #[test]
     fn only_desktop_tools_are_declared_with_a_clean_gemini_schema() {
         let (exec, _) = executor("kira");
         let decls = exec.declarations();
         let names: Vec<_> = decls.iter().map(|d| d["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["desktop_click", "desktop_screen", "desktop_key"]);
+        assert_eq!(names, vec!["desktop_click", "desktop_screen", "desktop_key", "kira_find_tool", "kira_use_tool"]);
         let params = &decls[0]["parameters"];
         assert_eq!(params["properties"]["x"], json!({"type": "integer", "minimum": 0}));
         assert!(params.get("additionalProperties").is_none() && params.get("$schema").is_none());

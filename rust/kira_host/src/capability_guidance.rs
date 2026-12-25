@@ -50,11 +50,11 @@ macro_rules! protocol {
 /// Text chat, where bounded read-only source inspection may be declared.
 pub const CHAT: &str = concat!(protocol!(), ability_map!());
 
-/// Live voice does not expose source inspection tools.
+/// Live voice reaches source inspection on demand, not as a declared tool.
 pub const LIVE: &str = concat!(
     protocol!(),
     ability_map!(),
-    "\nIn this voice session only the desktop tools and kira_remember are declared; for logs or source, ask the owner to use Chat."
+    "\nIn this voice session the desktop tools and kira_remember are declared; reach logs, source and connected services through kira_find_tool and kira_use_tool."
 );
 
 #[cfg(test)]
