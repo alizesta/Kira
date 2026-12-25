@@ -724,18 +724,22 @@ fn text_frame(message: Message) -> Message {
     }
 }
 
-/// How long Kira stays quiet while watching the screen before it may speak up on its own.
-const PROACTIVE_QUIET: Duration = Duration::from_secs(45);
-const PROACTIVE_PROMPT: &str = "[Automatic screen check, not said by the user] Look at the latest \
-screen frames. If you see something genuinely useful to point out (an error, a risk, a better way, \
-help with what they are doing), say it in one or two short spoken sentences in the user's language. \
-Do not describe the screen or repeat earlier advice. If there is nothing worth saying, stay silent.";
+/// Breathing room after anyone speaks, so reactions never pile onto a conversation.
+const REACT_QUIET: Duration = Duration::from_secs(8);
+/// Lets a new window or dialog finish drawing before Kira looks at it.
+const REACT_SETTLE: Duration = Duration::from_millis(1_500);
+const REACT_PROMPT: &str = "[Automatic: the screen just changed; the user did not say this] You are \
+watching along like a friend. If something on screen is cool, funny, surprising or worth warning about, \
+react to it right away in one short, casual spoken sentence in the user's language. Never narrate or \
+describe the screen and never repeat yourself. Otherwise stay silent.";
 
-/// Speak up only when screen frames are really flowing and nobody has talked for a while.
-fn may_comment(quiet_for: Duration, since_frame: Option<Duration>, awaiting_reply: bool) -> bool {
-    !awaiting_reply
-        && quiet_for >= PROACTIVE_QUIET
-        && since_frame.is_some_and(|age| age < Duration::from_secs(10))
+/// Frames are JPEG, so a clear change in size is a cheap sign that the picture really changed.
+fn screen_changed(seen: usize, now: usize) -> bool {
+    now.abs_diff(seen) * 100 >= seen.max(1) * 5
+}
+
+fn may_react(quiet_for: Duration, changed_for: Option<Duration>, awaiting_reply: bool) -> bool {
+    !awaiting_reply && quiet_for >= REACT_QUIET && changed_for.is_some_and(|age| age >= REACT_SETTLE)
 }
 
 async fn run_one_session(
@@ -762,7 +766,9 @@ async fn run_one_session(
     let mut stable_reported = false;
     let mut pending_response_since: Option<Instant> = None;
     let mut last_talk = Instant::now();
-    let mut last_frame: Option<Instant> = None;
+    let mut seen_size = 0usize;
+    let mut frame_size = 0usize;
+    let mut changed_at: Option<Instant> = None;
 
     loop {
         if control.stopped.load(Ordering::Acquire) {
@@ -824,6 +830,10 @@ async fn run_one_session(
                     }
                 }
                 if let Some(frame) = control.take_video() {
+                    frame_size = frame.bytes.len();
+                    if changed_at.is_none() && screen_changed(seen_size, frame_size) {
+                        changed_at = Some(Instant::now());
+                    }
                     let message = json!({
                         "realtimeInput": {
                             "video": {
@@ -835,11 +845,12 @@ async fn run_one_session(
                     if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
                         return SessionExit::Reconnect("WebSocket video send failed or timed out".to_owned());
                     }
-                    last_frame = Some(Instant::now());
                 }
-                if may_comment(last_talk.elapsed(), last_frame.map(|at| at.elapsed()), pending_response_since.is_some()) {
+                if may_react(last_talk.elapsed(), changed_at.map(|at| at.elapsed()), pending_response_since.is_some()) {
                     last_talk = Instant::now();
-                    let message = json!({"realtimeInput": {"text": PROACTIVE_PROMPT}});
+                    changed_at = None;
+                    seen_size = frame_size;
+                    let message = json!({"realtimeInput": {"text": REACT_PROMPT}});
                     if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
                         return SessionExit::Reconnect("WebSocket screen check send failed or timed out".to_owned());
                     }
@@ -1550,16 +1561,18 @@ mod startup_budget_tests {
 
 #[cfg(test)]
 mod proactive_tests {
-    use super::may_comment;
+    use super::{may_react, screen_changed};
     use std::time::Duration;
 
     #[test]
-    fn comments_only_on_a_live_screen_after_silence() {
-        let (long, short) = (Duration::from_secs(60), Duration::from_secs(5));
-        assert!(may_comment(long, Some(short), false));
-        assert!(!may_comment(short, Some(short), false));
-        assert!(!may_comment(long, None, false));
-        assert!(!may_comment(long, Some(long), false));
-        assert!(!may_comment(long, Some(short), true));
+    fn reacts_to_a_settled_change_when_nobody_is_talking() {
+        let (long, short) = (Duration::from_secs(20), Duration::from_secs(1));
+        assert!(screen_changed(0, 100) && screen_changed(100_000, 90_000));
+        assert!(!screen_changed(100_000, 101_000));
+        assert!(may_react(long, Some(long), false));
+        assert!(!may_react(short, Some(long), false));
+        assert!(!may_react(long, Some(short), false));
+        assert!(!may_react(long, None, false));
+        assert!(!may_react(long, Some(long), true));
     }
 }
