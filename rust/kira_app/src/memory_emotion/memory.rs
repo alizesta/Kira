@@ -426,6 +426,21 @@ impl MemoryHandle {
         Ok(changed)
     }
 
+    pub fn summary_cursor(&self, character_id: &CharacterId) -> Result<u64, MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        lifecycle::summary_cursor(&store, character_id).map_err(Into::into)
+    }
+
+    pub fn add_summary_chunk(
+        &self,
+        character_id: &CharacterId,
+        chunk: &[HistoryMessage],
+    ) -> Result<(), MemoryEmotionError> {
+        let store = self.store_for(character_id)?;
+        let now = self.timestamp()?;
+        lifecycle::add_summary_chunk(&store, character_id, chunk, now).map_err(Into::into)
+    }
+
     pub fn initiative_candidates(
         &self,
         character_id: &CharacterId,

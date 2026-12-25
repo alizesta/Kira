@@ -113,6 +113,17 @@ pub trait ChatStore: Send + Sync {
         conversation: &str,
         limit: usize,
     ) -> Result<Vec<Message>, String>;
+    /// The oldest `chunk` user/assistant messages after `after_id`, only once `keep` newer ones
+    /// exist after them: (id, role, content). Empty when nothing is due.
+    fn summary_chunk(
+        &self,
+        _character: &str,
+        _after_id: u64,
+        _keep: usize,
+        _chunk: usize,
+    ) -> Result<Vec<(u64, String, String)>, String> {
+        Ok(Vec::new())
+    }
     /// Edit/regenerate: delete the turn's messages and everything after them, so history is
     /// rewound to just before that turn. Returns the turn's original user text.
     /// Errors: unknown conversation or turn. Stores without support refuse.

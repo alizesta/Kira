@@ -240,6 +240,16 @@ impl ChatStore for ObservingStore {
         self.inner.recent(character, conversation, limit)
     }
 
+    fn summary_chunk(
+        &self,
+        character: &str,
+        after_id: u64,
+        keep: usize,
+        chunk: usize,
+    ) -> Result<Vec<(u64, String, String)>, String> {
+        self.inner.summary_chunk(character, after_id, keep, chunk)
+    }
+
     fn rewind_turn(&self, character: &str, conversation: &str, turn: &str) -> Result<Option<String>, String> {
         let _gate = self.lock_mutations();
         let (result, doomed) = self

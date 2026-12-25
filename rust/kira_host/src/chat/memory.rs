@@ -122,6 +122,40 @@ impl ChatService {
         }
     }
 
+    /// Fold messages that left the chat window into Memory, one chunk per turn. Call after the
+    /// reply is delivered; it never fails the turn.
+    pub(super) fn summarize_old_messages(&self, character: &str) {
+        use kira_memory_engine::lifecycle::{HistoryMessage, DEFAULT_WINDOW, SUMMARY_CHUNK, SUMMARY_KEEP};
+        let Some(memory) = lock(&self.memory).clone() else {
+            return;
+        };
+        let Ok(cid) = CharacterId::new(character) else {
+            return;
+        };
+        let Ok(cursor) = memory.summary_cursor(&cid) else {
+            return;
+        };
+        let keep = DEFAULT_WINDOW + SUMMARY_KEEP;
+        let Ok(rows) = self.store.summary_chunk(character, cursor, keep, SUMMARY_CHUNK) else {
+            return;
+        };
+        if rows.is_empty() {
+            return;
+        }
+        let chunk: Vec<_> = rows
+            .into_iter()
+            .map(|(id, role, content)| HistoryMessage {
+                id: id.to_string(),
+                role,
+                content,
+                state_labels: Vec::new(),
+            })
+            .collect();
+        if let Err(error) = memory.add_summary_chunk(&cid, &chunk) {
+            memory.report_observation_failure(&cid, "summary", &error);
+        }
+    }
+
     /// The chord the owner agreed to run for exactly this phrase; conflicts resolve to nothing.
     pub(super) fn lookup_learned_shortcut(&self, character: &CharacterId, phrase: &str) -> Option<String> {
         if !valid_desktop_app_alias(phrase) {

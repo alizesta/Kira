@@ -105,7 +105,57 @@ pub fn maintain(
     }
     let end = eligible.min(summarized.saturating_add(SUMMARY_CHUNK));
     let chunk = &rows[summarized..end];
+    write_summary(store, character_id, chunk, summarized, now)?;
+    store.set_meta(character_id, "summarized", &end.to_string())?;
+    consolidate_summaries(store, character_id)?;
+    Ok(true)
+}
+
+/// Id of the newest chat message that is already summarized (or erased by Forget All).
+pub fn summary_cursor(store: &MemoryStore, character_id: &CharacterId) -> Result<u64, MemoryError> {
+    let mut cursor = 0;
+    for key in ["summary_cursor", "summary_floor"] {
+        if let Some(value) = store.get_meta(character_id, key)? {
+            let value = value
+                .parse::<u64>()
+                .map_err(|_| MemoryError::CorruptDatabase("invalid summary cursor".to_owned()))?;
+            cursor = cursor.max(value);
+        }
+    }
+    Ok(cursor)
+}
+
+/// Fold one chunk of aged-out messages (chronological, after `summary_cursor`) into a summary.
+/// The cursor is a message id, so deleted conversations cannot shift it.
+pub fn add_summary_chunk(
+    store: &MemoryStore,
+    character_id: &CharacterId,
+    chunk: &[HistoryMessage],
+    now: i64,
+) -> Result<(), MemoryError> {
+    let Some(last) = chunk.last() else {
+        return Ok(());
+    };
+    if now < 0 || last.id.parse::<u64>().is_err() {
+        return Err(MemoryError::InvalidInput("invalid summary chunk"));
+    }
+    write_summary(store, character_id, chunk, 0, now)?;
+    store.set_meta(character_id, "summary_cursor", &last.id)?;
+    consolidate_summaries(store, character_id)?;
+    Ok(())
+}
+
+fn write_summary(
+    store: &MemoryStore,
+    character_id: &CharacterId,
+    chunk: &[HistoryMessage],
+    offset_base: usize,
+    now: i64,
+) -> Result<(), MemoryError> {
     let summary_text = crate::prompt::summarize(chunk);
+    if summary_text.trim().is_empty() {
+        return Ok(());
+    }
     let source_ids: Vec<String> = chunk
         .iter()
         .enumerate()
@@ -113,7 +163,7 @@ pub fn maintain(
             if message.id.trim().is_empty() {
                 format!(
                     "row:{}:{:016x}",
-                    summarized + offset,
+                    offset_base + offset,
                     stable_hash(&format!("{}|{}", message.role, message.content))
                 )
             } else {
@@ -122,26 +172,21 @@ pub fn maintain(
         })
         .collect();
     let encoded = serde_json::to_string(&source_ids)?;
-    if !summary_text.trim().is_empty() {
-        let id = format!("summary-{:016x}", stable_hash(&encoded));
-        let dated = format!(
-            "(summary written {}) {summary_text}",
-            crate::prompt::format_date(now)
-        );
-        store.put_summary(
-            character_id,
-            &SummaryRecord {
-                id,
-                text: dated,
-                ts: now,
-                count: chunk.len() as i64,
-                source_ids: encoded,
-            },
-        )?;
-    }
-    store.set_meta(character_id, "summarized", &end.to_string())?;
-    consolidate_summaries(store, character_id)?;
-    Ok(true)
+    let id = format!("summary-{:016x}", stable_hash(&encoded));
+    let dated = format!(
+        "(summary written {}) {summary_text}",
+        crate::prompt::format_date(now)
+    );
+    store.put_summary(
+        character_id,
+        &SummaryRecord {
+            id,
+            text: dated,
+            ts: now,
+            count: chunk.len() as i64,
+            source_ids: encoded,
+        },
+    )
 }
 
 /// Merge the oldest summaries once the active set grows beyond the display horizon.
@@ -752,5 +797,32 @@ mod tests {
         assert!(store.list_voice_samples(&character, 10).unwrap().is_empty());
         drop(store);
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod summary_cursor_tests {
+    use super::*;
+
+    #[test]
+    fn chunk_advances_the_id_cursor_and_forget_all_raises_the_floor() {
+        let dir = std::env::temp_dir().join(format!("kira-summary-cursor-{}", std::process::id()));
+        let id = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&dir, &id).unwrap();
+        let chunk: Vec<_> = (1..=30)
+            .map(|n| HistoryMessage {
+                id: n.to_string(),
+                role: "user".to_owned(),
+                content: format!("message number {n} about the trip to Shiraz"),
+                state_labels: Vec::new(),
+            })
+            .collect();
+        add_summary_chunk(&store, &id, &chunk, 1_800_000_000).unwrap();
+        assert_eq!(summary_cursor(&store, &id).unwrap(), 30);
+        assert_eq!(store.list_summaries(&id, 10).unwrap().len(), 1);
+        store.clear_all_memory(&id, "90").unwrap();
+        assert_eq!(summary_cursor(&store, &id).unwrap(), 90);
+        drop(store);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

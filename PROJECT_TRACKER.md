@@ -76,4 +76,4 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `rust/kira_voice_live_bridge/src/transport.rs` lines 200-1180 (Claude)
 - [x] `rust/kira_host/src/voice_live.rs` (Claude)
 - [x] `rust/memory_engine` (lifecycle, index, ingest, retrieve, prompt, store, vectors, extract; schema/ skimmed only), `kira_app/src/memory_emotion/{memory,observation,backfill}.rs`, `kira_host/src/chat/memory.rs` (Claude)
-- [ ] Found, not wired: nothing calls `MemoryHandle::maintain`, so conversation summaries are never written
+- [x] Conversation summaries wired: after each completed chat turn, the oldest 30 aged-out messages are folded into Memory (`summary_cursor` is a message id) (Claude)

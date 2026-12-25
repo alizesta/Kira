@@ -285,6 +285,35 @@ impl ChatStore for SqliteChatStore {
         Ok((replacement, id, deleted_ids))
     }
 
+    fn summary_chunk(
+        &self,
+        character: &str,
+        after_id: u64,
+        keep: usize,
+        chunk: usize,
+    ) -> Result<Vec<(u64, String, String)>, String> {
+        let needed = keep.saturating_add(chunk);
+        let con = self.con();
+        let mut statement = con
+            .prepare(
+                "SELECT id, role, content FROM messages WHERE character_id=? AND id>? AND status='complete'
+                 AND role IN ('user','assistant') ORDER BY id LIMIT ?",
+            )
+            .map_err(e)?;
+        let mut rows = statement
+            .query_map(params![character, after_id as i64, needed as i64], |row| {
+                Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?))
+            })
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        if rows.len() < needed {
+            return Ok(Vec::new());
+        }
+        rows.truncate(chunk);
+        Ok(rows)
+    }
+
     fn recent(
         &self,
         character: &str,

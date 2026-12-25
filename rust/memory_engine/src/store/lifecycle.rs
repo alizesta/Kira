@@ -298,7 +298,7 @@ impl MemoryStore {
             [],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor',?1),('summarized','0'),('last_archive_count','0'),('last_reply','')
+            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor',?1),('summary_floor',?1),('summarized','0'),('last_archive_count','0'),('last_reply','')
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             params![watermark.to_string()],
         )?;
