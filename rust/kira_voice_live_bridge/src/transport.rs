@@ -724,6 +724,20 @@ fn text_frame(message: Message) -> Message {
     }
 }
 
+/// How long Kira stays quiet while watching the screen before it may speak up on its own.
+const PROACTIVE_QUIET: Duration = Duration::from_secs(45);
+const PROACTIVE_PROMPT: &str = "[Automatic screen check, not said by the user] Look at the latest \
+screen frames. If you see something genuinely useful to point out (an error, a risk, a better way, \
+help with what they are doing), say it in one or two short spoken sentences in the user's language. \
+Do not describe the screen or repeat earlier advice. If there is nothing worth saying, stay silent.";
+
+/// Speak up only when screen frames are really flowing and nobody has talked for a while.
+fn may_comment(quiet_for: Duration, since_frame: Option<Duration>, awaiting_reply: bool) -> bool {
+    !awaiting_reply
+        && quiet_for >= PROACTIVE_QUIET
+        && since_frame.is_some_and(|age| age < Duration::from_secs(10))
+}
+
 async fn run_one_session(
     audio: &LiveAudioRuntime,
     control: &Arc<TransportControl>,
@@ -747,6 +761,8 @@ async fn run_one_session(
     let connected_at = Instant::now();
     let mut stable_reported = false;
     let mut pending_response_since: Option<Instant> = None;
+    let mut last_talk = Instant::now();
+    let mut last_frame: Option<Instant> = None;
 
     loop {
         if control.stopped.load(Ordering::Acquire) {
@@ -819,6 +835,14 @@ async fn run_one_session(
                     if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
                         return SessionExit::Reconnect("WebSocket video send failed or timed out".to_owned());
                     }
+                    last_frame = Some(Instant::now());
+                }
+                if may_comment(last_talk.elapsed(), last_frame.map(|at| at.elapsed()), pending_response_since.is_some()) {
+                    last_talk = Instant::now();
+                    let message = json!({"realtimeInput": {"text": PROACTIVE_PROMPT}});
+                    if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket screen check send failed or timed out".to_owned());
+                    }
                 }
             }
             incoming = reader.next() => {
@@ -864,6 +888,12 @@ async fn run_one_session(
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
                         let content = value.get("serverContent");
+                        // Any speech or model turn restarts the quiet period.
+                        if content.is_some_and(|c| ["modelTurn", "inputTranscription", "outputTranscription"]
+                            .iter().any(|key| c.get(*key).is_some()))
+                        {
+                            last_talk = Instant::now();
+                        }
                         if let Some(transcript) = transcription_payload(content, &value, "inputTranscription") {
                             let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                             if !text.is_empty() {
@@ -1515,5 +1545,21 @@ mod startup_budget_tests {
         ).await;
         assert!(connected.is_ok());
         assert!(server.await.expect("server").contains("models/m"));
+    }
+}
+
+#[cfg(test)]
+mod proactive_tests {
+    use super::may_comment;
+    use std::time::Duration;
+
+    #[test]
+    fn comments_only_on_a_live_screen_after_silence() {
+        let (long, short) = (Duration::from_secs(60), Duration::from_secs(5));
+        assert!(may_comment(long, Some(short), false));
+        assert!(!may_comment(short, Some(short), false));
+        assert!(!may_comment(long, None, false));
+        assert!(!may_comment(long, Some(long), false));
+        assert!(!may_comment(long, Some(short), true));
     }
 }
