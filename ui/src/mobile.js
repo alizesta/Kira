@@ -10,6 +10,10 @@ export function installMobileShell() {
   document.body.append(scrim);
 
   const ensureTab = () => {
+    for (const button of document.querySelectorAll(".kira-settings > .kira-glass-tabs button")) {
+      const name = button.textContent?.trim();
+      if (name === "Shortcuts" || name === "کلیدهای میانبر") button.setAttribute("data-mobile-hidden", "");
+    }
     const nav = document.querySelector(".kira-side");
     if (!nav || nav.querySelector(".kira-mobile-chats")) return;
     const tab = document.createElement("button");

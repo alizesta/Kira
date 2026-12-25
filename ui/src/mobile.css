@@ -66,3 +66,17 @@
   html .kira-app .kira-settings > .kira-glass-tabs button { width: auto !important; flex: none; white-space: nowrap; min-height: 40px; }
   html .kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select, label.kira-setting-row__label > .kira-glass-field) { width: min(100%, 12rem) !important; }
 }
+
+@media (max-width: 760px) {
+  /* A plain column: the desktop grid rows left a large hole between the tabs and the panel. */
+  html .kira-app .kira-settings { display: flex !important; flex-direction: column; align-items: stretch; }
+  /* Keyboard shortcuts mean nothing on a touch screen. */
+  html .kira-app .kira-settings > .kira-glass-tabs button[data-mobile-hidden] { display: none !important; }
+}
+
+@media (max-width: 760px) {
+  /* Long pages scroll inside their own row instead of running under the tab bar. */
+  html .kira-app .layout.kira-ref-layout { grid-template-rows: minmax(0, 1fr) 66px !important; overflow: hidden; }
+  html .kira-app .layout > :not(.kira-side):not(.kira-chat-workspace) { height: 100% !important; max-height: 100% !important; overflow-y: auto !important; }
+  .kira-app .layout select { max-width: 100%; min-width: 9rem; min-height: 40px; }
+}
