@@ -38,7 +38,12 @@ export default function CompanionWindow() {
 
   return <main className="kira-companion-window" data-kira-character="kira">
     {island?.bar && !island.error && <div className="kira-cat-bar"><Cat eyes={island.eyes} /></div>}
-    {island && (!island.bar || island.error) && <div className={"kira-island" + (island.leaving ? " kira-island--leaving" : "") + (island.error ? " is-error" : "")} role="status">
+    {island?.point && !island.leaving && <span className={"kira-mark" + (island.point.w ? " is-box" : "")} aria-hidden="true" style={{
+      left: island.point.x / 10 + "%", top: island.point.y / 10 + "%",
+      ...(island.point.w && { width: island.point.w / 10 + "%", height: island.point.h / 10 + "%" })
+    }} />}
+    {island && (!island.bar || island.error) && <div className={"kira-island" + (island.leaving ? " kira-island--leaving" : "") + (island.error ? " is-error" : "") + (island.bubble ? " is-bubble " + (island.bubble.below ? "is-below" : "is-above") : "")} role="status"
+      style={island.bubble && { left: island.bubble.left, top: island.bubble.top, "--arrow": island.bubble.arrow + "px" }}>
       {island.eyes ? <Cat eyes={island.eyes} /> : <span className="kira-island-dot" aria-hidden="true" />}
       <p dir="auto">{island.error || island.text}</p>
     </div>}

@@ -14,12 +14,30 @@ export function toastText(text) {
   return clean.length > 200 ? clean.slice(0, 199) + "…" : clean;
 }
 
-// The point is given in thousandths of the screen, from its left and top edge.
+// A spot [[at:X,Y]] or an area [[box:X1,Y1,X2,Y2]], in thousandths of the screen from its left
+// and top edge. An area also carries its width and height around the centre x, y.
 export function screenPoint(text) {
-  const match = /\[\[at:\s*(\d+)\s*,\s*(\d+)\s*\]\]/.exec(String(text || ""));
+  const match = /\[\[(at|box):\s*([\d\s,]+)\]\]/.exec(String(text || ""));
   if (!match) return null;
-  const [x, y] = [Number(match[1]), Number(match[2])];
-  return x <= 1000 && y <= 1000 ? { x, y } : null;
+  const n = match[2].split(",").map(Number);
+  if (n.length !== (match[1] === "at" ? 2 : 4) || n.some(v => !Number.isInteger(v) || v > 1000)) return null;
+  if (match[1] === "at") return { x: n[0], y: n[1] };
+  const [x1, y1, x2, y2] = n;
+  if (x2 <= x1 || y2 <= y1) return null;
+  return { x: (x1 + x2) / 2, y: (y1 + y2) / 2, w: x2 - x1, h: y2 - y1 };
+}
+
+// Where the bubble goes inside a window covering the whole screen, in CSS pixels, with the side
+// its arrow is on.
+export function bubblePosition(screen, point) {
+  const half = (point.h || 0) / 2;
+  const scale = screen.scaleFactor;
+  const under = islandPosition(screen, { x: point.x, y: point.y + half });
+  const below = under.y > screen.position.y + screen.size.height * point.y / 1000;
+  const at = below ? under : islandPosition(screen, { x: point.x, y: point.y - half });
+  const left = (at.x - screen.position.x) / scale;
+  const arrow = screen.size.width * point.x / 1000 / scale - left;
+  return { left, top: (at.y - screen.position.y) / scale, arrow: Math.min(Math.max(arrow, 24), WIDTH - 24), below };
 }
 
 // Top centre by default; otherwise just under the point, or above it near the bottom edge.
@@ -56,7 +74,7 @@ export function createReplyCollector(onReply) {
     const id = event.request_id || event.payload?.request_id;
     const raw_text = type === "request_failed" ? event.payload?.message : buffers.get(id);
     const point = screenPoint(raw_text);
-    const text = toastText(String(raw_text || "").replace(/\[\[at:[^\]]*\]\]/g, ""));
+    const text = toastText(String(raw_text || "").replace(/\[\[(?:at|box):[^\]]*\]\]/g, ""));
     buffers.delete(id);
     if (text && type !== "request_cancelled") onReply(text, point);
   };
@@ -76,17 +94,21 @@ export function createIslandReply(tauri, render) {
   let queue = Promise.resolve();
   const win = () => tauri.window.getCurrentWindow();
 
-  // Click-through, unfocusable and shadowless, at the top of the screen or next to a point.
-  const place = async (width, height, point) => {
+  // Click-through, unfocusable and shadowless. At the top of the screen, or, to mark a spot,
+  // covering the whole screen.
+  const place = async (width, height, cover) => {
     const current = win();
     await current.setShadow(false);
     await current.setFocusable(false);
     await current.setIgnoreCursorEvents(true);
     await current.setMinSize(null);
-    await current.setSize(new tauri.dpi.LogicalSize(width, height));
-    const screen = await tauri.window.primaryMonitor();
-    if (screen) {
-      const at = islandPosition(screen, point);
+    const screen = cover || await tauri.window.primaryMonitor();
+    await current.setSize(cover
+      ? new tauri.dpi.PhysicalSize(cover.size.width, cover.size.height)
+      : new tauri.dpi.LogicalSize(width, height));
+    if (cover) await current.setPosition(new tauri.dpi.PhysicalPosition(cover.position.x, cover.position.y));
+    else if (screen) {
+      const at = islandPosition(screen);
       if (width !== WIDTH) at.x += Math.round((WIDTH - width) * screen.scaleFactor / 2);
       await current.setPosition(new tauri.dpi.PhysicalPosition(at.x, at.y));
     }
@@ -130,9 +152,10 @@ export function createIslandReply(tauri, render) {
     if (!point && main && await main.isFocused()) return;
     clearTimeout(timer);
     replying = true;
-    reply = { text, leaving: false };
+    const screen = point && await tauri.window.primaryMonitor();
+    reply = { text, leaving: false, ...(screen && { point, bubble: bubblePosition(screen, point) }) };
     render({ ...reply, eyes: vision?.eyes });
-    await place(WIDTH, HEIGHT, point);
+    await place(WIDTH, HEIGHT, screen);
     timer = setTimeout(() => {
       reply = { text, leaving: true };
       render({ ...reply, eyes: vision?.eyes });
