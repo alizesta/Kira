@@ -118,7 +118,6 @@ impl ResolvedVoiceProfile {
         .to_ascii_lowercase();
         let engine = match configured_engine.as_str() {
             "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud" | "cloud_wav" => "cloud_wav".to_owned(),
-            "piper" | "kitten" => configured_engine,
             _ => configured_engine,
         };
 
@@ -1209,6 +1208,7 @@ impl VoiceRuntimeService {
                                             }));
                                         }
                                     }
+                                    Err(error) if session_already_gone(&error) => {}
                                     Err(error) => {
                                         handle.record_error(&error);
                                         let _ = handle.close_active();
@@ -1227,6 +1227,7 @@ impl VoiceRuntimeService {
                                             }));
                                         }
                                     }
+                                    Err(error) if session_already_gone(&error) => {}
                                     Err(error) => {
                                         handle.record_error(&error);
                                         let _ = handle.close_active();
@@ -1388,6 +1389,12 @@ impl crate::Service for VoiceRuntimeService {
         drop(state);
         drop(session);
     }
+}
+
+/// The session was closed or replaced between the status check and the poll. That is not a
+/// failure: reporting it showed a false error and could close the session opened just after.
+fn session_already_gone(error: &VoiceError) -> bool {
+    matches!(error, VoiceError::NotOpen | VoiceError::NotReady | VoiceError::WrongRoute)
 }
 
 /// Live errors, with their reason, go to the diagnostic log. Reasons are already redacted.

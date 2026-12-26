@@ -81,3 +81,4 @@ Reviewed files are listed here so no agent re-reads them.
 - [ ] Note: `settings.import` can never succeed for changed keys (no grant path); no UI uses it today
 - [x] Conversation summaries wired: after each completed chat turn, the oldest 30 aged-out messages are folded into Memory (`summary_cursor` is a message id) (Claude)
 - [x] `rust/kira_voice_live_bridge` (`lib.rs`, `transport.rs` non-test code); fixed long Live replies skipping words (playback queue held only 2.4s) (Claude)
+- [x] `rust/kira_app/src/voice.rs` non-test code; fixed false "no session" error when closing voice (Claude)
