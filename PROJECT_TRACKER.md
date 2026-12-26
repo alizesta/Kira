@@ -31,6 +31,7 @@
 
 - [~] **OPT-095 — یکپارچه‌سازی دامنهٔ محصول Kira.** فقط هویت Kira؛ Ren/Mika، Kira Code/Kode، IDE/Workspace کدنویسی، شخصیت زنده/متحرک، Live2D/VRM، مدل 2D/3D، رقص، حرکت، ایموت، Mood Card و نور/هاله/Orb شناور خارج از محصول باشند. Memory و Emotion داخلی، Chat، Voice، Vision، Desktop و Self-Inspection فقط‌خواندنی حفظ شوند. داده‌ها و گفتگوهای قدیمی حذف نشوند. باقی‌مانده: ممیزی کامل کد/دارایی/Import/Installer و حذف هر مسیر فعال باقی‌مانده.
 - [~] **BUG-044 — Self-Observation و چرخهٔ عمر Host/Bootstrap.** لغو، Cache، Worker join، Shutdown و شواهد Latency باید قابل‌اتکا باشند. پذیرش نصب‌شدهٔ Windows، سخت‌افزار صوتی و Restart/Shutdown باقی است؛ جزئیات در [Bugsbunny](Bugsbunny.md).
+- [~] **CI-001 — Emotion Persistence Boundary lockfile.** همگامسازی فقط ورودیهای مفقود `vigem-client` در `ui/src-tauri/Cargo.lock`، بدون ارتقای crateهای دیگر؛ معیار پذیرش: `cargo metadata --manifest-path ui/src-tauri/Cargo.toml --locked` موفق شود.
 - [ ] **OPT-040 — بازبینی مستقل معماری.** ارزیابی مستقل معماری و ثبت فقط ریسک‌های واقعی باز؛ خودارزیابی مجری برای تأیید نهایی کافی نیست.
 
 ## P1 — Chat، Desktop و Vision
