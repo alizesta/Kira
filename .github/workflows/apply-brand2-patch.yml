@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           set -e
+          # run once: script is removed by the commit below
           python3 -I .github/brand2.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
