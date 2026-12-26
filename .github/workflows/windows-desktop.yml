@@ -11,8 +11,8 @@ on:
       - "docs/**"
       - "ARCHITECTURE.md"
       - "scripts/check-architecture-links.mjs"
-      - "scripts/request-kira-shutdown.ps1"
-      - "update_kira.bat"
+      - "scripts/request-aone-shutdown.ps1"
+      - "update_aone.bat"
       - ".github/workflows/windows-desktop.yml"
   workflow_dispatch:
 
@@ -36,25 +36,25 @@ jobs:
       - name: Validate and compile updater shutdown helper
         shell: pwsh
         run: |
-          $helper = "scripts/request-kira-shutdown.ps1"
+          $helper = "scripts/request-aone-shutdown.ps1"
           $tokens = $null
           $parseErrors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $helper).Path, [ref]$tokens, [ref]$parseErrors) | Out-Null
           if ($parseErrors.Count -gt 0) { throw "Updater shutdown helper has PowerShell syntax errors: $($parseErrors -join '; ')" }
           & $helper
-          if (-not $?) { throw "Updater shutdown helper failed its no-running-Kira smoke test or C# compilation." }
+          if (-not $?) { throw "Updater shutdown helper failed its no-running-AOne smoke test or C# compilation." }
           $markerBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }
           $marker = Join-Path (Join-Path $markerBase "ProjectKira") "updater-shutdown.request"
           if (Test-Path -LiteralPath $marker) { throw "Updater shutdown smoke test left a stale marker." }
-          $updater = Get-Content -Raw "update_kira.bat"
-          if (-not $updater.Contains("request-kira-shutdown.ps1") -or -not $updater.Contains("GEQ 15")) {
+          $updater = Get-Content -Raw "update_aone.bat"
+          if (-not $updater.Contains("request-aone-shutdown.ps1") -or -not $updater.Contains("GEQ 15")) {
             throw "Updater is missing the graceful-close helper or bounded shutdown timeout."
           }
-          $timeoutIndex = $updater.IndexOf(":kira_close_timeout", [System.StringComparison]::OrdinalIgnoreCase)
+          $timeoutIndex = $updater.IndexOf(":aone_close_timeout", [System.StringComparison]::OrdinalIgnoreCase)
           $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close AOne and continue updating?', $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
-          $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
-          $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
-          $cancelIndex = $updater.IndexOf("`n:kira_cancel_force_close", $forceIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $declineIndex = $updater.IndexOf("if errorlevel 2 goto :aone_cancel_force_close", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $forceIndex = $updater.IndexOf("taskkill /IM aone-desktop.exe /T /F", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $cancelIndex = $updater.IndexOf("`n:aone_cancel_force_close", $forceIndex, [System.StringComparison]::OrdinalIgnoreCase)
           if ($timeoutIndex -lt 0 -or $approvalIndex -lt $timeoutIndex -or $declineIndex -lt $approvalIndex -or $forceIndex -lt $declineIndex -or $cancelIndex -lt $forceIndex) {
             throw "Updater force-close is not guarded by an explicit Y/N approval and decline path."
           }
@@ -65,7 +65,7 @@ jobs:
             $_.TrimStart().StartsWith("taskkill ", [System.StringComparison]::OrdinalIgnoreCase)
           })
           if ($forceKillLines.Count -ne 1 -or -not $forceKillLines[0].Trim().StartsWith(
-              "taskkill /IM kira-desktop.exe /T /F",
+              "taskkill /IM aone-desktop.exe /T /F",
               [System.StringComparison]::OrdinalIgnoreCase
           )) {
             throw "Updater should have exactly one force-close command, behind the explicit approval branch."
@@ -89,9 +89,9 @@ jobs:
       - name: Verify retired capabilities stay outside the product dependency graph
         shell: pwsh
         run: |
-          $retired = @('kira-news', 'kira-research', 'kse-supervisor')
+          $retired = @('aone-news', 'aone-research', 'kse-supervisor')
           $desktopTree = cargo tree --manifest-path ui/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
-          $hostTree = cargo tree --manifest-path rust/Cargo.toml -p kira-host --target x86_64-pc-windows-msvc
+          $hostTree = cargo tree --manifest-path rust/Cargo.toml -p aone-host --target x86_64-pc-windows-msvc
           $lock = Get-Content rust/Cargo.lock -Raw
           foreach ($name in $retired) {
             if ($desktopTree -match [regex]::Escape($name)) { throw "Retired capability dependency found in Tauri tree: $name" }
@@ -118,35 +118,35 @@ jobs:
         shell: pwsh
         run: |
           $desktopFiles = @(
-            "rust/kira_desktop/src/raw.rs",
-            "rust/kira_desktop/src/backend.rs",
-            "rust/kira_desktop/src/controller.rs",
-            "rust/kira_desktop/src/windows.rs",
-            "rust/kira_desktop/src/windows_raw.rs",
-            "rust/kira_desktop/src/capabilities.rs",
-            "rust/kira_desktop/tests/activate.rs",
-            "rust/kira_desktop/tests/raw.rs",
-            "rust/kira_host/src/desktop.rs",
-            "rust/kira_host/src/chat.rs",
-            "rust/kira_host/src/chat_tools.rs",
-            "rust/kira_host/src/bootstrap.rs",
-            "rust/kira_host/src/history.rs",
-            "rust/kira_host/src/settings.rs",
-            "rust/kira_host/src/self_inspection.rs",
-            "rust/kira_host/src/capability_guidance.rs",
-            "rust/kira_host/src/character_profile_store.rs",
-            "rust/kira_host/tests/chat.rs",
-            "rust/kira_host/tests/bootstrap.rs",
-            "rust/kira_host/tests/domain_parity.rs",
-            "rust/kira_host/tests/memory.rs",
-            "rust/kira_app/src/device_inventory.rs",
-            "rust/kira_app/src/cancel.rs",
-            "rust/kira_chat/src/fastpath.rs",
-            "rust/kira_app/src/character_profiles.rs",
-            "rust/kira_app/src/character_profile_bootstrap.rs",
-            "rust/kira_app/src/voice.rs",
+            "rust/aone_desktop/src/raw.rs",
+            "rust/aone_desktop/src/backend.rs",
+            "rust/aone_desktop/src/controller.rs",
+            "rust/aone_desktop/src/windows.rs",
+            "rust/aone_desktop/src/windows_raw.rs",
+            "rust/aone_desktop/src/capabilities.rs",
+            "rust/aone_desktop/tests/activate.rs",
+            "rust/aone_desktop/tests/raw.rs",
+            "rust/aone_host/src/desktop.rs",
+            "rust/aone_host/src/chat.rs",
+            "rust/aone_host/src/chat_tools.rs",
+            "rust/aone_host/src/bootstrap.rs",
+            "rust/aone_host/src/history.rs",
+            "rust/aone_host/src/settings.rs",
+            "rust/aone_host/src/self_inspection.rs",
+            "rust/aone_host/src/capability_guidance.rs",
+            "rust/aone_host/src/character_profile_store.rs",
+            "rust/aone_host/tests/chat.rs",
+            "rust/aone_host/tests/bootstrap.rs",
+            "rust/aone_host/tests/domain_parity.rs",
+            "rust/aone_host/tests/memory.rs",
+            "rust/aone_app/src/device_inventory.rs",
+            "rust/aone_app/src/cancel.rs",
+            "rust/aone_chat/src/fastpath.rs",
+            "rust/aone_app/src/character_profiles.rs",
+            "rust/aone_app/src/character_profile_bootstrap.rs",
+            "rust/aone_app/src/voice.rs",
             "rust/emotional_engine/src/emotion_catalogue.rs",
-            "rust/kira_app/src/settings.rs"
+            "rust/aone_app/src/settings.rs"
           )
           rustfmt --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting failed." }
@@ -155,72 +155,72 @@ jobs:
         shell: pwsh
         run: |
           $desktopFiles = @(
-            "rust/kira_desktop/src/raw.rs",
-            "rust/kira_desktop/src/backend.rs",
-            "rust/kira_desktop/src/controller.rs",
-            "rust/kira_desktop/src/windows.rs",
-            "rust/kira_desktop/src/windows_raw.rs",
-            "rust/kira_desktop/src/capabilities.rs",
-            "rust/kira_desktop/tests/activate.rs",
-            "rust/kira_desktop/tests/raw.rs",
-            "rust/kira_host/src/desktop.rs",
-            "rust/kira_host/src/chat.rs",
-            "rust/kira_host/src/chat_tools.rs",
-            "rust/kira_host/src/bootstrap.rs",
-            "rust/kira_host/src/history.rs",
-            "rust/kira_host/src/settings.rs",
-            "rust/kira_host/src/self_inspection.rs",
-            "rust/kira_host/src/capability_guidance.rs",
-            "rust/kira_host/src/character_profile_store.rs",
-            "rust/kira_host/tests/chat.rs",
-            "rust/kira_host/tests/bootstrap.rs",
-            "rust/kira_host/tests/domain_parity.rs",
-            "rust/kira_host/tests/memory.rs",
-            "rust/kira_app/src/device_inventory.rs",
-            "rust/kira_app/src/cancel.rs",
-            "rust/kira_chat/src/fastpath.rs",
-            "rust/kira_app/src/character_profiles.rs",
-            "rust/kira_app/src/character_profile_bootstrap.rs",
-            "rust/kira_app/src/voice.rs",
+            "rust/aone_desktop/src/raw.rs",
+            "rust/aone_desktop/src/backend.rs",
+            "rust/aone_desktop/src/controller.rs",
+            "rust/aone_desktop/src/windows.rs",
+            "rust/aone_desktop/src/windows_raw.rs",
+            "rust/aone_desktop/src/capabilities.rs",
+            "rust/aone_desktop/tests/activate.rs",
+            "rust/aone_desktop/tests/raw.rs",
+            "rust/aone_host/src/desktop.rs",
+            "rust/aone_host/src/chat.rs",
+            "rust/aone_host/src/chat_tools.rs",
+            "rust/aone_host/src/bootstrap.rs",
+            "rust/aone_host/src/history.rs",
+            "rust/aone_host/src/settings.rs",
+            "rust/aone_host/src/self_inspection.rs",
+            "rust/aone_host/src/capability_guidance.rs",
+            "rust/aone_host/src/character_profile_store.rs",
+            "rust/aone_host/tests/chat.rs",
+            "rust/aone_host/tests/bootstrap.rs",
+            "rust/aone_host/tests/domain_parity.rs",
+            "rust/aone_host/tests/memory.rs",
+            "rust/aone_app/src/device_inventory.rs",
+            "rust/aone_app/src/cancel.rs",
+            "rust/aone_chat/src/fastpath.rs",
+            "rust/aone_app/src/character_profiles.rs",
+            "rust/aone_app/src/character_profile_bootstrap.rs",
+            "rust/aone_app/src/voice.rs",
             "rust/emotional_engine/src/emotion_catalogue.rs",
-            "rust/kira_app/src/settings.rs"
+            "rust/aone_app/src/settings.rs"
           )
           rustfmt --check --edition 2021 $desktopFiles
           if ($LASTEXITCODE -ne 0) { throw "Desktop control Rust formatting check failed." }
-          cargo check --manifest-path rust/Cargo.toml --locked -p kira-desktop -p kira-host
+          cargo check --manifest-path rust/Cargo.toml --locked -p aone-desktop -p aone-host
           if ($LASTEXITCODE -ne 0) { throw "Desktop/Host production compilation check failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --lib -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Windows Desktop Agent unit tests failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop pointer tolerance settings validation failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop takeover tolerance migration regression failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --test activate -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop UIA activation and focus-safe typing regressions failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --test raw -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Desktop raw-input and pointer trajectory regression tests failed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Spoken Persian/English desktop fast-path regression failed." }
 
       - name: Upload formatted desktop sources for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kira-desktop-rustfmt-source
+          name: aone-desktop-rustfmt-source
           path: |
-            rust/kira_desktop/src/raw.rs
-            rust/kira_desktop/src/backend.rs
-            rust/kira_desktop/src/controller.rs
-            rust/kira_desktop/src/windows.rs
-            rust/kira_desktop/tests/activate.rs
-            rust/kira_desktop/src/windows_raw.rs
-            rust/kira_desktop/src/capabilities.rs
-            rust/kira_desktop/tests/raw.rs
-            rust/kira_host/src/desktop.rs
-            rust/kira_host/src/chat_tools.rs
-            rust/kira_host/tests/domain_parity.rs
-            rust/kira_host/tests/memory.rs
-            rust/kira_app/src/device_inventory.rs
+            rust/aone_desktop/src/raw.rs
+            rust/aone_desktop/src/backend.rs
+            rust/aone_desktop/src/controller.rs
+            rust/aone_desktop/src/windows.rs
+            rust/aone_desktop/tests/activate.rs
+            rust/aone_desktop/src/windows_raw.rs
+            rust/aone_desktop/src/capabilities.rs
+            rust/aone_desktop/tests/raw.rs
+            rust/aone_host/src/desktop.rs
+            rust/aone_host/src/chat_tools.rs
+            rust/aone_host/tests/domain_parity.rs
+            rust/aone_host/tests/memory.rs
+            rust/aone_app/src/device_inventory.rs
           if-no-files-found: error
           retention-days: 1
       - name: Measure BUG-044 Self-Observation overhead
@@ -228,7 +228,7 @@ jobs:
         run: |
           function Invoke-RequiredBug044Test {
             param([string]$TestFilter, [string]$FailureMessage)
-            $output = & cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib $TestFilter -- --exact --nocapture 2>&1
+            $output = & cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib $TestFilter -- --exact --nocapture 2>&1
             $exitCode = $LASTEXITCODE
             $output | ForEach-Object { Write-Host $_ }
             if ($exitCode -ne 0) { throw $FailureMessage }
@@ -247,8 +247,8 @@ jobs:
           RUST_BACKTRACE: full
           RUST_LIB_BACKTRACE: "1"
         run: |
-          $dumpDir = Join-Path $env:RUNNER_TEMP "kira-bug044-crash-dumps"
-          $logDir = Join-Path $env:RUNNER_TEMP "kira-bug044-bootstrap-logs"
+          $dumpDir = Join-Path $env:RUNNER_TEMP "aone-bug044-crash-dumps"
+          $logDir = Join-Path $env:RUNNER_TEMP "aone-bug044-bootstrap-logs"
           New-Item -ItemType Directory -Force -Path $dumpDir, $logDir | Out-Null
 
           # Windows Error Reporting writes a full user-mode dump for an unhandled native exception.
@@ -264,13 +264,13 @@ jobs:
           }
 
           $bootstrapLog = Join-Path $logDir "bootstrap-full-suite.log"
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --test-threads=1 --nocapture 2>&1 |
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test bootstrap -- --test-threads=1 --nocapture 2>&1 |
             Tee-Object -FilePath $bootstrapLog
           $bootstrapExit = $LASTEXITCODE
           if ($bootstrapExit -ne 0) {
             Write-Warning "Bootstrap suite exited with $bootstrapExit; rerunning each test in its own process."
             $listLog = Join-Path $logDir "bootstrap-test-list.log"
-            $testList = cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --list 2>&1
+            $testList = cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test bootstrap -- --list 2>&1
             $listExit = $LASTEXITCODE
             $testList | Tee-Object -FilePath $listLog
             if ($listExit -ne 0) { throw "Could not enumerate Bootstrap tests after the suite crash." }
@@ -284,7 +284,7 @@ jobs:
             foreach ($testName in $testNames) {
               $testLog = Join-Path $logDir ("bootstrap-" + $testName + ".log")
               Write-Host "Isolated Bootstrap test: $testName"
-              cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap $testName -- --exact --test-threads=1 --nocapture 2>&1 |
+              cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test bootstrap $testName -- --exact --test-threads=1 --nocapture 2>&1 |
                 Tee-Object -FilePath $testLog
               $testExit = $LASTEXITCODE
               if ($testExit -ne 0) {
@@ -330,28 +330,28 @@ jobs:
         with:
           name: BUG-044-Windows-Bootstrap-Diagnostics
           path: |
-            ${{ runner.temp }}/kira-bug044-crash-dumps/**
-            ${{ runner.temp }}/kira-bug044-bootstrap-logs/**
+            ${{ runner.temp }}/aone-bug044-crash-dumps/**
+            ${{ runner.temp }}/aone-bug044-bootstrap-logs/**
             rust/target/debug/deps/bootstrap-*.exe
             rust/target/debug/deps/bootstrap-*.pdb
           if-no-files-found: warn
           retention-days: 14
 
       - name: Run product Rust security, storage and Host tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -p kira-core -p kira-sqlite -p kira-memory-engine -p kira-emotional-engine -p kira-voice-runtime -p kira-voice-text -p kira-voice-asr-protocol -p kira-voice-live-bridge -p kira-harness-core -p kira-app -p kira-chat -p kira-capability -p kira-vision -p kira-ipc -p kira-host -p kira-providers -p kira-dev-checks -p kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked --no-fail-fast -p aone-core -p aone-sqlite -p aone-memory-engine -p aone-emotional-engine -p aone-voice-runtime -p aone-voice-text -p aone-voice-asr-protocol -p aone-voice-live-bridge -p aone-harness-core -p aone-app -p aone-chat -p aone-capability -p aone-vision -p aone-ipc -p aone-host -p aone-providers -p aone-dev-checks -p aone-desktop -- --test-threads=1 --nocapture
 
 
       - name: Build local speech recognition host
         shell: pwsh
         run: |
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p aone-voice-asr-host
           if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
-          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
-            throw "kira_voice_asr_host.exe was not produced."
+          if (-not (Test-Path "rust/target/release/aone_voice_asr_host.exe")) {
+            throw "aone_voice_asr_host.exe was not produced."
           }
 
       - name: Test Tauri desktop Host bridge and bounded dispatch pool
-        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin aone-desktop -- --test-threads=1 --nocapture
 
       - name: Install UI dependencies
         working-directory: ui
@@ -385,13 +385,13 @@ jobs:
             $sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
           }
           if (-not $sevenZipPath) { throw "7-Zip is required to inspect the installer contents." }
-          $extract = Join-Path $env:RUNNER_TEMP "kira-installer-contents"
+          $extract = Join-Path $env:RUNNER_TEMP "aone-installer-contents"
           if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
           New-Item -ItemType Directory -Path $extract | Out-Null
           & $sevenZipPath x -y "-o$extract" $installer.FullName | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Could not extract the installer for verification." }
-          $bundled = Get-ChildItem -Path $extract -Recurse -Filter "kira_voice_asr_host.exe" | Select-Object -First 1
-          if (-not $bundled) { throw "Installer does not contain kira_voice_asr_host.exe." }
+          $bundled = Get-ChildItem -Path $extract -Recurse -Filter "aone_voice_asr_host.exe" | Select-Object -First 1
+          if (-not $bundled) { throw "Installer does not contain aone_voice_asr_host.exe." }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
