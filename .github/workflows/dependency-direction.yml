@@ -8,22 +8,22 @@ on:
       - "scripts/dependency_rules.json"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
-      - "rust/kira_dev_checks/**"
+      - "rust/aone_dev_checks/**"
       - "ui/**"
-      - "update_kira.bat"
-      - "scripts/request-kira-shutdown.ps1"
-      - "build_kira.bat"
+      - "update_aone.bat"
+      - "scripts/request-aone-shutdown.ps1"
+      - "build_aone.bat"
       - ".github/workflows/dependency-direction.yml"
   pull_request:
     paths:
       - "scripts/dependency_rules.json"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
-      - "rust/kira_dev_checks/**"
+      - "rust/aone_dev_checks/**"
       - "ui/**"
-      - "update_kira.bat"
-      - "scripts/request-kira-shutdown.ps1"
-      - "build_kira.bat"
+      - "update_aone.bat"
+      - "scripts/request-aone-shutdown.ps1"
+      - "build_aone.bat"
       - ".github/workflows/dependency-direction.yml"
   workflow_dispatch:
 
@@ -65,7 +65,7 @@ jobs:
             rust -> rust/target
 
       - name: Run dependency-direction gate
-        run: cargo run --locked --manifest-path rust/Cargo.toml -p kira-dev-checks --bin check_dependency_direction
+        run: cargo run --locked --manifest-path rust/Cargo.toml -p aone-dev-checks --bin check_dependency_direction
 
       - name: Run dependency-check regression tests
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p kira-dev-checks
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p aone-dev-checks
