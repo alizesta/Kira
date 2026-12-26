@@ -49,7 +49,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    GetAncestor, IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow,
+    GetAncestor, IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, IsIconic, ShowWindow, SW_RESTORE,
     WindowFromPoint, GA_ROOT, SW_SHOWNORMAL, WM_CLOSE,
 };
 
@@ -1386,6 +1386,8 @@ pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
     let spawned = std::thread::Builder::new().name("kira-desktop-kill-hotkey".into()).spawn(move || {
         // SAFETY: registers on this thread's queue, then pumps only its own messages.
         let ok = unsafe { RegisterHotKey(HWND(0), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x13) }.is_ok();
+        // With Ctrl held, many keyboards report the Pause key as Break (VK_CANCEL), so register both.
+        let _ = unsafe { RegisterHotKey(HWND(0), 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x03) };
         let _ = tx.send(ok);
         if !ok {
             return;
@@ -1960,6 +1962,10 @@ impl DesktopBackend for WindowsBackend {
             return Err(BackendError::Failed("window is outside the current interactive session".into()));
         }
         let hwnd = HWND(window.handle as isize);
+        // SetForegroundWindow leaves a minimized window minimized.
+        if unsafe { IsIconic(hwnd) }.as_bool() {
+            let _ = unsafe { ShowWindow(hwnd, SW_RESTORE) };
+        }
         // SAFETY: hwnd was revalidated against HWND, PID and process creation time.
         if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
             return Err(BackendError::Failed("Windows refused to activate the selected window".into()));
