@@ -4,15 +4,15 @@ on:
   push:
     branches: [new-main]
     paths:
-      - "rust/kira_voice_runtime/**"
-      - "rust/kira_voice_asr_protocol/**"
+      - "rust/aone_voice_runtime/**"
+      - "rust/aone_voice_asr_protocol/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/voice-runtime-speculative-asr.yml"
   pull_request:
     paths:
-      - "rust/kira_voice_runtime/**"
-      - "rust/kira_voice_asr_protocol/**"
+      - "rust/aone_voice_runtime/**"
+      - "rust/aone_voice_asr_protocol/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/voice-runtime-speculative-asr.yml"
@@ -45,4 +45,4 @@ jobs:
           workspaces: rust -> target
       - name: Run deterministic VAD and ASR lifecycle tests
         working-directory: rust
-        run: cargo test --locked -p kira-voice-runtime --lib -- --test-threads=1
+        run: cargo test --locked -p aone-voice-runtime --lib -- --test-threads=1
