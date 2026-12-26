@@ -185,6 +185,9 @@ fn render_backend<B: WavSynthesisBackend + ?Sized>(
     if clauses.is_empty() {
         return Err(AudioError::InvalidBuffer("TTS sentence contains no speakable clauses"));
     }
+    // Pauses are added here; the backend must not append its own sentence silence on top.
+    let mut backend_profile = profile.clone();
+    backend_profile.prosody.sentence_pause_ms = 0;
     let mut output_frames = Vec::new();
     let mut next_sample_index = 0u64;
     let mut next_sequence = 0u64;
@@ -201,7 +204,7 @@ fn render_backend<B: WavSynthesisBackend + ?Sized>(
         }
         let mut clause_request = request.clone();
         clause_request.text = clause.clone();
-        let payload = backend.synthesize_wav(&clause_request, sentence_index, profile, cancellation)?;
+        let payload = backend.synthesize_wav(&clause_request, sentence_index, &backend_profile, cancellation)?;
         if cancellation.is_cancelled() {
             return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
         }
@@ -255,9 +258,13 @@ impl_wav_tts_engine!(CloudWavAdapter, TtsEngineKind::CloudWav);
 fn split_tts_clauses(text: &str) -> Vec<String> {
     let mut clauses = Vec::new();
     let mut current = String::new();
-    for character in text.chars() {
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        // "1,000" is one number, not two clauses.
+        let in_number = current.chars().last().is_some_and(char::is_numeric)
+            && characters.peek().is_some_and(|next| next.is_numeric());
         current.push(character);
-        if matches!(character, ',' | '،' | ';' | '؛') {
+        if matches!(character, ',' | '،' | ';' | '؛') && !in_number {
             let clause = current.trim().to_owned();
             if !clause.is_empty() { clauses.push(clause); }
             current.clear();
@@ -671,6 +678,11 @@ mod tests {
             assert_eq!(frame.metadata.first_sample_index, expected);
             expected += frame.frame_count() as u64;
         }
+    }
+
+    #[test]
+    fn clause_split_keeps_grouped_numbers_together() {
+        assert_eq!(split_tts_clauses("1,000 تا, بله"), ["1,000 تا,", "بله"]);
     }
 
     #[test]
