@@ -57,14 +57,14 @@ if not exist "rust\target\release\kira_voice_asr_host.exe" (
 )
 
 :step3_app
-echo [3/3] Building the Kira app: Tauri + WebView2 + Rust core...
+echo [3/3] Building the AOne app: Tauri + WebView2 + Rust core...
 rem The canonical Tauri crate and config now live under ui/src-tauri.
 pushd ui
 call npm run tauri:build -- --no-bundle
 if errorlevel 1 (popd & exit /b 1)
 popd
 if not exist "rust\target\release\kira-desktop.exe" (
-  echo ERROR: Kira desktop binary is missing after the build.
+  echo ERROR: AOne desktop binary is missing after the build.
   exit /b 1
 )
 exit /b 0

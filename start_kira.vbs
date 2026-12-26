@@ -8,7 +8,7 @@ scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
 launcher = fso.BuildPath(scriptDir, "start_kira.bat")
 
 If Not fso.FileExists(launcher) Then
-    MsgBox "Kira launcher was not found:" & vbCrLf & launcher, vbCritical, "Project Kira"
+    MsgBox "AOne launcher was not found:" & vbCrLf & launcher, vbCritical, "Project AOne"
     WScript.Quit 1
 End If
 

@@ -29,16 +29,16 @@ exit /b %UPDATER_RESULT%
 :main
 cd /d "%KIRA_ROOT%"
 if errorlevel 1 (
-  echo [ERROR] Could not open the Kira installation directory.
+  echo [ERROR] Could not open the AOne installation directory.
   exit /b 1
 )
-title Project Kira - Safe Update
+title Project AOne - Safe Update
 set "GIT_PAGER=cat"
 set "GIT_TERMINAL_PROMPT=0"
 
 rem Do not sync source or start a build while the desktop executable is running.
-rem Ask Kira to exit through its owner-local updater marker and normal WM_CLOSE path.
-echo [CHECK] Checking whether Kira is running...
+rem Ask AOne to exit through its owner-local updater marker and normal WM_CLOSE path.
+echo [CHECK] Checking whether AOne is running...
 tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
 if errorlevel 1 goto :kira_closed
 set "KIRA_WAS_RUNNING=1"
@@ -47,11 +47,11 @@ if not defined KIRA_SHUTDOWN_BASE set "KIRA_SHUTDOWN_BASE=%TEMP%"
 set "KIRA_SHUTDOWN_MARKER=%KIRA_SHUTDOWN_BASE%\ProjectKira\updater-shutdown.request"
 
 echo.
-echo [ACTION] Requesting Kira to close gracefully...
+echo [ACTION] Requesting AOne to close gracefully...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%KIRA_ROOT%scripts\request-kira-shutdown.ps1"
 if errorlevel 1 (
-  echo [ERROR] Kira did not accept the graceful shutdown request.
-  echo [ACTION] Quit Kira from its tray menu, then run the updater again.
+  echo [ERROR] AOne did not accept the graceful shutdown request.
+  echo [ACTION] Quit AOne from its tray menu, then run the updater again.
   exit /b 1
 )
 
@@ -60,7 +60,7 @@ set /a KIRA_CLOSE_WAIT_SECONDS=0
 tasklist /FI "IMAGENAME eq kira-desktop.exe" /NH 2>nul | find /I "kira-desktop.exe" >nul
 if errorlevel 1 goto :kira_closed
 if !KIRA_CLOSE_WAIT_SECONDS! GEQ 15 goto :kira_close_timeout
-echo [WAIT] Waiting for Kira to finish shutting down (!KIRA_CLOSE_WAIT_SECONDS!/15 seconds)...
+echo [WAIT] Waiting for AOne to finish shutting down (!KIRA_CLOSE_WAIT_SECONDS!/15 seconds)...
 timeout /t 1 /nobreak >nul
 set /a KIRA_CLOSE_WAIT_SECONDS+=1
 goto :wait_for_kira_exit
@@ -68,11 +68,11 @@ goto :wait_for_kira_exit
 :kira_close_timeout
 if exist "%KIRA_SHUTDOWN_MARKER%" del /f /q "%KIRA_SHUTDOWN_MARKER%" >nul 2>nul
 echo.
-echo [WARNING] Kira did not exit after the graceful shutdown request.
+echo [WARNING] AOne did not exit after the graceful shutdown request.
 echo [WARNING] A force-close may discard unsaved work.
-choice /C YN /N /M "Force-close Kira and continue updating? [Y/N] "
+choice /C YN /N /M "Force-close AOne and continue updating? [Y/N] "
 if errorlevel 2 goto :kira_cancel_force_close
-echo [ACTION] Force-closing Kira because you explicitly approved it...
+echo [ACTION] Force-closing AOne because you explicitly approved it...
 taskkill /IM kira-desktop.exe /T /F >nul 2>nul
 set /a KIRA_FORCE_WAIT_SECONDS=0
 
@@ -85,16 +85,16 @@ set /a KIRA_FORCE_WAIT_SECONDS+=1
 goto :wait_for_force_closed
 
 :kira_force_close_failed
-echo [ERROR] Kira is still running after the approved force-close attempt. Update cancelled.
+echo [ERROR] AOne is still running after the approved force-close attempt. Update cancelled.
 exit /b 1
 
 :kira_cancel_force_close
-echo [CANCELLED] You declined force-close. Kira was left running and the update was not started.
+echo [CANCELLED] You declined force-close. AOne was left running and the update was not started.
 exit /b 1
 
 :kira_closed
 if defined KIRA_SHUTDOWN_MARKER if exist "%KIRA_SHUTDOWN_MARKER%" del /f /q "%KIRA_SHUTDOWN_MARKER%" >nul 2>nul
-echo [OK] Kira is fully closed. Continuing with the update.
+echo [OK] AOne is fully closed. Continuing with the update.
 
 where git >nul 2>nul
 if errorlevel 1 (
@@ -135,7 +135,7 @@ echo [1/6] Checking GitHub for the latest new-main revision...
 rem Use canonical URL with both origin and kira-updater tracking refs (compatible with local insteadOf tests).
 git fetch https://github.com/alizesta/Kira.git +refs/heads/new-main:refs/remotes/origin/new-main +refs/heads/new-main:refs/remotes/kira-updater/new-main
 if errorlevel 1 (
-  echo [ERROR] Could not fetch the canonical Kira repository.
+  echo [ERROR] Could not fetch the canonical AOne repository.
   exit /b 1
 )
 for /f %%i in ('git rev-parse refs/remotes/kira-updater/new-main') do set "REMOTE_REV=%%i"
@@ -149,7 +149,7 @@ set "STASH_CREATED="
 set "DIRTY_WORKTREE="
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "DIRTY_WORKTREE=1"
 if defined DIRTY_WORKTREE (
-  git stash push --include-untracked -m "Kira auto-update saved from %OLD_REV:~0,7%"
+  git stash push --include-untracked -m "AOne auto-update saved from %OLD_REV:~0,7%"
   set "STASH_EXIT=!ERRORLEVEL!"
   set "DIRTY_AFTER_STASH="
   for /f "delims=" %%i in ('git status --porcelain --untracked-files^=all') do (
@@ -166,7 +166,7 @@ if defined DIRTY_WORKTREE (
   if not "!STASH_EXIT!"=="0" echo [WARNING] Git returned a non-zero status, but the worktree is clean and the recovery stash is retained.
 )
 if "%OLD_REV%"=="%REMOTE_REV%" (
-  echo [OK] Kira is already up to date.
+  echo [OK] AOne is already up to date.
   goto :after_sync
 )
 
@@ -251,7 +251,7 @@ set "POST_SYNC_DIRTY="
 for /f "delims=" %%i in ('git status --porcelain --untracked-files^=normal') do set "POST_SYNC_DIRTY=1"
 if defined POST_SYNC_DIRTY (
   echo [WARNING] Residual local changes remain after sync; preserving them before build...
-  git stash push --include-untracked -m "Kira auto-update post-sync saved from %FINAL_REV:~0,7%"
+  git stash push --include-untracked -m "AOne auto-update post-sync saved from %FINAL_REV:~0,7%"
   if errorlevel 1 (
     echo [ERROR] Could not safely preserve post-sync changes. Build cancelled.
     exit /b 1
@@ -353,7 +353,7 @@ if defined CAN_SKIP_BY_DIFF (
   if not defined ASR_CHANGED if exist "rust\target\release\kira_voice_asr_host.exe" set "KIRA_SKIP_ASR_BUILD=1"
 )
 
-echo [6/6] Building Kira (%BUILD_REASON%; Cargo and Vite reuse unchanged artifacts)...
+echo [6/6] Building AOne (%BUILD_REASON%; Cargo and Vite reuse unchanged artifacts)...
 call build_kira.bat
 if errorlevel 1 goto :build_failed
 if not exist "rust\target\release\kira-desktop.exe" (
@@ -379,15 +379,15 @@ set "BUILT_REV=%FINAL_REV%"
 
 :success
 if not defined BUILT_REV if defined FINAL_REV set "BUILT_REV=%FINAL_REV%"
-echo [SUCCESS] Kira is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
+echo [SUCCESS] AOne is updated at revision %FINAL_REV%. Existing build artifacts were reused where inputs were unchanged.
 if not defined KIRA_WAS_RUNNING exit /b 0
 if not exist "%KIRA_ROOT%start_kira.vbs" (
-  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start Kira manually.
+  echo [WARNING] Update succeeded, but start_kira.vbs was not found; start AOne manually.
   exit /b 0
 )
-echo [RESTART] Starting Kira with the newly built application...
+echo [RESTART] Starting AOne with the newly built application...
 start "" "%SystemRoot%\System32\wscript.exe" "%KIRA_ROOT%start_kira.vbs"
-if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start Kira manually.
+if errorlevel 1 echo [WARNING] Automatic restart could not be launched; start AOne manually.
 exit /b 0
 
 :build_failed
@@ -398,7 +398,7 @@ echo [ACTION] Review the build output and run update_kira.bat again to retry the
 exit /b 1
 
 :cleanup_old_debug
-echo [CLEANUP] Removing stale Kira debug logs and crash dumps older than 2 days...
+echo [CLEANUP] Removing stale AOne debug logs and crash dumps older than 2 days...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$cutoff=(Get-Date).AddDays(-2); $roots=New-Object System.Collections.Generic.List[string]; if ($env:KIRA_DATA_DIR) { $roots.Add($env:KIRA_DATA_DIR) }; if ($env:LOCALAPPDATA) { $pointer=Join-Path $env:LOCALAPPDATA 'ProjectKira\install_path.txt'; if (Test-Path -LiteralPath $pointer -PathType Leaf) { $raw=Get-Content -LiteralPath $pointer -ErrorAction SilentlyContinue | Select-Object -First 1; $value=''; if ($raw) { $value=$raw.Trim() }; if ($value) { $roots.Add($value) } }; $roots.Add((Join-Path $env:LOCALAPPDATA 'Kira')); $roots.Add((Join-Path $env:LOCALAPPDATA 'ProjectKira')) }; $roots.Add('A:\Project KIRA\Kira Attachments'); $freed=[int64]0; $removed=0; foreach($root in ($roots | Select-Object -Unique)) { $diag=Join-Path $root 'diagnostics'; if (Test-Path -LiteralPath $diag -PathType Container) { $files=Get-ChildItem -LiteralPath $diag -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff -and ($_.Name -match '\.(log|dmp|mdmp|etl|trace|tmp|old|bak)$' -or $_.Name -match '\.(log|jsonl)\.\d+$') }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } } }; if ($env:LOCALAPPDATA) { $crash=Join-Path $env:LOCALAPPDATA 'CrashDumps'; if (Test-Path -LiteralPath $crash -PathType Container) { $files=Get-ChildItem -LiteralPath $crash -File -Filter 'kira*.dmp' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } } }; if ($env:TEMP -and (Test-Path -LiteralPath $env:TEMP -PathType Container)) { $files=Get-ChildItem -LiteralPath $env:TEMP -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^kira-[^\\]+\.(log|jsonl|dmp|mdmp|trace)$' -and $_.LastWriteTime -lt $cutoff }; foreach($f in $files) { try { $len=$f.Length; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; $freed+=$len; $removed++ } catch { Write-Host ('[CLEANUP-WARN] Could not remove ' + $f.FullName) } } }; $busy=Get-Process -Name cargo,rustc -ErrorAction SilentlyContinue; $debugBuild=Join-Path $env:KIRA_ROOT 'rust\target\debug'; if (-not $busy -and (Test-Path -LiteralPath $debugBuild -PathType Container)) { $bytes=(Get-ChildItem -LiteralPath $debugBuild -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; if ($bytes) { $freed+=[int64]$bytes }; try { Remove-Item -LiteralPath $debugBuild -Recurse -Force -ErrorAction Stop; $removed++; Write-Host '[CLEANUP] Removed regenerable rust\target\debug build artifacts; rust\target\release was preserved.' } catch { Write-Host '[CLEANUP-WARN] Could not remove rust\target\debug.' } } elseif ($busy) { Write-Host '[CLEANUP] Rust debug build cache retained because cargo/rustc is active.' }; Write-Host ('[CLEANUP] Removed ' + $removed + ' stale files/directories; reclaimed ' + [math]::Round($freed/1MB,2) + ' MB. Active telemetry.jsonl, crash-evidence.jsonl and rust\target\release were preserved.')"
 if errorlevel 1 exit /b 1
 exit /b 0

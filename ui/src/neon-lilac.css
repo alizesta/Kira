@@ -84,3 +84,6 @@ html,body{background:#f9f7f0}
 :root:not([data-kira-contrast="high"]) .kira-app .kira-side-brand strong,
 :root:not([data-kira-contrast="high"]) .kira-app .kira-side-brand strong *,
 :root:not([data-kira-contrast="high"]) .kira-app .nav.kira-side>button:not(.selected) .kira-icon{color:#8a6508 !important;text-shadow:none !important;filter:none !important}
+
+/* Deeper gold for headings and notices so they stay readable on ivory. */
+:root:not([data-kira-contrast="high"]) .kira-app :is(.kira-settings,.kira-help) :is(h2,h3,h4,p[role="status"]){color:#6e5206}

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Project Kira - One Click Setup
+title Project AOne - One Click Setup
 echo ============================================================
 echo                 PROJECT KIRA - ONE CLICK SETUP
 echo ============================================================
@@ -53,12 +53,12 @@ set "XDG_CACHE_HOME=%KIRA_DATA_DIR%\cache"
 if not exist "%HF_HOME%" mkdir "%HF_HOME%"
 if not exist "%KIRA_DATA_DIR%\cache" mkdir "%KIRA_DATA_DIR%\cache"
 echo.
-echo Kira data, settings, chats and model downloads:
+echo AOne data, settings, chats and model downloads:
 echo   %KIRA_DATA_DIR%
 echo This location is remembered for future updates.
 echo.
 
-echo [1/2] Building Kira (Rust core + Web UI)...
+echo [1/2] Building AOne (Rust core + Web UI)...
 call build_kira.bat
 if errorlevel 1 goto fail
 
@@ -74,7 +74,7 @@ echo ============================================================
 echo Data folder: %KIRA_DATA_DIR%
 echo Future updates will reuse this folder automatically.
 if defined VOICE_SETUP_FAILED echo WARNING: Local voice setup needs attention.
-echo Start Kira with start_kira.vbs (no CMD window).
+echo Start AOne with start_kira.vbs (no CMD window).
 if not defined KIRA_NO_PAUSE pause
 exit /b 0
 

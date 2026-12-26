@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Migrates legacy DPAPI-protected API keys from Kira's settings.json (and GEMINI_API_KEY env var)
-    into Windows Credential Manager using Kira's current target names and UTF-8 blob format.
+    Migrates legacy DPAPI-protected API keys from AOne's settings.json (and GEMINI_API_KEY env var)
+    into Windows Credential Manager using AOne's current target names and UTF-8 blob format.
 
 .DESCRIPTION
     Standalone, auditable migration script that respects SEC-014 (does not re-introduce DPAPI
@@ -15,7 +15,7 @@
     Never prints, logs, or exposes any API key value, length, or prefix.
 
 .PARAMETER SettingsPath
-    Optional explicit path to Kira's settings.json.
+    Optional explicit path to AOne's settings.json.
 
 .PARAMETER Force
     Overwrite existing credentials in Windows Credential Manager if already present.
@@ -44,7 +44,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# Native Win32 helpers for exact parity with Kira's Rust DPAPI and WindowsCredentialVault code.
+# Native Win32 helpers for exact parity with AOne's Rust DPAPI and WindowsCredentialVault code.
 $NativeSource = @'
 using System;
 using System.ComponentModel;
@@ -395,7 +395,7 @@ if ($null -ne $resolvedSettingsPath) {
     $rawJson = Get-Content -LiteralPath $resolvedSettingsPath -Raw -Encoding UTF8
     $settings = $rawJson | ConvertFrom-Json
 } else {
-    Write-Host "settings.json not found in Kira's default locations; checking GEMINI_API_KEY env var only."
+    Write-Host "settings.json not found in AOne's default locations; checking GEMINI_API_KEY env var only."
 }
 
 $migrateItem = {

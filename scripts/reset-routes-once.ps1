@@ -1,4 +1,4 @@
-# One-shot route & provider reset script for Kira (2026-12-17).
+# One-shot route & provider reset script for AOne (2026-12-17).
 # Clears non-Google provider configs and cached routes once without touching
 # Windows Credential Manager or unrelated user settings.
 
@@ -56,7 +56,7 @@ function Write-Utf8NoBom {
 try {
     $dataDir = Resolve-KiraDataDir
     if (-not $dataDir) {
-        Write-Warning '[reset-routes-once] Kira data directory not found; skipping one-shot reset.'
+        Write-Warning '[reset-routes-once] AOne data directory not found; skipping one-shot reset.'
         exit 0
     }
 
@@ -67,7 +67,7 @@ try {
 
     $runningKira = Get-Process -Name 'kira-desktop', 'kira_host', 'kira-host' -ErrorAction SilentlyContinue
     if ($runningKira) {
-        throw 'Kira is running; close the application before applying the one-shot route reset.'
+        throw 'AOne is running; close the application before applying the one-shot route reset.'
     }
 
     $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'

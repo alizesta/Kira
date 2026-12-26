@@ -64,7 +64,7 @@ public static class KiraUpdaterWindowCloser
     $processes = @(Get-Process -Name "kira-desktop" -ErrorAction SilentlyContinue)
     if ($processes.Count -eq 0) {
         Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
-        Write-Output "[OK] Kira exited before the close request."
+        Write-Output "[OK] AOne exited before the close request."
         return
     }
 
@@ -74,10 +74,10 @@ public static class KiraUpdaterWindowCloser
     }
 
     if ($windowCount -eq 0) {
-        throw "Kira is running but no top-level Kira window could receive a graceful close request."
+        throw "AOne is running but no top-level AOne window could receive a graceful close request."
     }
 
-    Write-Output "[ACTION] Sent a graceful close request to $windowCount Kira window(s)."
+    Write-Output "[ACTION] Sent a graceful close request to $windowCount AOne window(s)."
 }
 catch {
     Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue

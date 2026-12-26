@@ -21,8 +21,8 @@ set "KIRA_PROJECT_ROOT=%CD%"
 
 set "KIRA_EXE=%CD%\rust\target\release\kira-desktop.exe"
 if not exist "%KIRA_EXE%" (
-  >>"%KIRA_LAUNCH_LOG%" echo [%date% %time%] ERROR: Kira is not built. Run install.bat.
-  echo [ERROR] Kira is not built. Run install.bat first.
+  >>"%KIRA_LAUNCH_LOG%" echo [%date% %time%] ERROR: AOne is not built. Run install.bat.
+  echo [ERROR] AOne is not built. Run install.bat first.
   exit /b 1
 )
 
@@ -37,6 +37,6 @@ if defined KIRA_HEAD if /i not "%KIRA_BUILT%"=="%KIRA_HEAD%" (
   echo [WARNING] source updated / build pending. Run update_kira.bat to rebuild the current source.
   >>"%KIRA_LAUNCH_LOG%" echo [%date% %time%] WARNING: source updated / build pending (built=%KIRA_BUILT% head=%KIRA_HEAD%)
 )
->>"%KIRA_LAUNCH_LOG%" echo ===== Kira started %date% %time% =====
+>>"%KIRA_LAUNCH_LOG%" echo ===== AOne started %date% %time% =====
 start "" "%KIRA_EXE%"
 exit /b 0
