@@ -29,7 +29,10 @@ const OUTPUT_RATE: u32 = 24_000;
 const INPUT_PACKET_SAMPLES: usize = 640;
 const OUTPUT_PACKET_SAMPLES: usize = 960;
 const INPUT_QUEUE_CAPACITY: usize = 12;
-const OUTPUT_QUEUE_CAPACITY: usize = 60;
+// Gemini sends reply audio much faster than it plays, so this holds up to two minutes of
+// speech (~6 MB). A short queue dropped the oldest packets and skipped words in long replies.
+// Barge-in clears it, so it adds no latency.
+const OUTPUT_QUEUE_CAPACITY: usize = 3000;
 const EVENT_QUEUE_CAPACITY: usize = 32;
 const MAX_CAPTURE_DRAIN_PER_TICK: usize = 32;
 
@@ -56,7 +59,7 @@ impl Shared {
         Self {
             input: Mutex::new(VecDeque::with_capacity(INPUT_QUEUE_CAPACITY)),
             input_ready: Condvar::new(),
-            output: Mutex::new(VecDeque::with_capacity(OUTPUT_QUEUE_CAPACITY)),
+            output: Mutex::new(VecDeque::new()),
             events: Mutex::new(VecDeque::with_capacity(EVENT_QUEUE_CAPACITY)),
             closed: AtomicBool::new(false),
             turn_epoch,
@@ -336,7 +339,7 @@ fn resolve_requested_endpoint(
 
     if desired_name.is_empty() { return Ok(None); }
     let desired_host = normalize_host_api(&desired_host);
-    let mut matches = devices.into_iter().filter(|device| {
+    let mut matches = devices.iter().filter(|device| {
         let supported = match direction {
             EndpointDirection::Input => device.supports_input,
             EndpointDirection::Output => device.supports_output,
@@ -351,18 +354,18 @@ fn resolve_requested_endpoint(
             return Ok(Some(found.id.clone()));
         }
     }
-    if matches.len() == 1 { return Ok(matches.pop().map(|device| device.id)); }
+    if matches.len() == 1 { return Ok(matches.pop().map(|device| device.id.clone())); }
     if matches.is_empty() && !desired_host.is_empty() {
         // PortAudio's "Windows WASAPI" label and CPAL's "WASAPI" label differ
         // on some systems; an unambiguous exact endpoint name remains safe.
-        let mut name_matches = enumerate_devices()?.into_iter().filter(|device| {
+        let mut name_matches = devices.iter().filter(|device| {
             let supported = match direction {
                 EndpointDirection::Input => device.supports_input,
                 EndpointDirection::Output => device.supports_output,
             };
             supported && device.id.name == desired_name
         }).collect::<Vec<_>>();
-        if name_matches.len() == 1 { return Ok(name_matches.pop().map(|device| device.id)); }
+        if name_matches.len() == 1 { return Ok(name_matches.pop().map(|device| device.id.clone())); }
     }
     // Unknown or ambiguous saved IDs intentionally resolve to the OS default.
     Ok(None)
