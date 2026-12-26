@@ -129,6 +129,7 @@ pub struct LiveToolRelay {
     running: Arc<Mutex<Vec<String>>>,
     /// Marks the host resolved to screen positions, waiting to reach the island as events.
     marks: Arc<Mutex<Vec<String>>>,
+    sources: Mutex<Vec<String>>,
 }
 
 /// A session that ends must not leave its tool calls driving the computer.
@@ -143,7 +144,7 @@ impl Drop for LiveToolRelay {
 
 impl LiveToolRelay {
     pub fn new(executor: Arc<dyn LiveToolExecutor>, sink: Arc<dyn LiveToolSink>) -> Self {
-        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)), running: Arc::default(), marks: Arc::default() }
+        Self { executor, sink, in_flight: Arc::new(AtomicUsize::new(0)), running: Arc::default(), marks: Arc::default(), sources: Mutex::default() }
     }
 
     pub fn take_marks(&self) -> Vec<String> {
@@ -178,7 +179,25 @@ impl LiveToolRelay {
             Some("transcript") => {
                 let details = &event["details"];
                 if let (Some(role), Some(text)) = (details["role"].as_str(), details["text"].as_str()) {
-                    self.executor.record_turn(role, text);
+                    let sources = if role == "assistant" {
+                        std::mem::take(&mut *self.sources.lock().unwrap_or_else(|p| p.into_inner()))
+                    } else {
+                        Vec::new()
+                    };
+                    if sources.is_empty() {
+                        self.executor.record_turn(role, text);
+                    } else {
+                        self.executor.record_turn(role, &format!("{text}\n\n{}", sources.join("\n")));
+                    }
+                }
+            }
+            Some("sources") => {
+                let mut sources = self.sources.lock().unwrap_or_else(|p| p.into_inner());
+                for item in event["details"]["items"].as_array().into_iter().flatten() {
+                    let line = format!("- {} {}", item["title"].as_str().unwrap_or(""), item["url"].as_str().unwrap_or(""));
+                    if sources.len() < 5 && !sources.contains(&line) {
+                        sources.push(line);
+                    }
                 }
             }
             Some("tool_call") => {
@@ -276,6 +295,23 @@ fn remaining_live_startup_budget(deadline: Instant) -> Option<Duration> {
 
 /// Resolve the model chain once, before opening a session. The active WebSocket and
 /// its automatic reconnects retain the same setup/model; model fallback is startup-only.
+/// A model or key that refuses search must not take voice down: after every attempt with it,
+/// the same attempts follow without it.
+fn with_search_fallback(mut payloads: Vec<String>) -> Vec<String> {
+    let plain: Vec<String> = payloads
+        .iter()
+        .filter_map(|payload| {
+            let mut setup: Value = serde_json::from_str(payload).ok()?;
+            let tools = setup.pointer_mut("/setup/tools")?.as_array_mut()?;
+            let before = tools.len();
+            tools.retain(|tool| tool.get("googleSearch").is_none());
+            (tools.len() < before).then(|| setup.to_string())
+        })
+        .collect();
+    payloads.extend(plain);
+    payloads
+}
+
 fn setup_payloads_for_live_models(
     payload: &str,
     configured_fallback: Option<&str>,
@@ -426,7 +462,7 @@ fn start_transport(
     let mut keys = Vec::with_capacity(1 + fallback_api_keys.len());
     keys.push(api_key);
     keys.extend(fallback_api_keys);
-    let setup_payloads = setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?;
+    let setup_payloads = with_search_fallback(setup_payloads_for_live_models(&setup_payload, fallback_model.as_deref())?);
     let startup_deadline = Instant::now() + LIVE_STARTUP_BUDGET;
 
     // Every model/key pair in preference order, so a running session can move on from a limit.
@@ -777,6 +813,14 @@ mod tests {
         *executor.0.lock().unwrap() = true;
         executor.1.notify_all();
         assert_eq!(wait_for(&sink, 5).len(), 5);
+    }
+
+    #[test]
+    fn search_falls_back_to_the_same_session_without_it() {
+        let with = r#"{"setup":{"tools":[{"googleSearch":{}},{"functionDeclarations":[]}]}}"#.to_owned();
+        let out = with_search_fallback(vec![with.clone()]);
+        assert_eq!(out, vec![with, r#"{"setup":{"tools":[{"functionDeclarations":[]}]}}"#.to_owned()]);
+        assert_eq!(with_search_fallback(vec!["{}".to_owned()]).len(), 1);
     }
 
     #[test]

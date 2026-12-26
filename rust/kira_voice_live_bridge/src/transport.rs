@@ -1032,6 +1032,11 @@ async fn run_one_session(
                             transcripts.push_output(text, transcript.get("languageCode").and_then(Value::as_str));
                         }
 
+                        let sources = grounding_sources(content);
+                        if !sources.is_empty() {
+                            control.event("sources", json!({"items": sources}));
+                        }
+
                         if let Some(content) = content {
                             let interrupted = content.get("interrupted").and_then(Value::as_bool).unwrap_or(false);
                             if interrupted {
@@ -1188,6 +1193,25 @@ where
         Ok(Err(_)) => Err("WebSocket send failed".to_owned()),
         Err(_) => Err("WebSocket send timed out".to_owned()),
     }
+}
+
+/// Web pages Google Search grounded this answer on; only http(s) links, at most five.
+fn grounding_sources(content: Option<&Value>) -> Vec<Value> {
+    content
+        .and_then(|content| content.pointer("/groundingMetadata/groundingChunks"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|chunk| {
+            let url = chunk.pointer("/web/uri")?.as_str()?;
+            if !url.starts_with("https://") && !url.starts_with("http://") {
+                return None;
+            }
+            let title = chunk.pointer("/web/title").and_then(Value::as_str).unwrap_or(url);
+            Some(json!({"title": title.chars().take(120).collect::<String>(), "url": url}))
+        })
+        .take(5)
+        .collect()
 }
 
 fn transcription_payload<'a>(
@@ -1717,5 +1741,21 @@ mod quota_tests {
         let base = serde_json::json!({"setup":{"systemInstruction":{"parts":[{"text":"hi"}]}}});
         let setup = super::setup_with_history(&base, &history);
         assert!(setup["setup"]["systemInstruction"]["parts"][1]["text"].as_str().unwrap().contains("user: 19 "));
+    }
+}
+
+#[cfg(test)]
+mod grounding_tests {
+    use super::*;
+
+    #[test]
+    fn only_web_links_become_sources() {
+        let content = json!({"groundingMetadata": {"groundingChunks": [
+            {"web": {"uri": "https://a.example", "title": "A"}},
+            {"web": {"uri": "file:///c:/x"}},
+            {"retrievedContext": {}}
+        ]}});
+        assert_eq!(grounding_sources(Some(&content)), vec![json!({"title": "A", "url": "https://a.example"})]);
+        assert!(grounding_sources(None).is_empty());
     }
 }

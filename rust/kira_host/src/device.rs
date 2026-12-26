@@ -32,6 +32,16 @@ fn game_mode_permissions() -> Value {
     })
 }
 #[cfg(test)]
+mod search_tool_tests {
+    #[test]
+    fn search_is_added_beside_existing_setup() {
+        let payload = super::with_google_search(r#"{"setup":{"model":"m"}}"#);
+        assert_eq!(payload, r#"{"setup":{"model":"m","tools":[{"googleSearch":{}}]}}"#);
+        assert_eq!(super::with_google_search("nope"), "nope");
+    }
+}
+
+#[cfg(test)]
 mod vision_rule_tests {
     use super::*;
 
@@ -563,6 +573,19 @@ fn live_memory_block(character_id: &str) -> String {
     LIVE_MEMORY.get().map(|provider| provider(character_id)).unwrap_or_default()
 }
 
+const LIVE_SEARCH_GUIDANCE: &str = "\n\nWhen Google Search is available, use it for anything current or specific you are not sure of (game bosses, builds, quests, patch notes, prices, news) instead of guessing, and name the source in a few words.";
+
+/// Adds Google's built-in search next to whatever tools the session declares later.
+fn with_google_search(payload: &str) -> String {
+    let Ok(mut setup) = serde_json::from_str::<Value>(payload) else { return payload.to_owned() };
+    let Some(object) = setup.get_mut("setup").and_then(Value::as_object_mut) else { return payload.to_owned() };
+    let tools = object.entry("tools").or_insert_with(|| json!([]));
+    if let Some(tools) = tools.as_array_mut() {
+        tools.push(json!({"googleSearch": {}}));
+    }
+    setup.to_string()
+}
+
 fn gemini_live_config<A, R, C>(
     settings: &SettingsHandle<A>,
     profiles: &CharacterProfileHandle<R, C>,
@@ -625,7 +648,14 @@ where
         profile.name, profile.id, profile.description, profile.system_prompt
     );
     instruction = kira_chat::context::with_memory(&instruction, &live_memory_block(&profile.id));
-    let setup_payload = build_gemini_live_setup_payload(&model, &voice_name, language, &mut instruction);
+    let web_search = setting_value(settings, "web_search").ok().and_then(|v| v.as_bool()).unwrap_or(true);
+    if web_search {
+        instruction.push_str(LIVE_SEARCH_GUIDANCE);
+    }
+    let mut setup_payload = build_gemini_live_setup_payload(&model, &voice_name, language, &mut instruction);
+    if web_search {
+        setup_payload = with_google_search(&setup_payload);
+    }
     let mic_gain = (setting_value(settings, "mic_gain").ok()
         .and_then(|value| value.as_f64()).unwrap_or(100.0) / 100.0).clamp(0.5, 3.0) as f32;
     let output_gain = setting_value(settings, "voice_volume").ok()

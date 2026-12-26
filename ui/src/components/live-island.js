@@ -27,6 +27,10 @@ export function liveReplies(result, state = {}, now = Date.now()) {
         return `${String(label || "").trim() || "👇"} ${mark}`;
       };
       // A named target is resolved by the host, which then sends its own "mark" event.
+      if (type === "sources") {
+        state.sources = [...new Set([...(state.sources ?? []), ...(details?.items ?? []).map(item => item.title)])].slice(0, 3);
+        return [];
+      }
       if (type === "mark") return details?.mark ? [show(details.label, details.mark)] : [];
       if (type === "tool_call") {
         return (details?.functionCalls ?? [])
@@ -37,7 +41,9 @@ export function liveReplies(result, state = {}, now = Date.now()) {
       if (!text) return [];
       const mark = state.mark && now - state.at < MARK_MS ? " " + state.mark : "";
       state.mark = null;
-      return [text + mark];
+      const sources = state.sources?.length ? `\n🔗 ${state.sources.join(" · ")}` : "";
+      state.sources = [];
+      return [text + sources + mark];
     } catch { return []; }
   });
 }
