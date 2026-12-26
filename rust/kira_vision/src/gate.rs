@@ -77,7 +77,6 @@ impl FrameGate {
         if frame.is_empty() {
             return false;
         }
-        let sig = signature(frame);
         if !force
             && self
                 .last_at
@@ -86,6 +85,8 @@ impl FrameGate {
             return false;
         }
         self.last_at = Some(now);
+        // Hashed only for frames that pass the cadence check: a frame can be megabytes.
+        let sig = signature(frame);
         let unchanged = if !force && !sample.is_empty() && sample.len() == self.last_sample.len() {
             let delta: u64 = sample
                 .iter()
