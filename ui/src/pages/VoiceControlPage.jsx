@@ -121,6 +121,8 @@ export default function VoiceControlPage() {
   const [error, setError] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const statusPollInFlight = useRef(false);
+  // Set when a full load failed, so the first status poll that succeeds loads again.
+  const reloadNeeded = useRef(false);
 
   const refresh = useCallback(async () => {
     setError("");
@@ -135,8 +137,10 @@ export default function VoiceControlPage() {
       setSettings({ mic_device: String(values.mic_device || ""), output_device: String(values.output_device || "") });
       setDevices(normalizeDevices(nextDevices, values));
       setConnected(true);
+      reloadNeeded.current = false;
     } catch (cause) {
       setConnected(false);
+      reloadNeeded.current = true;
       setError(cause instanceof Error ? cause.message : t.deviceUnavailable);
     } finally {
       setLoading(false);
@@ -153,7 +157,11 @@ export default function VoiceControlPage() {
       if (statusPollInFlight.current) return;
       statusPollInFlight.current = true;
       void callCore("voice.status")
-        .then(value => { if (active) setStatus(record(value)); })
+        .then(value => {
+          if (!active) return;
+          setStatus(record(value));
+          if (reloadNeeded.current) { reloadNeeded.current = false; void refresh(); }
+        })
         .catch(() => {})
         .finally(() => { statusPollInFlight.current = false; });
     }, 1200);
@@ -161,7 +169,7 @@ export default function VoiceControlPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [refresh]);
 
   const start = async () => {
     if (busy) return;

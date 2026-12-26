@@ -89,3 +89,5 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `kira_vision` (all); `kira_desktop` except `windows.rs`, `windows_raw.rs`, `capabilities.rs`, `fake.rs` (Claude)
 - [x] `kira_desktop/src/{windows,windows_raw}.rs` (backend paths; app discovery section skimmed) (Claude)
 - [x] `ui/src/chat/{ChatWorkspace,message-list}.jsx`, stream-buffer, tool-progress, screenshot-delivery (markup section skimmed) (Claude)
+- [x] `kira_host/src/bootstrap.rs` (no bug found) (Claude)
+- [x] `ui/src/pages/{VoicePage (logic; markup skimmed),VoiceControlPage,MemoriesPage,SettingsPage,GalleryPage}.jsx`, `voice-chat-submit.js`, `App.jsx`, `bridge/`, `components/`, `tooltips.js` (Claude)
