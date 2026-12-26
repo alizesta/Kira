@@ -361,7 +361,8 @@ impl HostDispatchPool {
         };
         let context = Arc::new(DispatchContext::new(Instant::now() + self.response_timeout));
         {
-            let registry = self
+            // One lock for the check and the insert, so two retries cannot both run.
+            let mut registry = self
                 .registry
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -373,12 +374,6 @@ impl HostDispatchPool {
                 let _ = response_sender.send(response);
                 return Ok(response_receiver);
             }
-        }
-        {
-            let mut registry = self
-                .registry
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
             registry.insert(key.clone(), Arc::clone(&context));
         }
 
@@ -702,7 +697,7 @@ fn companion_command_allowed(
 async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<String> {
     let request = json!({
         "protocol_version": 1,
-        "request_id": "companion-policy-active-character",
+        "request_id": internal_request_id("companion-policy-active-character"),
         "command": "settings.get",
         "payload": {"keys": ["active_character_id"]}
     });
@@ -718,6 +713,13 @@ async fn companion_active_character(pool: Arc<HostDispatchPool>) -> Option<Strin
         .pointer("/payload/values/active_character_id")
         .and_then(Value::as_str)
         .map(str::to_owned)
+}
+
+/// Requests made by the shell itself need a fresh id each time: a repeated `request_id`
+/// is answered from the dedupe cache, which would return an outdated setting.
+fn internal_request_id(purpose: &str) -> String {
+    static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{purpose}-{}", SEQUENCE.fetch_add(1, Ordering::Relaxed))
 }
 
 fn window_denied(metadata: &DispatchMetadata) -> String {
@@ -1059,7 +1061,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     let closing_window = window.clone();
                     let request = serde_json::json!({
                         "protocol_version": 1,
-                        "request_id": "native-close-policy",
+                        "request_id": internal_request_id("native-close-policy"),
                         "command": "settings.get",
                         "payload": { "keys": ["close_to_tray"] }
                     })
