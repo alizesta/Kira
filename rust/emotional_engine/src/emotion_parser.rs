@@ -165,6 +165,8 @@ pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> 
         && first.starts_with('[')
         && first.ends_with(']')
         && first.len() <= 52
+        // A tag is a word; "[1, 2]" is part of the answer.
+        && first.chars().any(char::is_alphabetic)
         && first
             .chars()
             .all(|c| c.is_alphanumeric() || " _+&/:|=,0123456789%.-[]".contains(c))

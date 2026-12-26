@@ -95,3 +95,4 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `kira_host/src/bootstrap.rs` (no bug found) (Claude)
 - [x] `ui/src/pages/{VoicePage (logic; markup skimmed),VoiceControlPage,MemoriesPage,SettingsPage,GalleryPage}.jsx`, `voice-chat-submit.js`, `App.jsx`, `bridge/`, `components/`, `tooltips.js` (Claude)
 - aone_voice_runtime: devices, tts_wav, piper_host, audio, routing, diagnostics reviewed. Fixed: Piper appended sentence silence on top of adapter pauses (comma pause > sentence pause); comma split broke grouped numbers. Open: Piper reloads the model per comma clause.
+- emotional_engine (part 1): classifier, emotion_parser, emotion_prompt, behavior, relationship reviewed. Fixed: negation matched inside words ("خونه" -> "نه"); "اتوبوس" read as flirt; "خستم" missed; a "[1, 2]" first line deleted from replies.

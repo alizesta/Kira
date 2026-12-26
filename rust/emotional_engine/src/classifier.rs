@@ -116,8 +116,12 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
         "بدون", "نه", "بی", "not", "never", "no", "don't", "dont", "doesn't", "isn't", "aren't",
     ]
     .iter()
-    .any(|marker| before.ends_with(marker))
-    {
+    .any(|marker| {
+        // Whole word only: "خونه" or "domino" must not read as a negation.
+        before
+            .strip_suffix(marker)
+            .is_some_and(|head| head.chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+    }) {
         return true;
     }
     // Count Unicode scalar values rather than bytes so the look-ahead end
@@ -189,6 +193,12 @@ fn contains_reply_keyword(text: &str, keyword: &str) -> bool {
 }
 
 fn phrase_has_word_boundaries(text: &str, phrase: &str, start: usize, end: usize) -> bool {
+    // "اتوبوس" is a bus, not a kiss.
+    if matches!(phrase, "بوس" | "ماچ")
+        && text[..start].chars().next_back().is_some_and(char::is_alphabetic)
+    {
+        return false;
+    }
     // Apply word boundaries to ASCII words only; Persian phrase matching keeps
     // its whitespace-based behavior and existing negation handling.
     if phrase
@@ -257,6 +267,7 @@ pub fn classify_user_message(value: &str) -> Vec<UserSignal> {
             &[
                 "خسته ام",
                 "خسته م",
+                "خستم",
                 "ناراحتم",
                 "ناراحت ام",
                 "دلم گرفته",
@@ -739,5 +750,17 @@ mod reply_tests {
             classify_reply_emotion("a nice result", &emotions, &serde_json::Value::Null),
             Some(("happy".to_owned(), 30))
         );
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    #[test]
+    fn words_containing_a_marker_are_not_negations_or_flirting() {
+        assert!(classify_user_message("تو خونه گریه کردم").contains(&UserSignal::Down));
+        assert!(!classify_user_message("اتوبوس دیر اومد").contains(&UserSignal::Flirt));
+        assert!(classify_user_message("بوس").contains(&UserSignal::Flirt));
     }
 }
