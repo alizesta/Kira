@@ -277,54 +277,6 @@ fn development_repository_root() -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
-    if let Some(value) = std::env::var_os("KIRA_PIPER") {
-        let path = PathBuf::from(value);
-        if path.is_file() {
-            return path.canonicalize().map_err(|_| voice_configuration_error());
-        }
-        return Err(voice_configuration_error());
-    }
-    #[cfg(windows)]
-    let name = "piper.exe";
-    #[cfg(not(windows))]
-    let name = "piper";
-    let candidate = data_dir.join("voice").join("piper").join(name);
-    if candidate.is_file() {
-        return candidate.canonicalize().map_err(|_| voice_configuration_error());
-    }
-    Err(voice_configuration_error())
-}
-
-pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
-    const FILE: &str = "fa_IR-mana-medium.onnx";
-    if let Some(value) = std::env::var_os("KIRA_PIPER_MODEL") {
-        let path = PathBuf::from(value);
-        if path.is_file() {
-            return Ok(path);
-        }
-        return Err(voice_configuration_error());
-    }
-    let installed = data_dir.join("voice").join("models").join(FILE);
-    if installed.is_file() {
-        return Ok(installed);
-    }
-    // Reuse a voice downloaded by earlier releases into the shared Hugging Face cache.
-    let cache = std::env::var_os("HF_HUB_CACHE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("huggingface").join("hub"));
-    let snapshots = cache.join("models--MahtaFetrat--Mana-Persian-Piper").join("snapshots");
-    if let Ok(entries) = fs::read_dir(snapshots) {
-        for entry in entries.filter_map(Result::ok) {
-            let candidate = entry.path().join(FILE);
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
-    }
-    Err(voice_configuration_error())
-}
-
 fn asr_host() -> Result<PathBuf, IpcError> {
     if let Some(value) = std::env::var_os("KIRA_VOICE_ASR_HOST") {
         let path = PathBuf::from(value);
@@ -424,8 +376,6 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
     {
         return Err(voice_configuration_error());
     }
-    let piper = piper_executable(data_dir)?;
-    let default_model = default_piper_model(data_dir)?;
     let host = asr_host()?;
     let model_id = setting_string(settings, "local_voice_asr_model")?;
     let (model, tokens) = resolve_asr_model(data_dir, &model_id)?;
@@ -446,9 +396,6 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
         asr_host_path: host,
         asr_model_path: model,
         asr_tokens_path: tokens,
-        piper_path: piper,
-        default_voice_model: default_model,
-        temp_dir: std::env::temp_dir().join("aone_local_voice_native"),
         input_device: setting_string(settings, "mic_device")?,
         output_device: setting_string(settings, "output_device")?,
         sensitivity: number("mic_sensitivity", 100).clamp(50, 200) as u16,
@@ -456,7 +403,6 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
         mic_gain: (float("mic_gain", 100.0) / 100.0).clamp(0.5, 3.0) as f32,
         asr_threads: env_number("KIRA_ASR_THREADS", 4, 1, 8) as u8,
         asr_timeout_seconds: env_number("KIRA_ASR_TIMEOUT_SECONDS", 30, 5, 120),
-        tts_timeout_seconds: env_number("KIRA_TTS_TIMEOUT_SECONDS", 120, 5, 120),
         initial_turn_epoch: 1,
     })
 }
@@ -1395,7 +1341,6 @@ where
     let status_voice = voice.clone();
     let status_mic = mic_test.clone();
     let status_muted = call_muted.clone();
-    let status_dir = data_dir.clone();
     d.register(
         "voice.status",
         Box::new(move |_| {
@@ -1422,7 +1367,7 @@ where
                 "last_error_code": status.last_error_code,
                 "last_error_message": status.last_error_message,
                 "last_error_detail": status.last_error_detail,
-                "tts_engines": crate::voice_tts::availability(&status_dir)
+                "tts_engines": crate::voice_tts::availability()
             }))
         }),
     )?;

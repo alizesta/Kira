@@ -113,12 +113,13 @@ impl ResolvedVoiceProfile {
             profile_engine,
             default_engine.as_str().unwrap_or(""),
             legacy_engine.as_str().unwrap_or(""),
-            "piper",
+            "cloud_wav",
         ])
         .to_ascii_lowercase();
         let engine = match configured_engine.as_str() {
             "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud"
-            | "cloud_wav" => "cloud_wav".to_owned(),
+            // "piper" is a retired engine still present in older settings.
+            | "cloud_wav" | "piper" => "cloud_wav".to_owned(),
             _ => configured_engine,
         };
 
@@ -168,7 +169,7 @@ impl ResolvedVoiceProfile {
             engine,
             voice_id,
             model_id,
-            fallback_model_id: local_model,
+            fallback_model_id: cloud_model,
             rate_milli,
             volume_milli,
         })
@@ -256,7 +257,7 @@ fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
         .iter()
         .copied()
         .find(|value| !value.trim().is_empty())
-        .unwrap_or("piper")
+        .unwrap_or("cloud_wav")
 }
 
 /// Ephemeral Gemini Live connection input. The API key is never formatted, logged or
@@ -701,7 +702,7 @@ impl VoiceHandle {
             .tts_engine_factory_with_exit_observer
             .as_ref()
             .map(Arc::clone);
-        let exit_observer = self.piper_process_exit_observer();
+        let exit_observer = self.tts_process_exit_observer();
         let asr_exit_observer = self.asr_exit_observer();
         let opened = catch_unwind(AssertUnwindSafe(|| match (factory, observer_factory) {
             (Some(factory), _) => LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
@@ -714,9 +715,9 @@ impl VoiceHandle {
                 move |spec| factory(spec, Arc::clone(&exit_observer)),
                 Arc::clone(&asr_exit_observer),
             ),
-            (None, None) => LocalVoiceRuntime::open_with_piper_and_exit_observers(
+            (None, None) => LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
                 config,
-                move |exit_code| exit_observer(exit_code),
+                |spec| aone_voice_runtime::RoutedWavTtsEngine::new(spec, None, None),
                 asr_exit_observer,
             ),
         }));
@@ -872,24 +873,18 @@ impl VoiceHandle {
 
         let profile = self.resolved_profile(&request.character_id)?;
         // Kitten is English-only. Match the Python bridge contract: Persian/Arabic
-        // text falls back to the same character's configured local Piper model.
-        let fallback_to_piper = profile.engine == "kitten" && contains_arabic_script(&request.text);
-        let engine = if fallback_to_piper {
-            TtsEngineKind::Piper
+        // text falls back to Gemini Cloud TTS.
+        let fallback_to_cloud = profile.engine == "kitten" && contains_arabic_script(&request.text);
+        let engine = if fallback_to_cloud {
+            TtsEngineKind::CloudWav
         } else {
             match profile.engine.as_str() {
-                "piper" => TtsEngineKind::Piper,
                 "kitten" => TtsEngineKind::Kitten,
                 "cloud_wav" => TtsEngineKind::CloudWav,
                 other => return Err(VoiceError::UnsupportedTtsEngine(other.to_owned())),
             }
         };
-        let has_tts_engine_factory = self.tts_engine_factory.is_some()
-            || self.tts_engine_factory_with_exit_observer.is_some();
-        if engine != TtsEngineKind::Piper && !has_tts_engine_factory {
-            return Err(VoiceError::UnsupportedTtsEngine(profile.engine));
-        }
-        let (voice_id, model_id) = if fallback_to_piper {
+        let (voice_id, model_id) = if fallback_to_cloud {
             (None, profile.fallback_model_id)
         } else {
             (profile.voice_id, profile.model_id)
@@ -1018,10 +1013,10 @@ impl VoiceHandle {
         }
     }
 
-    fn piper_process_exit_observer(&self) -> VoiceProcessExitObserver {
+    fn tts_process_exit_observer(&self) -> VoiceProcessExitObserver {
         match self.crash_evidence.clone() {
             Some(evidence) => Arc::new(move |exit_code| {
-                let _ = evidence.try_record_process_exit("piper_python_host", exit_code);
+                let _ = evidence.try_record_process_exit("tts_host", exit_code);
             }),
             None => Arc::new(|_| {}),
         }
@@ -1145,7 +1140,7 @@ impl VoiceRuntimeService {
         self
     }
 
-    /// Installs the engine router used by Local Voice. One router owns Piper, Kitten
+    /// Installs the engine router used by Local Voice. One router owns Kitten
     /// and Cloud WAV adapters behind the existing single TTS scheduler.
     pub fn with_tts_engine_factory(mut self, factory: Arc<VoiceTtsEngineFactory>) -> Self {
         self.tts_engine_factory = Some(factory);
@@ -1154,7 +1149,6 @@ impl VoiceRuntimeService {
     }
 
     /// Installs a TTS factory that receives a non-blocking child-process exit observer.
-    /// Piper adapters can pass the callback to PiperProcessBackend::with_exit_observer.
     pub fn with_tts_engine_factory_with_exit_observer(
         mut self,
         factory: Arc<VoiceTtsEngineFactoryWithExitObserver>,
@@ -1794,7 +1788,7 @@ mod tests {
     }
 
     #[test]
-    fn kitten_profile_uses_piper_for_persian_and_keeps_its_local_fallback_model() {
+    fn kitten_profile_falls_back_to_cloud_for_persian() {
         let profile = ResolvedVoiceProfile::from_settings(
             "kira",
             &serde_json::json!({"engine":"kitten","voice_id":"expr-voice-2-female"}),
@@ -1810,7 +1804,7 @@ mod tests {
         assert_eq!(profile.model_id.as_deref(), Some("expr-voice-2-female"));
         assert_eq!(
             profile.fallback_model_id.as_deref(),
-            Some("A:/voices/default.onnx")
+            None
         );
         assert!(contains_arabic_script("سلام دنیا"));
         assert!(!contains_arabic_script("Hello there"));
@@ -1903,7 +1897,7 @@ mod tests {
         );
         runtime.start().expect("Runtime start");
 
-        let observer = voice_handle.piper_process_exit_observer();
+        let observer = voice_handle.tts_process_exit_observer();
         observer(Some(23));
         let asr_observer = voice_handle.asr_exit_observer();
         asr_observer(AsrExitKind::NativeWorker, "sherpa_asr_worker", None);
@@ -1940,7 +1934,7 @@ mod tests {
             .any(|record| record.worker_name.as_deref() == Some("voice_event_poller")));
         assert_eq!(
             records[0].process_name.as_deref(),
-            Some("piper_python_host")
+            Some("tts_host")
         );
         assert_eq!(records[0].exit_code, Some(23));
         assert_eq!(
@@ -1976,9 +1970,7 @@ mod tests {
             asr_host_path: "host.exe".into(),
             asr_model_path: "model.onnx".into(),
             asr_tokens_path: "tokens.txt".into(),
-            piper_path: "piper.exe".into(),
-            default_voice_model: "voice.onnx".into(),
-            temp_dir: "tmp".into(),
+            
             input_device: String::new(),
             output_device: String::new(),
             sensitivity: 100,
@@ -1986,7 +1978,7 @@ mod tests {
             mic_gain: 1.0,
             asr_threads: 4,
             asr_timeout_seconds: 30,
-            tts_timeout_seconds: 120,
+            
             initial_turn_epoch: 1,
         };
 

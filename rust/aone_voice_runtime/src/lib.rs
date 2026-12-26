@@ -17,7 +17,6 @@ mod local;
 pub mod routing;
 mod tts;
 mod tts_wav;
-mod piper_host;
 mod devices;
 mod diagnostics;
 pub mod dsp;
@@ -43,5 +42,4 @@ pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, Vad
 
 pub use tts::{TtsCancellationToken, TtsEngineKind, TtsEvent, TtsMetrics, TtsProfileSnapshot, TtsProsodySnapshot, TtsScheduler, TtsSchedulerConfig, TtsSynthesis, DEFAULT_TTS_EVENT_CAPACITY, DEFAULT_TTS_PREFETCH_WINDOW};
 
-pub use tts_wav::{decode_pcm_wav, decode_wav_for_output, CloudWavAdapter, KittenWavAdapter, PiperWavAdapter, RoutedWavTtsEngine, WavSynthesisBackend};
-pub use piper_host::PiperProcessBackend;
+pub use tts_wav::{decode_pcm_wav, decode_wav_for_output, CloudWavAdapter, KittenWavAdapter, RoutedWavTtsEngine, WavSynthesisBackend};

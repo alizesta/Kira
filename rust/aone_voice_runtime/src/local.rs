@@ -1,5 +1,5 @@
 //! Native full-duplex local Voice owner, independent of Python/Qt bindings.
-use crate::{enumerate_devices,mix_to_mono,resampled_frame_count,AudioBuffer,AudioDeviceRuntime,AudioError,AudioFrame,AudioResult,AudioSpec,AsrEngine,DeviceDiagnosticRing,DeviceMetrics,EndpointId,FrameMetadata,LinearResampler,MetricQuantiles,PiperProcessBackend,PiperWavAdapter,RuntimeEvent,SampleFormat,SherpaAsrConfig,SherpaAsrEngine,TtsEngine,TtsEngineKind,TtsEvent,TtsMetrics,TtsProfileSnapshot,TtsProsodySnapshot,TtsRequest,TtsScheduler,TtsSchedulerConfig,VadConfig,VadEngine,VadResult,VadSegmenter};
+use crate::{enumerate_devices,mix_to_mono,resampled_frame_count,AudioBuffer,AudioDeviceRuntime,AudioError,AudioFrame,AudioResult,AudioSpec,AsrEngine,DeviceDiagnosticRing,DeviceMetrics,EndpointId,FrameMetadata,LinearResampler,MetricQuantiles,RuntimeEvent,SampleFormat,SherpaAsrConfig,SherpaAsrEngine,TtsEngine,TtsEngineKind,TtsEvent,TtsMetrics,TtsProfileSnapshot,TtsProsodySnapshot,TtsRequest,TtsScheduler,TtsSchedulerConfig,VadConfig,VadEngine,VadResult,VadSegmenter};
 use std::collections::{HashMap,VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration,Instant};
@@ -10,13 +10,12 @@ const MAX_CAPTURE_FRAMES_PER_POLL:usize=128;
 #[derive(Debug,Clone)]
 pub struct LocalVoiceConfig{
  pub asr_host_path:PathBuf,pub asr_model_path:PathBuf,pub asr_tokens_path:PathBuf,
- pub piper_path:PathBuf,pub default_voice_model:PathBuf,pub temp_dir:PathBuf,
  pub input_device:String,pub output_device:String,pub sensitivity:u16,pub barge_in_enabled:bool,
- pub mic_gain:f32,pub asr_threads:u8,pub asr_timeout_seconds:u64,pub tts_timeout_seconds:u64,
+ pub mic_gain:f32,pub asr_threads:u8,pub asr_timeout_seconds:u64,
  pub initial_turn_epoch:u64,
 }
 impl LocalVoiceConfig {
-    fn validate_common(&self) -> AudioResult<()> {
+    pub fn validate(&self) -> AudioResult<()> {
         if self.initial_turn_epoch == 0 {
             return Err(AudioError::InvalidConfiguration("initial voice turn epoch must be positive"));
         }
@@ -26,10 +25,8 @@ impl LocalVoiceConfig {
         if !(50..=200).contains(&self.sensitivity) {
             return Err(AudioError::InvalidConfiguration("microphone sensitivity must be between 50 and 200"));
         }
-        if !(5..=120).contains(&self.asr_timeout_seconds)
-            || !(5..=120).contains(&self.tts_timeout_seconds)
-        {
-            return Err(AudioError::InvalidConfiguration("ASR/TTS timeout must be between 5 and 120 seconds"));
+        if !(5..=120).contains(&self.asr_timeout_seconds) {
+            return Err(AudioError::InvalidConfiguration("ASR timeout must be between 5 and 120 seconds"));
         }
         for (name, path) in [
             ("ASR host", self.asr_host_path.as_path()),
@@ -47,24 +44,6 @@ impl LocalVoiceConfig {
         Ok(())
     }
 
-    /// Piper-specific validation for the compatibility open constructor.
-    pub fn validate(&self) -> AudioResult<()> {
-        self.validate_common()?;
-        for (name, path) in [
-            ("Piper executable", self.piper_path.as_path()),
-            ("default voice model", self.default_voice_model.as_path()),
-            ("temporary directory", self.temp_dir.as_path()),
-        ] {
-            if path.as_os_str().is_empty() {
-                return Err(AudioError::InvalidConfiguration(match name {
-                    "Piper executable" => "Piper executable path is empty",
-                    "default voice model" => "default voice model path is empty",
-                    _ => "temporary directory path is empty",
-                }));
-            }
-        }
-        Ok(())
-    }
 }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub struct LocalVoiceEvent{pub kind:&'static str,pub turn_epoch:u64,pub request_id:Option<u64>,pub text:Option<String>,pub code:Option<String>,pub message:Option<String>}
@@ -135,61 +114,6 @@ fn selected_endpoint(selection: &str, input: bool) -> AudioResult<Option<Endpoin
 }
 
 impl LocalVoiceRuntime{
- pub fn open(config: LocalVoiceConfig) -> AudioResult<Self> {
-  config.validate()?;
-  let piper = PiperProcessBackend::new(
-   config.piper_path.clone(),
-   config.default_voice_model.clone(),
-   config.temp_dir.clone(),
-   Duration::from_secs(config.tts_timeout_seconds),
-  )?;
-  Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
- }
-
- /// Opens the production Piper backend and reports child-process exits through a
- /// non-blocking observer without coupling the audio crate to application diagnostics.
- pub fn open_with_piper_exit_observer<F>(
-  config: LocalVoiceConfig,
-  observer: F,
- ) -> AudioResult<Self>
- where
-  F: Fn(Option<i32>) + Send + Sync + 'static,
- {
-  config.validate()?;
-  let piper = PiperProcessBackend::new(
-   config.piper_path.clone(),
-   config.default_voice_model.clone(),
-   config.temp_dir.clone(),
-   Duration::from_secs(config.tts_timeout_seconds),
-  )?
-  .with_exit_observer(observer);
-  Self::open_with_tts_engine(config, move |output_spec| PiperWavAdapter::new(piper, output_spec))
- }
-
- /// Opens Piper TTS and wires both Piper and Sherpa ASR exit evidence observers.
- pub fn open_with_piper_and_exit_observers<F>(
-  config: LocalVoiceConfig,
-  piper_observer: F,
-  asr_observer: crate::AsrExitObserver,
- ) -> AudioResult<Self>
- where
-  F: Fn(Option<i32>) + Send + Sync + 'static,
- {
-  config.validate()?;
-  let piper = PiperProcessBackend::new(
-   config.piper_path.clone(),
-   config.default_voice_model.clone(),
-   config.temp_dir.clone(),
-   Duration::from_secs(config.tts_timeout_seconds),
-  )?
-  .with_exit_observer(piper_observer);
-  Self::open_with_tts_engine_and_exit_observer(
-   config,
-   move |output_spec| PiperWavAdapter::new(piper, output_spec),
-   asr_observer,
-  )
- }
-
  /// Opens the one local capture/playback runtime with an injected TTS engine router.
  /// The supplied engine still runs behind the same bounded TTS scheduler and device owner.
  pub fn open_with_tts_engine<E, F>(config: LocalVoiceConfig, engine_factory: F) -> AudioResult<Self>
@@ -213,7 +137,7 @@ impl LocalVoiceRuntime{
   E: TtsEngine,
   F: FnOnce(AudioSpec) -> AudioResult<E>,
  {
-  config.validate_common()?;
+  config.validate()?;
   let asr_config = SherpaAsrConfig::new(
    config.asr_host_path,
    config.asr_model_path,
@@ -280,7 +204,7 @@ impl LocalVoiceRuntime{
  ) -> AudioResult<u64> {
   let profile = TtsProfileSnapshot {
    character_id,
-   engine: TtsEngineKind::Piper,
+   engine: TtsEngineKind::CloudWav,
    voice_id,
    model_id,
    rate_milli,
@@ -1026,9 +950,8 @@ mod pending_finish_tests {
 #[cfg(test)]
 mod tests{
  use super::*;
- fn valid_config()->LocalVoiceConfig{LocalVoiceConfig{asr_host_path:PathBuf::from("host.exe"),asr_model_path:PathBuf::from("model.onnx"),asr_tokens_path:PathBuf::from("tokens.txt"),piper_path:PathBuf::from("piper.exe"),default_voice_model:PathBuf::from("voice.onnx"),temp_dir:PathBuf::from("tmp"),input_device:String::new(),output_device:String::new(),sensitivity:100,barge_in_enabled:true,mic_gain:1.0,asr_threads:4,asr_timeout_seconds:30,tts_timeout_seconds:120,initial_turn_epoch:1}}
+ fn valid_config()->LocalVoiceConfig{LocalVoiceConfig{asr_host_path:PathBuf::from("host.exe"),asr_model_path:PathBuf::from("model.onnx"),asr_tokens_path:PathBuf::from("tokens.txt"),input_device:String::new(),output_device:String::new(),sensitivity:100,barge_in_enabled:true,mic_gain:1.0,asr_threads:4,asr_timeout_seconds:30,initial_turn_epoch:1}}
  #[test]fn local_voice_config_accepts_bounded_defaults(){assert!(valid_config().validate().is_ok());}
- #[test]fn non_piper_voice_backends_do_not_require_piper_paths(){let mut c=valid_config();c.piper_path=PathBuf::new();c.default_voice_model=PathBuf::new();c.temp_dir=PathBuf::new();assert!(c.validate_common().is_ok());assert!(c.validate().is_err());}
- #[test]fn local_voice_config_rejects_invalid_epoch_threads_sensitivity_and_timeouts(){let mut c=valid_config();c.initial_turn_epoch=0;assert!(c.validate().is_err());c=valid_config();c.asr_threads=0;assert!(c.validate().is_err());c=valid_config();c.sensitivity=201;assert!(c.validate().is_err());c=valid_config();c.asr_timeout_seconds=4;assert!(c.validate().is_err());c=valid_config();c.tts_timeout_seconds=121;assert!(c.validate().is_err());}
+ #[test]fn local_voice_config_rejects_invalid_epoch_threads_sensitivity_and_timeouts(){let mut c=valid_config();c.initial_turn_epoch=0;assert!(c.validate().is_err());c=valid_config();c.asr_threads=0;assert!(c.validate().is_err());c=valid_config();c.sensitivity=201;assert!(c.validate().is_err());c=valid_config();c.asr_timeout_seconds=4;assert!(c.validate().is_err());}
  #[test]fn local_voice_config_rejects_missing_process_paths(){let mut c=valid_config();c.asr_tokens_path=PathBuf::new();assert!(c.validate().is_err());}
 }

@@ -21,14 +21,13 @@ const TTS_ENVELOPE_HOP_MS: u32 = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TtsEngineKind {
-    Piper,
     Kitten,
     CloudWav,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TtsProsodySnapshot {
-    /// Semitones multiplied by 1000. The Python Piper path is currently limited
+    /// Semitones multiplied by 1000. Currently limited
     /// to ±550 milli-semitones.
     pub pitch_milli: i16,
     /// 1000 is the neutral duration/noise scale.
@@ -653,7 +652,7 @@ mod tests {
     fn request(id: u64, epoch: u64, character_id: &str) -> (TtsRequest, TtsProfileSnapshot) {
         let profile = TtsProfileSnapshot {
             character_id: character_id.to_owned(),
-            engine: TtsEngineKind::Piper,
+            engine: TtsEngineKind::CloudWav,
             voice_id: Some("mana".to_owned()),
             model_id: Some("mana.onnx".to_owned()),
             rate_milli: 1000,

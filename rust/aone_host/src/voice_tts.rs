@@ -1,13 +1,13 @@
 //! Host composition for the single Local Voice TTS scheduler.
 //!
-//! Piper is the default native process backend. Gemini Cloud uses Google's
+//! Gemini Cloud uses Google's
 //! Cloud Text-to-Speech REST API and Application Default Credentials. Kitten
 //! deliberately remains unavailable until a native Rust inference backend exists.
 use aone_app::settings::SettingsAuthorizer;
 use aone_app::voice::{VoiceProcessExitObserver, VoiceTtsEngineFactoryWithExitObserver};
 use crate::settings_runtime::SettingsHandle;
 use aone_voice_runtime::{
-    AudioError, AudioSpec, PiperProcessBackend, RoutedWavTtsEngine, TtsCancellationToken,
+    AudioError, AudioSpec, RoutedWavTtsEngine, TtsCancellationToken,
     TtsEngine, TtsProfileSnapshot, TtsRequest, WavSynthesisBackend,
 };
 use base64::Engine as _;
@@ -389,14 +389,7 @@ fn obtain_access_token() -> Result<String, AudioError> {
 /// Reports which TTS engines can actually synthesize in this Host configuration.
 /// The UI uses this to disable engines without a configured backend instead of
 /// accepting a setting that can only fail at speak time.
-pub fn availability(data_dir: &Path) -> Value {
-    let piper_reason = if crate::device::piper_executable(data_dir).is_err() {
-        Some("piper_executable_missing")
-    } else if crate::device::default_piper_model(data_dir).is_err() {
-        Some("piper_model_missing")
-    } else {
-        None
-    };
+pub fn availability() -> Value {
     let cloud_reason = if configured_project_id().is_none() {
         Some("cloud_project_missing")
     } else if !google_adc_configured() {
@@ -405,41 +398,18 @@ pub fn availability(data_dir: &Path) -> Value {
         None
     };
     json!({
-        "piper": { "available": piper_reason.is_none(), "reason": piper_reason },
         "kitten": { "available": false, "reason": "native_backend_unavailable" },
         "cloud_wav": { "available": cloud_reason.is_none(), "reason": cloud_reason },
     })
 }
 
 pub fn factory<A>(
-    data_dir: PathBuf,
     settings: SettingsHandle<A>,
 ) -> Arc<VoiceTtsEngineFactoryWithExitObserver>
 where
     A: SettingsAuthorizer + 'static,
 {
-    Arc::new(move |output_spec: AudioSpec, exit_observer: VoiceProcessExitObserver| {
-        let piper = match (
-            crate::device::piper_executable(&data_dir),
-            crate::device::default_piper_model(&data_dir),
-        ) {
-            (Ok(piper_path), Ok(default_model)) => {
-                let temp_dir = std::env::temp_dir().join("aone_local_voice_native");
-                let piper_observer = Arc::clone(&exit_observer);
-                Some(Box::new(
-                    PiperProcessBackend::defaults(piper_path, default_model, temp_dir)?
-                        .with_exit_observer(move |exit_code| piper_observer(exit_code)),
-                ) as Box<dyn WavSynthesisBackend>)
-            }
-            _ => None,
-        };
-        let cloud_available = configured_project_id().is_some() && google_adc_configured();
-        if piper.is_none() && !cloud_available {
-            return Err(AudioError::InvalidConfiguration(
-                "no TTS synthesis backend is configured",
-            ));
-        }
-
+    Arc::new(move |output_spec: AudioSpec, _exit_observer: VoiceProcessExitObserver| {
         let default_model = settings.get("gemini_tts_model", None)
             .ok().and_then(|value| value.as_str().map(str::trim).map(str::to_owned))
             .filter(|value| !value.is_empty())
@@ -453,11 +423,12 @@ where
             .ok().and_then(|value| value.as_str().map(str::trim).map(str::to_owned))
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| DEFAULT_CLOUD_VOICE.to_owned());
+        let cloud_available = configured_project_id().is_some() && google_adc_configured();
         let cloud = cloud_available.then(|| {
             Box::new(GoogleCloudGeminiTtsBackend::new(default_model, default_voice))
                 as Box<dyn WavSynthesisBackend>
         });
-        let router = RoutedWavTtsEngine::new(output_spec, piper, None, cloud)?;
+        let router = RoutedWavTtsEngine::new(output_spec, None, cloud)?;
         Ok(Box::new(router) as Box<dyn TtsEngine>)
     })
 }
@@ -467,13 +438,10 @@ mod tests {
     use super::{availability, linear16_as_wav, resolve_model, resolve_voice, GEMINI_TTS_MODELS};
 
     #[test]
-    fn availability_marks_kitten_unavailable_and_missing_piper_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let report = availability(dir.path());
+    fn availability_marks_kitten_unavailable() {
+        let report = availability();
         assert_eq!(report["kitten"]["available"], false);
         assert_eq!(report["kitten"]["reason"], "native_backend_unavailable");
-        assert_eq!(report["piper"]["available"], false);
-        assert!(report["piper"]["reason"].is_string());
         assert!(report["cloud_wav"]["available"].is_boolean());
         assert!(report["cloud_wav"]["reason"].is_null() || report["cloud_wav"]["reason"].is_string());
     }

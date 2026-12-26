@@ -953,7 +953,6 @@ export default function VoicePage() {
   const outputLevel = clampPercent(Number(levels.output_rms ?? levels.output ?? 0) * 100);
   const globalBusy = Boolean(busy) || installRequesting;
   const ttsBaseOptions = [
-    { value: "piper", label: "Piper" },
     { value: "kitten", label: "Kitten" },
     { value: "gemini_cloud", label: "Gemini Cloud" }
   ];
@@ -1057,12 +1056,12 @@ export default function VoicePage() {
 
       <GlassPanel tier="frost" className="aone-voice-card">
         <h2>{t.speech}</h2>
-        <GlassSelect value={String(settings.default_tts_backend || "piper")}
+        <GlassSelect value={String(!settings.default_tts_backend || settings.default_tts_backend === "piper" ? "gemini_cloud" : settings.default_tts_backend)}
           options={ttsOptions}
           label={t.ttsEngine} dir="ltr" disabled={globalBusy}
           onChange={value => {
             const values = { default_tts_backend: value };
-            if (value === "piper" || value === "kitten") values.tts_engine = value;
+            if (value === "kitten") values.tts_engine = value;
             void saveMany(values);
           }} />
         {unavailableTts.length > 0 && <small>{t.ttsUnavailable} {unavailableTts.map(item => `${item.label} (${item.reason || "unavailable"})`).join("، ")}</small>}

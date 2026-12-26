@@ -28,7 +28,7 @@ Audio device → capture/buffering → VAD/turn detection → ASR → Chat/Runti
 
 ## 3. Local speech and text preparation
 
-Local speech components may include the supported ASR backend, Piper TTS, Persian text/phonemization preparation and optional Ezafe processing. Availability depends on packaged runtime and installed model assets.
+Local speech components may include the supported ASR backend, Gemini Cloud TTS, Persian text/phonemization preparation and optional Ezafe processing. Availability depends on packaged runtime and installed model assets.
 
 - Recognition language, configured synthesis voice and UI language are separate.
 - Text normalization and Persian preparation must preserve meaning, names, numbers and punctuation.

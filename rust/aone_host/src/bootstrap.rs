@@ -310,7 +310,7 @@ fn create_media_services(
     // Voice service lifecycle is part of the one Rust Runtime. It does not claim
     // audio devices during startup; a session opens only after an explicit request.
     let voice_tts_factory =
-        crate::voice_tts::factory(cfg.data_dir.clone(), settings_handle.clone());
+        crate::voice_tts::factory(settings_handle.clone());
     let live_tools = Arc::new(crate::voice_live::DeferredLiveTools::default());
     let voice_service = VoiceRuntimeService::new()
         .with_settings(settings_handle.clone())
@@ -1076,7 +1076,6 @@ fn register_host_ipc(
     crate::voice::register(
         &mut dispatcher,
         settings_handle.clone(),
-        cfg.data_dir.clone(),
     )?;
     crate::provider_test::register(
         &mut dispatcher,

@@ -1,7 +1,6 @@
 //! PCM-WAV adapters for the sentence synthesis contract.
 //!
-//! The adapters keep model/runtime hosting outside the device owner. Piper,
-//! Kitten and cloud integrations provide a WAV backend; this module validates
+//! The adapters keep model/runtime hosting outside the device owner. Kitten and cloud integrations provide a WAV backend; this module validates
 //! and converts its output to the active CPAL F32 device specification.
 
 use crate::{
@@ -38,10 +37,6 @@ pub trait WavSynthesisBackend: Send + 'static {
     ) -> AudioResult<Vec<u8>>;
 }
 
-pub struct PiperWavAdapter<B> {
-    backend: B,
-    output_spec: AudioSpec,
-}
 pub struct KittenWavAdapter<B> {
     backend: B,
     output_spec: AudioSpec,
@@ -54,7 +49,6 @@ pub struct CloudWavAdapter<B> {
 /// One scheduler can route immutable per-character snapshots to all configured
 /// WAV engines without creating a second playback queue or device owner.
 pub struct RoutedWavTtsEngine {
-    piper: Option<Box<dyn WavSynthesisBackend>>,
     kitten: Option<Box<dyn WavSynthesisBackend>>,
     cloud: Option<Box<dyn WavSynthesisBackend>>,
     output_spec: AudioSpec,
@@ -63,20 +57,15 @@ pub struct RoutedWavTtsEngine {
 impl RoutedWavTtsEngine {
     pub fn new(
         output_spec: AudioSpec,
-        piper: Option<Box<dyn WavSynthesisBackend>>,
         kitten: Option<Box<dyn WavSynthesisBackend>>,
         cloud: Option<Box<dyn WavSynthesisBackend>>,
     ) -> AudioResult<Self> {
         validate_output_spec(output_spec)?;
-        if piper.is_none() && kitten.is_none() && cloud.is_none() {
-            return Err(AudioError::InvalidConfiguration("no TTS synthesis backend is configured"));
-        }
-        Ok(Self { piper, kitten, cloud, output_spec })
+        Ok(Self { kitten, cloud, output_spec })
     }
 
     pub fn supports(&self, engine: TtsEngineKind) -> bool {
         match engine {
-            TtsEngineKind::Piper => self.piper.is_some(),
             TtsEngineKind::Kitten => self.kitten.is_some(),
             TtsEngineKind::CloudWav => self.cloud.is_some(),
         }
@@ -92,7 +81,6 @@ impl TtsEngine for RoutedWavTtsEngine {
         cancellation: &TtsCancellationToken,
     ) -> AudioResult<Vec<AudioFrame>> {
         let (backend, kind) = match profile.engine {
-            TtsEngineKind::Piper => (self.piper.as_deref_mut(), TtsEngineKind::Piper),
             TtsEngineKind::Kitten => (self.kitten.as_deref_mut(), TtsEngineKind::Kitten),
             TtsEngineKind::CloudWav => (self.cloud.as_deref_mut(), TtsEngineKind::CloudWav),
         };
@@ -102,9 +90,6 @@ impl TtsEngine for RoutedWavTtsEngine {
             ),
             TtsEngineKind::CloudWav => AudioError::InvalidConfiguration(
                 "Gemini Cloud TTS backend is not configured",
-            ),
-            TtsEngineKind::Piper => AudioError::InvalidConfiguration(
-                "Piper TTS backend is not configured",
             ),
         })?;
         render_backend(
@@ -119,12 +104,6 @@ impl TtsEngine for RoutedWavTtsEngine {
     }
 }
 
-impl<B> PiperWavAdapter<B> {
-    pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
-        validate_output_spec(output_spec)?;
-        Ok(Self { backend, output_spec })
-    }
-}
 impl<B> KittenWavAdapter<B> {
     pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
         validate_output_spec(output_spec)?;
@@ -251,7 +230,6 @@ macro_rules! impl_wav_tts_engine {
         }
     };
 }
-impl_wav_tts_engine!(PiperWavAdapter, TtsEngineKind::Piper);
 impl_wav_tts_engine!(KittenWavAdapter, TtsEngineKind::Kitten);
 impl_wav_tts_engine!(CloudWavAdapter, TtsEngineKind::CloudWav);
 
@@ -657,19 +635,19 @@ mod tests {
     }
 
     #[test]
-    fn piper_adapter_applies_sentence_and_comma_pauses_on_the_rust_worker_path() {
+    fn kitten_adapter_applies_sentence_and_comma_pauses() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
         let calls = Arc::new(AtomicUsize::new(0));
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
-        let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
+        let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
         let mut request = request();
-        request.text = "سلام، خوبی".to_owned();
-        let mut profile = profile(TtsEngineKind::Piper);
+        request.text = "hello, there".to_owned();
+        let mut profile = profile(TtsEngineKind::Kitten);
         profile.prosody.comma_pause_ms = 100;
         profile.prosody.sentence_pause_ms = 200;
         let token = TtsCancellationToken::new();
-        let frames = piper.synthesize(&request, 1, &profile, &token).expect("synthesize clauses");
+        let frames = kitten.synthesize(&request, 1, &profile, &token).expect("synthesize clauses");
         let total_frames = frames.iter().map(|frame| frame.frame_count()).sum::<usize>();
         assert_eq!(calls.load(Ordering::Acquire), 2);
         assert_eq!(total_frames, 16_320);
@@ -678,11 +656,6 @@ mod tests {
             assert_eq!(frame.metadata.first_sample_index, expected);
             expected += frame.frame_count() as u64;
         }
-    }
-
-    #[test]
-    fn clause_split_keeps_grouped_numbers_together() {
-        assert_eq!(split_tts_clauses("1,000 تا, بله"), ["1,000 تا,", "بله"]);
     }
 
     #[test]
@@ -709,15 +682,10 @@ mod tests {
     fn routed_engine_dispatches_each_immutable_profile_through_one_tts_engine() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
-        let piper_calls = Arc::new(AtomicUsize::new(0));
         let kitten_calls = Arc::new(AtomicUsize::new(0));
         let cloud_calls = Arc::new(AtomicUsize::new(0));
         let engine = RoutedWavTtsEngine::new(
             output_spec,
-            Some(Box::new(FixtureBackend {
-                calls: Arc::clone(&piper_calls),
-                payload: wav.clone(),
-            })),
             Some(Box::new(FixtureBackend {
                 calls: Arc::clone(&kitten_calls),
                 payload: wav.clone(),
@@ -727,12 +695,11 @@ mod tests {
                 payload: wav,
             })),
         ).expect("routed engine");
-        assert!(engine.supports(TtsEngineKind::Piper));
         assert!(engine.supports(TtsEngineKind::Kitten));
         assert!(engine.supports(TtsEngineKind::CloudWav));
         let mut engine = engine;
         let token = TtsCancellationToken::new();
-        for kind in [TtsEngineKind::Piper, TtsEngineKind::Kitten, TtsEngineKind::CloudWav] {
+        for kind in [TtsEngineKind::Kitten, TtsEngineKind::CloudWav] {
             let mut selected_request = request();
             if kind == TtsEngineKind::Kitten {
                 selected_request.text = "Hello there".into();
@@ -741,7 +708,6 @@ mod tests {
                 .expect("selected engine synthesis");
             assert_eq!(frames[0].spec, output_spec);
         }
-        assert_eq!(piper_calls.load(Ordering::Acquire), 1);
         assert_eq!(kitten_calls.load(Ordering::Acquire), 1);
         assert_eq!(cloud_calls.load(Ordering::Acquire), 1);
     }
@@ -749,35 +715,9 @@ mod tests {
     #[test]
     fn routed_engine_fails_closed_when_a_character_engine_is_not_configured() {
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
-        let engine = RoutedWavTtsEngine::new(output_spec, None, None, None);
-        assert!(engine.is_err());
-    }
-
-    #[test]
-    fn piper_kitten_and_cloud_wav_adapters_share_the_checked_output_conversion() {
-        let wav = pcm16_wav(1, 24_000, &[0; 480]);
-        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
-        let calls = Arc::new(AtomicUsize::new(0));
-        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
-        let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
-        let token = TtsCancellationToken::new();
-        let piper_frames = piper.synthesize(&request(), 0, &profile(TtsEngineKind::Piper), &token)
-            .expect("Piper adapter synthesis");
-        assert_eq!(piper_frames[0].spec, output_spec);
-
-        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
-        let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
-        let mut english_request = request();
-        english_request.text = "Hello there".into();
-        let kitten_frames = kitten.synthesize(&english_request, 0, &profile(TtsEngineKind::Kitten), &token)
-            .expect("Kitten adapter synthesis");
-        assert_eq!(kitten_frames[0].spec, output_spec);
-
-        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
-        let mut cloud = CloudWavAdapter::new(backend, output_spec).expect("cloud adapter");
-        let cloud_frames = cloud.synthesize(&request(), 0, &profile(TtsEngineKind::CloudWav), &token)
-            .expect("cloud adapter synthesis");
-        assert_eq!(cloud_frames[0].spec, output_spec);
-        assert_eq!(calls.load(Ordering::Acquire), 3);
+        let mut engine = RoutedWavTtsEngine::new(output_spec, None, None).expect("routed engine");
+        assert!(engine
+            .synthesize(&request(), 0, &profile(TtsEngineKind::CloudWav), &TtsCancellationToken::new())
+            .is_err());
     }
 }

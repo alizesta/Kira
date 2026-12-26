@@ -44,16 +44,15 @@ fn failed() -> IpcError {
 
 fn availability_key(engine: &str) -> Option<&'static str> {
     match engine.trim().to_ascii_lowercase().as_str() {
-        "piper" => Some("piper"),
         "kitten" => Some("kitten"),
         "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud"
-        | "cloud_wav" => Some("cloud_wav"),
+        | "cloud_wav" | "piper" => Some("cloud_wav"),
         _ => None,
     }
 }
 
-fn unavailable_engine(values: &Map<String, Value>, data_dir: &std::path::Path) -> Option<String> {
-    let report = crate::voice_tts::availability(data_dir);
+fn unavailable_engine(values: &Map<String, Value>) -> Option<String> {
+    let report = crate::voice_tts::availability();
     for key in ["default_tts_backend", "tts_engine"] {
         let Some(engine) = values.get(key).and_then(Value::as_str) else {
             continue;
@@ -83,7 +82,6 @@ fn unavailable_engine(values: &Map<String, Value>, data_dir: &std::path::Path) -
 pub fn register<A>(
     d: &mut Dispatcher,
     h: SettingsHandle<A>,
-    data_dir: std::path::PathBuf,
 ) -> Result<(), String>
 where
     A: SettingsAuthorizer + 'static,
@@ -116,7 +114,7 @@ where
                     false,
                 ));
             }
-            if let Some(message) = unavailable_engine(&values, &data_dir) {
+            if let Some(message) = unavailable_engine(&values) {
                 return Err(IpcError::new("invalid_payload", &message, false));
             }
             let batch: BTreeMap<String, Value> = values.into_iter().collect();

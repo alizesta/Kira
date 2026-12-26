@@ -58,22 +58,17 @@ echo   %KIRA_DATA_DIR%
 echo This location is remembered for future updates.
 echo.
 
-echo [1/2] Building AOne (Rust core + Web UI)...
+echo Building AOne (Rust core + Web UI)...
 call build_aone.bat
 if errorlevel 1 goto fail
 
 echo.
-echo [2/2] Optional local voice (Piper, no Python)...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install_local_voice.ps1" -DataDir "%KIRA_DATA_DIR%"
-if errorlevel 1 set "VOICE_SETUP_FAILED=1"
-
 echo.
 echo ============================================================
 echo                    KIRA SETUP FINISHED
 echo ============================================================
 echo Data folder: %KIRA_DATA_DIR%
 echo Future updates will reuse this folder automatically.
-if defined VOICE_SETUP_FAILED echo WARNING: Local voice setup needs attention.
 echo Start AOne with start_aone.vbs (no CMD window).
 if not defined KIRA_NO_PAUSE pause
 exit /b 0

@@ -33,7 +33,7 @@ fn voice_runtime_is_registered_ready_and_does_not_claim_devices_at_startup() {
     assert_eq!(status["payload"]["device_open"], false);
     assert_eq!(status["payload"]["tts_engines"]["kitten"]["available"], false);
     assert_eq!(status["payload"]["tts_engines"]["kitten"]["reason"], "native_backend_unavailable");
-    assert!(status["payload"]["tts_engines"]["piper"]["available"].is_boolean());
+    assert!(status["payload"]["tts_engines"]["cloud_wav"]["available"].is_boolean());
     assert!(status["payload"]["tts_engines"]["cloud_wav"]["available"].is_boolean());
 
     let levels = call(&h, "voice.levels", json!({}));
