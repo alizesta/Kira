@@ -99,9 +99,6 @@ fn clip(text: &str, max: usize) -> String {
     out
 }
 
-/// Run until the model answers without asking for tools. Returns the outcome and every exchange.
-/// `text` of a completed run is all text streamed across rounds, so it equals the streamed content.
-#[allow(clippy::too_many_arguments)]
 /// Without this a model tends to answer after the first action of a multi-part request.
 const TASK_GUIDANCE: &str = "When the request holds several tasks or steps, first tell the user your \
 short numbered plan in their language, then carry the steps out one at a time in the order they depend \
@@ -157,6 +154,9 @@ fn launch_check(tools: &dyn ToolPort, call: &ToolCall, limit: usize, cancel: &At
     (!seen.is_error).then(|| format!("{AUTO_CHECK}{}", clip(&seen.text, limit)))
 }
 
+/// Run until the model answers without asking for tools. Returns the outcome and every exchange.
+/// `text` of a completed run is all text streamed across rounds, so it equals the streamed content.
+#[allow(clippy::too_many_arguments)]
 pub fn run_tool_loop(
     gateway: &ModelGateway,
     plan: &[Route],

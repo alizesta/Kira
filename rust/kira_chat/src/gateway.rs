@@ -487,7 +487,12 @@ impl ModelGateway {
                                 attempts,
                             );
                         }
-                        if verdict.retry_same_target && tries < self.config.same_target_retries {
+                        // An exhausted quota answers the same way at once: retrying only spends
+                        // another request and delays the next route.
+                        if verdict.retry_same_target
+                            && err.kind != "quota"
+                            && tries < self.config.same_target_retries
+                        {
                             tries += 1;
                             continue;
                         }

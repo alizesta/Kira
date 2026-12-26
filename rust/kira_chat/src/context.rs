@@ -339,12 +339,13 @@ fn apply_turn_attachment(messages: &mut [Message], extra: Option<&TurnExtra>) {
 
 /// Drop oldest complete turns first; system messages and the newest user message stay.
 fn fit_history(messages: &mut Vec<Message>, budget: usize, removed: &mut Vec<Message>) -> usize {
-    if budget == 0 || context_chars(messages) <= budget {
+    let mut total = context_chars(messages);
+    if budget == 0 || total <= budget {
         return 0;
     }
     let mut dropped = 0;
     let mut newest = messages.iter().rposition(|m| m.role == "user");
-    while context_chars(messages) > budget {
+    while total > budget {
         let Some(start) = messages
             .iter()
             .enumerate()
@@ -358,6 +359,7 @@ fn fit_history(messages: &mut Vec<Message>, budget: usize, removed: &mut Vec<Mes
                 end = start + 1 + off;
             }
         }
+        total -= context_chars(&messages[start..end]);
         removed.extend(messages.drain(start..end));
         dropped += end - start;
         if let Some(n) = newest.as_mut() {

@@ -90,5 +90,6 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `kira_desktop/src/{windows,windows_raw}.rs` (backend paths; app discovery section skimmed) (Claude)
 - [x] `ui/src/chat/{ChatWorkspace,message-list}.jsx`, stream-buffer, tool-progress, screenshot-delivery (markup section skimmed) (Claude)
 - [x] `ui/src-tauri/src/main.rs`; fixed close-to-tray using an outdated cached setting (fixed request id) and a duplicate-request race (Claude)
+- [x] `rust/kira_chat` (all non-test code); no immediate retry on quota errors (Claude)
 - [x] `kira_host/src/bootstrap.rs` (no bug found) (Claude)
 - [x] `ui/src/pages/{VoicePage (logic; markup skimmed),VoiceControlPage,MemoriesPage,SettingsPage,GalleryPage}.jsx`, `voice-chat-submit.js`, `App.jsx`, `bridge/`, `components/`, `tooltips.js` (Claude)
