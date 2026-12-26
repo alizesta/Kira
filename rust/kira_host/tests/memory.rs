@@ -3,6 +3,30 @@ use kira_host::bootstrap::{Host, HostConfig};
 use kira_host::sqlite_store::SqliteChatStore;
 use serde_json::{json, Value};
 
+/// Removing a provider retires its key first, and only Windows has a real vault.
+struct EmptyVault;
+impl kira_app::credentials::CredentialVault for EmptyVault {
+    fn store(
+        &self,
+        _: &kira_app::credentials::CredentialTarget,
+        _: kira_app::credentials::SecretBytes,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        Ok(())
+    }
+    fn read(
+        &self,
+        _: &kira_app::credentials::CredentialTarget,
+    ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+        Err(kira_app::credentials::CredentialVaultError::NotFound)
+    }
+    fn remove(
+        &self,
+        _: &kira_app::credentials::CredentialTarget,
+    ) -> Result<(), kira_app::credentials::CredentialVaultError> {
+        Ok(())
+    }
+}
+
 fn call(h: &Host, cmd: &str, payload: Value) -> Value {
     call_with_id(h, "q", cmd, payload)
 }
@@ -318,7 +342,10 @@ fn conversation_lifecycle_and_character_crud() {
 #[test]
 fn provider_registry_crud_persists_and_protects_built_ins() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut rt) = Host::start(HostConfig::new(dir.path().to_path_buf())).unwrap();
+    let (host, mut rt) = Host::start(HostConfig {
+        credential_vault: Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(EmptyVault))),
+        ..HostConfig::new(dir.path().to_path_buf())
+    }).unwrap();
     let bad = call(
         &host,
         "providers.add_provider",

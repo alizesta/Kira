@@ -1217,11 +1217,6 @@ export default function VoicePage() {
           <GlassSlider min={50} max={200} step={5} value={Number(settings.mic_sensitivity ?? 100)}
             label={t.input + " sensitivity"} disabled={globalBusy} onChange={value => void save("mic_sensitivity", value)} />
         </div>
-        <div className="kira-voice-field">
-          <span>Wake timeout · {Number(settings.wake_timeout ?? 25)} s</span>
-          <GlassSlider min={5} max={120} step={1} value={Number(settings.wake_timeout ?? 25)}
-            label="Wake timeout" disabled={globalBusy} onChange={value => void save("wake_timeout", value)} />
-        </div>
         {lastSaved && <p className="kira-voice-note" role="status">{t.saved}: {lastSaved}</p>}
       </GlassPanel>
     </div>
