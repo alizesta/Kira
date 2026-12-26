@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-windows-installer:
-    name: Build Kira Windows installer
+    name: Build AOne Windows installer
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -51,15 +51,15 @@ jobs:
             throw "Updater is missing the graceful-close helper or bounded shutdown timeout."
           }
           $timeoutIndex = $updater.IndexOf(":kira_close_timeout", [System.StringComparison]::OrdinalIgnoreCase)
-          $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close Kira and continue updating?', $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
+          $approvalIndex = $updater.IndexOf('choice /C YN /N /M "Force-close AOne and continue updating?', $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
           $declineIndex = $updater.IndexOf("if errorlevel 2 goto :kira_cancel_force_close", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
           $forceIndex = $updater.IndexOf("taskkill /IM kira-desktop.exe /T /F", $timeoutIndex, [System.StringComparison]::OrdinalIgnoreCase)
           $cancelIndex = $updater.IndexOf("`n:kira_cancel_force_close", $forceIndex, [System.StringComparison]::OrdinalIgnoreCase)
           if ($timeoutIndex -lt 0 -or $approvalIndex -lt $timeoutIndex -or $declineIndex -lt $approvalIndex -or $forceIndex -lt $declineIndex -or $cancelIndex -lt $forceIndex) {
             throw "Updater force-close is not guarded by an explicit Y/N approval and decline path."
           }
-          if ($updater -notmatch "(?im)force-close may discard unsaved work" -or $updater -notmatch "(?im)Kira was left running and the update was not started") {
-            throw "Updater must warn about unsaved work and preserve Kira when force-close is declined."
+          if ($updater -notmatch "(?im)force-close may discard unsaved work" -or $updater -notmatch "(?im)AOne was left running and the update was not started") {
+            throw "Updater must warn about unsaved work and preserve AOne when force-close is declined."
           }
           $forceKillLines = @($updater -split "\r?\n" | Where-Object {
             $_.TrimStart().StartsWith("taskkill ", [System.StringComparison]::OrdinalIgnoreCase)
@@ -396,7 +396,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: Kira-Windows-Installer
+          name: AOne-Windows-Installer
           path: ui/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 30
