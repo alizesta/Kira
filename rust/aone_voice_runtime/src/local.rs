@@ -84,7 +84,7 @@ struct RequestState{turn_epoch:u64,expected_frames:usize,submitted_frames:usize,
 pub struct LocalVoiceRuntime{
  device:Option<AudioDeviceRuntime>,asr:Option<SherpaAsrEngine>,scheduler:Option<TtsScheduler>,vad:VadSegmenter,
  input_resampler:LinearResampler,mono_input_spec:AudioSpec,vad_spec:AudioSpec,capture_tail:VecDeque<f32>,
- tail_epoch:Option<u64>,tail_next_sample_index:u64,next_vad_sequence:u64,current_turn_epoch:u64,
+ tail_epoch:Option<u64>,barge_source_epoch:Option<u64>,tail_next_sample_index:u64,next_vad_sequence:u64,current_turn_epoch:u64,
  active_asr_epoch:Option<u64>,pending_asr_finish:Option<u64>,pending_draft_id:Option<u64>,completed_draft:Option<(u64,String)>,barge_in_enabled:bool,mic_gain:f32,input_level:f32,muted:bool,
  next_request_id:u64,pending_frames:VecDeque<PendingFrame>,submitted_frames:VecDeque<SubmittedFrame>,
  requests:HashMap<u64,RequestState>,
@@ -244,6 +244,7 @@ impl LocalVoiceRuntime{
    vad_spec,
    capture_tail: VecDeque::with_capacity(VAD_BLOCK * 4),
    tail_epoch: None,
+   barge_source_epoch: None,
    tail_next_sample_index: 0,
    next_vad_sequence: 1,
    current_turn_epoch: config.initial_turn_epoch,
@@ -410,7 +411,10 @@ impl LocalVoiceRuntime{
         self.vad.advance_turn_epoch(next);
         let old_epoch = self.current_turn_epoch;
         self.current_turn_epoch = next;
-        self.capture_tail.clear();
+        // The interrupting sentence started before this point: keep the buffered samples and
+        // still accept microphone frames stamped with the old epoch.
+        self.barge_source_epoch = Some(old_epoch);
+        self.input_resampler.carry_turn_epoch(next);
         self.tail_epoch = Some(next);
         for state in self.requests.values_mut() {
             if state.turn_epoch == old_epoch {
@@ -431,7 +435,9 @@ impl LocalVoiceRuntime{
         frame: &AudioFrame,
         events: &mut Vec<LocalVoiceEvent>,
     ) -> AudioResult<()> {
-        if frame.metadata.turn_epoch < self.current_turn_epoch {
+        if frame.metadata.turn_epoch < self.current_turn_epoch
+            && self.barge_source_epoch != Some(frame.metadata.turn_epoch)
+        {
             return Ok(());
         }
         if frame.metadata.turn_epoch > self.current_turn_epoch {
@@ -466,7 +472,8 @@ impl LocalVoiceRuntime{
         } else {
             self.input_level = 0.0;
         }
-        let mono_frame = AudioFrame::new(self.mono_input_spec, frame.metadata, mono_buffer)?;
+        let metadata = FrameMetadata { turn_epoch: self.current_turn_epoch, ..frame.metadata };
+        let mono_frame = AudioFrame::new(self.mono_input_spec, metadata, mono_buffer)?;
 
         let capacity = resampled_frame_count(
             source_frames, self.mono_input_spec.sample_rate_hz(), VAD_RATE,
@@ -491,7 +498,8 @@ impl LocalVoiceRuntime{
             let block: Vec<f32> = self.capture_tail.drain(..VAD_BLOCK).collect();
             let block_start = self.tail_next_sample_index;
             self.tail_next_sample_index = self.tail_next_sample_index.saturating_add(VAD_BLOCK as u64);
-            self.process_vad_block(&block, block_start, epoch, events)?;
+            // A barge-in inside this loop moves the remaining blocks to the new turn.
+            self.process_vad_block(&block, block_start, self.current_turn_epoch, events)?;
         }
         Ok(())
     }
@@ -822,6 +830,9 @@ impl LocalVoiceRuntime{
                     let mut item = LocalVoiceEvent::error("tts_playback", "playback_submit_failed", error.to_string(), pending.turn_epoch);
                     item.request_id = Some(pending.request_id);
                     events.push(item);
+                    // The request can never finish now: drop it and its remaining audio.
+                    self.requests.remove(&pending.request_id);
+                    self.pending_frames.retain(|frame| frame.request_id != pending.request_id);
                 }
             }
             attempts += 1;
@@ -888,6 +899,7 @@ impl LocalVoiceRuntime{
         device.begin_playback_turn(next);
         self.vad.advance_turn_epoch(next);
         self.current_turn_epoch = next;
+        self.barge_source_epoch = None;
         self.capture_tail.clear();
         self.tail_epoch = Some(next);
         for state in self.requests.values_mut() {

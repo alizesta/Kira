@@ -91,5 +91,6 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `ui/src/chat/{ChatWorkspace,message-list}.jsx`, stream-buffer, tool-progress, screenshot-delivery (markup section skimmed) (Claude)
 - [x] `ui/src-tauri/src/main.rs`; fixed close-to-tray using an outdated cached setting (fixed request id) and a duplicate-request race (Claude)
 - [x] `rust/kira_chat` (all non-test code); no immediate retry on quota errors (Claude)
+- [x] `aone_voice_runtime` (`local`, `vad`, `tts`, `turn`, `buffer`, parts of `asr`/`dsp`): barge-in no longer drops the start of the sentence; failed playback no longer leaves a request open; noise smoothing fixed. `devices`, `tts_wav`, `piper_host`, `audio`, `routing`, `diagnostics` not reviewed yet (Claude)
 - [x] `kira_host/src/bootstrap.rs` (no bug found) (Claude)
 - [x] `ui/src/pages/{VoicePage (logic; markup skimmed),VoiceControlPage,MemoriesPage,SettingsPage,GalleryPage}.jsx`, `voice-chat-submit.js`, `App.jsx`, `bridge/`, `components/`, `tooltips.js` (Claude)

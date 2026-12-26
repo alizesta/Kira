@@ -364,17 +364,16 @@ impl SpectralNoiseReducer {
             }
             fft(&mut self.frame, false);
             let bins = self.noise_profile.len();
+            // Magnitudes are taken before any gain is applied, so smoothing sees the input.
+            for (magnitude, value) in self.magnitude.iter_mut().zip(self.frame.iter()) {
+                *magnitude = (value.re * value.re + value.im * value.im).sqrt();
+            }
             for index in 0..bins {
-                let value = self.frame[index];
-                let magnitude = (value.re * value.re + value.im * value.im).sqrt();
+                let magnitude = self.magnitude[index];
                 let estimate = self.strength * self.noise_profile[index];
                 let raw_gain = (1.0 - estimate / magnitude.max(1e-8)).max(self.floor_gain);
-                let left = if index == 0 { 0.0 } else { (1.0 - self.strength * self.noise_profile[index - 1] / {
-                    let v = self.frame[index - 1]; (v.re * v.re + v.im * v.im).sqrt().max(1e-8)
-                }).max(self.floor_gain) };
-                let right = if index + 1 == bins { 0.0 } else { (1.0 - self.strength * self.noise_profile[index + 1] / {
-                    let v = self.frame[index + 1]; (v.re * v.re + v.im * v.im).sqrt().max(1e-8)
-                }).max(self.floor_gain) };
+                let left = if index == 0 { 0.0 } else { (1.0 - self.strength * self.noise_profile[index - 1] / self.magnitude[index - 1].max(1e-8)).max(self.floor_gain) };
+                let right = if index + 1 == bins { 0.0 } else { (1.0 - self.strength * self.noise_profile[index + 1] / self.magnitude[index + 1].max(1e-8)).max(self.floor_gain) };
                 let smoothed = (0.2 * left + 0.6 * raw_gain + 0.2 * right).max(self.floor_gain);
                 let gain = (0.68 * self.previous_gain[index] + 0.32 * smoothed).clamp(self.floor_gain, 1.0);
                 self.previous_gain[index] = gain;

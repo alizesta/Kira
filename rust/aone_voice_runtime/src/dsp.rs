@@ -212,6 +212,14 @@ impl LinearResampler {
         }
     }
 
+    /// Keeps the sample clock and history running when the same microphone stream moves to a
+    /// new turn epoch (barge-in); without this the next frame would restart both.
+    pub fn carry_turn_epoch(&mut self, turn_epoch: u64) {
+        if self.initialized {
+            self.active_turn_epoch = Some(turn_epoch);
+        }
+    }
+
     fn rounded_scaled_index(index: u64, source_rate: u32, target_rate: u32) -> AudioResult<u64> {
         let numerator = u128::from(index) * u128::from(target_rate);
         let denominator = u128::from(source_rate);
