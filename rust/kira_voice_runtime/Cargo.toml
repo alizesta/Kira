@@ -3,7 +3,7 @@ name = "kira-voice-runtime"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Real-time-safe audio contracts and bounded audio runtime for Kira"
+description = "Real-time-safe audio contracts and bounded audio runtime for AOne"
 license = "LicenseRef-Proprietary"
 
 [lib]

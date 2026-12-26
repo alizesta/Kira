@@ -127,7 +127,7 @@ fn aggregate_restore_preserves_current_profile_metadata_but_rejects_identity_ver
     let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
 
     let mut edited_profile = profile("kira");
-    edited_profile.display_name = "Kira (edited)".to_owned();
+    edited_profile.display_name = "AOne (edited)".to_owned();
     let mut target = CharacterRegistry::default();
     target
         .insert(
@@ -143,7 +143,7 @@ fn aggregate_restore_preserves_current_profile_metadata_but_rejects_identity_ver
         .unwrap();
     assert_eq!(
         target.get(&kira).unwrap().profile().display_name,
-        "Kira (edited)"
+        "AOne (edited)"
     );
 
     let mut replaced_identity = profile("kira");
@@ -286,7 +286,7 @@ fn restore_of_another_characters_aggregate_is_rejected_and_isolated() {
     assert_eq!(learning_of(&registry, &kira), kira_before);
     assert_eq!(engine_json(&registry, &kira), kira_engine);
 
-    // A valid Kira restore leaves Ren's private learning and emotion untouched.
+    // A valid AOne restore leaves Ren's private learning and emotion untouched.
     let kira_payload = registry.aggregate_snapshot_json(&kira, T0 + 30.0).unwrap();
     let ren_before = learning_of(&registry, &ren);
     let ren_engine = engine_json(&registry, &ren);
@@ -474,7 +474,7 @@ fn corrupt_self_model_is_reset_without_discarding_healthy_aggregate_state() {
         kira.clone(),
         "self-model-recovery-memory",
         MemoryKind::Interaction,
-        "Kira remembers the user's important interaction",
+        "AOne remembers the user's important interaction",
         32.0,
         (T0 + 2.0) as i64,
         Some(UserSignal::Stressed),
@@ -551,7 +551,7 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
         kira.clone(),
         "restart-memory",
         MemoryKind::Interaction,
-        "Kira remembers the user's exam stress",
+        "AOne remembers the user's exam stress",
         32.0,
         (T0 + 2.0) as i64,
         Some(UserSignal::Stressed),

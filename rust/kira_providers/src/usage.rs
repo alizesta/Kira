@@ -24,7 +24,7 @@ pub struct FreeLimits {
     pub tpm: u64,
 }
 
-/// Free-tier limits for the Gemini models Kira calls. Public figures from third-party reports
+/// Free-tier limits for the Gemini models AOne calls. Public figures from third-party reports
 /// (Google's page points to AI Studio for exact per-project values). Unknown models get no cap.
 pub fn free_limits(model: &str) -> Option<FreeLimits> {
     match model {
@@ -44,7 +44,7 @@ pub fn free_rpm(model: &str) -> Option<u64> {
 }
 
 /// Monthly token budgets as published by FreeLLMAPI for the same models. These are its own
-/// configured budgets, not Google's quota. Kira maps each model it calls to the closest entry.
+/// configured budgets, not Google's quota. AOne maps each model it calls to the closest entry.
 pub fn freellmapi_budget(model: &str) -> Option<u64> {
     match model {
         // "Gemini Flash Lite (latest alias)" 9.0M
@@ -95,7 +95,7 @@ const fn measured(
 /// gemini-3.1-flash-live-preview since 2026-03-11, the preview TTS models); models that are not
 /// free for this project (Lyria 4 shows 0/0) are left out too. Models with an announced shutdown
 /// carry it in the label. Google no longer publishes per-model limits: they are per project and
-/// only visible in AI Studio. Kira's own TTS uses the separate Cloud Text-to-Speech models listed
+/// only visible in AI Studio. AOne's own TTS uses the separate Cloud Text-to-Speech models listed
 /// in `voice_tts.rs`, not this catalog.
 pub const FREE_MODELS: &[CatalogModel] = &[
     measured("gemini-helium", "Gemini Helium", "text", RpmLimit::PerMinute(5), 250_000),
@@ -215,7 +215,7 @@ impl UsageLedger {
         });
     }
 
-    /// Remembers why the latest call of `model` failed. Only Kira's own short error text is kept.
+    /// Remembers why the latest call of `model` failed. Only AOne's own short error text is kept.
     pub fn record_error(&self, model: &str, kind: &str, message: &str) {
         self.record_error_at(now(), model, kind, message);
     }

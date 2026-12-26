@@ -1,4 +1,4 @@
-//! Shared JSON-lines contract between Kira and its isolated Shenava ASR host.
+//! Shared JSON-lines contract between AOne and its isolated Shenava ASR host.
 use serde::{Deserialize, Serialize};
 
 pub const SHENAVA_SAMPLE_RATE: u32 = 16_000;

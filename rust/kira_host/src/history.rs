@@ -24,7 +24,7 @@ fn character(r: &CommandRequest) -> Result<&str, IpcError> {
     if id != "kira" {
         return Err(IpcError::new(
             "unknown_character",
-            "only Kira is available",
+            "only AOne is available",
             false,
         ));
     }

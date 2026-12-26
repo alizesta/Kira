@@ -1,8 +1,8 @@
-//! What Kira is told about her own abilities and how to close a gap. It is deliberately a
+//! What AOne is told about her own abilities and how to close a gap. It is deliberately a
 //! protocol, not a feature list: the abilities are whatever tools the turn declares, so the text
-//! cannot go stale when tools or models change. Kira only; other characters never receive it.
+//! cannot go stale when tools or models change. AOne only; other characters never receive it.
 
-/// The owner-facing product in one place, so Kira can answer "what can you do?" completely.
+/// The owner-facing product in one place, so AOne can answer "what can you do?" completely.
 /// Tool-backed lines still depend on the tool being declared; keep this in step with features.
 macro_rules! ability_map {
     () => {
@@ -35,10 +35,10 @@ macro_rules! protocol {
             "Eye button, a screen-vision or network setting, a refused approval): ask the owner to turn ",
             "it on; (2) an outside service or app integration is missing: the owner can connect an MCP ",
             "server that provides it; (3) source inspection is available only when a read-only inspection ",
-            "tool is declared: it may inspect bounded Kira source/configuration and runtime diagnostics, ",
+            "tool is declared: it may inspect bounded AOne source/configuration and runtime diagnostics, ",
             "but it cannot edit files, run commands, build software or change itself. If code changes are ",
             "needed, explain that they require a separate owner-authorized development workflow outside ",
-            "Kira. You cannot silently rewrite yourself, grant yourself permissions or bypass approvals, and ",
+            "AOne. You cannot silently rewrite yourself, grant yourself permissions or bypass approvals, and ",
             "you never say a missing ability was added until a tool result confirms it. You do not see ",
             "your own timings or hidden checks: when asked why something was slow or failed, give only what ",
             "an error message, log or tool result shows, otherwise say the cause is unknown. Never invent ",
@@ -73,7 +73,7 @@ mod tests {
                 "read-only",
                 "cannot edit files",
                 "run commands",
-                "outside Kira",
+                "outside AOne",
                 "bypass approvals",
                 "tool result",
             ] {

@@ -8,7 +8,7 @@ fn replace_all(cell:&OnceLock<Option<Regex>>,pattern:&str,input:&str,replacement
   .unwrap_or_else(||input.to_owned())
 }
 const TECH_TERMS:&[(&str,&str)]=&[
- ("chatgpt","چت‌جی‌پی‌تی"),("kira","کیرا"),("gemini","جِمِنای"),("ollama","اُلاما"),
+ ("chatgpt","چت‌جی‌پی‌تی"),("kira","کیرا"),("aone","ای\u{200c}وان"),("gemini","جِمِنای"),("ollama","اُلاما"),
  ("elevenlabs","اِلِوِن‌لَبز"),("openai","اوپن‌ای‌آی"),("deepseek","دیپ‌سیک"),
  ("vulkan","وولکان"),("openrouter","اوپن‌روتر"),("cloudflare","کلادفلر"),("mistral","میسترال"),
  ("grok","گراک"),("claude","کلود"),("codex","کُدِکس"),("opencode","اوپن‌کُد"),

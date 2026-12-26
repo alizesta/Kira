@@ -1,4 +1,4 @@
-//! `desktop_gamepad`: short, bounded controller input so Kira can play as a second player.
+//! `desktop_gamepad`: short, bounded controller input so AOne can play as a second player.
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
@@ -97,7 +97,7 @@ impl ToolPort for Port {
         let axis = json!({"type": "number", "description": "-1 to 1; up and right are positive"});
         vec![ToolSpec {
             name: TOOL_NAME.into(),
-            description: "Press buttons or move sticks on Kira's own virtual Xbox controller (player two), then release. Look at the screen again before the next move.".into(),
+            description: "Press buttons or move sticks on AOne's own virtual Xbox controller (player two), then release. Look at the screen again before the next move.".into(),
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -126,7 +126,7 @@ impl ToolPort for Port {
             return error("cancelled".into());
         }
         if !self.approved.load(Ordering::SeqCst) {
-            if !(self.approve)("Let Kira play with a virtual game controller?") {
+            if !(self.approve)("Let AOne play with a virtual game controller?") {
                 return error("The owner did not approve the controller.".into());
             }
             self.approved.store(true, Ordering::SeqCst);

@@ -90,7 +90,7 @@ class ShellErrorBoundary extends React.Component {
     }
     this.setState({ copied });
     if (!copied) {
-      try { window.prompt("Copy the local Kira UI diagnostic:", text); } catch { /* Clipboard access may be restricted. */ }
+      try { window.prompt("Copy the local AOne UI diagnostic:", text); } catch { /* Clipboard access may be restricted. */ }
     }
   }
   render() {
@@ -240,7 +240,7 @@ function AppContent() {
     <ShellFeedbackRegion locale={locale} />
     <div className={"layout kira-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" style={sidebarStyle} role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
+        <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> AONE <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
         {NAVIGATION_ITEMS.map(item =>
           <button key={item.id} type="button"
             className={item.kind === "page" && activeNavigationPage === item.id ? "selected" : ""}

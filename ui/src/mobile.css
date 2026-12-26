@@ -16,8 +16,8 @@
   .kira-mobile-chats { display: flex; }
 
   /* Conversation drawer. */
-  html.kira-drawer .kira-app .kira-side #kira-side-conversations { display: flex; flex-direction: column; position: fixed; z-index: 60; top: 0; bottom: 0; right: 0; width: min(86vw, 340px); box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px 16px; background: #15102a; overflow-y: auto; box-shadow: -12px 0 40px rgba(0, 0, 0, .55); }
-  html.kira-drawer .kira-mobile-scrim { display: block; position: fixed; inset: 0; z-index: 50; background: rgba(4, 3, 12, .6); border: 0; }
+  html.kira-drawer .kira-app .kira-side #kira-side-conversations { display: flex; flex-direction: column; position: fixed; z-index: 60; top: 0; bottom: 0; right: 0; width: min(86vw, 340px); box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px 16px; background: #f8f4ec; overflow-y: auto; box-shadow: -12px 0 40px rgba(90,70,20,.22); }
+  html.kira-drawer .kira-mobile-scrim { display: block; position: fixed; inset: 0; z-index: 50; background: rgba(253,252,250,.60); border: 0; }
   html.kira-drawer .kira-app .layout > .kira-side { backdrop-filter: none; -webkit-backdrop-filter: none; transform: none; filter: none; }
 
   /* Chat fills the screen. */

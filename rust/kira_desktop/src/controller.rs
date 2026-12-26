@@ -395,7 +395,7 @@ impl Controller {
             let _ = self.backend.release_all();
             return Err(DesktopError::Interrupted);
         }
-        // OPT-056: a pointer or button the user moved since Kira's last input stops the action.
+        // OPT-056: a pointer or button the user moved since AOne's last input stops the action.
         // A probe that itself fails is treated as a takeover (fail closed).
         if self.backend.user_took_control().unwrap_or(true) {
             let _ = self.backend.release_all();

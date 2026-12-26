@@ -3,7 +3,7 @@ name = "kira-voice-text"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Pure Persian speech text, prosody and PCM helpers for Kira"
+description = "Pure Persian speech text, prosody and PCM helpers for AOne"
 license = "LicenseRef-Proprietary"
 
 [lib]

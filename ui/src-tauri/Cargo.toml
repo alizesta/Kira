@@ -3,7 +3,7 @@
 # Cargo lockfiles cannot hold two packages with the same name and version.
 name = "kira-desktop-app"
 version = "0.1.0"
-description = "Kira desktop application host"
+description = "AOne desktop application host"
 edition = "2021"
 rust-version = "1.85"
 

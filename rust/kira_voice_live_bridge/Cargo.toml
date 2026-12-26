@@ -3,7 +3,7 @@ name = "kira-voice-live-bridge"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Native Gemini Live PCM transport on Kira's shared Rust device owner"
+description = "Native Gemini Live PCM transport on AOne's shared Rust device owner"
 license = "LicenseRef-Proprietary"
 
 [lib]

@@ -1,6 +1,6 @@
 //! Routing strategies (Balanced, Smartest, Fastest, Most reliable, Custom).
 //! Manual and unknown strategies keep the caller's order. The model scores are fixed assumptions
-//! per model family, not benchmarks: Kira has no live success or intelligence measurements yet.
+//! per model family, not benchmarks: AOne has no live success or intelligence measurements yet.
 use crate::route::Route;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,7 +36,7 @@ pub fn strategy_weights(strategy: &str, custom: Weights) -> Option<Weights> {
     }
 }
 
-/// (reliability, speed, intelligence) in 0..=1, assumed per Gemini model Kira calls.
+/// (reliability, speed, intelligence) in 0..=1, assumed per Gemini model AOne calls.
 pub fn model_scores(route: &Route) -> (f64, f64, f64) {
     match route.model.as_str() {
         "gemini-helium" => (0.7, 0.45, 1.0), // free tier is only 5 RPM, so reliability is lower

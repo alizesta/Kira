@@ -450,7 +450,7 @@ export default function PerformanceProbe({ locale = "en" }) {
     }}>
       <section ref={panelRef} className="kira-performance-probe" role="dialog" aria-modal="true" aria-labelledby="kira-performance-title" dir={fa ? "rtl" : "ltr"} tabIndex={-1}>
         <header>
-          <div><small>KIRA · UI TASK 8</small><h2 id="kira-performance-title">{t.title}</h2></div>
+          <div><small>AONE · UI TASK 8</small><h2 id="kira-performance-title">{t.title}</h2></div>
           <button type="button" onClick={() => setOpen(false)} aria-label={t.close}>×</button>
         </header>
         <p>{t.hint}</p>

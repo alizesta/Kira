@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "companion-window",
-  "description": "Least-privilege permissions for the floating Kira companion: Host IPC, event subscriptions, native dragging and safe hide/show/focus controls.",
+  "description": "Least-privilege permissions for the floating AOne companion: Host IPC, event subscriptions, native dragging and safe hide/show/focus controls.",
   "windows": [
     "companion"
   ],

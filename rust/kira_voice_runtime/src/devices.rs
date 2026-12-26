@@ -350,7 +350,7 @@ impl DeviceOwnerGuard {
                 unsafe { CloseHandle(handle); }
                 DEVICE_OWNER_ACTIVE.store(false, Ordering::Release);
                 return Err(AudioError::InvalidState(
-                    "another Kira voice bridge already owns the audio devices",
+                    "another AOne voice bridge already owns the audio devices",
                 ));
             }
             Ok(Self { semaphore_handle: handle as usize })

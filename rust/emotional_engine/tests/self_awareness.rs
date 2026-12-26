@@ -25,7 +25,7 @@ fn profile(value: &str, name: &str) -> CharacterProfile {
 
 fn trio() -> SelfAwarenessRuntime {
     let mut runtime = SelfAwarenessRuntime::new();
-    for (key, name) in [("kira", "Kira"), ("ren", "Ren"), ("mika", "Mika")] {
+    for (key, name) in [("kira", "AOne"), ("ren", "Ren"), ("mika", "Mika")] {
         runtime.register(profile(key, name), T0).unwrap();
     }
     runtime
@@ -67,7 +67,7 @@ fn registration_never_replaces_or_invents_characters() {
         runtime.register(profile("kira", "Impostor"), T0),
         Err(SelfAwarenessError::DuplicateCharacter)
     );
-    assert_eq!(runtime.view(&id("kira"), T0).unwrap().display_name, "Kira");
+    assert_eq!(runtime.view(&id("kira"), T0).unwrap().display_name, "AOne");
     assert_eq!(
         runtime.register(profile("zed", "Zed"), f64::NAN),
         Err(SelfAwarenessError::InvalidTimestamp)
@@ -259,7 +259,7 @@ fn aggregate_memory_restore_rejects_cross_character_records_atomically() {
 fn user_turn_matches_direct_engine_calls_and_defaults_mirror_python() {
     assert_eq!(DEFAULT_MODEL_SIGNAL_WEIGHT, 0.6);
     let mut runtime = SelfAwarenessRuntime::new();
-    runtime.register(profile("kira", "Kira"), T0).unwrap();
+    runtime.register(profile("kira", "AOne"), T0).unwrap();
     let turn = UserTurn {
         signals: vec![UserSignal::Praise, UserSignal::Joke],
         model_signals: vec![UserSignal::Thanks],
@@ -735,7 +735,7 @@ fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
 #[test]
 fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
     let mut runtime = SelfAwarenessRuntime::new();
-    let mut warm = profile("kira", "Kira");
+    let mut warm = profile("kira", "AOne");
     warm.baseline_traits.insert("warmth".into(), 0.9);
     let mut reserved = profile("ren", "Ren");
     reserved.baseline_traits.insert("warmth".into(), 0.1);

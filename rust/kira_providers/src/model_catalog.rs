@@ -463,7 +463,7 @@ impl ProjectCatalog {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CapabilityEvidence {
     pub model_id: &'static str,
-    /// Kira workload key used to prevent specialised endpoints from entering ordinary chat fallback.
+    /// AOne workload key used to prevent specialised endpoints from entering ordinary chat fallback.
     pub workload: &'static str,
     pub api_family: &'static str,
     pub api_methods: &'static [&'static str],

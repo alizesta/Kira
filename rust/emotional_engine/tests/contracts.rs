@@ -19,7 +19,7 @@ fn profile(id: &str, name: &str) -> CharacterProfile {
 fn public_registry_rejects_duplicate_character_identity_without_replacing_state() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut registry = CharacterRegistry::default();
-    let original = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let original = CharacterState::new(profile("kira", "AOne")).unwrap();
     registry.insert(original).unwrap();
 
     let replacement = CharacterState::new(profile("kira", "Different profile")).unwrap();
@@ -29,7 +29,7 @@ fn public_registry_rejects_duplicate_character_identity_without_replacing_state(
     );
     assert_eq!(
         registry.get(&kira_id).unwrap().profile().display_name,
-        "Kira"
+        "AOne"
     );
 }
 
@@ -37,7 +37,7 @@ fn public_registry_rejects_duplicate_character_identity_without_replacing_state(
 fn registry_keeps_character_state_isolated() {
     let mut registry = CharacterRegistry::default();
     registry
-        .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+        .insert(CharacterState::new(profile("kira", "AOne")).unwrap())
         .unwrap();
     registry
         .insert(CharacterState::new(profile("mika", "Mika")).unwrap())
@@ -80,8 +80,8 @@ fn reflection_hint_must_have_provenance_and_short_lifetime() {
 fn public_emotional_memory_api_enforces_character_scope_and_round_trips() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
-    let mut restored_kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
+    let mut restored_kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     let memory = EmotionalMemory::new(
@@ -159,9 +159,9 @@ fn public_identity_contract_rejects_noncanonical_ids() {
 fn public_profile_contract_validates_deserialization_and_runtime_construction() {
     let invalid_payloads = [
         r#"{"id":"kira","display_name":" ","identity_version":1,"baseline_traits":{}}"#,
-        r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
-        r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.01}}"#,
-        r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{},"unknown":"field"}"#,
+        r#"{"id":"kira","display_name":"AOne","identity_version":0,"baseline_traits":{}}"#,
+        r#"{"id":"kira","display_name":"AOne","identity_version":1,"baseline_traits":{"warmth":1.01}}"#,
+        r#"{"id":"kira","display_name":"AOne","identity_version":1,"baseline_traits":{},"unknown":"field"}"#,
     ];
     for payload in invalid_payloads {
         assert!(serde_json::from_str::<CharacterProfile>(payload).is_err());
@@ -169,7 +169,7 @@ fn public_profile_contract_validates_deserialization_and_runtime_construction() 
 
     let invalid_profile = CharacterProfile {
         id: CharacterId::new("kira").unwrap(),
-        display_name: "Kira".to_owned(),
+        display_name: "AOne".to_owned(),
         identity_version: 1,
         baseline_traits: BTreeMap::from([("warmth".to_owned(), f64::NAN)]),
     };
@@ -187,7 +187,7 @@ fn public_profile_contract_round_trips_valid_identity() {
 #[test]
 fn character_state_exposes_identity_read_only_for_registry_key_stability() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let state = CharacterState::new(profile("kira", "AOne")).unwrap();
 
     assert_eq!(state.profile().id, kira_id);
 
@@ -196,7 +196,7 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
     assert!(registry.get(&kira_id).is_some());
     assert_eq!(
         registry.get(&kira_id).unwrap().profile().display_name,
-        "Kira"
+        "AOne"
     );
 }
 
@@ -204,7 +204,7 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
 fn public_emotional_engine_access_requires_matching_character_scope() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
 
     assert!(kira.emotional_engine(&ren_id).is_err());
     assert!(kira.emotional_engine_mut(&ren_id).is_err());
@@ -226,7 +226,7 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
     let mika_id = CharacterId::new("mika").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
     let mut mika = CharacterState::new(profile("mika", "Mika")).unwrap();
 
@@ -340,7 +340,7 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
 fn character_state_progression_rejects_wrong_scope_and_backwards_time() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
 
     assert!(kira.advance(&ren_id, 100.0).is_err());
     kira.advance(&kira_id, 100.0).unwrap();
@@ -362,7 +362,7 @@ fn character_snapshot_preserves_validated_runtime_policy_on_new_registry_restore
         EmotionalEngine::from_snapshot_parts(&state_json, &policy_json, 0.0).unwrap();
     let expected_policy = configured_engine.to_runtime_config_json().unwrap();
     let mut state =
-        CharacterState::new_with_engine(profile("kira", "Kira"), configured_engine).unwrap();
+        CharacterState::new_with_engine(profile("kira", "AOne"), configured_engine).unwrap();
 
     let snapshot = state.snapshot_json(&kira_id, 100.0).unwrap();
     let mut registry = CharacterRegistry::default();
@@ -384,7 +384,7 @@ fn character_snapshot_preserves_validated_runtime_policy_on_new_registry_restore
 #[test]
 fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.0).unwrap();
     let mut snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
 
@@ -401,7 +401,7 @@ fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
 #[test]
 fn character_snapshot_never_trusts_future_self_model_evidence_and_reflection() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.5).unwrap();
     let mut future_evidence: serde_json::Value = serde_json::from_str(&payload).unwrap();
     future_evidence["self_model"]["evidence"] = serde_json::json!([{
@@ -445,7 +445,7 @@ fn character_snapshot_never_trusts_future_self_model_evidence_and_reflection() {
 #[test]
 fn rejected_backwards_progression_does_not_expire_self_model_state() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     state.advance(&kira_id, 100.0).unwrap();
     let mut model = state.self_model(&kira_id).unwrap().clone();
     model
@@ -473,7 +473,7 @@ fn rejected_backwards_progression_does_not_expire_self_model_state() {
 #[test]
 fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.25).unwrap();
     let snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
     assert_eq!(snapshot["captured_at"], serde_json::json!(100.25));
@@ -492,7 +492,7 @@ fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
 #[test]
 fn failed_restore_preserves_all_existing_character_state_atomically() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
 
     state.advance(&kira_id, 100.0).unwrap();
     for _ in 0..4 {
@@ -574,13 +574,13 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
         state.emotional_state_json(&kira_id).unwrap(),
         before_identity_rejection
     );
-    assert_eq!(state.profile().display_name, "Kira");
+    assert_eq!(state.profile().display_name, "AOne");
 }
 
 #[test]
 fn character_snapshot_repairs_engine_state_older_than_capture_time() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.25).unwrap();
     let mut snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
     let engine_json = snapshot["emotional_engine_json"].as_str().unwrap();
@@ -692,10 +692,10 @@ fn public_self_model_requires_character_scope_and_provenance_for_verified_capabi
     assert!(!model.is_capability_verified("multi_step_planning", 120.0));
     assert!(!model.is_capability_verified("offline_execution", 120.0));
 
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     kira.replace_self_model(&kira_id, model, 120.0).unwrap();
     let snapshot = kira.snapshot_json(&kira_id, 120.0).unwrap();
-    let mut restored = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut restored = CharacterState::new(profile("kira", "AOne")).unwrap();
     restored
         .restore_snapshot_json(&kira_id, &snapshot, 130.0)
         .unwrap();
@@ -857,7 +857,7 @@ fn identity_baseline_traits_remain_separate_from_mutable_capability_estimates() 
 #[test]
 fn reflection_public_contract_requires_owned_evidence_and_blocks_recursion() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let hint = ReflectionHint {
         text: "Verify tool outcomes before reporting completion".into(),
         evidence_ids: vec!["tool-result-1".into()],
@@ -903,7 +903,7 @@ fn reflection_public_contract_requires_owned_evidence_and_blocks_recursion() {
 #[test]
 fn reflection_daily_budget_and_cooldown_are_enforced_without_partial_mutation() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     for index in 0..13 {
         kira.record_evidence(
             &kira_id,
@@ -951,7 +951,7 @@ fn reflection_daily_budget_and_cooldown_are_enforced_without_partial_mutation() 
 fn verified_corrections_require_existing_evidence_and_character_scope() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     assert_eq!(
         kira.record_verified_correction(&kira_id, &["missing".to_owned()], 100),
         Err(SelfModelError::InvalidEvidence)
@@ -980,7 +980,7 @@ fn verified_corrections_require_existing_evidence_and_character_scope() {
 #[test]
 fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     kira.record_evidence(
         &kira_id,
         CapabilityEvidence {
@@ -1024,7 +1024,7 @@ fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
 #[test]
 fn reflection_history_blocks_non_consecutive_recursion_and_expires_at_boundary() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     for id in ["evidence-a", "evidence-b"] {
         kira.record_evidence(
             &kira_id,
@@ -1062,7 +1062,7 @@ fn reflection_history_blocks_non_consecutive_recursion_and_expires_at_boundary()
 fn error_and_uncertainty_observations_are_scoped_and_evidence_safe() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     assert_eq!(
@@ -1097,7 +1097,7 @@ fn error_and_uncertainty_observations_are_scoped_and_evidence_safe() {
 #[test]
 fn legacy_snapshot_drops_reflection_hints_without_matching_evidence() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let payload = kira.snapshot_json(&kira_id, 100.0).unwrap();
     let mut legacy: serde_json::Value = serde_json::from_str(&payload).unwrap();
     legacy["self_model"]["active_hint"] = serde_json::json!({
@@ -1213,7 +1213,7 @@ fn verified_and_inferred_self_model_claims_require_positive_confidence() {
 #[test]
 fn character_progression_expires_reflection_at_the_exact_boundary() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
     state
         .record_evidence(
             &kira_id,

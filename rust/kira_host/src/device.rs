@@ -638,13 +638,13 @@ where
         store.active_profile()
     )).ok().flatten().unwrap_or_else(|| CharacterProfile {
         id: "kira".to_owned(),
-        name: "Kira".to_owned(),
-        description: "Kira, the user's personal AI companion.".to_owned(),
+        name: "AOne".to_owned(),
+        description: "AOne, the user's personal AI companion.".to_owned(),
         system_prompt: String::new(),
         ..CharacterProfile::default()
     });
     let mut instruction = format!(
-        "You are {} (character id: {}). {}\n\n{}\n\n         This is Kira's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
+        "You are {} (character id: {}). {}\n\n{}\n\n         This is AOne's direct real-time voice conversation. Preserve the active character identity,          relationship, temperament and speaking style. Do not present yourself as a generic assistant.          Respond in natural conversational Persian when the user speaks Persian; otherwise match the          language the user is speaking. Never claim to see a screen or hear content that was not sent.",
         profile.name, profile.id, profile.description, profile.system_prompt
     );
     instruction = kira_chat::context::with_memory(&instruction, &live_memory_block(&profile.id));
@@ -1823,7 +1823,7 @@ mod asr_host_resolution_tests {
     #[test]
     fn installed_layout_resolves_without_repository_root() {
         let root = tempfile::tempdir().unwrap();
-        let install_dir = root.path().join("Program Files").join("Kira");
+        let install_dir = root.path().join("Program Files").join("AOne");
         std::fs::create_dir_all(&install_dir).unwrap();
         let bundled = install_dir.join("kira_voice_asr_host.exe");
         std::fs::write(&bundled, b"stub").unwrap();

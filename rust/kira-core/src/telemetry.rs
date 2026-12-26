@@ -104,7 +104,7 @@ mod tests {
             1024,
         );
         assert!(!windows.contains("Users"));
-        assert!(!windows.contains("Project Kira"));
+        assert!(!windows.contains("Project AOne"));
         assert!(!windows.contains("config.json"));
         assert!(windows.contains("[PATH_REDACTED]"));
         assert!(windows.contains("denied"));

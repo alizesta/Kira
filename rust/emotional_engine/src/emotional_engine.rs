@@ -1,4 +1,4 @@
-//! Kira's deterministic emotional-state core.
+//! AOne's deterministic emotional-state core.
 //!
 //! The engine owns numerical state transitions. Language models may interpret
 //! context and suggest expression, but they never directly mutate this state.

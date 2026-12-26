@@ -7,7 +7,7 @@ import { listenVisionState } from "./vision-indicator.js";
 
 // The second window shows the island reply and the vision cat; it stays hidden otherwise.
 // Same cat as the chat's typing indicator.
-const Cat = ({ eyes }) => <svg className={"kira-cat is-" + eyes} viewBox="0 0 24 24" role="img" aria-label={"Kira vision: " + eyes}>
+const Cat = ({ eyes }) => <svg className={"kira-cat is-" + eyes} viewBox="0 0 24 24" role="img" aria-label={"AOne vision: " + eyes}>
   <path d="M3 11V3.6c0-.8.9-1.1 1.4-.6L8.6 6.3c2.1-.6 4.7-.6 6.8 0L19.6 3c.5-.5 1.4-.2 1.4.6V11c0 5.5-3.8 9.6-9 9.6S3 16.5 3 11z" />
   <path className="kira-cat-fill" d="M11.2 15.6h1.6l-.8.9z" />
   <path className="kira-cat-mouth" d="M10.2 17.8c.7.5 1.3.4 1.8-.2.5.6 1.1.7 1.8.2" />

@@ -162,7 +162,7 @@ fn is_kira_source_root(path: &Path) -> bool {
 
 fn source_inspection_requested(text: &str) -> bool {
     let normalized = text.to_lowercase();
-    let self_reference = ["kira", "yourself", "your own", "خودت", "خودتو", "خودت رو", "کیرا"]
+    let self_reference = ["kira", "aone", "ای\u{200c}وان", "ای وان", "yourself", "your own", "خودت", "خودتو", "خودت رو", "کیرا"]
         .iter().any(|term| normalized.contains(term));
     let source_reference = [
         "source", "code", "implementation", "architecture", "file", "files", "inspect",

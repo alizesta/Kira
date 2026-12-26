@@ -1,11 +1,11 @@
 /* Chat: neon dark violet bubbles for conversation (yours glow brighter). Status
    messages (thinking, screenshot, error, tools, notices) have no box at all: they
    are plain lines in the chat with a light sweeping across the words. */
-.kira-app .kira-chat-main .kira-message .kira-message__bubble{border:1px solid rgba(157,92,255,.55);border-radius:18px;box-shadow:0 0 14px rgba(138,66,255,.22);background:#17092f;color:#f1ecff;padding:.7rem 1rem .45rem;transition:translate .25s cubic-bezier(.22,1,.36,1),box-shadow .25s}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble{border:1px solid rgba(202,154,33,.55);border-radius:18px;box-shadow:0 0 14px rgba(202,154,33,.22);background:#f8f5ed;color:#342e1f;padding:.7rem 1rem .45rem;transition:translate .25s cubic-bezier(.22,1,.36,1),box-shadow .25s}
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__bubble{border-start-start-radius:5px}
-.kira-app .kira-chat-main .kira-message--user .kira-message__bubble{background:#2c1164;border-color:#a066ff;box-shadow:0 0 18px rgba(150,80,255,.45);color:#fff;border-start-end-radius:5px}
-.kira-app .kira-chat-main .kira-message--user :is(time,.kira-message-actions button,.kira-icon){color:#fff}
-.kira-app .kira-chat-main .kira-message__bubble:hover{translate:0 -1px;box-shadow:0 0 22px rgba(150,80,255,.45)}
+.kira-app .kira-chat-main .kira-message--user .kira-message__bubble{background:#ca9a21;border-color:#ca9a21;box-shadow:0 0 18px rgba(202,154,33,.45);color:#292519;border-start-end-radius:5px}
+.kira-app .kira-chat-main .kira-message--user :is(time,.kira-message-actions button,.kira-icon){color:#292519}
+.kira-app .kira-chat-main .kira-message__bubble:hover{translate:0 -1px;box-shadow:0 0 22px rgba(202,154,33,.45)}
 
 /* Actions stay out of the way until the message is hovered or focused */
 .kira-app .kira-chat-main .kira-message-actions{opacity:0;transition:opacity .2s}
@@ -17,7 +17,7 @@
 /* The screenshot itself stays hidden; its name opens it */
 .kira-app .kira-chat-main img.kira-message-screenshot{display:none}
 .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot){display:block;margin:0;cursor:pointer;width:max-content}
-.kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-kind--error){--kira-shine-base:#ff5c7a;--kira-shine:#ffe3e8}
+.kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-kind--error){--kira-shine-base:#ff5c7a;--kira-shine:#393322}
 .kira-app .kira-chat-main .kira-message-kind--error{font-weight:700;font-size:.74rem}
 
 .kira-app .kira-chat-main .kira-message:has(.kira-message-kind--system,.kira-message-kind--local){justify-content:center}
@@ -30,11 +30,11 @@
 .kira-app .kira-chat-main .kira-chat-tool-progress>strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .kira-app .kira-chat-main .kira-chat-tool-progress__items{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item{display:flex;align-items:center;gap:.45rem;padding:0;border:0;background:none;box-shadow:none;font-size:.76rem}
-.kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running .kira-chat-tool-progress__dot{width:9px;height:9px;background:transparent;border:2px solid #b57bff;border-top-color:transparent;animation:kira-turn .7s linear infinite}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running .kira-chat-tool-progress__dot{width:9px;height:9px;background:transparent;border:2px solid #ca9a21;border-top-color:transparent;animation:kira-turn .7s linear infinite}
 .kira-app .kira-chat-main .kira-typing-text{width:max-content;font-size:.8rem}
 .kira-app .kira-chat-main .kira-typing-text::after{content:"…"}
-.kira-app .kira-chat-main .kira-chat-error{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;font-size:.78rem;--kira-shine-base:#ff5c7a;--kira-shine:#ffe3e8}
-.kira-app .kira-chat-main .kira-chat-error small{color:#8f7f9e}
+.kira-app .kira-chat-main .kira-chat-error{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;font-size:.78rem;--kira-shine-base:#ff5c7a;--kira-shine:#393322}
+.kira-app .kira-chat-main .kira-chat-error small{color:#8d7d54}
 
 /* The sweep: a band of light runs through the letters, like a running command */
 .kira-app .kira-chat-main :is(
@@ -43,7 +43,7 @@
   .kira-chat-error :is(strong,span),
   .kira-message__bubble:has(.kira-message-screenshot,.kira-message-kind--error,.kira-message-kind--system,.kira-message-kind--local) :is(p,.kira-message-kind),
   .kira-message__bubble .kira-message-attachments:has(.kira-message-screenshot)){
-  color:transparent;background:linear-gradient(100deg,var(--kira-shine-base,#9d7bea) 40%,var(--kira-shine,#fff) 50%,var(--kira-shine-base,#9d7bea) 60%) 0 0/250% 100%;
+  color:transparent;background:linear-gradient(100deg,var(--kira-shine-base,#ca9a21) 40%,var(--kira-shine,#292519) 50%,var(--kira-shine-base,#ca9a21) 60%) 0 0/250% 100%;
   -webkit-background-clip:text;background-clip:text;animation:kira-sweep 1.8s linear infinite}
 
 /* Arrival. Only the newest row animates, so scrolling old history stays still. */
@@ -54,77 +54,77 @@
 
 /* Composer */
 .kira-app .kira-chat-main .kira-composer{transition:box-shadow .3s,border-color .3s,translate .3s}
-.kira-app .kira-chat-main .kira-composer:focus-within{translate:0 -2px;border-color:#5b67ff;box-shadow:0 0 22px rgba(91,103,255,.45)}
+.kira-app .kira-chat-main .kira-composer:focus-within{translate:0 -2px;border-color:#ca9a21;box-shadow:0 0 22px rgba(202,154,33,.45)}
 .kira-app .kira-chat-main .kira-send-button:not(:disabled):hover .kira-icon{translate:2px -2px}
 .kira-app .kira-chat-main .kira-send-button .kira-icon{transition:translate .28s cubic-bezier(.34,1.56,.64,1)}
 
 /* Full-size screenshot */
-.kira-shot-viewer{position:fixed;inset:0;z-index:1500;display:grid;place-items:center;padding:2rem;background:rgba(6,3,18,.9);cursor:zoom-out;animation:kira-arrive .25s ease-out}
-.kira-shot-viewer img{max-width:100%;max-height:100%;border-radius:14px;box-shadow:0 0 30px rgba(150,80,255,.55)}
+.kira-shot-viewer{position:fixed;inset:0;z-index:1500;display:grid;place-items:center;padding:2rem;background:rgba(252,251,248,.90);cursor:zoom-out;animation:kira-arrive .25s ease-out}
+.kira-shot-viewer img{max-width:100%;max-height:100%;border-radius:14px;box-shadow:0 0 30px rgba(202,154,33,.55)}
 
 @keyframes kira-sweep{from{background-position:100% 0}to{background-position:-66% 0}}
 @keyframes kira-arrive{from{opacity:0;translate:0 14px;scale:.96}}
-@keyframes kira-breathe-glow{0%,100%{box-shadow:0 0 10px rgba(138,66,255,.25)}50%{box-shadow:0 0 24px rgba(150,80,255,.75)}}
-@keyframes kira-pulse{from{box-shadow:0 0 0 0 rgba(91,103,255,.7)}to{box-shadow:0 0 0 10px rgba(91,103,255,0)}}
+@keyframes kira-breathe-glow{0%,100%{box-shadow:0 0 10px rgba(202,154,33,.25)}50%{box-shadow:0 0 24px rgba(202,154,33,.75)}}
+@keyframes kira-pulse{from{box-shadow:0 0 0 0 rgba(202,154,33,.70)}to{box-shadow:0 0 0 10px rgba(202,154,33,.00)}}
 @keyframes kira-turn{to{rotate:360deg}}
 
-/* Reading layout: Kira writes as plain text on the reading side, with no avatar,
+/* Reading layout: AOne writes as plain text on the reading side, with no avatar,
    box or time; only your words sit in a bubble, on the opposite side. */
 .kira-app .kira-chat-main :is(.kira-message__body p,.kira-message__bubble,.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error,.kira-composer textarea){font-family:"KiraPlex",var(--kira-font-body)}
-/* Kira stays on the left and you on the right, in both languages */
+/* AOne stays on the left and you on the right, in both languages */
 .kira-app .kira-chat-main :is(.kira-message-viewport,.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){direction:ltr}
 .kira-app .kira-chat-main .kira-message--assistant{justify-content:flex-start}
 .kira-app .kira-chat-main .kira-message--assistant :is(.kira-message__body p,.kira-message__meta,.kira-message__foot){text-align:left}
 .kira-app .kira-chat-main .kira-message--assistant>.kira-mark{display:none!important}
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__body{max-width:92%}
 .kira-app .kira-chat-main .kira-message--assistant time{display:none}
-.kira-app .kira-chat-main .kira-message__body p{color:#fff;font-size:.9rem;line-height:1.8}
+.kira-app .kira-chat-main .kira-message__body p{color:#292519;font-size:.9rem;line-height:1.8}
 .kira-app .kira-chat-main .kira-message.is-streaming .kira-message__bubble{animation:none}
 
 /* Status lines, like a running command: four dots, grey words, elapsed seconds */
 @property --kira-sec{syntax:"<integer>";initial-value:0;inherits:false}
-.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot)){display:flex;align-items:center;justify-content:flex-start;gap:.5rem;width:max-content;max-width:100%;font-size:.84rem;color:#a9a7b0;--kira-shine-base:#a9a7b0;--kira-shine:#fff}
-.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot))::before{content:"";flex:none;width:22px;height:22px;background:#b78cff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11V3.6c0-.8.9-1.1 1.4-.6L8.6 6.3c2.1-.6 4.7-.6 6.8 0L19.6 3c.5-.5 1.4-.2 1.4.6V11c0 5.5-3.8 9.6-9 9.6S3 16.5 3 11z'/%3E%3Cpath d='M11.2 15.6h1.6l-.8.9z' fill='black'/%3E%3Cpath d='M10.2 17.8c.7.5 1.3.4 1.8-.2.5.6 1.1.7 1.8.2' stroke-width='1.2'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' preserveAspectRatio='none'%3E%3Cellipse cx='8.4' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3Cellipse cx='15.6' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11V3.6c0-.8.9-1.1 1.4-.6L8.6 6.3c2.1-.6 4.7-.6 6.8 0L19.6 3c.5-.5 1.4-.2 1.4.6V11c0 5.5-3.8 9.6-9 9.6S3 16.5 3 11z'/%3E%3Cpath d='M11.2 15.6h1.6l-.8.9z' fill='black'/%3E%3Cpath d='M10.2 17.8c.7.5 1.3.4 1.8-.2.5.6 1.1.7 1.8.2' stroke-width='1.2'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' preserveAspectRatio='none'%3E%3Cellipse cx='8.4' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3Cellipse cx='15.6' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat;transform-origin:50% 80%}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot)){display:flex;align-items:center;justify-content:flex-start;gap:.5rem;width:max-content;max-width:100%;font-size:.84rem;color:#877851;--kira-shine-base:#877851;--kira-shine:#292519}
+.kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item,.kira-chat-error,.kira-message-attachments:has(.kira-message-screenshot))::before{content:"";flex:none;width:22px;height:22px;background:#ca9a21;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11V3.6c0-.8.9-1.1 1.4-.6L8.6 6.3c2.1-.6 4.7-.6 6.8 0L19.6 3c.5-.5 1.4-.2 1.4.6V11c0 5.5-3.8 9.6-9 9.6S3 16.5 3 11z'/%3E%3Cpath d='M11.2 15.6h1.6l-.8.9z' fill='black'/%3E%3Cpath d='M10.2 17.8c.7.5 1.3.4 1.8-.2.5.6 1.1.7 1.8.2' stroke-width='1.2'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' preserveAspectRatio='none'%3E%3Cellipse cx='8.4' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3Cellipse cx='15.6' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11V3.6c0-.8.9-1.1 1.4-.6L8.6 6.3c2.1-.6 4.7-.6 6.8 0L19.6 3c.5-.5 1.4-.2 1.4.6V11c0 5.5-3.8 9.6-9 9.6S3 16.5 3 11z'/%3E%3Cpath d='M11.2 15.6h1.6l-.8.9z' fill='black'/%3E%3Cpath d='M10.2 17.8c.7.5 1.3.4 1.8-.2.5.6 1.1.7 1.8.2' stroke-width='1.2'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' preserveAspectRatio='none'%3E%3Cellipse cx='8.4' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3Cellipse cx='15.6' cy='11.6' rx='1.7' ry='2.2' fill='black' stroke='none'/%3E%3C/svg%3E") 0 0/22px 22px no-repeat;transform-origin:50% 80%}
 .kira-app .kira-chat-main :is(.kira-typing-text,.kira-chat-tool-progress__item.is-running)::before{animation:kira-cat 4.8s ease-in-out infinite}
 .kira-app .kira-chat-main .kira-chat-tool-progress__dot{display:none}
-.kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#a9a7b0;font-size:inherit}
+.kira-app .kira-chat-main .kira-chat-tool-progress__item :is(span,small){color:#877851;font-size:inherit}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running :is(.kira-chat-tool-progress__name,small){color:transparent}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running::after,
 .kira-app .kira-chat-main .kira-typing-text::after{counter-reset:s var(--kira-sec);animation:kira-seconds 3600s steps(3600) forwards}
 .kira-app .kira-chat-main .kira-chat-tool-progress__item.is-running::after{content:counter(s) "s"}
 .kira-app .kira-chat-main .kira-typing-text{font-size:0;background:none;animation:none}
-.kira-app .kira-chat-main .kira-typing-text::after{content:"Thinking  " counter(s) "s";white-space:pre;font-size:.84rem;color:#a9a7b0}
+.kira-app .kira-chat-main .kira-typing-text::after{content:"Thinking  " counter(s) "s";white-space:pre;font-size:.84rem;color:#877851}
 .kira-app .kira-chat-main[dir="rtl"] .kira-typing-text::after{content:"در حال فکر کردن  " counter(s) "s"}
 .kira-app .kira-chat-main .kira-chat-tool-progress~.kira-typing-text{display:none}
-.kira-app .kira-chat-main .kira-chat-error{--kira-shine-base:#ff8095;color:#ff8095}
+.kira-app .kira-chat-main .kira-chat-error{--kira-shine-base:#ff8095;color:#ad001d}
 .kira-app .kira-chat-main .kira-message__bubble .kira-message-attachments:has(.kira-message-screenshot){color:transparent}
 .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::before{position:static}
-.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::after{content:"Screenshot ›";color:#a9a7b0}
+.kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::after{content:"Screenshot ›";color:#877851}
 [dir="rtl"] .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot)::after{content:"اسکرین‌شات ›"}
 .kira-app .kira-chat-main .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error)) .kira-message__body p,
-.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{color:#fff;background:none;animation:none}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{color:#292519;background:none;animation:none}
 @keyframes kira-seconds{to{--kira-sec:3600}}
 .kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){align-self:flex-start;justify-self:start;margin-left:0;margin-right:auto;padding-left:.5rem}
-.kira-app .kira-chat-main .kira-chat-error.kira-chat-error{--kira-shine-base:#ff8095;color:#ff8095}
+.kira-app .kira-chat-main .kira-chat-error.kira-chat-error{--kira-shine-base:#ff8095;color:#ad001d}
 
 /* Her messages are framed, her tasks are bare lines; every row is spaced alike */
 .kira-app .kira-chat-main .kira-message{padding:6px 8px;margin:0}
 .kira-app .kira-chat-main .kira-message .kira-message__bubble{padding:.55rem 1rem}
 .kira-app .kira-chat-main .kira-message__body{position:relative}
 .kira-app .kira-chat-main .kira-message__body p{margin:0}
-.kira-app .kira-chat-main .kira-message__foot{position:absolute;z-index:2;bottom:-12px;right:10px;min-height:0;margin:0;padding:0 6px;gap:6px;border-radius:9px;background:#22104a;opacity:0;pointer-events:none;transition:opacity .2s}
+.kira-app .kira-chat-main .kira-message__foot{position:absolute;z-index:2;bottom:-12px;right:10px;min-height:0;margin:0;padding:0 6px;gap:6px;border-radius:9px;background:#f4efe2;opacity:0;pointer-events:none;transition:opacity .2s}
 .kira-app .kira-chat-main .kira-message--user .kira-message__foot{right:auto;left:10px}
 .kira-app .kira-chat-main .kira-message:is(:hover,:focus-within) .kira-message__foot{opacity:1;pointer-events:auto}
-.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{width:fit-content;max-width:100%;padding:.55rem 1rem;border:1px solid rgba(157,92,255,.55);border-radius:5px 18px 18px 18px;background:#17092f;box-shadow:0 0 14px rgba(138,66,255,.22)}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot):not(:has(.kira-message-kind--error))>p{width:fit-content;max-width:100%;padding:.55rem 1rem;border:1px solid rgba(202,154,33,.55);border-radius:5px 18px 18px 18px;background:#f8f5ed;box-shadow:0 0 14px rgba(202,154,33,.22)}
 .kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot,.kira-message-kind--error,.kira-message-kind--system,.kira-message-kind--local){padding:0}
 .kira-app .kira-chat-main .kira-message-attachments:has(.kira-message-screenshot){margin:10px 0 0;padding:0}
 .kira-app .kira-chat-main :is(.kira-chat-tool-progress,.kira-typing-text,.kira-chat-error){margin-top:6px;margin-bottom:6px;padding:0 8px}
 .kira-app .kira-chat-main .kira-chat-tool-progress__items{gap:12px;margin:0;padding:0}
 @keyframes kira-cat{0%,8%{-webkit-mask-position:0 0,0px 0.0px;mask-position:0 0,0px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:0deg;translate:0px 0}13%{-webkit-mask-position:0 0,-2px 0.0px;mask-position:0 0,-2px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:0deg;translate:0px 0}18%,30%{-webkit-mask-position:0 0,-2px 0.0px;mask-position:0 0,-2px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:-9deg;translate:-1px 0}37%{-webkit-mask-position:0 0,2px 0.0px;mask-position:0 0,2px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:-3deg;translate:0px 0}42%,54%{-webkit-mask-position:0 0,2px 0.0px;mask-position:0 0,2px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:9deg;translate:1px 0}61%{-webkit-mask-position:0 0,1px -1.6px;mask-position:0 0,1px -1.6px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:6deg;translate:0.5px 0}66%,74%{-webkit-mask-position:0 0,1px -1.6px;mask-position:0 0,1px -1.6px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:8deg;translate:0px 0}80%,85%{-webkit-mask-position:0 0,0px 0.0px;mask-position:0 0,0px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:0deg;translate:0px 0}87.5%{-webkit-mask-position:0 0,0px 8.69px;mask-position:0 0,0px 8.69px;-webkit-mask-size:22px 22px,22px 4px;mask-size:22px 22px,22px 4px;rotate:0deg;translate:0px 0}90%,100%{-webkit-mask-position:0 0,0px 0.0px;mask-position:0 0,0px 0.0px;-webkit-mask-size:22px 22px,22px 22px;mask-size:22px 22px,22px 22px;rotate:0deg;translate:0px 0}}
 
-/* Smaller frames for Kira's replies */
+/* Smaller frames for AOne's replies */
 .kira-app .kira-chat-main .kira-message--assistant .kira-message__body{max-width:min(68%,560px)}
-.kira-app .kira-chat-main .kira-message .kira-message__bubble{padding:.35rem .75rem;font-size:.8rem!important;border-radius:14px;box-shadow:0 0 8px rgba(138,66,255,.2)}
+.kira-app .kira-chat-main .kira-message .kira-message__bubble{padding:.35rem .75rem;font-size:.8rem!important;border-radius:14px;box-shadow:0 0 8px rgba(202,154,33,.20)}
 .kira-app .kira-chat-main .kira-message__body p{font-size:.8rem;line-height:1.65}
 .kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot)>p{padding:.35rem .75rem!important}
 .kira-app .kira-chat-main .kira-message .kira-message__bubble:has(.kira-message-screenshot,.kira-message-kind--error,.kira-message-kind--system,.kira-message-kind--local){padding:0;box-shadow:none}
@@ -140,7 +140,7 @@
 
 /* Queued messages waiting for the running reply to finish. */
 .kira-queue { display: flex; flex-direction: column; gap: 6px; max-height: 132px; overflow-y: auto; margin: 0 8px 8px; }
-.kira-queue__item { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 12px; border: 1px dashed rgba(160, 130, 255, .45); background: rgba(120, 90, 220, .14); }
+.kira-queue__item { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 12px; border: 1px dashed rgba(202,154,33,.45); background: rgba(202,154,33,.14); }
 .kira-queue__item b { opacity: .6; font-size: .8rem; }
 .kira-queue__item span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .kira-queue__item button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 1.1rem; }

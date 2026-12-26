@@ -1,4 +1,4 @@
-//! Kira's deterministic, character-isolated state engine.
+//! AOne's deterministic, character-isolated state engine.
 mod aggregate_snapshot;
 pub mod behavior;
 pub mod checkpoint;

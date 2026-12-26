@@ -81,7 +81,7 @@ const TASK_WORDS: &[&str] = &[
 /// Politeness wrappers removed before matching, longest first. Only whole leading/trailing words.
 const POLITE_PREFIXES: &[&str] = &[
     "could you please", "can you please", "would you please", "could you", "can you", "would you",
-    "please", "kira", "hey kira", "میشه لطفا", "میتونی لطفا", "لطفا", "میشه", "میتونی", "ممکنه", "خواهشا", "کیرا",
+    "please", "kira", "hey kira", "aone", "hey aone", "ای\u{200c}وان", "ای وان", "میشه لطفا", "میتونی لطفا", "لطفا", "میشه", "میتونی", "ممکنه", "خواهشا", "کیرا",
 ];
 const POLITE_SUFFIXES: &[&str] = &[
     "please", "thanks", "thank you", "لطفا", "ممنون", "مرسی", "خواهشا",

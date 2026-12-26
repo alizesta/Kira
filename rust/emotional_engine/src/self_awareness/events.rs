@@ -375,7 +375,7 @@ mod transaction_tests {
         let id = CharacterId::new("kira").unwrap();
         let profile = TestCharacterProfile {
             id: id.clone(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };

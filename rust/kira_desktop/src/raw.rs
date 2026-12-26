@@ -52,7 +52,7 @@ pub trait ScreenBackend: Send + Sync {
     fn focused_window(&self) -> Option<(u64, u32)> {
         None
     }
-    /// True when the user moved the pointer away from where Kira last put it, or holds a button.
+    /// True when the user moved the pointer away from where AOne last put it, or holds a button.
     fn user_took_control(&self) -> Result<bool, BackendError> {
         Ok(false)
     }
@@ -306,7 +306,7 @@ impl RawInput {
             return Err(takeover());
         }
         // A cursor-position probe is required to plan this trajectory. Treat probe failure
-        // exactly like other takeover probes and release any input Kira may still own.
+        // exactly like other takeover probes and release any input AOne may still own.
         let from = match self.backend.cursor_position() {
             Ok(position) => position,
             Err(_) => return Err(takeover()),

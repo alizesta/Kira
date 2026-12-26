@@ -1,4 +1,4 @@
-//! A virtual game controller, so Kira can be player two without sharing the owner's mouse and
+//! A virtual game controller, so AOne can be player two without sharing the owner's mouse and
 //! keyboard. Every press is bounded and returns the pad to neutral on every exit path.
 use crate::backend::BackendError;
 use crate::controller::KillSwitch;

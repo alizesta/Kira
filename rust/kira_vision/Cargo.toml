@@ -3,7 +3,7 @@ name = "kira-vision"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Kira Vision: consent, window privacy, frame gate and bounded per-session orchestration (KRP-023)"
+description = "AOne Vision: consent, window privacy, frame gate and bounded per-session orchestration (KRP-023)"
 license = "LicenseRef-Proprietary"
 
 [dependencies]

@@ -101,7 +101,7 @@ mod tests {
         assert_eq!(find_in_lines(&lines, "print"), None);
     }
 
-    /// Runs where a test image is supplied (CI renders "Kira Settings" with System.Drawing).
+    /// Runs where a test image is supplied (CI renders "AOne Settings" with System.Drawing).
     #[cfg(windows)]
     #[test]
     fn reads_a_rendered_image() {

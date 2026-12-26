@@ -3,7 +3,7 @@ name = "kira-capability"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Kira capability catalogue, authorization pipeline and execution broker (KRP-019)"
+description = "AOne capability catalogue, authorization pipeline and execution broker (KRP-019)"
 license = "LicenseRef-Proprietary"
 
 [dependencies]

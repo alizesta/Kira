@@ -1,6 +1,6 @@
-//! Per-turn, read-only Eye Vision runtime truth for Kira's model context.
+//! Per-turn, read-only Eye Vision runtime truth for AOne's model context.
 //!
-//! Unlike keyword-triggered diagnostics, this guidance is attached to every Kira turn.
+//! Unlike keyword-triggered diagnostics, this guidance is attached to every AOne turn.
 //! It reads the existing Settings, Capture, Voice and Vision owners; it creates no second
 //! runtime, session, worker, store or permission path.
 
@@ -167,7 +167,7 @@ impl ToolFactory for VisionRuntimeGuidance {
         let snapshot = self.snapshot();
         Some(format!(
             concat!(
-                "KIRA EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n",
+                "AONE EYE VISION — AUTHORITATIVE RUNTIME SNAPSHOT FOR THIS TURN\n{snapshot}\n\n",
                 "Mandatory interpretation: Use this snapshot, not assumptions about your model identity, ",
                 "to answer questions about Eye Vision, real-time viewing, or screen streaming. Do not claim ",
                 "that Vision or a real-time channel is absent or unsupported when this runtime reports it ",
@@ -362,8 +362,8 @@ mod tests {
             "الان ریل تایمت فعاله؟".to_owned(),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
-        let prompt = guidance.system_guidance(&context).expect("Kira gets runtime state every turn");
-        assert!(prompt.contains("KIRA EYE VISION"));
+        let prompt = guidance.system_guidance(&context).expect("AOne gets runtime state every turn");
+        assert!(prompt.contains("AONE EYE VISION"));
         assert!(prompt.contains("frames_sent_this_run"));
         assert!(prompt.contains("HTTP 503"));
     }

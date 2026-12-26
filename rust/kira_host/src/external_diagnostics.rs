@@ -1,4 +1,4 @@
-//! Bounded, read-only access to host diagnostics outside Kira's own log files.
+//! Bounded, read-only access to host diagnostics outside AOne's own log files.
 //! Windows Event Viewer is queried through fixed wevtutil channels/arguments. Local provider
 //! logs are limited to Ollama's documented per-user log directory; no arbitrary path is accepted.
 use serde_json::{json, Value};

@@ -32,7 +32,7 @@ fn rig() -> Rig {
         FileSystemProfileDataCleaner::new(dir.path()),
         CharacterProfile {
             id: "kira".into(),
-            name: "Kira".into(),
+            name: "AOne".into(),
             description: "d".into(),
             notes: String::new(),
             system_prompt: "p".into(),
@@ -89,7 +89,7 @@ fn character_list_get_and_set_active() {
         .iter()
         .filter_map(|c| c["name"].as_str())
         .collect();
-    assert_eq!(names, ["Kira"]);
+    assert_eq!(names, ["AOne"]);
     let got = call(&r, "character.get", None, json!({"character_id": "kira"}));
     assert_eq!(ok(&got)["built_in"], json!(true));
     assert_eq!(

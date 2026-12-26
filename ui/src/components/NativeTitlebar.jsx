@@ -46,7 +46,7 @@ export default function NativeTitlebar({ locale = "fa" }) {
       invoke(() => win?.toggleMaximize());
     }}>
       <div className="kira-titlebar-brand" data-tauri-drag-region>
-        <span aria-hidden="true">◈</span> KIRA
+        <span aria-hidden="true">◈</span> AONE
       </div>
       <div className="kira-titlebar-drag" data-tauri-drag-region />
       <div className="kira-titlebar-actions">

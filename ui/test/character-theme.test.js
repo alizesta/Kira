@@ -7,14 +7,14 @@ import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = relative => readFile(path.join(root, relative), "utf8");
 
-test("Web Shell loads the canonical Kira tokens before dependent styles", async () => {
+test("Web Shell loads the canonical AOne tokens before dependent styles", async () => {
   const entry = await read("src/main.jsx");
   assert.match(entry, /import\s+["']@kira\/tokens\/styles\.css["'];/);
   assert.match(entry, /import\s+["']\.\/character-theme\.css["'];/);
   assert.ok(entry.indexOf("@kira/tokens/styles.css") < entry.indexOf("@kira/glass/styles.css"));
 });
 
-test("the app shell has one fixed Kira identity and no character selector", async () => {
+test("the app shell has one fixed AOne identity and no character selector", async () => {
   const app = await read("src/App.jsx");
   const chat = await read("src/chat/ChatWorkspace.jsx");
   const companion = await read("src/components/CompanionWindow.jsx");
@@ -28,23 +28,23 @@ test("the app shell has one fixed Kira identity and no character selector", asyn
   assert.doesNotMatch(registry, /home:|projects:/);
 });
 
-test("Kira product mark and animated emotion presentation are absent from the UI", async () => {
+test("AOne product mark and animated emotion presentation are absent from the UI", async () => {
   const theme = await read("src/character-theme.css");
   const mark = await read("src/components/KiraMark.jsx");
   const chat = await read("src/chat/ChatWorkspace.jsx");
   assert.doesNotMatch(theme, /data-kira-character="(?:ren|mika)"|kira-character-tabs|kira-side-people|kira-mood-card/);
   assert.doesNotMatch(mark, /portraitFor|avatars\/|\.jpg|\.png/);
   assert.doesNotMatch(chat, /MoodCard|MoodString|mood\.current|emotionKeyOf/);
-  assert.match(mark, /aria-label="Kira"/);
+  assert.match(mark, /aria-label="AOne"/);
 });
 
-test("the shared Kira accent theme still reaches the desktop shell and chat", async () => {
+test("the shared AOne accent theme still reaches the desktop shell and chat", async () => {
   const theme = await read("src/character-theme.css");
   for (const selector of [
     ".kira-app .kira-side-brand strong",
     ".kira-app .kira-conversation-row.is-active",
     ".kira-app .kira-chat-card.glass-surface",
     ".kira-companion-window[data-kira-character]"
-  ]) assert.ok(theme.includes(selector), `missing Kira theme selector: ${selector}`);
+  ]) assert.ok(theme.includes(selector), `missing AOne theme selector: ${selector}`);
   assert.match(theme, /--kira-character-accent:\s*var\(--kira-accent\)/);
 });

@@ -250,7 +250,7 @@ fn set_of(list: Option<&Vec<String>>) -> HashSet<String> {
 pub fn is_small_talk(text: &str) -> bool {
     const PHRASES: &[&str] = &[
         "hi", "hello", "hey", "hi kira", "hello kira", "hey kira", "good morning", "good night",
-        "how are you", "thanks", "thank you", "سلام", "سلام کیرا", "درود", "خوبی", "سلام خوبی",
+        "how are you", "thanks", "thank you", "سلام", "سلام کیرا", "سلام ای\u{200c}وان", "سلام ای وان", "درود", "خوبی", "سلام خوبی",
         "چطوری", "سلام چطوری", "صبح بخیر", "شب بخیر", "مرسی", "ممنون", "ممنونم", "دمت گرم",
     ];
     let normalized = text

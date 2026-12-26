@@ -879,14 +879,14 @@ fn keep_companion_visible(window: &tauri::Window, position: PhysicalPosition<i32
 fn write_redacted_panic_notice(output: &mut impl Write) -> io::Result<()> {
     writeln!(
         output,
-        "Kira desktop host: panic captured; details redacted"
+        "AOne desktop host: panic captured; details redacted"
     )
 }
 
 fn write_startup_failure_notice(output: &mut impl Write) -> io::Result<()> {
     writeln!(
         output,
-        "Kira desktop host failed to start; details redacted"
+        "AOne desktop host failed to start; details redacted"
     )
 }
 
@@ -1085,14 +1085,14 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .setup(|app| {
             let icon =
                 tauri::image::Image::from_bytes(include_bytes!("../../../assets/kira_icon.png"))?;
-            let show_item = MenuItem::with_id(app, "show", "Show Kira", true, None::<&str>)?;
-            let hide_item = MenuItem::with_id(app, "hide", "Hide Kira", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Kira", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show AOne", true, None::<&str>)?;
+            let hide_item = MenuItem::with_id(app, "hide", "Hide AOne", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit AOne", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
 
             let tray = TrayIconBuilder::new()
                 .icon(icon)
-                .tooltip("Kira")
+                .tooltip("AOne")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -1266,7 +1266,7 @@ mod tests {
         let notice = String::from_utf8(output).expect("UTF-8 notice");
         assert_eq!(
             notice,
-            "Kira desktop host: panic captured; details redacted\n"
+            "AOne desktop host: panic captured; details redacted\n"
         );
         assert!(!notice.contains("secret panic payload"));
     }
@@ -1277,7 +1277,7 @@ mod tests {
         write_startup_failure_notice(&mut output).expect("write fixed notice");
         assert_eq!(
             String::from_utf8(output).expect("UTF-8 notice"),
-            "Kira desktop host failed to start; details redacted\n"
+            "AOne desktop host failed to start; details redacted\n"
         );
     }
 

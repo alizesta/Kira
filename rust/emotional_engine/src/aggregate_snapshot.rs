@@ -3,7 +3,7 @@
 //! Schema v5 stores one versioned document: domain state is represented as JSON objects, never
 //! JSON-encoded strings and never nested snapshot/envelope schemas. The v3/v4 readers below are
 //! migration-only compatibility paths and are intentionally retained until the owner verifies
-//! migration against real Kira, Ren and Mika data.
+//! migration against real AOne, Ren and Mika data.
 use crate::events::FeedbackCategory;
 use crate::identity::CharacterId;
 use crate::identity::CharacterProfile;
@@ -450,7 +450,7 @@ mod tests {
         let id = CharacterId::new("kira").unwrap();
         let profile = CharacterProfile {
             id: id.clone(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };
@@ -471,7 +471,7 @@ mod tests {
         let decoded = AggregateSnapshot::decode(&encoded, &id, 100.0).unwrap();
         let mut restored = CharacterState::new(CharacterProfile {
             id: id.clone(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         })
@@ -531,7 +531,7 @@ mod tests {
         let id = CharacterId::new("kira").unwrap();
         let profile = CharacterProfile {
             id: id.clone(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };
@@ -560,7 +560,7 @@ mod tests {
         let id = CharacterId::new("kira").unwrap();
         let profile = CharacterProfile {
             id: id.clone(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         };

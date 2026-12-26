@@ -11,7 +11,7 @@ test("resolves only own registered page identifiers", () => {
   assert.equal(resolvePage(null), null);
 });
 
-test("navigation exposes only the active standalone Kira pages", () => {
+test("navigation exposes only the active standalone AOne pages", () => {
   const pageIds = NAVIGATION_ITEMS.filter(item => item.kind === "page").map(item => item.id);
   assert.deepEqual(pageIds, ["chat", "gallery", "settings"]);
   assert.equal(new Set(pageIds).size, pageIds.length);

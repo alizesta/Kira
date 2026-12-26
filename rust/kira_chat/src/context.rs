@@ -380,7 +380,7 @@ mod attachment_context_tests {
         let extra = TurnExtra {
             files: vec![AttachedFile {
                 name: "main.rs".into(),
-                text: "fn main() { println!(\"Kira\"); }".into(),
+                text: "fn main() { println!(\"AOne\"); }".into(),
                 truncated: false,
             }],
             ..TurnExtra::default()
@@ -388,7 +388,7 @@ mod attachment_context_tests {
         apply_turn_attachment(&mut messages, Some(&extra));
         assert!(messages[0].content.contains("main.rs"));
         assert!(messages[0].content.contains("fn main()"));
-        assert!(messages[0].content.contains("println!(\"Kira\")"));
+        assert!(messages[0].content.contains("println!(\"AOne\")"));
     }
 
     #[test]

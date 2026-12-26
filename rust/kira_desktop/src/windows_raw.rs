@@ -17,14 +17,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_YVIRTUALSCREEN,
 };
 
-/// After this long without Kira input the pointer position is no longer compared.
+/// After this long without AOne input the pointer position is no longer compared.
 const BASELINE_WINDOW: Duration = Duration::from_secs(2);
 
 pub struct WindowsScreen {
     kill: KillSwitch,
     pointer_tolerance: PointerToleranceProvider,
     expected: Mutex<Option<((i32, i32), Instant)>>,
-    /// Virtual-key code for the single mouse button Kira currently owns, or zero.
+    /// Virtual-key code for the single mouse button AOne currently owns, or zero.
     held_mouse_button: AtomicU16,
     /// Keys held by a Kira-generated chord; user keys are never stored here.
     held_keys: Mutex<Vec<u16>>,
@@ -361,7 +361,7 @@ impl ScreenBackend for WindowsScreen {
                 std::thread::sleep(remaining);
             }
         }
-        // Release only the button Kira acquired; never synthesize an up for a user-held button.
+        // Release only the button AOne acquired; never synthesize an up for a user-held button.
         result.and(self.release_owned_inputs())
     }
 
@@ -402,7 +402,7 @@ impl ScreenBackend for WindowsScreen {
             }
             std::thread::sleep(Duration::from_millis(8));
         }
-        // Release only the button Kira acquired on every exit path; never a user-held button.
+        // Release only the button AOne acquired on every exit path; never a user-held button.
         result.and(self.release_owned_inputs())
     }
 

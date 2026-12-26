@@ -8,7 +8,7 @@
             "از فایل های لاگت میتونی ببینی"
         ));
         assert!(RuntimeDiagnosticsTools::guidance_requested(
-            "Please show me Kira's crash logs"
+            "Please show me AOne's crash logs"
         ));
         assert!(RuntimeDiagnosticsTools::guidance_requested(
             "سلف آوارنس و هارنس برای چی بود؟"
@@ -46,8 +46,8 @@
             ]
         );
 
-        let plan = ObservationPlan::resolve("Please show me Kira's crash logs")
-            .expect("Kira crash log request");
+        let plan = ObservationPlan::resolve("Please show me AOne's crash logs")
+            .expect("AOne crash log request");
         assert_eq!(plan.sources, vec![ObservationSource::CrashEvidence]);
 
         let plan = ObservationPlan::resolve("سلف آوارنس و هارنس برای چی بود؟")
@@ -60,15 +60,15 @@
         assert!(ObservationPlan::resolve("your error is wrong").is_none());
         assert!(ObservationPlan::resolve("what are your error logs?").is_some());
         assert_eq!(
-            ObservationPlan::resolve("Kira health status").map(|plan| plan.sources),
+            ObservationPlan::resolve("AOne health status").map(|plan| plan.sources),
             Some(vec![ObservationSource::Health])
         );
         assert_eq!(
-            ObservationPlan::resolve("Read Kira startup-error.log").map(|plan| plan.sources),
+            ObservationPlan::resolve("Read AOne startup-error.log").map(|plan| plan.sources),
             Some(vec![ObservationSource::StartupError])
         );
         assert_eq!(
-            ObservationPlan::resolve("Kira logs?").map(|plan| plan.sources),
+            ObservationPlan::resolve("AOne logs?").map(|plan| plan.sources),
             Some(vec![
                 ObservationSource::ConsoleLogs,
                 ObservationSource::Telemetry,
@@ -76,7 +76,7 @@
             ])
         );
         assert_eq!(
-            ObservationPlan::resolve("میشه لاگ های کیرا رو ببینی؟").map(|plan| plan.sources),
+            ObservationPlan::resolve("میشه لاگ های ای‌وان رو ببینی؟").map(|plan| plan.sources),
             Some(vec![
                 ObservationSource::ConsoleLogs,
                 ObservationSource::Telemetry,
@@ -84,7 +84,7 @@
             ])
         );
         assert_eq!(
-            ObservationPlan::resolve("Kira logs").map(|plan| plan.sources),
+            ObservationPlan::resolve("AOne logs").map(|plan| plan.sources),
             Some(vec![
                 ObservationSource::ConsoleLogs,
                 ObservationSource::Telemetry,
@@ -347,7 +347,7 @@
             files.clone(),
         );
 
-        let context = tool_context("Read Kira startup-error.log");
+        let context = tool_context("Read AOne startup-error.log");
         let observations = factory.preflight_observation(&context)
             .expect("startup log request must produce an observation");
         let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
@@ -385,7 +385,7 @@
             Arc::new(DiagnosticsFileAccess::default()),
         );
         let observations = factory.preflight_observation(
-            &tool_context("Show Kira worker panic evidence")
+            &tool_context("Show AOne worker panic evidence")
         ).expect("worker panic request must produce a preflight observation");
         let batch: Value = serde_json::from_str(&observations).expect("structured evidence batch");
         let sources = batch["observations"].as_array().expect("observation array");
@@ -463,7 +463,7 @@
             directory.join("memory"),
             vec![EmotionProfile {
                 id: kira.clone(),
-                display_name: "Kira".to_owned(),
+                display_name: "AOne".to_owned(),
                 identity_version: 1,
                 baseline_traits: kira_emotional_engine::learning::DEFAULT_BASELINE
                     .iter()
@@ -531,7 +531,7 @@
         let files = Arc::new(DiagnosticsFileAccess::default());
         let factory = RuntimeDiagnosticsTools::new(console, diagnostics, files);
         let port = factory.open(
-            tool_context("Please inspect the Kira logs and health"),
+            tool_context("Please inspect the AOne logs and health"),
             Arc::new(|_| false),
         ).expect("open selected diagnostics tool port");
 
@@ -615,7 +615,7 @@
         };
 
         let ordinary_text = "سلام، چه خبر؟";
-        let diagnostic_text = "Please inspect Kira's crash logs";
+        let diagnostic_text = "Please inspect AOne's crash logs";
         let ordinary = measure(ordinary_text);
         let diagnostic = measure(diagnostic_text);
         let ordinary_intent = measure_intent(ordinary_text);
@@ -638,19 +638,19 @@
                 .unwrap_or_default()
         };
 
-        assert_eq!(source_names("Please show me Kira's crash logs"), vec!["crash_evidence"]);
+        assert_eq!(source_names("Please show me AOne's crash logs"), vec!["crash_evidence"]);
         assert_eq!(source_names("How long did your previous answer actually take?"), vec!["telemetry"]);
-        assert_eq!(source_names("Kira Windows Event Viewer logs"), vec!["windows_event_logs"]);
+        assert_eq!(source_names("AOne Windows Event Viewer logs"), vec!["windows_event_logs"]);
         assert_eq!(source_names("Show Windows Event Viewer logs"), vec!["windows_event_logs"]);
-        assert_eq!(source_names("Kira Ollama logs"), vec!["provider_logs"]);
+        assert_eq!(source_names("AOne Ollama logs"), vec!["provider_logs"]);
         assert_eq!(source_names("Check Ollama logs"), vec!["provider_logs"]);
         assert!(source_names("What is Windows Event Viewer?").is_empty());
-        assert_eq!(source_names("Kira Gemini server logs"), vec!["capability_inventory"]);
-        assert_eq!(source_names("خودآگاهی کیرا را بررسی کن"), vec!["capability_inventory"]);
+        assert_eq!(source_names("AOne Gemini server logs"), vec!["capability_inventory"]);
+        assert_eq!(source_names("خودآگاهی ای‌وان را بررسی کن"), vec!["capability_inventory"]);
         assert!(source_names("مفهوم لاگ در نرم‌افزار چیست؟").is_empty());
         assert!(source_names("سلام، چه خبر؟").is_empty());
 
-        let context = tool_context("Please show me Kira's crash logs");
+        let context = tool_context("Please show me AOne's crash logs");
         let clone = context.clone();
         assert!(Arc::ptr_eq(&context.observation_plan, &clone.observation_plan));
         assert_eq!(
@@ -710,7 +710,7 @@
     fn intent_resolution_latency_reports_p50_p95_p99() {
         for (label, text) in [
             ("ordinary", "سلام، چه خبر؟"),
-            ("diagnostic", "Please inspect Kira logs and health"),
+            ("diagnostic", "Please inspect AOne logs and health"),
         ] {
             let mut samples = Vec::with_capacity(128);
             for _ in 0..128 {

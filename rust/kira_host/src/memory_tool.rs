@@ -24,7 +24,7 @@ impl MemoryTools {
 
 impl ToolFactory for MemoryTools {
     fn open(&self, ctx: ToolContext, _approve: Approver) -> Option<Box<dyn ToolPort>> {
-        // Kira only, like the other chat tools: a route without tool support rejects any tool turn.
+        // AOne only, like the other chat tools: a route without tool support rejects any tool turn.
         if ctx.character != "kira" {
             return None;
         }
@@ -147,7 +147,7 @@ mod tests {
         let emotion = directory.path().join("emotion");
         let profile = kira_emotional_engine::CharacterProfile {
             id: CharacterId::new("kira").unwrap(),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: std::collections::BTreeMap::new(),
         };

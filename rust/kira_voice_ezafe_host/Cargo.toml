@@ -3,7 +3,7 @@ name = "kira-voice-ezafe-host"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Process-isolated native Persian ezafe token classifier for Kira"
+description = "Process-isolated native Persian ezafe token classifier for AOne"
 license = "LicenseRef-Proprietary"
 publish = false
 

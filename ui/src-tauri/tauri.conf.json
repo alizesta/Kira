@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Kira",
+  "productName": "AOne",
   "version": "0.1.0",
   "identifier": "com.kira.desktop",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kira",
+        "title": "AOne",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
@@ -26,7 +26,7 @@
       },
       {
         "label": "companion",
-        "title": "Kira Companion",
+        "title": "AOne Companion",
         "url": "index.html?window=companion",
         "width": 300,
         "height": 420,

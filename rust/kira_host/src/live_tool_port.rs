@@ -1,6 +1,6 @@
-//! Live voice tools (OPT-081): lets the Gemini Live model call the Kira desktop tools through
+//! Live voice tools (OPT-081): lets the Gemini Live model call the AOne desktop tools through
 //! the same `ToolFactory`/`ToolPort`, Capability Authorizer and owner-approval path chat uses.
-//! `desktop_*` and `kira_remember` are declared directly. Kira's other chat tools (logs, source,
+//! `desktop_*` and `kira_remember` are declared directly. AOne's other chat tools (logs, source,
 //! MCP) stay out of the session until needed: the model looks them up and runs them through two
 //! small gateway tools, with the same approval path.
 use crate::chat::{ApprovalBoard, HostEvent};
@@ -109,7 +109,7 @@ fn allowed(name: &str) -> bool {
 }
 
 /// Approver for Live tool calls. The owner answers the scoped `chat.tool_approval` event
-/// through `chat.approve_tool`; without an active Kira session, the action is refused.
+/// through `chat.approve_tool`; without an active AOne session, the action is refused.
 pub fn live_approver(
     hub: Arc<EventHub<HostEvent>>,
     board: Arc<ApprovalBoard>,

@@ -28,7 +28,7 @@ export function Catalogue() {
 
   return <main className="catalogue" data-kira-character={character} dir={direction}>
     <header className="catalogue__header">
-      <div><span className="eyebrow">KIRA · UI FOUNDATION</span><h1>{fa ? "کتابخانه اجزای کیرا" : "Kira component catalogue"}</h1><p>{fa ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
+      <div><span className="eyebrow">AONE · UI FOUNDATION</span><h1>{fa ? "کتابخانه اجزای ای‌وان" : "AOne component catalogue"}</h1><p>{fa ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
       <div className="catalogue__actions"><GlassButton onClick={() => setLocale(fa ? "en" : "fa")}>{fa ? "English" : "فارسی"}</GlassButton></div>
     </header>
 

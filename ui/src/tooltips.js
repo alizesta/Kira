@@ -5,8 +5,8 @@ Home|خانه|Overview and quick actions|نمای کلی و میان‌برها
 Chat|گفتگو|Talk with the active character|گفتگو با شخصیت فعال
 Library|کتابخانه|Screenshots and images|اسکرین‌شات‌ها و تصویرها
 Voice|صدا|Microphone, speaker and voice settings|تنظیم میکروفن، بلندگو و صدا
-Settings|تنظیمات|Configure Kira|تنظیم رفتار و ظاهر کیرا
-Kira|کیرا|Switch to Kira|رفتن به گفتگو با Kira
+Settings|تنظیمات|Configure AOne|تنظیم رفتار و ظاهر ای‌وان
+AOne|ای‌وان|Switch to AOne|رفتن به گفتگو با AOne
 Ren|رن|Switch to Ren|رفتن به گفتگو با Ren
 Mika|میکا|Switch to Mika|رفتن به گفتگو با Mika
 Language|زبان|Language of the app|زبان برنامه
@@ -41,9 +41,9 @@ Read aloud|خواندن با صدا|Speak this message|خواندن پیام ب�
 Toggle companion|نمایش / مخفی‌کردن شخصیت|Show or hide the desktop companion|نمایش یا پنهان‌کردن همراه روی دسکتاپ
 Show floating companion|نمایش همراه شناور|Show the companion on the desktop|آوردن همراه روی دسکتاپ
 Hide to System Tray|مخفی‌کردن در System Tray|Keep running near the clock|ادامه اجرا کنار ساعت ویندوز
-Eye Vision||Let Kira see your screen and talk|کیرا صفحه را ببیند و درباره‌اش حرف بزند
+Eye Vision||Let AOne see your screen and talk|ای‌وان صفحه را ببیند و درباره‌اش حرف بزند
 Turn Eye Vision off|خاموش کردن Eye Vision|Stop screen viewing|قطع دیدن صفحه
-Eye Vision: see, talk and read|Eye Vision: ببیند، حرف بزند و بخواند|Let Kira see your screen and talk|کیرا صفحه را ببیند و درباره‌اش حرف بزند
+Eye Vision: see, talk and read|Eye Vision: ببیند، حرف بزند و بخواند|Let AOne see your screen and talk|ای‌وان صفحه را ببیند و درباره‌اش حرف بزند
 Start live conversation (Gemini Live)|شروع مکالمه‌ی زنده (Gemini Live)|Talk by voice in real time|گفتگوی صوتی زنده
 End live conversation|پایان مکالمه‌ی زنده|Hang up the live conversation|پایان گفتگوی صوتی
 Read replies aloud with TTS|خواندن خودکار پاسخ‌ها با TTS|Speak every reply automatically|همه پاسخ‌ها با صدا خوانده شوند
@@ -51,10 +51,10 @@ Appearance|ظاهر|Window behaviour and look|رفتار و ظاهر پنجره
 Assistant & AI|دستیار و هوش مصنوعی|How the assistant answers|شیوه پاسخ دادن دستیار
 Characters|شخصیت‌ها|Profiles and behaviour of characters|پروفایل و رفتار شخصیت‌ها
 Keys|کلیدها|API keys and models|کلیدهای API و مدل‌ها
-Eye & Vision|چشم و بینایی|What Kira may see|چیزهایی که کیرا می‌تواند ببیند
+Eye & Vision|چشم و بینایی|What AOne may see|چیزهایی که ای‌وان می‌تواند ببیند
 Skills|مهارت‌ها|Abilities and connected tools|توانایی‌ها و ابزارهای متصل
 Help / About|راهنما و درباره|Error log and updates|لاگ خطاها و به‌روزرسانی‌ها
-start with windows|اجرا با ویندوز|Open Kira when Windows starts|کیرا با روشن شدن ویندوز باز شود
+start with windows|اجرا با ویندوز|Open AOne when Windows starts|ای‌وان با روشن شدن ویندوز باز شود
 Always on top|همیشه روی پنجره‌ها|Keep the window above others|پنجره روی بقیه بماند
 Minimize to tray|کوچک‌سازی در System Tray|Minimizing hides it near the clock|با کمینه‌کردن کنار ساعت برود
 Close to tray|بستن به System Tray|Closing keeps it running|با بستن، برنامه در پس‌زمینه بماند
@@ -65,14 +65,14 @@ character initiative|ابتکار شخصیت|The character may start talking|ش�
 game commentary|گزارش بازی|Comments while you play|هنگام بازی نظر بدهد
 desktop vision allowlist|برنامه‌های مجاز|Only these may be seen|فقط این‌ها دیده می‌شوند
 desktop vision blocklist|برنامه‌های ممنوع|These are never seen|این‌ها هرگز دیده نمی‌شوند
-Monitor|مانیتور|Which screen Kira looks at|کیرا کدام صفحه را ببیند
+Monitor|مانیتور|Which screen AOne looks at|ای‌وان کدام صفحه را ببیند
 Start screen sharing|شروع اشتراک صفحه|Send your screen to Gemini Live|فرستادن تصویر صفحه به Gemini Live
 Stop sharing|توقف اشتراک|Stop sending your screen|قطع ارسال تصویر صفحه
 Add allow rule|افزودن قانون|Allow one app, window or folder|مجازکردن یک برنامه، پنجره یا مسیر
-tools mode|حالت ابزارها|When Kira may use tools|کیرا کی از ابزارها استفاده کند
+tools mode|حالت ابزارها|When AOne may use tools|ای‌وان کی از ابزارها استفاده کند
 tools allowed paths|مسیرهای مجاز ابزارها|Folders tools may access|پوشه‌هایی که ابزارها می‌بینند
 agent planning|برنامه‌ریزی عامل|Plan multi-step tasks first|قبل از کار چندمرحله‌ای برنامه بچیند
-Connectors|اتصال‌ها|External services for Kira|سرویس‌های بیرونی متصل به کیرا
+Connectors|اتصال‌ها|External services for AOne|سرویس‌های بیرونی متصل به ای‌وان
 New character|شخصیت جدید|Make your own character|ساختن شخصیت تازه
 Create character|ساخت شخصیت|Save the new character|ثبت شخصیت تازه
 Select profile|انتخاب پروفایل|Choose a character to edit|شخصیتی که ویرایش می‌کنی
@@ -108,18 +108,18 @@ Export report|خروجی گزارش|Save a report file|ذخیره فایل گز�
 Flush telemetry|تخلیه صف تله‌متری|Process queued events now|پردازش رویدادهای در صف
 Start conversation|شروع مکالمه|Begin talking by voice|شروع گفتگوی صوتی
 Stop conversation|توقف مکالمه|End the voice chat|پایان گفتگوی صوتی
-Mute microphone|قطع میکروفن|Kira stops hearing you|کیرا صدایت را نشنود
-Unmute microphone|وصل کردن میکروفن|Kira hears you again|کیرا دوباره بشنود
+Mute microphone|قطع میکروفن|AOne stops hearing you|ای‌وان صدایت را نشنود
+Unmute microphone|وصل کردن میکروفن|AOne hears you again|ای‌وان دوباره بشنود
 Local|محلی|Voice runs on this computer|صدا روی همین کامپیوتر
 Gemini Live||Voice runs through Google|صدا از طریق گوگل
 Microphone|میکروفن|Device that records you|دستگاه ضبط صدا
-Speaker|بلندگو|Device that plays Kira|دستگاه پخش صدا
+Speaker|بلندگو|Device that plays AOne|دستگاه پخش صدا
 Start test|شروع تست|Check the microphone level|بررسی سطح میکروفن
 Stop test|توقف تست|End the microphone test|پایان تست
 Download and install model|دانلود و نصب مدل|Get the speech model|دریافت مدل صدا
 Cancel installation|لغو نصب|Stop the download|توقف دانلود
-Speech rate|سرعت گفتار|How fast Kira speaks|تند یا کند حرف زدن
-Volume|بلندی صدا|How loud Kira speaks|بلندی صدای کیرا
+Speech rate|سرعت گفتار|How fast AOne speaks|تند یا کند حرف زدن
+Volume|بلندی صدا|How loud AOne speaks|بلندی صدای ای‌وان
 Test text|متن آزمایش|Sentence used for the test|جمله‌ای که خوانده می‌شود
 Test voice|آزمایش صدا|Hear a sample|شنیدن نمونه صدا
 Speak replies|خواندن پاسخ‌ها|Read answers aloud|پاسخ‌ها با صدا خوانده شوند
@@ -127,7 +127,7 @@ Stream speech|خواندن پیوسته|Speak while still writing|هم‌زما�
 Local ASR|ASR محلی|Recognise speech on this computer|تشخیص گفتار روی همین دستگاه
 Local TTS|TTS محلی|Make speech on this computer|ساخت صدا روی همین دستگاه
 Local real-time recognition|تشخیص زنده محلی|Show words as you speak|هنگام حرف زدن تشخیص دهد
-Interrupt Kira when the user speaks|قطع صدای کیرا با صحبت کاربر|Your voice stops hers|با حرف زدن تو ساکت شود
+Interrupt AOne when the user speaks|قطع صدای ای‌وان با صحبت کاربر|Your voice stops hers|با حرف زدن تو ساکت شود
 Use Local if Live disconnects|بازگشت به Local هنگام قطع Live|Fallback when the connection drops|اگر اتصال قطع شد محلی ادامه دهد
 Google connection ID|شناسه اتصال Google|Which Google key to use|کدام کلید گوگل استفاده شود
 Live model|مدل Live|Gemini model for live talk|مدل مکالمه زنده

@@ -3,7 +3,7 @@ name = "kira-core"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Shared identity, validation, and persistence primitives for Kira Rust domains"
+description = "Shared identity, validation, and persistence primitives for AOne Rust domains"
 license = "LicenseRef-Proprietary"
 
 [dependencies]

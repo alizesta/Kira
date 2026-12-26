@@ -1,15 +1,15 @@
 /* Island reply: hangs from the top edge of the screen while another app has focus */
 html[data-kira-companion] .kira-companion-window[data-kira-character]{display:flex;justify-content:center;align-items:flex-start;padding:0}
-html[data-kira-companion] .kira-island{display:flex;align-items:flex-start;gap:.6rem;width:100%;max-height:100%;overflow:hidden;padding:.6rem 1.1rem .75rem;border-radius:0 0 22px 22px;background:#05030d;color:#f1ecff;animation:kira-island-open .45s cubic-bezier(.34,1.4,.64,1) both}
+html[data-kira-companion] .kira-island{display:flex;align-items:flex-start;gap:.6rem;width:100%;max-height:100%;overflow:hidden;padding:.6rem 1.1rem .75rem;border-radius:0 0 22px 22px;background:#fdfcfa;color:#342e1f;animation:kira-island-open .45s cubic-bezier(.34,1.4,.64,1) both}
 html[data-kira-companion] .kira-island p{margin:0;font:500 .8rem/1.65 var(--kira-font-body);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;animation:kira-island-text .25s .2s both}
-html[data-kira-companion] .kira-island-dot{flex:none;width:8px;height:8px;margin-top:.45rem;border-radius:50%;background:#5b67ff;box-shadow:0 0 10px #5b67ff}
+html[data-kira-companion] .kira-island-dot{flex:none;width:8px;height:8px;margin-top:.45rem;border-radius:50%;background:#ca9a21;box-shadow:0 0 10px #ca9a21}
 html[data-kira-companion] .kira-island--leaving{animation:kira-island-close .26s ease-in both}
 @keyframes kira-island-open{from{width:28%;max-height:14px}to{width:100%;max-height:100%}}
 @keyframes kira-island-close{to{width:28%;max-height:0;padding-block:0;opacity:0}}
 @keyframes kira-island-text{from{opacity:0}}
 
 /* The floating companion was retired; hide its two chat entry points. */
-.kira-app :is(.kira-chat-companion-button,.kira-chat-toolbar button[aria-label="نمایش / مخفی‌کردن پنجره کیرا"],.kira-chat-toolbar button[aria-label="Toggle Kira window"]){display:none}
+.kira-app :is(.kira-chat-companion-button,.kira-chat-toolbar button[aria-label="نمایش / مخفی‌کردن پنجره ای‌وان"],.kira-chat-toolbar button[aria-label="Toggle AOne window"]){display:none}
 
 /* Island motion: a springy drop, a breathing dot and text that sharpens into place */
 html[data-kira-companion] .kira-island{transform-origin:top center;animation:kira-island-open .62s cubic-bezier(.34,1.56,.64,1) both}
@@ -20,25 +20,25 @@ html[data-kira-companion] .kira-island--leaving p{animation:none;opacity:0;trans
 @keyframes kira-island-open{from{width:28%;max-height:14px;translate:0 -14px}to{width:100%;max-height:100%}}
 @keyframes kira-island-text{from{opacity:0;translate:0 -6px;filter:blur(6px)}}
 @keyframes kira-island-pop{from{scale:0}}
-@keyframes kira-island-pulse{from{box-shadow:0 0 0 0 rgba(91,103,255,.75)}to{box-shadow:0 0 0 9px rgba(91,103,255,0)}}
+@keyframes kira-island-pulse{from{box-shadow:0 0 0 0 rgba(202,154,33,.75)}to{box-shadow:0 0 0 9px rgba(202,154,33,.00)}}
 
 /* See-through island: the screen behind stays readable */
-html[data-kira-companion] .kira-island{background:rgba(5,3,13,.58);box-shadow:inset 0 0 0 1px rgba(183,140,255,.28);text-shadow:0 1px 3px #000}
+html[data-kira-companion] .kira-island{background:rgba(253,252,250,.58);box-shadow:inset 0 0 0 1px rgba(202,154,33,.28);text-shadow:0 1px 3px rgba(90,70,20,.40)}
 html[data-kira-companion],html[data-kira-companion] :is(body,#root,.kira-app,.kira-companion-window){background:transparent!important}
 
 /* Vision cat: eyes closed when off, blinking while connecting, glinting while seeing, red on error */
-html[data-kira-companion] .kira-cat-bar{display:flex;justify-content:center;width:100%;height:100vh;padding:2px 0;box-sizing:border-box;border-radius:0 0 12px 12px;background:rgba(5,3,13,.72);box-shadow:inset 0 0 0 1px rgba(183,140,255,.28)}
-html[data-kira-companion] .kira-cat{flex:none;width:20px;height:20px;overflow:visible;color:#b78cff;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transform-origin:50% 80%}
+html[data-kira-companion] .kira-cat-bar{display:flex;justify-content:center;width:100%;height:100vh;padding:2px 0;box-sizing:border-box;border-radius:0 0 12px 12px;background:rgba(253,252,250,.72);box-shadow:inset 0 0 0 1px rgba(202,154,33,.28)}
+html[data-kira-companion] .kira-cat{flex:none;width:20px;height:20px;overflow:visible;color:#765a13;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transform-origin:50% 80%}
 html[data-kira-companion] .kira-cat-mouth{stroke-width:1.2}
 html[data-kira-companion] .kira-cat-fill{fill:currentColor;stroke:none}
 html[data-kira-companion] .kira-cat-eyes{transform-origin:12px 11.6px}
-html[data-kira-companion] .kira-cat-glint{fill:#fff;stroke:none;opacity:0}
+html[data-kira-companion] .kira-cat-glint{fill:#292519;stroke:none;opacity:0}
 html[data-kira-companion] .kira-cat.is-seeing{animation:kira-cat-head 4.8s ease-in-out infinite}
 html[data-kira-companion] .kira-cat.is-seeing .kira-cat-eyes{animation:kira-cat-look 4.8s ease-in-out infinite}
-html[data-kira-companion] .kira-cat.is-seeing ellipse{fill:#5cffd0;filter:drop-shadow(0 0 2px #37f0b0)}
+html[data-kira-companion] .kira-cat.is-seeing ellipse{fill:#00ad7b;filter:drop-shadow(0 0 2px #37f0b0)}
 html[data-kira-companion] .kira-cat.is-seeing .kira-cat-glint{animation:kira-cat-glint 1.2s ease-in-out infinite}
 html[data-kira-companion] .kira-cat.is-connecting .kira-cat-eyes{animation:kira-cat-blink .5s ease-in-out infinite}
-html[data-kira-companion] .kira-cat.is-error{color:#ff5c7a}
+html[data-kira-companion] .kira-cat.is-error{color:#ad0020}
 html[data-kira-companion] .kira-island.is-error{box-shadow:inset 0 0 0 1px #ff5c7a}
 @keyframes kira-cat-glint{0%,55%,100%{opacity:.4}70%{opacity:1}}
 @keyframes kira-cat-blink{50%{transform:scaleY(.15)}}
@@ -46,7 +46,7 @@ html[data-kira-companion] .kira-island.is-error{box-shadow:inset 0 0 0 1px #ff5c
 @keyframes kira-cat-look{0%,8%,80%,85%,90%,100%{transform:translate(0,0)}13%,30%{transform:translate(-2px,0)}37%,54%{transform:translate(2px,0)}61%,74%{transform:translate(1px,-1.6px)}87.5%{transform:translate(0,0) scaleY(.15)}}
 
 /* Marking a spot: a ring or box on the screen and a bubble with an arrow to it */
-html[data-kira-companion] .kira-mark{position:fixed;width:44px;height:44px;translate:-50% -50%;box-sizing:border-box;border:3px solid #5cffd0;border-radius:50%;box-shadow:0 0 0 2px rgba(5,3,13,.55),0 0 14px #37f0b0;animation:kira-mark 1.2s ease-in-out infinite}
+html[data-kira-companion] .kira-mark{position:fixed;width:44px;height:44px;translate:-50% -50%;box-sizing:border-box;border:3px solid #5cffd0;border-radius:50%;box-shadow:0 0 0 2px rgba(90,70,20,.22),0 0 14px #37f0b0;animation:kira-mark 1.2s ease-in-out infinite}
 html[data-kira-companion] .kira-mark.is-box{border-radius:8px}
 html[data-kira-companion] .kira-island.is-bubble{position:fixed;width:380px;max-height:112px;overflow:visible;border-radius:18px}
 html[data-kira-companion] .kira-island.is-bubble::before{content:"";position:absolute;left:var(--arrow);translate:-50% 0;border:8px solid transparent}

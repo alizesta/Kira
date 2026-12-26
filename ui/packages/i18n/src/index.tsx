@@ -4,13 +4,13 @@ export type Locale = "fa" | "en";
 export type FontScale = 100 | 110 | 125 | 150;
 const messages = {
   fa: {
-    appName: "کیرا", chat: "گفت‌وگو", memories: "حافظه", voice: "صدا", settings: "تنظیمات",
-    welcome: "خوش برگشتی", composerPlaceholder: "پیامت را برای کیرا بنویس...",
+    appName: "ای‌وان", chat: "گفت‌وگو", memories: "حافظه", voice: "صدا", settings: "تنظیمات",
+    welcome: "خوش برگشتی", composerPlaceholder: "پیامت را برای ای‌وان بنویس...",
     send: "ارسال", ready: "آماده‌به‌کار", mood: "حال‌وهوا", focus: "تمرکز"
   },
   en: {
-    appName: "Kira", chat: "Chat", memories: "Memories", voice: "Voice", settings: "Settings",
-    welcome: "Welcome back", composerPlaceholder: "Write a message to Kira...",
+    appName: "AOne", chat: "Chat", memories: "Memories", voice: "Voice", settings: "Settings",
+    welcome: "Welcome back", composerPlaceholder: "Write a message to AOne...",
     send: "Send", ready: "Ready", mood: "Mood", focus: "Focus"
   }
 } as const;

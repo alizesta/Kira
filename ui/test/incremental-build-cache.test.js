@@ -31,7 +31,7 @@ async function createFixture(t) {
 
   await writeFile(path.join(scripts, "build-if-changed.mjs"), await readFile(scriptSource));
   await writeFile(path.join(ui, "package.json"), '{"type":"module"}\n');
-  await writeFile(path.join(ui, "index.html"), "<main>Kira</main>\n");
+  await writeFile(path.join(ui, "index.html"), "<main>AOne</main>\n");
   await writeFile(path.join(ui, "vite.config.js"), "export default {};\n");
   await writeFile(path.join(source, "app.js"), "export const version = 1;\n");
   await writeFile(path.join(catalogue, "catalogue.js"), "export const catalogue = 1;\n");

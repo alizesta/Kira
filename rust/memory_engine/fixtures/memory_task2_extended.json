@@ -133,8 +133,8 @@
     },
     "characters": {
       "kira": {
-        "full_header": "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.",
-        "relevant_header": "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.",
+        "full_header": "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.",
+        "relevant_header": "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.",
         "legacy_digest_allowed": true
       },
       "ren": {

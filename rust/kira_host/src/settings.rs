@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-/// Keys that widen what Kira may do or reach. They change only with a one-shot approval
+/// Keys that widen what AOne may do or reach. They change only with a one-shot approval
 /// recorded through `grant`; there is no permissive default.
 pub const PROTECTED_KEYS: [&str; 9] = [
     "network_policy",
@@ -146,7 +146,7 @@ fn requested_character_scope(
     if requested != active {
         return Err(IpcError::new(
             "unknown_character",
-            "only Kira is available",
+            "only AOne is available",
             false,
         ));
     }

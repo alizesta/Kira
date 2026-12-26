@@ -113,7 +113,7 @@ impl BrainStateRepository {
             .map_err(|_| BrainRepositoryError::Persistence)
     }
 
-    /// Kira retains the historical root file. Other characters retain the
+    /// AOne retains the historical root file. Other characters retain the
     /// legacy SHA-256-derived directory convention under brain/<24 hex chars>/.
     pub fn path_for(&self, character_id: &CharacterId) -> PathBuf {
         if character_id.as_str().eq_ignore_ascii_case("kira") {

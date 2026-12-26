@@ -902,13 +902,13 @@
 
         let barrier = Arc::new(std::sync::Barrier::new(7));
         let writes = [
-            ("character_notes", "Kira private note", Some("kira")),
+            ("character_notes", "AOne private note", Some("kira")),
             ("character_notes", "Ren private note", Some("ren")),
             ("character_notes", "Mika private note", Some("mika")),
             ("ui_lang", "fa", None),
         ];
         let readers = [
-            ("kira", "Kira private note"),
+            ("kira", "AOne private note"),
             ("ren", "Ren private note"),
             ("mika", "Mika private note"),
         ];

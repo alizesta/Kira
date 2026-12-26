@@ -95,8 +95,8 @@ fn alias_learning_requires_a_later_fresh_process_or_window_identity_match() {
 fn learned_app_alias_is_persisted_in_the_existing_character_memory() {
     let directory = tempfile::tempdir().expect("memory test directory");
     let profile = CharacterProfile {
-        id: CharacterId::new("kira").expect("Kira character id"),
-        display_name: "Kira".to_owned(),
+        id: CharacterId::new("kira").expect("AOne character id"),
+        display_name: "AOne".to_owned(),
         identity_version: 1,
         baseline_traits: BTreeMap::new(),
     };
@@ -125,7 +125,7 @@ fn learned_app_alias_is_persisted_in_the_existing_character_memory() {
     let mut runtime = builder.build().expect("memory runtime");
     runtime.start().expect("start memory runtime");
 
-    let character = CharacterId::new("kira").expect("Kira character id");
+    let character = CharacterId::new("kira").expect("AOne character id");
     let note = format!("{DESKTOP_APP_ALIAS_NOTE_PREFIX}پینت => Paint");
     memory.add_note(&character, &note, None).expect("persist alias");
     let recalled = memory
@@ -146,7 +146,7 @@ fn learned_app_alias_is_persisted_in_the_existing_character_memory() {
     let ren = CharacterId::new("ren").expect("Ren character id");
     let ren_note = format!("{DESKTOP_APP_ALIAS_NOTE_PREFIX}پینت => RenPaint");
     memory.add_note(&ren, &ren_note, None).expect("persist Ren alias");
-    let kira_facts = memory.retrieve(&character, "پینت", 16).expect("Kira alias lookup");
+    let kira_facts = memory.retrieve(&character, "پینت", 16).expect("AOne alias lookup");
     let ren_facts = memory.retrieve(&ren, "پینت", 16).expect("Ren alias lookup");
     assert!(kira_facts.iter().any(|fact| parse_desktop_app_alias_note(&fact.value)
         .is_some_and(|(alias, app)| alias == "پینت" && app == "Paint")));

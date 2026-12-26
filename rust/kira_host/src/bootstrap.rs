@@ -221,7 +221,7 @@ fn create_profile_session_diagnostics(
     crash_evidence: CrashEvidenceHandle,
 ) -> Result<ProfileServices, String> {
     let profiles_path = cfg.data_dir.join("characters").join("profiles.json");
-    // Kira is the only built-in product identity. Existing legacy profile records are
+    // AOne is the only built-in product identity. Existing legacy profile records are
     // left untouched on disk so their conversation and memory data is not destroyed.
     let seed_profiles = Vec::new();
     let pservice = CharacterProfileRuntimeService::new_with_seed_profiles(
@@ -326,12 +326,12 @@ fn create_memory_emotion_domain(
     profiles: ProfileHandle,
     crash_evidence: CrashEvidenceHandle,
 ) -> Result<MemoryEmotionServices, String> {
-    // Kira is the only supported product identity. Retired character sidecars are
+    // AOne is the only supported product identity. Retired character sidecars are
     // deliberately not loaded; their files remain untouched to preserve historical data.
     let supported = vec![kira_emotional_engine::CharacterProfile {
         id: kira_core::CharacterId::new("kira")
             .map_err(|error| format!("invalid built-in character id: {error}"))?,
-        display_name: "Kira".to_owned(),
+        display_name: "AOne".to_owned(),
         identity_version: 1,
         baseline_traits: default_kira().traits,
     }];
@@ -440,7 +440,7 @@ fn open_chat_store(cfg: &HostConfig) -> Result<Arc<SqliteChatStore>, String> {
     // Legacy transcript DB wins if both names exist; never silently merge or delete either file.
     let chat_path = SqliteChatStore::preferred_path(&cfg.data_dir);
     if SqliteChatStore::has_dual_database_conflict(&cfg.data_dir) {
-        eprintln!("Kira: both chat databases exist; using kira_memory.sqlite3 and leaving chat.db untouched.");
+        eprintln!("AOne: both chat databases exist; using kira_memory.sqlite3 and leaving chat.db untouched.");
     }
     let store = Arc::new(SqliteChatStore::open(&chat_path)?);
     Ok(store)
@@ -622,7 +622,7 @@ fn build_gateway_and_planner(
     (gateway, planner)
 }
 
-/// Phase 12 (persistence): shared Kira prompt.
+/// Phase 12 (persistence): shared AOne prompt.
 fn create_shared_prompt(profiles: ProfileHandle) -> Arc<SharedPrompt> {
     Arc::new(ProfilePrompt::new(profiles))
 }
@@ -723,7 +723,7 @@ fn create_tool_setup(
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
-            // Capture the current monitor without minimizing Kira or changing foreground focus.
+            // Capture the current monitor without minimizing AOne or changing foreground focus.
             let monitor_id = if window_only {
                 format!("{}{monitor_id}", crate::capture::WINDOW_ONLY_PREFIX)
             } else {
@@ -989,7 +989,7 @@ fn install_composite_tools(
     let composite_tools: Arc<dyn crate::chat_tools::ToolFactory> =
         Arc::new(crate::chat_tools::CompositeToolFactory::new(tool_factories));
     chat.set_tools(Arc::clone(&composite_tools));
-    // OPT-081: the live voice model gets the Kira desktop tools through this same factory,
+    // OPT-081: the live voice model gets the AOne desktop tools through this same factory,
     // authorizer and owner-approval flow; it is a no-op for every other character.
     let live_profiles = profiles.clone();
     let find_text: crate::live_tool_port::TextFinder = Arc::new(move |target: &str| {
@@ -1026,16 +1026,16 @@ fn install_composite_tools(
                 .create_conversation("kira", "conv-live-voice", "Voice (Live)", &serde_json::json!({}))
                 .and_then(|id| crate::chat::ChatStore::append(&voice_store, "kira", &id, &role, &text));
             if let Err(error) = saved {
-                eprintln!("Kira: a voice turn was not saved: {error}");
+                eprintln!("AOne: a voice turn was not saved: {error}");
             }
         }
     });
     if let Err(error) = writer {
-        eprintln!("Kira: voice history is off: {error}");
+        eprintln!("AOne: voice history is off: {error}");
     }
     let record: crate::live_tool_port::TurnRecorder = Arc::new(move |role: &str, text: &str| {
         if turns.try_send((role.to_owned(), text.to_owned())).is_err() {
-            eprintln!("Kira: a voice turn was not saved: the history queue is unavailable");
+            eprintln!("AOne: a voice turn was not saved: the history queue is unavailable");
         }
     });
     live_tools.install(Arc::new(crate::live_tool_port::PortLiveExecutor::new(

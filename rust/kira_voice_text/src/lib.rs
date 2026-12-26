@@ -1,4 +1,4 @@
-//! Pure, deterministic text and PCM helpers for Kira's speech pipeline.
+//! Pure, deterministic text and PCM helpers for AOne's speech pipeline.
 //!
 //! This crate intentionally has no dependency on audio devices, Qt, the voice
 //! runtime, or the emotional engine.

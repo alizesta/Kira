@@ -266,8 +266,8 @@ where
             }
         }
 
-        // Kira is the only active product identity. Keep legacy/custom profile records
-        // stored for data preservation, but never let them replace Kira's prompt or state.
+        // AOne is the only active product identity. Keep legacy/custom profile records
+        // stored for data preservation, but never let them replace AOne's prompt or state.
         if active_id != DEFAULT_CHARACTER_ID {
             active_id = DEFAULT_CHARACTER_ID.to_owned();
             changed = true;
@@ -552,10 +552,10 @@ pub(crate) mod tests {
     fn default_kira() -> CharacterProfile {
         CharacterProfile {
             id: "kira".into(),
-            name: "Kira".into(),
-            description: "Built-in Kira profile".into(),
+            name: "AOne".into(),
+            description: "Built-in AOne profile".into(),
             notes: String::new(),
-            system_prompt: "Code-owned Kira identity".into(),
+            system_prompt: "Code-owned AOne identity".into(),
             traits: BTreeMap::from([("warmth".into(), 0.9), ("playfulness".into(), 0.8)]),
             built_in: true,
             extra: BTreeMap::new(),
@@ -666,7 +666,7 @@ pub(crate) mod tests {
             stored,
             Some("ren"),
         )
-        .expect("single Kira profile store");
+        .expect("single AOne profile store");
 
         assert_eq!(store.active_id, DEFAULT_CHARACTER_ID);
         assert_eq!(store.list().len(), 2);
@@ -729,7 +729,7 @@ pub(crate) mod tests {
         let store =
             CharacterProfileStore::open(repository, MemoryCleaner::default(), default_kira(), None)
                 .expect("refresh");
-        let refreshed = store.get("kira").expect("Kira");
+        let refreshed = store.get("kira").expect("AOne");
         assert_eq!(refreshed.description, default_kira().description);
         assert_eq!(refreshed.system_prompt, default_kira().system_prompt);
         assert!(refreshed.built_in);

@@ -5,10 +5,10 @@ export function KiraMark({ size = "medium" }) {
     <span
       className={`kira-mark kira-mark--${size} kira-mark--product-mark`}
       role="img"
-      aria-label="Kira"
+      aria-label="AOne"
       style={{ display: "grid", placeItems: "center", borderRadius: "50%", fontWeight: 700, letterSpacing: "0.04em" }}
     >
-      <span aria-hidden="true">K</span>
+      <span aria-hidden="true">A</span>
     </span>
   );
 }

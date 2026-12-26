@@ -96,7 +96,7 @@ mod tests {
     fn character_state_is_never_shared_by_registry() {
         let mut registry = CharacterRegistry::default();
         registry
-            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .insert(CharacterState::new(profile("kira", "AOne")).unwrap())
             .unwrap();
         registry
             .insert(CharacterState::new(profile("ren", "Ren")).unwrap())
@@ -121,7 +121,7 @@ mod tests {
     fn emotional_engines_are_isolated_per_character() {
         let mut registry = CharacterRegistry::default();
         registry
-            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .insert(CharacterState::new(profile("kira", "AOne")).unwrap())
             .unwrap();
         registry
             .insert(CharacterState::new(profile("mika", "Mika")).unwrap())
@@ -150,7 +150,7 @@ mod tests {
     fn emotional_memory_operations_are_character_scoped() {
         let kira_id = CharacterId::new("kira").unwrap();
         let ren_id = CharacterId::new("ren").unwrap();
-        let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+        let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
         let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
         let item = EmotionalMemory::new(
             kira_id.clone(),
@@ -200,7 +200,7 @@ mod tests {
         let ren_id = CharacterId::new("ren").unwrap();
         let mut registry = CharacterRegistry::default();
         registry
-            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .insert(CharacterState::new(profile("kira", "AOne")).unwrap())
             .unwrap();
         registry
             .insert(CharacterState::new(profile("ren", "Ren")).unwrap())
@@ -210,7 +210,7 @@ mod tests {
             kira_id.clone(),
             "kira-reset-memory",
             MemoryKind::Interaction,
-            "Kira private memory",
+            "AOne private memory",
             12.0,
             100,
             None,
@@ -280,7 +280,7 @@ mod tests {
             .unwrap()
             .evidence(crate::events::FeedbackCategory::LikedSupport)
             .is_none());
-        assert_eq!(kira_after.profile().display_name, "Kira");
+        assert_eq!(kira_after.profile().display_name, "AOne");
 
         let ren_after = registry.get(&ren_id).unwrap();
         assert_eq!(ren_after.self_model(&ren_id).unwrap().uncertainty_count, 3);
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn canonical_events_are_scoped_idempotent_and_rejected_atomically() {
         let id = CharacterId::new("kira").unwrap();
-        let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+        let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
         let event = EmotionEvent {
             event_id: "user-message-1".into(),
             character_id: "kira".into(),
@@ -356,7 +356,7 @@ mod tests {
     #[test]
     fn aggregate_owned_event_ledger_survives_schema_v3_snapshot_restore() {
         let id = CharacterId::new("kira").unwrap();
-        let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+        let mut state = CharacterState::new(profile("kira", "AOne")).unwrap();
         let event = EmotionEvent {
             event_id: "persisted-event-1".into(),
             character_id: "kira".into(),

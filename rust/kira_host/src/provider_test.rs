@@ -39,7 +39,7 @@ fn google_key_save_error(error: SettingsError) -> IpcError {
         ),
         E::TooManyKeys => IpcError::new(
             "too_many_google_keys",
-            "Kira supports up to 1,024 Google API keys under the single Google provider.",
+            "AOne supports up to 1,024 Google API keys under the single Google provider.",
             false,
         ),
         E::SecretVaultUnavailable => IpcError::new(
@@ -49,12 +49,12 @@ fn google_key_save_error(error: SettingsError) -> IpcError {
         ),
         E::SecretProtection => IpcError::new(
             "credential_write_unverified",
-            "Kira could not verify the Google credential after writing it. Reload the key list before retrying.",
+            "AOne could not verify the Google credential after writing it. Reload the key list before retrying.",
             true,
         ),
         E::SecretUnavailable => IpcError::new(
             "credential_unavailable",
-            "The existing Google credential cannot be read, so Kira refused to replace it. Use Edit key to re-enter the keys.",
+            "The existing Google credential cannot be read, so AOne refused to replace it. Use Edit key to re-enter the keys.",
             false,
         ),
         E::ConcurrentUpdate => IpcError::new(
@@ -64,17 +64,17 @@ fn google_key_save_error(error: SettingsError) -> IpcError {
         ),
         E::NotReady => IpcError::new(
             "not_ready",
-            "Secure settings are not ready yet. Retry after Kira finishes starting.",
+            "Secure settings are not ready yet. Retry after AOne finishes starting.",
             true,
         ),
         E::Unauthorized => IpcError::new(
             "permission_denied",
-            "Kira is not authorized to change the Google credentials.",
+            "AOne is not authorized to change the Google credentials.",
             false,
         ),
         E::Persistence | E::AtomicReplace | E::Serialization | E::CorruptDocument => IpcError::new(
             "settings_persistence",
-            "Kira could not commit the Google credential settings. Reload the key list before retrying.",
+            "AOne could not commit the Google credential settings. Reload the key list before retrying.",
             true,
         ),
         _ => IpcError::new(

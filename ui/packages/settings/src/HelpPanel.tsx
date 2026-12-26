@@ -131,7 +131,7 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         </div>
       </details>
     </> : <>
-      <p className="kira-help__version">{fa ? "نسخه‌ی کیرا" : "Kira version"} <bdi>{VERSION}</bdi></p>
+      <p className="kira-help__version">{fa ? "نسخه‌ی ای‌وان" : "AOne version"} <bdi>{VERSION}</bdi></p>
       {UPDATES.map(update => <section key={update.date} className="kira-help__update">
         <h3><bdi>{update.date}</bdi></h3>
         <ul>{(fa ? update.fa : update.en).map(line => <li key={line}>{line}</li>)}</ul>

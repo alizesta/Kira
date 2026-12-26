@@ -152,7 +152,7 @@ pub fn build_block_hybrid(
         selected.reverse();
         samples = selected;
         if !samples.is_empty() {
-            let name = match character_id.as_str() { "kira" => "Kira", "ren" => "Ren", "mika" => "Mika", _ => "Character" };
+            let name = match character_id.as_str() { "kira" => "AOne", "ren" => "Ren", "mika" => "Mika", _ => "Character" };
             let mut section = format!("How {name} really sounds (their own recent lines). Match this rhythm, slang, attitude and length in your reply; do not copy the sentences:");
             for sample in samples { section.push_str("\n- "); section.push_str(&sample.text); }
             parts.push(section);

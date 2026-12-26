@@ -3,7 +3,7 @@
 //!
 //! Security rules kept here:
 //! * the child process gets ONLY the variables written in `kira_mcp.json` plus a short allow-list of system
-//!   variables, never Kira's own environment (API keys); no shell is involved;
+//!   variables, never AOne's own environment (API keys); no shell is involved;
 //! * every request the SERVER sends to us (sampling, roots, elicitation, ...) is refused with -32601, so a
 //!   server can never reach a model or the disk through this client (`ping` is answered);
 //! * a server's text is data: the caller treats results as untrusted;

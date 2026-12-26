@@ -67,7 +67,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Mask secrets using the central structured redactor shared across Kira boundaries
+/// Mask secrets using the central structured redactor shared across AOne boundaries
 /// (BUG-068): JSON quoted/multiline values, Bearer/JWT/PEM/provider tokens and text.
 pub fn redact(text: &str) -> String {
     kira_core::redaction::redact_text(text)

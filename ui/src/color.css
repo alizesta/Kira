@@ -1,7 +1,7 @@
 /* Deep ink violet surfaces with one warm blue neon for where you are and
    what you press. No gradients. */
-.kira-app{--kira-neon-blue:#5b67ff;--kira-neon-pink:#5b67ff;--kira-neon-ink:#fff;
-  --kira-glow-blue:0 0 16px rgba(91,103,255,.6);--kira-glow-pink:0 0 16px rgba(91,103,255,.55)}
+.kira-app{--kira-neon-blue:#ca9a21;--kira-neon-pink:#765a13;--kira-neon-ink:#292519;
+  --kira-glow-blue:0 0 16px rgba(202,154,33,.60);--kira-glow-pink:0 0 16px rgba(202,154,33,.55)}
 
 /* Current choice: blue */
 :root:not([data-kira-contrast="high"]) .kira-app :is(
@@ -11,7 +11,7 @@
   .kira-help__levels>button[aria-pressed="true"],
   .kira-glass-segmented button[aria-pressed="true"],
   .kkeys .kk-segments button[aria-selected="true"]){
-  color:#fff;background:var(--kira-neon-blue);border-color:var(--kira-neon-blue);box-shadow:var(--kira-glow-blue)}
+  color:#292519;background:var(--kira-neon-blue);border-color:var(--kira-neon-blue);box-shadow:var(--kira-glow-blue)}
 
 /* Primary actions and switches that are on: warm blue */
 :root:not([data-kira-contrast="high"]) .kira-app :is(
@@ -22,7 +22,7 @@
 
 /* Secondary buttons: dark, with a thin blue outline that brightens on hover */
 :root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger){
-  background:#171134;border-color:rgba(91,103,255,.65)}
+  background:#f6f3e8;border-color:rgba(202,154,33,.65)}
 :root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger):not(:disabled):hover{
   border-color:var(--kira-neon-pink);box-shadow:var(--kira-glow-pink)}
 
@@ -32,5 +32,5 @@
 .kira-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):focus{border-color:var(--kira-neon-blue);box-shadow:var(--kira-glow-blue)}
 
 /* Hover help */
-.kira-tooltip{position:fixed;z-index:2000;max-width:17rem;padding:.4rem .7rem;border:1px solid #5b67ff;border-radius:.55rem;background:#120a2c;color:#f1ecff;font:500 .75rem/1.6 var(--kira-font-body);box-shadow:0 8px 22px rgba(0,0,0,.45);pointer-events:none;animation:kira-tip .16s ease-out}
+.kira-tooltip{position:fixed;z-index:2000;max-width:17rem;padding:.4rem .7rem;border:1px solid #ca9a21;border-radius:.55rem;background:#f8f5ed;color:#342e1f;font:500 .75rem/1.6 var(--kira-font-body);box-shadow:0 8px 22px rgba(90,70,20,.18);pointer-events:none;animation:kira-tip .16s ease-out}
 @keyframes kira-tip{from{opacity:0;translate:0 3px}}

@@ -7,12 +7,12 @@ import { useI18n } from "@kira/i18n";
 
 const copy = {
   fa: {
-    title: "تنظیمات کیرا",
+    title: "تنظیمات ای‌وان",
     unavailable: "تنظیمات زنده فقط در WebShell دسکتاپ و با اتصال Core در دسترس‌اند.",
     connectionFailed: "خواندن تنظیمات اولیه از Core ناموفق بود."
   },
   en: {
-    title: "Kira settings",
+    title: "AOne settings",
     unavailable: "Live settings are available only in the desktop WebShell with a Core bridge.",
     connectionFailed: "Could not read the initial settings from Core."
   }

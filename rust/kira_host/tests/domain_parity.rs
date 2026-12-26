@@ -215,14 +215,14 @@ fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
     assert_eq!(added["ok"], json!(true), "{added}");
     let note_id = added["payload"]["item_id"]
         .as_str()
-        .expect("Kira memory item id")
+        .expect("AOne memory item id")
         .to_owned();
 
     let listed = call(&host, "memory.list", json!({"character_id": "kira"}));
     assert_eq!(listed["ok"], json!(true), "{listed}");
     assert!(listed["payload"]["items"]
         .as_array()
-        .expect("Kira memory")
+        .expect("AOne memory")
         .iter()
         .any(|item| item["text"]
             .as_str()
@@ -272,7 +272,7 @@ fn host_memory_rejects_retired_characters_and_preserves_kira_memory() {
     assert_eq!(recovered["ok"], json!(true), "{recovered}");
     assert!(recovered["payload"]["items"]
         .as_array()
-        .expect("recovered Kira memory")
+        .expect("recovered AOne memory")
         .iter()
         .any(|item| item["text"]
             .as_str()
@@ -299,7 +299,7 @@ fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations(
     let created = call(
         &host,
         "chat.create_conversation",
-        json!({"character_id": "kira", "title": "Kira private conversation"}),
+        json!({"character_id": "kira", "title": "AOne private conversation"}),
     );
     assert_eq!(created["ok"], json!(true), "{created}");
     let conversation_id = created["payload"]["conversation_id"]
@@ -315,7 +315,7 @@ fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations(
     assert_eq!(listed["ok"], json!(true), "{listed}");
     assert!(listed["payload"]["conversations"]
         .as_array()
-        .expect("Kira conversations")
+        .expect("AOne conversations")
         .iter()
         .any(|item| item["id"] == conversation_id));
 
@@ -358,9 +358,9 @@ fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations(
     );
     assert!(still_kira["payload"]["conversations"]
         .as_array()
-        .expect("Kira conversations")
+        .expect("AOne conversations")
         .iter()
-        .any(|item| item["id"] == conversation_id && item["title"] == "Kira private conversation"));
+        .any(|item| item["id"] == conversation_id && item["title"] == "AOne private conversation"));
 
     host.close();
     runtime.shutdown();
@@ -376,9 +376,9 @@ fn host_chat_history_rejects_retired_characters_and_persists_kira_conversations(
     assert_eq!(recovered["ok"], json!(true), "{recovered}");
     assert!(recovered["payload"]["conversations"]
         .as_array()
-        .expect("recovered Kira conversations")
+        .expect("recovered AOne conversations")
         .iter()
-        .any(|item| item["id"] == conversation_id && item["title"] == "Kira private conversation"));
+        .any(|item| item["id"] == conversation_id && item["title"] == "AOne private conversation"));
     for retired in ["ren", "mika"] {
         let rejected = call(
             &restarted_host,
@@ -519,7 +519,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     let conversation = call(
         &host,
         "chat.create_conversation",
-        json!({"character_id": "kira", "title": "Kira provider failure parity"}),
+        json!({"character_id": "kira", "title": "AOne provider failure parity"}),
     );
     assert_eq!(conversation["ok"], json!(true), "{conversation}");
     let conversation_id = conversation["payload"]["conversation_id"]
@@ -576,7 +576,7 @@ fn host_chat_provider_failure_keeps_user_message_and_emits_scoped_failure() {
     assert_eq!(history["ok"], json!(true), "{history}");
     let messages = history["payload"]["messages"]
         .as_array()
-        .expect("Kira conversation messages");
+        .expect("AOne conversation messages");
     assert!(messages.iter().any(|message| {
         message["role"] == "user" && message["content"] == "KIRA-KEEP-USER-ON-FAILURE"
     }));
@@ -608,7 +608,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     let conversation = call(
         &host,
         "chat.create_conversation",
-        json!({"character_id": "kira", "title": "Kira cancellation parity"}),
+        json!({"character_id": "kira", "title": "AOne cancellation parity"}),
     );
     assert_eq!(conversation["ok"], json!(true), "{conversation}");
     let conversation_id = conversation["payload"]["conversation_id"]
@@ -692,7 +692,7 @@ fn host_chat_cancellation_is_scoped_and_persists_only_the_user_turn() {
     assert_eq!(history["ok"], json!(true), "{history}");
     let messages = history["payload"]["messages"]
         .as_array()
-        .expect("Kira conversation messages");
+        .expect("AOne conversation messages");
     assert!(messages
         .iter()
         .any(|message| message["content"] == "KIRA-CANCEL-ME"));
@@ -723,14 +723,14 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
         assert_eq!(session["ok"], json!(true), "{session}");
         let session_id = session["payload"]["session_id"]
             .as_str()
-            .expect("Kira session id")
+            .expect("AOne session id")
             .to_owned();
         let conversation = call(
             &host,
             "chat.create_conversation",
             json!({
                 "character_id": "kira",
-                "title": format!("Kira parity turn {index}")
+                "title": format!("AOne parity turn {index}")
             }),
         );
         assert_eq!(conversation["ok"], json!(true), "{conversation}");
@@ -775,7 +775,7 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
                 event["event_type"] == "request_completed"
                     && event["payload"]["request_id"] == request_id
             })
-            .expect("Kira chat turn completes");
+            .expect("AOne chat turn completes");
         assert_eq!(completed["character_id"], json!("kira"));
         assert_eq!(completed["payload"]["content"], json!("Salam"));
 
@@ -797,7 +797,7 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
         assert_eq!(history["ok"], json!(true), "{history}");
         let messages = history["payload"]["messages"]
             .as_array()
-            .expect("Kira chat history");
+            .expect("AOne chat history");
         assert!(messages.iter().any(|message| message["content"] == *marker));
         assert!(messages.iter().any(|message| message["content"] == "Salam"));
         for (_, foreign_marker) in owned.iter().filter(|(_, other)| other != marker) {
@@ -822,7 +822,7 @@ fn host_chat_turns_are_isolated_across_kira_conversations() {
         assert_eq!(history["ok"], json!(true), "{history}");
         let messages = history["payload"]["messages"]
             .as_array()
-            .expect("recovered Kira chat messages");
+            .expect("recovered AOne chat messages");
         assert!(messages
             .iter()
             .any(|message| { message["role"] == "user" && message["content"] == *marker }));
@@ -845,7 +845,7 @@ fn host_session_ownership_rejects_retired_characters() {
     assert_eq!(created["payload"]["character_id"], json!("kira"));
     let session_id = created["payload"]["session_id"]
         .as_str()
-        .expect("Kira session id")
+        .expect("AOne session id")
         .to_owned();
 
     for retired in ["ren", "mika"] {

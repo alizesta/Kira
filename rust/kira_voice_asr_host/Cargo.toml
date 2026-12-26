@@ -3,7 +3,7 @@ name = "kira-voice-asr-host"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Process-isolated native Sherpa-ONNX Shenava CTC worker for Kira"
+description = "Process-isolated native Sherpa-ONNX Shenava CTC worker for AOne"
 license = "LicenseRef-Proprietary"
 publish = false
 

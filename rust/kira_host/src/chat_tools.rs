@@ -347,7 +347,7 @@ mod observation_cancellation_tests {
             kira_app::diagnostics::DiagnosticsRuntimeService::new().handle(),
             Arc::new(DiagnosticsFileAccess::default()),
         );
-        let context = cancelled_context("Kira logs");
+        let context = cancelled_context("AOne logs");
         let batch: Value = serde_json::from_str(
             &factory.preflight_observation(&context).expect("planned sources produce a batch"),
         )

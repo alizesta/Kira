@@ -1,4 +1,4 @@
-// Island reply: while another app (a game) has focus, Kira's finished answer drops down
+// Island reply: while another app (a game) has focus, AOne's finished answer drops down
 // from the top centre of the screen as a small click-through island, then disappears.
 const WIDTH = 380;
 const HEIGHT = 112;
@@ -161,7 +161,7 @@ export function createIslandReply(tauri, render) {
 
   const open = async (text, point) => {
     const main = await tauri.window.Window.getByLabel("main");
-    // Nothing to do if the user is already looking at Kira, unless the reply points somewhere.
+    // Nothing to do if the user is already looking at AOne, unless the reply points somewhere.
     if (!point && main && await main.isFocused()) return;
     clearTimeout(timer);
     replying = true;

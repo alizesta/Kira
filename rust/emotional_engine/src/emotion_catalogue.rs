@@ -1,4 +1,4 @@
-//! Semantic emotion labels and keyword weights used by Kira's non-visual reply inference.
+//! Semantic emotion labels and keyword weights used by AOne's non-visual reply inference.
 //! Avatar reactions, animation timing, gestures and presentation state intentionally do not live here.
 
 use serde_json::Value;

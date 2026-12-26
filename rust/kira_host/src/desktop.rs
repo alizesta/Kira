@@ -27,11 +27,11 @@ use std::sync::Arc;
 
 /// Shown once after an approved desktop action. OK grants standing access; Cancel keeps asking.
 pub const STANDING_ACCESS_PROMPT: &str = concat!(
-    "Standing access: allow Kira to use your mouse, keyboard and virtual controller (and send \
+    "Standing access: allow AOne to use your mouse, keyboard and virtual controller (and send \
      screenshots to Google for screen tasks) without asking each time? It is remembered after \
      restarts, until you press the kill button or Ctrl+Alt+Pause. Deleting, closing and \
      sending actions still ask. OK = allow, Cancel = keep asking.\n\n",
-    "دسترسی دائمی: اجازه می‌دهی کیرا بدون پرسیدن دوباره از موس، کیبورد و دستهٔ مجازی استفاده کند \
+    "دسترسی دائمی: اجازه می‌دهی ای‌وان بدون پرسیدن دوباره از موس، کیبورد و دستهٔ مجازی استفاده کند \
      (و برای کارهای صفحه، اسکرین‌شات به گوگل بفرستد)؟ بعد از بستن برنامه هم یادش می‌ماند، تا وقتی \
      دکمهٔ توقف اضطراری یا Ctrl+Alt+Pause را بزنی. حذف، بستن و ارسال همچنان تأیید می‌خواهند. \
      تأیید = بله، انصراف = هر بار بپرس."

@@ -260,7 +260,7 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
             .collect(),
     };
     let profiles = vec![
-        profile("kira", "Kira"),
+        profile("kira", "AOne"),
         profile("ren", "Ren"),
         profile("mika", "Mika"),
     ];
@@ -302,7 +302,7 @@ fn emotion_state_is_character_scoped_and_survives_runtime_restart() {
     let kira_before = emotion.view(&kira_id).unwrap();
     let ren_before = emotion.view(&ren_id).unwrap();
     let mika_before = emotion.view(&mika_id).unwrap();
-    assert_eq!(kira_before.display_name, "Kira");
+    assert_eq!(kira_before.display_name, "AOne");
     assert_eq!(ren_before.display_name, "Ren");
     assert_eq!(mika_before.display_name, "Mika");
     let closeness = |view: &kira_emotional_engine::SelfAwarenessView| {
@@ -368,7 +368,7 @@ fn legacy_emotion_sidecar_migrates_to_host_sqlite_and_survives_restart() {
             .collect(),
     };
     let profiles = vec![
-        profile("kira", "Kira"),
+        profile("kira", "AOne"),
         profile("ren", "Ren"),
         profile("mika", "Mika"),
     ];
@@ -536,7 +536,7 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
     let mut settings = open_test_settings(&path);
 
     settings
-        .set("character_notes", json!("Kira private notes"), Some("kira"))
+        .set("character_notes", json!("AOne private notes"), Some("kira"))
         .unwrap();
     settings
         .set("character_notes", json!("Ren private notes"), Some("ren"))
@@ -547,7 +547,7 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
 
     assert_eq!(
         settings.get("character_notes", Some("kira")).unwrap(),
-        json!("Kira private notes")
+        json!("AOne private notes")
     );
     assert_eq!(
         settings.get("character_notes", Some("ren")).unwrap(),
@@ -564,7 +564,7 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
 
     let exported = settings.export();
     let export_text = exported.to_string();
-    assert!(export_text.contains("Kira private notes"));
+    assert!(export_text.contains("AOne private notes"));
     assert!(export_text.contains("Ren private notes"));
     assert!(!export_text.contains("do-not-export-this-secret"));
 
@@ -584,7 +584,7 @@ fn settings_character_scopes_import_export_and_secret_redaction_survive_restart(
     let reopened = open_test_settings(&path);
     assert_eq!(
         reopened.get("character_notes", Some("kira")).unwrap(),
-        json!("Kira private notes")
+        json!("AOne private notes")
     );
     assert_eq!(
         reopened.get("character_notes", Some("ren")).unwrap(),

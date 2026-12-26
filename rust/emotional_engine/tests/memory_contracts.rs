@@ -18,8 +18,8 @@ fn profile(id: &str, name: &str) -> CharacterProfile {
 fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
-    let mut restored_kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
+    let mut restored_kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     let memory = EmotionalMemory::new(
@@ -108,7 +108,7 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
 #[test]
 fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut original = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut original = CharacterState::new(profile("kira", "AOne")).unwrap();
     let created_at = 1_000_i64;
     let expires_at = created_at + 45 * 86_400 + 1;
     let memory = EmotionalMemory::new(
@@ -126,7 +126,7 @@ fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
         .unwrap();
 
     let snapshot = original.snapshot_json(&kira_id, expires_at as f64).unwrap();
-    let mut restored = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut restored = CharacterState::new(profile("kira", "AOne")).unwrap();
     restored
         .restore_snapshot_json(&kira_id, &snapshot, (expires_at + 1) as f64)
         .unwrap();
@@ -162,7 +162,7 @@ fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
 #[test]
 fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     for (id, text) in [
         ("worry", "نگرانی"),
         ("arabic-digits", "١٢٣"),
@@ -198,7 +198,7 @@ fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization(
 #[test]
 fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let first = EmotionalMemory::new(
         kira_id.clone(),
         "first-copy",
@@ -254,7 +254,7 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
 #[test]
 fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let later_timestamp_first = EmotionalMemory::new(
         kira_id.clone(),
         "timestamp-newer",
@@ -309,7 +309,7 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
 fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let memory = EmotionalMemory::new(
         kira_id.clone(),
         "memory-event-1",
@@ -393,7 +393,7 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
 #[test]
 fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let memory = EmotionalMemory::new(
         kira_id.clone(),
         "expired-memory",
@@ -429,7 +429,7 @@ fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
 #[test]
 fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let feedback = EmotionEvent {
         event_id: "feedback-before-reset".into(),
         character_id: "kira".into(),
@@ -469,7 +469,7 @@ fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
 fn reset_event_clears_only_the_owning_characters_emotional_memories() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     for (state, id, memory_id) in [
@@ -505,7 +505,7 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
 #[test]
 fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let fourteen_days = 14 * 86_400_i64;
     let now = 2_000_000_i64;
 

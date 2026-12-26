@@ -155,7 +155,7 @@ impl LiveAudioRuntime {
         initial_epoch: u64,
     ) -> AudioResult<Self> {
         // Live also carries Eye Vision, so a PC without a usable microphone or speaker still
-        // connects: nothing is recorded and Kira's audio is discarded (transcripts remain).
+        // connects: nothing is recorded and AOne's audio is discarded (transcripts remain).
         let devices = resolve_requested_endpoint(input_selection, EndpointDirection::Input)
             .and_then(|input| {
                 let output = resolve_requested_endpoint(output_selection, EndpointDirection::Output)?;

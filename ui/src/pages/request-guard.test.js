@@ -17,7 +17,7 @@ function loader(guard, state) {
   };
 }
 
-test("late Kira response does not overwrite Mika data", async () => {
+test("late AOne response does not overwrite Mika data", async () => {
   const guard = createRequestGuard(); const state = { items: null };
   const load = loader(guard, state);
   const kira = deferred(); const mika = deferred();
@@ -28,7 +28,7 @@ test("late Kira response does not overwrite Mika data", async () => {
   assert.deepEqual(state.items, ["mika-1"]);
 });
 
-test("load-more started for Kira is dropped after switching to Mika", async () => {
+test("load-more started for AOne is dropped after switching to Mika", async () => {
   const guard = createRequestGuard(); const posts = [];
   const more = deferred();
   guard.begin("kira");

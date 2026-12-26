@@ -825,7 +825,7 @@ fn text_frame(message: Message) -> Message {
 
 /// Breathing room after anyone speaks, so reactions never pile onto a conversation.
 const REACT_QUIET: Duration = Duration::from_secs(8);
-/// Lets a new window or dialog finish drawing before Kira looks at it.
+/// Lets a new window or dialog finish drawing before AOne looks at it.
 const REACT_SETTLE: Duration = Duration::from_millis(1_500);
 const REACT_PROMPT: &str = "[Automatic: the screen just changed; the user did not say this] You are \
 watching along like a friend. If something on screen is cool, funny, surprising or worth warning about, \

@@ -256,7 +256,7 @@ fn valid_project_id(value: &str) -> bool {
 fn resolve_model<'a>(selected: Option<&'a str>, fallback: &'a str) -> Result<&'a str, AudioError> {
     let model = selected.map(str::trim).filter(|value| !value.is_empty()).unwrap_or(fallback);
     let model = match model {
-        // Migrate Kira's previous preview-era default to the current GA Cloud TTS model.
+        // Migrate AOne's previous preview-era default to the current GA Cloud TTS model.
         "gemini-2.5-flash-preview-tts" => "gemini-2.5-flash-tts",
         other => other,
     };

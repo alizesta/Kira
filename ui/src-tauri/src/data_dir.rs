@@ -57,7 +57,7 @@ pub fn choose_data_root(
     }
     Err(io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "No writable Kira data directory is available",
+        "No writable AOne data directory is available",
     ))
 }
 
@@ -72,7 +72,7 @@ fn require_writable(
         Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!(
-                "Kira data folder is unavailable or not writable: {}. Kira did not switch to another folder.",
+                "AOne data folder is unavailable or not writable: {}. AOne did not switch to another folder.",
                 path.display()
             ),
         ))
@@ -582,7 +582,7 @@ fn open_diagnostics_file_impl(path: &Path) -> io::Result<std::fs::File> {
                 | FILE_READ_ATTRIBUTES
                 | WRITE_DAC
                 | READ_CONTROL,
-            // Other processes (Notepad, PowerShell, Kira's own tools) may read the file while
+            // Other processes (Notepad, PowerShell, AOne's own tools) may read the file while
             // the app runs. Write and delete stay exclusive so nobody can alter or swap it.
             FILE_SHARE_READ,
             &security,

@@ -28,7 +28,7 @@ pub struct FakeState {
     pub user_took_control: bool,
     /// Makes the takeover probe itself fail (must fail closed).
     pub probe_fails: bool,
-    /// Simulates the user grabbing the pointer right after Kira's next click lands.
+    /// Simulates the user grabbing the pointer right after AOne's next click lands.
     pub takeover_after_click: bool,
     /// Element ids that expose an Invoke pattern (OPT-055).
     pub invoke_ids: Vec<String>,

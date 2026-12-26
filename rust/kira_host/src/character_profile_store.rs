@@ -253,8 +253,8 @@ mod tests {
     fn default_kira() -> CharacterProfile {
         CharacterProfile {
             id: "kira".into(),
-            name: "Kira".into(),
-            description: "Built-in Kira profile".into(),
+            name: "AOne".into(),
+            description: "Built-in AOne profile".into(),
             built_in: true,
             extra: BTreeMap::new(),
             ..CharacterProfile::default()
@@ -273,14 +273,14 @@ mod tests {
         let first = [default_kira()];
         let first_revision = repository.commit(0, &first, "kira").expect("first commit");
         let second = [CharacterProfile {
-            name: "Kira Updated".into(),
+            name: "AOne Updated".into(),
             ..default_kira()
         }];
         repository
             .commit(first_revision, &second, "kira")
             .expect("replace");
         let loaded = repository.load().expect("load").expect("snapshot");
-        assert_eq!(loaded.profiles[0]["name"], "Kira Updated");
+        assert_eq!(loaded.profiles[0]["name"], "AOne Updated");
         let backup = path.with_file_name(format!("profiles.json.backup-{first_revision:016x}"));
         assert!(backup.exists());
         fs::remove_dir_all(directory).expect("cleanup");

@@ -1384,20 +1384,20 @@ mod tests {
         ));
         assert_eq!(
             service
-                .set("character_notes", Value::String("Kira only".into()), None)
+                .set("character_notes", Value::String("AOne only".into()), None)
                 .err(),
             Some(SettingsError::InvalidCharacter)
         );
         service
             .set(
                 "character_notes",
-                Value::String("Kira only".into()),
+                Value::String("AOne only".into()),
                 Some("kira"),
             )
             .expect("character-scoped write");
         assert_eq!(
             service.get("character_notes", Some("kira")).expect("read"),
-            Value::String("Kira only".into())
+            Value::String("AOne only".into())
         );
         assert_eq!(
             service
@@ -1840,7 +1840,7 @@ mod tests {
 
         let result = service
             .reset(Some("character_notes"), None, Some("kira"))
-            .expect("reset Kira's absent override");
+            .expect("reset AOne's absent override");
 
         assert!(result.reset.is_empty());
         assert_eq!(
@@ -1852,7 +1852,7 @@ mod tests {
         assert_eq!(
             service
                 .get("character_notes", Some("kira"))
-                .expect("Kira default"),
+                .expect("AOne default"),
             Value::String(String::new())
         );
         assert_eq!(service.revision(), revision);

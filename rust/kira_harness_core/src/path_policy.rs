@@ -153,7 +153,7 @@ pub fn root_of<'a>(real: &str, roots: &'a [String]) -> Option<&'a str> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Blocked {
-    /// Inside Kira's own data, program, AppData, Windows or Program Files.
+    /// Inside AOne's own data, program, AppData, Windows or Program Files.
     SystemRoot,
     /// A folder such as `.ssh`; carries the part as it appears in the path.
     SensitiveDir(String),

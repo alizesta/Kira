@@ -251,11 +251,11 @@ impl ObservationPlan {
         // Persian and English diagnostic intents then use the full normalized phrase resolver.
         let lowered = text.to_ascii_lowercase();
         const HINTS: &[&str] = &[
-            "kira", "your", "self", "log", "error", "crash", "panic", "health", "status",
+            "kira", "aone", "your", "self", "log", "error", "crash", "panic", "health", "status",
             "latency", "slow", "delay", "hang", "freeze", "startup", "telemetry", "metric",
             "event", "ollama", "provider", "gemini", "google", "ttft", "previous answer",
             "response time", "harness", "introspection", "سلف آوارنس", "هارنس",
-            "کیرا", "خود", "لاگ", "خطا", "کرش", "پانیک", "سلامت",
+            "کیرا", "ای\u{200c}وان", "ای وان", "خود", "لاگ", "خطا", "کرش", "پانیک", "سلامت",
             "وضعیت", "کندی", "تأخیر", "تاخیر", "هنگ", "فریز", "استارتاپ", "راه‌اندازی",
             "متریک", "آمار عملکرد", "رویداد", "پروایدر", "اولاما", "جمنای", "گوگل",
             "چقدر طول کشید", "پاسخ قبلی", "زمان پاسخ",
@@ -283,10 +283,10 @@ impl ObservationPlan {
         };
 
         let self_reference = contains(&[
-            "kira", "kira's", "your own", "yourself", "your tools", "your logs",
+            "kira", "kira's", "aone", "aone's", "your own", "yourself", "your tools", "your logs",
             "your errors", "your error logs", "your runtime", "your service",
             "your capabilities", "your permissions",
-            "کیرای", "کیرات", "کیرا", "خودت", "لاگت", "خطاهات",
+            "کیرای", "کیرات", "کیرا", "ای\u{200c}وان", "ای وان", "ای\u{200c}وانِ", "ای\u{200c}وانت", "خودت", "لاگت", "خطاهات",
         ]);
         let self_awareness_question = contains(&[
             "self awareness", "self-awareness", "introspection",

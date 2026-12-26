@@ -53,7 +53,7 @@ export function FreeModels({ client, fa }: { client: SettingsDomainClient; fa: b
 
   const byModel = new Map(usage.map(row => [row.model, row]));
   const known = new Set(catalog.map(entry => entry.id));
-  // A model Kira actually called that is not in the catalog still gets a row.
+  // A model AOne actually called that is not in the catalog still gets a row.
   const extra: CatalogEntry[] = usage
     .filter(row => !known.has(row.model))
     .map(row => ({ id: row.model, label: row.model, kind: "text", rpm: null, tpm: null, rpd: row.rpd }));

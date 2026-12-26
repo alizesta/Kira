@@ -31,11 +31,11 @@
 .nav button.selected,
 .kira-conversation-row.is-active {
   background: transparent;
-  border-color: #35d9f2;
-  box-shadow: 0 0 6px rgba(53, 217, 242, 0.55), inset 0 0 8px rgba(53, 217, 242, 0.18);
+  border-color: #ca9a21;
+  box-shadow: 0 0 6px rgba(202,154,33,.55), inset 0 0 8px rgba(202,154,33,.18);
 }
 .nav button.selected {
-  color: #e5f9ff;
+  color: #383222;
 }
 
 /* 4. Smaller type in the chat workspace and sidebar. */
@@ -62,7 +62,7 @@
 .kira-info-card {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  background: rgba(17, 11, 36, 0.9);
+  background: rgba(249,246,240,.90);
 }
 
 /* 6. Long chats: skip layout and paint for offscreen messages. */

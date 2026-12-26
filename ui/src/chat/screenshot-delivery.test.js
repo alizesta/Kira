@@ -16,7 +16,7 @@ const context = {
   createdAt: "2026-12-22T00:00:00.000Z"
 };
 
-test("a current Kira one-shot screenshot becomes a visible assistant image message", () => {
+test("a current AOne one-shot screenshot becomes a visible assistant image message", () => {
   const message = screenshotMessageFromEvent({
     run_id: "run-1",
     mime: "image/png",
@@ -44,7 +44,7 @@ test("padded base64 reports its exact decoded byte length", () => {
   assert.equal(message.attachments[0].size, 2);
 });
 
-test("screenshot attachments are scoped to the active Kira request and session", () => {
+test("screenshot attachments are scoped to the active AOne request and session", () => {
   assert.equal(screenshotMessageFromEvent({
     run_id: "other-run", mime: "image/png", b64: "AQID"
   }, context), null);

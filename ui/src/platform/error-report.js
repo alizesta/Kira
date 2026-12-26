@@ -1,5 +1,5 @@
 // Every error shown on screen is also written to the Host console, which is what
-// Settings → Errors lists and what Kira reads with kira_console_logs.
+// Settings → Errors lists and what AOne reads with kira_console_logs.
 const SELECTOR = '[role="alert"], .kira-companion-error';
 const REPEAT_MS = 30_000;
 

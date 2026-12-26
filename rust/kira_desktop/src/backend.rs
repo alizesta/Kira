@@ -15,11 +15,11 @@ pub fn clamp_pointer_tolerance_px(value: i64) -> i32 {
     value.clamp(i64::from(MIN_POINTER_TOLERANCE_PX), i64::from(MAX_POINTER_TOLERANCE_PX)) as i32
 }
 
-/// True when any currently-held keyboard key is not one of Kira's own held chord keys.
+/// True when any currently-held keyboard key is not one of AOne's own held chord keys.
 pub(crate) fn has_unowned_pressed_key(currently_pressed: &[u16], kira_pressed: &[u16]) -> bool {
     currently_pressed.iter().any(|key| {
         // Windows also reports the left-hand code (LSHIFT, LCONTROL, LMENU) when a generic
-        // modifier is injected, so Kira's own ctrl+c looked like the user taking over.
+        // modifier is injected, so AOne's own ctrl+c looked like the user taking over.
         let generic = match key {
             0xA0 => 0x10,
             0xA2 => 0x11,
@@ -122,7 +122,7 @@ pub struct WindowInfo {
 pub enum BackendError {
     Unavailable,
     Failed(String),
-    /// The user moved the pointer or pressed a button that Kira did not (OPT-056).
+    /// The user moved the pointer or pressed a button that AOne did not (OPT-056).
     UserTookControl,
 }
 

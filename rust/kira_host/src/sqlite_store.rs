@@ -260,12 +260,12 @@ mod path_selection_tests {
         let store = SqliteChatStore::open(&path).expect("open test database");
         store.create_conversation("kira", "kira-conv", "", &json!({})).unwrap();
         store.create_conversation("ren", "ren-conv", "", &json!({})).unwrap();
-        store.append_turn("kira", "kira-conv", "user", "private Kira message", "turn-1").unwrap();
+        store.append_turn("kira", "kira-conv", "user", "private AOne message", "turn-1").unwrap();
         store.append_turn("ren", "ren-conv", "user", "private Ren message", "turn-1").unwrap();
 
         assert!(store.messages("ren", "kira-conv", 20, 0).is_err());
         assert!(store.replace_turn("ren", "kira-conv", "turn-1", "cross-scope", "turn-2", false).is_err());
-        assert_eq!(store.messages("kira", "kira-conv", 20, 0).unwrap()[0]["content"], "private Kira message");
+        assert_eq!(store.messages("kira", "kira-conv", 20, 0).unwrap()[0]["content"], "private AOne message");
         assert_eq!(store.messages("ren", "ren-conv", 20, 0).unwrap()[0]["content"], "private Ren message");
 
         drop(store);

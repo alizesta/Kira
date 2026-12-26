@@ -23,7 +23,7 @@ pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String>
             let run_id = r.payload.get("run_id").and_then(Value::as_str).ok_or_else(invalid)?;
             let approved = r.payload.get("approved").and_then(Value::as_bool).ok_or_else(invalid)?;
             if character != "kira" {
-                return Err(IpcError::new("forbidden", "Only Kira can approve this action", false));
+                return Err(IpcError::new("forbidden", "Only AOne can approve this action", false));
             }
             Ok(json!(approvals.answer(session, run_id, approved)))
         }),

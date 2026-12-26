@@ -641,11 +641,11 @@ export function KeysPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
                 Add another API key<Icon name="key" size={14} /></button>
               <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenu(false); void checkAll(); }}>
                 Test models<Icon name="flask" size={14} /></button>
-              <button type="button" role="menuitem" disabled title="Not available in Kira yet">
+              <button type="button" role="menuitem" disabled title="Not available in AOne yet">
                 Add Custom Model<Icon name="sparkles" size={14} /></button>
               <button type="button" role="menuitem" onClick={() => { setMenu(false); openKeysPage(); }}>
                 Get API key<Icon name="external" size={14} /></button>
-              <button type="button" role="menuitem" disabled title="Not available in Kira yet">
+              <button type="button" role="menuitem" disabled title="Not available in AOne yet">
                 Route via proxy<Icon name="check" size={14} /></button>
             </div>)}
           {open && keys.length === 0 && <div className="kk-card">

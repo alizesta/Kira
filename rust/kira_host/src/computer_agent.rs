@@ -275,7 +275,7 @@ impl ToolPort for Port {
         }
         // Only this opening question; risky steps inside the task still ask every time.
         let start = self.agent.standing.wrap(Arc::clone(&self.approve), self.agent.kill.clone());
-        if !start(&format!("Let Kira use the mouse and keyboard, and send screenshots to Google, for this task: {goal}")) {
+        if !start(&format!("Let AOne use the mouse and keyboard, and send screenshots to Google, for this task: {goal}")) {
             return error("The owner did not approve this task.".into());
         }
         // Taken after approval, so an unanswered prompt never blocks other input.

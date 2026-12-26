@@ -568,7 +568,7 @@ mod tests {
     fn profile() -> CharacterProfile {
         CharacterProfile {
             id: CharacterId::new("kira").expect("valid test character"),
-            display_name: "Kira".to_owned(),
+            display_name: "AOne".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
         }

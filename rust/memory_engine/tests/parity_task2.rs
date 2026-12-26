@@ -226,13 +226,13 @@ fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
             assert!(block.contains(
                 fixture["prompt_blocks"]["characters"]["kira"]["full_header"]
                     .as_str()
-                    .expect("Kira header")
+                    .expect("AOne header")
             ));
             assert!(block.contains("Earlier topics he raised"));
             assert!(relevant.starts_with(
                 fixture["prompt_blocks"]["characters"]["kira"]["relevant_header"]
                     .as_str()
-                    .expect("Kira relevant header")
+                    .expect("AOne relevant header")
             ));
         } else {
             let prefix = fixture["prompt_blocks"]["characters"][name]["header_prefix"]

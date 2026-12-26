@@ -56,7 +56,7 @@ export async function requestNativeConfirmation(message) {
   // confirmations is a materially broader permission and must remain a warning.
   const standingAccess = prompt.includes("Standing access:") || prompt.includes("دسترسی دائمی:");
   const result = await confirm(prompt, {
-    title: "Kira",
+    title: "AOne",
     kind: standingAccess ? "warning" : "info",
   });
   if (typeof result !== "boolean") {

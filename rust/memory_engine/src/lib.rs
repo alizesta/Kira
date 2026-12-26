@@ -1,4 +1,4 @@
-//! Kira's character-isolated long-term memory storage engine.
+//! AOne's character-isolated long-term memory storage engine.
 mod error;
 pub mod extract;
 mod ids;
