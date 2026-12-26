@@ -4,32 +4,32 @@ on:
   push:
     branches: [new-main]
     paths:
-      - "rust/kira_host/src/vision_live.rs"
-      - "rust/kira_host/src/vision_runtime.rs"
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/lib.rs"
-      - "rust/kira_host/src/capture.rs"
-      - "rust/kira_host/src/screenshot_tool.rs"
-      - "rust/kira_host/src/chat/worker.rs"
-      - "rust/kira_chat/src/tools.rs"
+      - "rust/aone_host/src/vision_live.rs"
+      - "rust/aone_host/src/vision_runtime.rs"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/lib.rs"
+      - "rust/aone_host/src/capture.rs"
+      - "rust/aone_host/src/screenshot_tool.rs"
+      - "rust/aone_host/src/chat/worker.rs"
+      - "rust/aone_chat/src/tools.rs"
       - "ui/src/chat/ChatWorkspace.jsx"
       - "ui/src/chat/screenshot-delivery.js"
       - "ui/src/chat/screenshot-delivery.test.js"
       - "ui/src/styles.css"
-      - "rust/kira_app/src/voice.rs"
-      - "rust/kira_vision/src/gate.rs"
+      - "rust/aone_app/src/voice.rs"
+      - "rust/aone_vision/src/gate.rs"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/eye-vision-runtime.yml"
   pull_request:
     paths:
-      - "rust/kira_host/src/vision_live.rs"
-      - "rust/kira_host/src/vision_runtime.rs"
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/lib.rs"
-      - "rust/kira_host/src/capture.rs"
-      - "rust/kira_app/src/voice.rs"
-      - "rust/kira_vision/src/gate.rs"
+      - "rust/aone_host/src/vision_live.rs"
+      - "rust/aone_host/src/vision_runtime.rs"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/lib.rs"
+      - "rust/aone_host/src/capture.rs"
+      - "rust/aone_app/src/voice.rs"
+      - "rust/aone_vision/src/gate.rs"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/eye-vision-runtime.yml"
@@ -73,14 +73,14 @@ jobs:
             rust -> rust/target
 
       - name: Compile the Host
-        run: cargo check --manifest-path rust/Cargo.toml --locked -p kira-host
+        run: cargo check --manifest-path rust/Cargo.toml --locked -p aone-host
 
       - name: Run Eye Vision runtime state regressions
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib vision_runtime::tests -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib vision_runtime::tests -- --test-threads=1 --nocapture
 
       - name: Run one-shot screenshot and visible Chat delivery regressions
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib capture::tests -- --test-threads=1
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib screenshot_delivery_tests -- --test-threads=1
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib one_shot_screenshot_is_separate_from_continuous_eye_mode -- --test-threads=1
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-chat --lib -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib capture::tests -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib screenshot_delivery_tests -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib one_shot_screenshot_is_separate_from_continuous_eye_mode -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-chat --lib -- --test-threads=1
