@@ -4,38 +4,38 @@ on:
   push:
     branches: [new-main]
     paths:
-      - "rust/kira_app/src/voice.rs"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_app/src/settings/migration.rs"
-      - "rust/kira_app/settings_schema_v15.json"
-      - "rust/kira_app/settings_schema_v16.json"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_host/src/voice_live.rs"
-      - "rust/kira_host/src/device.rs"
-      - "rust/kira_providers/src/model_catalog.rs"
-      - "rust/kira_providers/src/usage.rs"
-      - "rust/kira_voice_live_bridge/src/**"
+      - "rust/aone_app/src/voice.rs"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_app/src/settings/migration.rs"
+      - "rust/aone_app/settings_schema_v15.json"
+      - "rust/aone_app/settings_schema_v16.json"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_host/src/voice_live.rs"
+      - "rust/aone_host/src/device.rs"
+      - "rust/aone_providers/src/model_catalog.rs"
+      - "rust/aone_providers/src/usage.rs"
+      - "rust/aone_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/voice-live-transport.yml"
   pull_request:
     paths:
-      - "rust/kira_app/src/voice.rs"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_app/src/settings/migration.rs"
-      - "rust/kira_app/settings_schema_v15.json"
-      - "rust/kira_app/settings_schema_v16.json"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_host/src/voice_live.rs"
-      - "rust/kira_providers/src/model_catalog.rs"
-      - "rust/kira_providers/src/usage.rs"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_app/src/settings/migration.rs"
-      - "rust/kira_app/settings_schema_v15.json"
-      - "rust/kira_app/settings_schema_v16.json"
-      - "rust/kira_app/src/settings/schema.rs"
-      - "rust/kira_host/src/voice_live.rs"
-      - "rust/kira_voice_live_bridge/src/**"
+      - "rust/aone_app/src/voice.rs"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_app/src/settings/migration.rs"
+      - "rust/aone_app/settings_schema_v15.json"
+      - "rust/aone_app/settings_schema_v16.json"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_host/src/voice_live.rs"
+      - "rust/aone_providers/src/model_catalog.rs"
+      - "rust/aone_providers/src/usage.rs"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_app/src/settings/migration.rs"
+      - "rust/aone_app/settings_schema_v15.json"
+      - "rust/aone_app/settings_schema_v16.json"
+      - "rust/aone_app/src/settings/schema.rs"
+      - "rust/aone_host/src/voice_live.rs"
+      - "rust/aone_voice_live_bridge/src/**"
       - "rust/Cargo.toml"
       - "rust/Cargo.lock"
       - ".github/workflows/voice-live-transport.yml"
@@ -71,75 +71,75 @@ jobs:
       - name: Verify no Live transport before explicit consent
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib live_voice_transport_is_injected_and_dropped_with_the_runtime_session -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib live_voice_transport_is_injected_and_dropped_with_the_runtime_session -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Live transport consent gate regression." }
 
       - name: Verify in-flight consent revocation
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib close_active_cancels_an_in_flight_voice_open_and_restores_ready_state -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib close_active_cancels_an_in_flight_voice_open_and_restores_ready_state -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Live startup did not cancel after consent revocation." }
 
       - name: Verify Host transport adapter
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib bridge_initialization_failure_is_mapped_to_the_safe_voice_error -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib bridge_initialization_failure_is_mapped_to_the_safe_voice_error -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Host Gemini Live adapter regression." }
 
       - name: Verify owner-approved Live startup fallback order and startup budget
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib default_live_route_tries_live_1_then_4_then_38 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib default_live_route_tries_live_1_then_4_then_38 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Owner-approved Gemini Live startup fallback order regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib stored_gemini_4_and_38_live_models_still_start_at_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib stored_gemini_4_and_38_live_models_still_start_at_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "A saved legacy Live model did not start with the configured primary." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib live_model_defaults_to_live_1_and_preserves_explicit_owner_selection -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib live_model_defaults_to_live_1_and_preserves_explicit_owner_selection -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "The Host Live model default or explicit owner selection regressed." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib configured_live_fallback_is_respected_without_changing_primary -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib configured_live_fallback_is_respected_without_changing_primary -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Configured Live fallback regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib explicit_non_gemini_live_1_primary_is_preserved_without_implicit_fallback -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib explicit_non_gemini_live_1_primary_is_preserved_without_implicit_fallback -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Explicit Live model selection regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib live_startup_budget_tests -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib live_startup_budget_tests -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "The shared Gemini Live startup deadline regression." }
 
       - name: Verify existing settings migrate to Gemini Live 1
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_legacy_live_default_is_promoted_then_migrated_to_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v13_legacy_live_default_is_promoted_then_migrated_to_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Default Gemini Live model migration regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v13_custom_live_model_is_preserved -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v13_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model migration regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v14_default_live_model_is_promoted_to_gemini_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v14_default_live_model_is_promoted_to_gemini_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live 1 default migration regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v14_legacy_gemini_38_live_model_is_promoted_to_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v14_legacy_gemini_38_live_model_is_promoted_to_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Legacy Gemini 3.8 Live settings were not migrated to Live 1." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v14_custom_live_model_is_preserved -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v14_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model v14 migration regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v15_legacy_gemini_4_and_38_live_models_are_promoted_to_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v15_legacy_gemini_4_and_38_live_models_are_promoted_to_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Existing v15 settings did not migrate legacy Live models to Live 1." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v15_custom_live_model_is_preserved -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v15_custom_live_model_is_preserved -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Custom Live model v15 migration regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib current_schema_defaults_to_gemini_live_1 -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib current_schema_defaults_to_gemini_live_1 -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Compiled settings schema does not default to Gemini Live 1." }
 
       - name: Verify Gemini Live 1 capability and paid-tier eligibility
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib gemini_live_1_requires_paid_tier_and_supports_legacy_bidi_transport -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-providers --lib gemini_live_1_requires_paid_tier_and_supports_legacy_bidi_transport -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live 1 capability or tier policy regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib specialised_model_capabilities_are_separate_from_list_models_and_chat_fallback -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-providers --lib specialised_model_capabilities_are_separate_from_list_models_and_chat_fallback -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Specialised TTS capability metadata regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib specialised_models_do_not_enter_chat_fallback_even_when_generate_content_is_present -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-providers --lib specialised_models_do_not_enter_chat_fallback_even_when_generate_content_is_present -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Specialised TTS model entered the chat fallback route." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib fallback_uses_only_enabled_compatible_free_or_owner_allowed_models -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-providers --lib fallback_uses_only_enabled_compatible_free_or_owner_allowed_models -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Live fallback candidate selection regression." }
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-providers --lib catalog_has_no_retired_model_and_every_id_is_unique -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-providers --lib catalog_has_no_retired_model_and_every_id_is_unique -- --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Free-tier catalogue contains a paid or duplicate model." }
 
       - name: Verify bridge idle expiry, cancellation and session lifecycle
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-voice-live-bridge --lib -- --test-threads=1 --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-voice-live-bridge --lib -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { throw "Gemini Live bridge transport regression." }
 
   verify-settings-migrations:
@@ -166,4 +166,4 @@ jobs:
 
       - name: Verify every legacy Gemini Live settings migration
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib gemini_live_model_migration_tests -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib gemini_live_model_migration_tests -- --nocapture
