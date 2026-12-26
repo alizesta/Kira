@@ -329,13 +329,15 @@ fn register_crud(
             let registered_id = Arc::new(Mutex::new(None::<String>));
             let registered_id_for_commit = Arc::clone(&registered_id);
             let result = g.with(|v| {
-                let n = v["providers"].as_array().map_or(0, Vec::len);
                 let slug: String = label.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
                 let mut id = format!("custom-{slug}");
+                // Count up: a fixed suffix looped forever when that id was also taken.
+                let mut n = 1usize;
                 while v["providers"].as_array().is_some_and(|a| a.iter().any(|p| p["provider_id"] == id.as_str()))
                     || g.base.iter().any(|b| b.provider == id)
                 {
-                    id = format!("custom-{slug}-{}", n + 1);
+                    n += 1;
+                    id = format!("custom-{slug}-{n}");
                 }
                 registrar(&id)?;
                 *registered_id_for_commit
@@ -375,10 +377,11 @@ fn register_crud(
                 if let Some(u) = ch.get("base_url").and_then(Value::as_str) {
                     p["base_url"] = json!(clean_user_url(u).ok_or_else(|| bad("invalid base_url"))?);
                 }
-                for k in ["label", "enabled"] {
-                    if let Some(x) = ch.get(k) {
-                        p[k] = x.clone();
-                    }
+                if let Some(label) = ch.get("label") {
+                    p["label"] = json!(label.as_str().ok_or_else(|| bad("label must be text"))?.trim());
+                }
+                if let Some(enabled) = ch.get("enabled") {
+                    p["enabled"] = json!(enabled.as_bool().ok_or_else(|| bad("enabled must be true or false"))?);
                 }
                 Ok(json!({"provider_id": id}))
             })
@@ -436,6 +439,9 @@ fn register_crud(
         Box::new(move |r| {
             let (pid, model) = (s(r, "provider_id").to_owned(), s(r, "model").trim().to_owned());
             let en = r.payload.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            if model.is_empty() {
+                return Err(bad("model is required"));
+            }
             g.with(|v| {
                 find(v, "providers", "provider_id", &pid).ok_or_else(|| bad("unknown or built-in provider"))?;
                 let rid = format!("{pid}/{model}");

@@ -83,3 +83,4 @@ Reviewed files are listed here so no agent re-reads them.
 - [x] `rust/kira_voice_live_bridge` (`lib.rs`, `transport.rs` non-test code); fixed long Live replies skipping words (playback queue held only 2.4s) (Claude)
 - [x] `rust/kira_app/src/voice.rs` non-test code; fixed false "no session" error when closing voice (Claude)
 - [x] `kira_providers/src/{connection_test,credential,usage,model_catalog,computer_use}.rs` (Claude)
+- [x] `kira_host/src/providers.rs`, `settings_runtime.rs` (complete) (Claude)
