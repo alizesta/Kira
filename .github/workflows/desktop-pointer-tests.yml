@@ -5,13 +5,13 @@ on:
     branches:
       - new-main
     paths:
-      - "rust/kira_desktop/**"
-      - "rust/kira_app/**"
-      - "rust/kira_host/src/desktop.rs"
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/chat.rs"
-      - "rust/kira_host/tests/chat.rs"
-      - "rust/kira_chat/src/fastpath.rs"
+      - "rust/aone_desktop/**"
+      - "rust/aone_app/**"
+      - "rust/aone_host/src/desktop.rs"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/chat.rs"
+      - "rust/aone_host/tests/chat.rs"
+      - "rust/aone_chat/src/fastpath.rs"
       - "rust/Cargo.toml"
       - ".github/workflows/desktop-pointer-tests.yml"
   workflow_dispatch:
@@ -44,33 +44,33 @@ jobs:
           workspaces: rust -> rust/target
 
       - name: Run desktop unit tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --lib -- --test-threads=1
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --lib -- --test-threads=1
 
       - name: Run Settings schema and migration regressions
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib desktop_pointer_tolerance_is_a_live_bounded_global_setting -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib v12_settings_gain_the_default_takeover_tolerance_during_migration -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib every_legacy_schema_version_migrates_to_v13_without_losing_unknown_data -- --nocapture
 
       - name: Check Host desktop settings wiring
-        run: cargo check --manifest-path rust/Cargo.toml --locked -p kira-host
+        run: cargo check --manifest-path rust/Cargo.toml --locked -p aone-host
 
       - name: Verify Desktop Agent alias learning requires fresh app identity proof
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib alias_learning_requires_a_later_fresh_process_or_window_identity_match -- --nocapture
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib learned_app_alias_is_persisted_in_the_existing_character_memory -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib alias_learning_requires_a_later_fresh_process_or_window_identity_match -- --nocapture
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib learned_app_alias_is_persisted_in_the_existing_character_memory -- --nocapture
 
       - name: Verify Desktop Agent click guidance distinguishes UIA and coordinate targets
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib desktop_guidance_requires_discovery_approval_and_post_launch_verification -- --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib desktop_guidance_requires_discovery_approval_and_post_launch_verification -- --nocapture
 
       - name: Run spoken desktop fast-path regression
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test chat spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model -- --nocapture
 
       - name: Run spoken scroll repeat and quoted typing regression
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path -- --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test chat spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path -- --nocapture
 
       - name: Run UIA activation and focus-safe typing regressions
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test activate -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --test activate -- --test-threads=1 --nocapture
 
       - name: Run raw input and pointer trajectory regressions
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-desktop --test raw -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-desktop --test raw -- --test-threads=1 --nocapture
