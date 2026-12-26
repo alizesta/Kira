@@ -297,8 +297,9 @@ impl UsageLedger {
 pub fn gemini_usage(body: &serde_json::Value) -> Option<(u64, u64)> {
     let meta = body.get("usageMetadata")?;
     let input = meta.get("promptTokenCount")?.as_u64()?;
-    let output = meta.get("candidatesTokenCount").and_then(|v| v.as_u64()).unwrap_or(0);
-    Some((input, output))
+    let count = |name| meta.get(name).and_then(serde_json::Value::as_u64).unwrap_or(0);
+    // Thinking tokens are billed against the quota but reported apart from the answer.
+    Some((input, count("candidatesTokenCount").saturating_add(count("thoughtsTokenCount"))))
 }
 
 #[cfg(test)]

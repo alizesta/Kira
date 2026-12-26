@@ -57,6 +57,12 @@ pub fn probe(probe: &ConnectionProbe<'_>) -> ConnectionReport {
     }
     let (validation, http_status) = match request.call() {
         Ok(response) => (classify(response.status()), Some(response.status())),
+        // Google answers an invalid API key with 400, not 401.
+        Err(ureq::Error::Status(400, _))
+            if probe.auth_header.is_some_and(|(name, _)| name == "x-goog-api-key") =>
+        {
+            (ProviderValidation::RejectedByProvider, Some(400))
+        }
         Err(ureq::Error::Status(code, _)) => (classify(code), Some(code)),
         Err(ureq::Error::Transport(_)) => (ProviderValidation::Unreachable, None),
     };

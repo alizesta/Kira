@@ -3,6 +3,7 @@
 //! Adapted from Freefall's `providers/gemini_computer_use.py` (MIT, Copyright (c) 2026 Freefall
 //! contributors, https://github.com/walidboulanouar/freefall).
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Tried in order; the next one is used only when a model or key is unavailable.
@@ -244,10 +245,14 @@ pub struct Failure {
 }
 
 pub fn generate(key: &str, model: &str, body: &Value) -> Result<Value, Failure> {
-    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(60)).build();
+    // One agent for all steps, so each step reuses the connection instead of a new TLS handshake.
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    let agent = AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(60)).build()
+    });
     let sent = agent.post(&format!("{BASE_URL}/models/{model}:generateContent"))
         .set("x-goog-api-key", key)
-        .send_json(body.clone());
+        .send_json(body);
     match sent {
         Ok(response) => response.into_json::<Value>()
             .map_err(|_| Failure { message: format!("{model}: unreadable response"), try_next: false }),
