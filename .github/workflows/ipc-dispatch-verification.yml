@@ -5,12 +5,12 @@ on:
     branches:
       - new-main
     paths:
-      - "rust/kira_ipc/**"
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/dispatch_watch.rs"
-      - "rust/kira_host/src/external_diagnostics.rs"
-      - "rust/kira_host/tests/chat.rs"
-      - "kira/ui_bridge/ui-bridge-v1.schema.json"
+      - "rust/aone_ipc/**"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/dispatch_watch.rs"
+      - "rust/aone_host/src/external_diagnostics.rs"
+      - "rust/aone_host/tests/chat.rs"
+      - "aone/ui_bridge/ui-bridge-v1.schema.json"
       - "ui/src/bridge/contracts.ts"
       - "ui/scripts/generate-bridge-contracts.mjs"
       - "ui/src-tauri/**"
@@ -42,10 +42,10 @@ jobs:
           workspaces: rust -> rust/target
 
       - name: Run IPC library unit tests
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --lib -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-ipc --lib -- --test-threads=1 --nocapture
 
       - name: Run focused dispatch metadata regressions
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
       - name: Install ALSA build dependency for Host integration tests
         run: |
@@ -53,7 +53,7 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev
 
       - name: Verify manual compaction events and durable checkpoint
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
 
       - name: Set up Node.js for generated IPC contract verification
         uses: actions/setup-node@v4
@@ -87,25 +87,25 @@ jobs:
             ui/src-tauri -> ui/src-tauri/target
 
       - name: Run IPC library unit tests on Windows
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --lib -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-ipc --lib -- --test-threads=1 --nocapture
 
       - name: Run focused dispatch metadata regressions on Windows
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-ipc --test ipc dispatch_metadata -- --test-threads=1 --nocapture
 
       - name: Verify Windows Event Viewer command, bounds and channel handling
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --lib external_diagnostics::tests::windows_event_viewer_returns_bounded_structured_channels_with_text_format -- --exact --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --lib external_diagnostics::tests::windows_event_viewer_returns_bounded_structured_channels_with_text_format -- --exact --test-threads=1 --nocapture
 
       - name: Verify manual compaction events and durable checkpoint on Windows
-        run: cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
+        run: cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test chat manual_compaction_emits_scoped_terminal_event_and_keeps_transcript -- --exact --test-threads=1 --nocapture
 
       - name: Build local speech recognition host
         shell: pwsh
         run: |
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p kira-voice-asr-host
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p aone-voice-asr-host
           if ($LASTEXITCODE -ne 0) { throw "Speech recognition host build failed." }
-          if (-not (Test-Path "rust/target/release/kira_voice_asr_host.exe")) {
-            throw "kira_voice_asr_host.exe was not produced."
+          if (-not (Test-Path "rust/target/release/aone_voice_asr_host.exe")) {
+            throw "aone_voice_asr_host.exe was not produced."
           }
 
       - name: Run Tauri Host dispatch pool tests
-        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin kira-desktop -- --test-threads=1 --nocapture
+        run: cargo test --manifest-path ui/src-tauri/Cargo.toml --locked --bin aone-desktop -- --test-threads=1 --nocapture
