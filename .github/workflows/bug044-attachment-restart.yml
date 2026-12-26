@@ -4,19 +4,19 @@ on:
   push:
     branches: [new-main]
     paths:
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/chat.rs"
-      - "rust/kira_host/tests/bootstrap.rs"
-      - "rust/kira_host/tests/domain_parity.rs"
-      - "rust/kira_host/tests/memory.rs"
-      - "rust/kira_app/src/device_inventory.rs"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/chat.rs"
+      - "rust/aone_host/tests/bootstrap.rs"
+      - "rust/aone_host/tests/domain_parity.rs"
+      - "rust/aone_host/tests/memory.rs"
+      - "rust/aone_app/src/device_inventory.rs"
       - ".github/workflows/bug044-attachment-restart.yml"
   pull_request:
     paths:
-      - "rust/kira_host/src/bootstrap.rs"
-      - "rust/kira_host/src/chat.rs"
-      - "rust/kira_host/tests/bootstrap.rs"
-      - "rust/kira_app/src/device_inventory.rs"
+      - "rust/aone_host/src/bootstrap.rs"
+      - "rust/aone_host/src/chat.rs"
+      - "rust/aone_host/tests/bootstrap.rs"
+      - "rust/aone_app/src/device_inventory.rs"
       - ".github/workflows/bug044-attachment-restart.yml"
   workflow_dispatch:
 
@@ -44,27 +44,27 @@ jobs:
       - name: Build isolated attachment restart test binary
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap --no-run
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test bootstrap --no-run
           if ($LASTEXITCODE -ne 0) { throw "BUG-044 bootstrap test binary did not build." }
       - name: Verify WASAPI COM owner survives inventory service restart
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-app --lib device_inventory::tests::cpal_wasapi_owner_survives_service_restart -- --exact --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-app --lib device_inventory::tests::cpal_wasapi_owner_survives_service_restart -- --exact --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "WASAPI COM owner restart regression failed." }
       - name: Run complete Windows Bootstrap integration suite
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test bootstrap -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test bootstrap -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "The complete Windows Bootstrap integration suite failed." }
       - name: Run Host domain parity tests with the production Google route policy
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test domain_parity -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test domain_parity -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "Host domain parity tests failed." }
       - name: Run provider registry and route settings regressions
         shell: pwsh
         run: |
-          cargo test --manifest-path rust/Cargo.toml --locked -p kira-host --test memory -- --test-threads=1
+          cargo test --manifest-path rust/Cargo.toml --locked -p aone-host --test memory -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw "Provider registry and route settings regressions failed." }
       - name: Capture attachment restart crash with ProcDump
         shell: pwsh
@@ -151,7 +151,7 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/bug044-attachment-dumps/**
-            rust/target/debug/build/kira-host/**/out/bootstrap-*.exe
-            rust/target/debug/build/kira-host/**/out/bootstrap-*.pdb
+            rust/target/debug/build/aone-host/**/out/bootstrap-*.exe
+            rust/target/debug/build/aone-host/**/out/bootstrap-*.pdb
             rust/target/debug/deps/bootstrap-*.exe
             rust/target/debug/deps/bootstrap-*.pdb
