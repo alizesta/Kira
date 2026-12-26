@@ -163,8 +163,6 @@ def gold(img):
 png = gold(Image.open('assets/kira_icon.png')); png.save('assets/kira_icon.png')
 png.save('assets/kira_icon.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 
-a = pathlib.Path('ui/public/avatars/kira.jpg')
-gold(Image.open(a)).convert('RGB').save(a, quality=92)
 t = pathlib.Path('PROJECT_TRACKER.md'); s = t.read_text(encoding='utf-8')
 s = s.replace('«Avan / آوان»', '«AOne / ای\u200cوان» (نام‌های تجاری: A1 و Avan)')
 t.write_text(s, encoding='utf-8')
