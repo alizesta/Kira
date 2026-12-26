@@ -2,7 +2,7 @@
 //!
 //! Tauri calls `mark_healthy` after its first event-loop health point and
 //! `mark_clean_shutdown` after Runtime teardown. A launcher activates the external
-//! handshake only by supplying all `AONE_STARTUP_*` environment values. The standard
+//! handshake only by supplying all `KIRA_STARTUP_*` environment values. The standard
 //! `start_aone.bat` launcher supplies none and does not wait for a health file; in that
 //! supported path these calls only advance the in-process lifecycle and return `false`.
 
@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const NONCE_ENV: &str = "AONE_STARTUP_NONCE";
-const REVISION_ENV: &str = "AONE_STARTUP_REVISION";
-const GUARD_DIR_ENV: &str = "AONE_STARTUP_GUARD_DIR";
-const HEALTH_FILE_ENV: &str = "AONE_STARTUP_HEALTH_FILE";
+const NONCE_ENV: &str = "KIRA_STARTUP_NONCE";
+const REVISION_ENV: &str = "KIRA_STARTUP_REVISION";
+const GUARD_DIR_ENV: &str = "KIRA_STARTUP_GUARD_DIR";
+const HEALTH_FILE_ENV: &str = "KIRA_STARTUP_HEALTH_FILE";
 
 #[derive(Clone, Debug)]
 pub struct StartupGuard {

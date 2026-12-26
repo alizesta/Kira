@@ -208,16 +208,16 @@ where
                     profile.built_in = true;
                     changed = true;
                 }
-                if profile.description.is_empty() || profile.description == LEGACY_AONE_DESCRIPTION
+                if profile.description.is_empty() || profile.description == LEGACY_KIRA_DESCRIPTION
                 {
                     profile.description = default_aone.description.clone();
                     changed = true;
                 }
                 for (key, value) in &default_aone.traits {
                     let current = profile.traits.get(key).copied();
-                    let legacy_stock = LEGACY_AONE_TRAITS
+                    let legacy_stock = LEGACY_KIRA_TRAITS
                         .iter()
-                        .chain(FRIENDSHIP_AONE_TRAITS.iter())
+                        .chain(FRIENDSHIP_KIRA_TRAITS.iter())
                         .any(|(trait_key, stock)| {
                             *trait_key == key.as_str()
                                 && current.is_some_and(|value| (value - stock).abs() < 1e-9)
@@ -712,7 +712,7 @@ pub(crate) mod tests {
     #[test]
     fn built_in_refresh_updates_only_legacy_stock_traits_and_preserves_user_tuning() {
         let mut legacy = default_aone();
-        legacy.description = LEGACY_AONE_DESCRIPTION.into();
+        legacy.description = LEGACY_KIRA_DESCRIPTION.into();
         legacy.system_prompt = "old bundled prompt".into();
         legacy.built_in = false;
         legacy.traits.insert("warmth".into(), 0.76);

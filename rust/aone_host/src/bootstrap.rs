@@ -369,8 +369,8 @@ fn create_memory_emotion_domain(
         aone_core::CharacterId::new("kira")
             .map_err(|error| format!("invalid built-in character id: {error}"))?,
         LegacyEmotionFiles::new(
-            cfg.data_dir.join("aone_emotional_state.json"),
-            cfg.data_dir.join("aone_mood.json"),
+            cfg.data_dir.join("kira_emotional_state.json"),
+            cfg.data_dir.join("kira_mood.json"),
             sidecar_directory,
         ),
     )]

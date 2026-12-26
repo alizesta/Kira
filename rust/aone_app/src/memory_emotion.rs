@@ -1333,8 +1333,8 @@ mod tests {
         let old_dir = root.join("old-python-state");
         let sidecar_dir = root.join("old-sidecars");
         fs::create_dir_all(&old_dir).unwrap();
-        let runtime_state = old_dir.join("aone-runtime.json");
-        let legacy_mood = old_dir.join("aone-mood.json");
+        let runtime_state = old_dir.join("kira-runtime.json");
+        let legacy_mood = old_dir.join("kira-mood.json");
         fs::write(&runtime_state, "{}").unwrap();
         fs::write(&legacy_mood, "{}").unwrap();
 

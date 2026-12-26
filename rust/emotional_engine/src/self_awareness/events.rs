@@ -60,7 +60,7 @@ impl SelfAwarenessRuntime {
                 };
                 (MemoryKind::Interaction, parsed)
             }
-            "aone_emotion" if signal.is_none() => (MemoryKind::CharacterEmotion, None),
+            "kira_emotion" if signal.is_none() => (MemoryKind::CharacterEmotion, None),
             _ => return Err(SelfAwarenessError::Memory(MemoryError::InvalidRecord)),
         };
         let provenance = match memory_kind {
@@ -86,7 +86,7 @@ impl SelfAwarenessRuntime {
         }
         let kind_name = match memory_kind {
             MemoryKind::Interaction => "interaction",
-            MemoryKind::CharacterEmotion => "aone_emotion",
+            MemoryKind::CharacterEmotion => "kira_emotion",
         };
         let memory = EmotionalMemory::new(
             id.clone(),
@@ -281,7 +281,7 @@ impl SelfAwarenessRuntime {
 
         if let Some(impact) = crate::memory::reply_memory_impact(&normalized, level, text) {
             if let Some(payload) =
-                self.prepare_memory_event(id, "aone_emotion", text, impact, now, None)?
+                self.prepare_memory_event(id, "kira_emotion", text, impact, now, None)?
             {
                 events.push(EmotionEvent {
                     event_id: derived_event_id(event_id, "memory")?,

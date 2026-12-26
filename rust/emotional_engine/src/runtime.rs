@@ -83,7 +83,7 @@ mod tests {
         let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
         let item = EmotionalMemory::new(
             aone_id.clone(),
-            "aone-memory-1",
+            "kira-memory-1",
             MemoryKind::Interaction,
             "The user shared exam stress",
             16.0,

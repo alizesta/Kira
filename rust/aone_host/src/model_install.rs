@@ -41,7 +41,7 @@ fn download_connect_timeout_secs(value: Option<&str>) -> u64 {
 
 fn download_connect_timeout() -> Duration {
     Duration::from_secs(download_connect_timeout_secs(
-        std::env::var("AONE_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS").ok().as_deref(),
+        std::env::var("KIRA_MODEL_DOWNLOAD_CONNECT_TIMEOUT_SECS").ok().as_deref(),
     ))
 }
 
@@ -57,7 +57,7 @@ fn download_read_timeout_secs(value: Option<&str>) -> u64 {
 
 fn download_read_timeout() -> Duration {
     Duration::from_secs(download_read_timeout_secs(
-        std::env::var("AONE_MODEL_DOWNLOAD_READ_TIMEOUT_SECS").ok().as_deref(),
+        std::env::var("KIRA_MODEL_DOWNLOAD_READ_TIMEOUT_SECS").ok().as_deref(),
     ))
 }
 

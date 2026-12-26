@@ -383,7 +383,7 @@ mod tests {
         fs::write(dir.join("m.onnx.json"), b"{}").expect("sidecar");
         // Fake piper: parse --output_file, consume stdin, write a minimal RIFF payload.
         let script = dir.join("piper");
-        fs::write(&script, "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --output_file ] && out=\"$2\"; shift; done\ncat >/dev/null\nif [ -n \"$AONE_FAKE_FAIL\" ]; then exit 3; fi\nprintf 'RIFF' > \"$out\"\nhead -c 80 /dev/zero >> \"$out\"\n").expect("script");
+        fs::write(&script, "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --output_file ] && out=\"$2\"; shift; done\ncat >/dev/null\nif [ -n \"$KIRA_FAKE_FAIL\" ]; then exit 3; fi\nprintf 'RIFF' > \"$out\"\nhead -c 80 /dev/zero >> \"$out\"\n").expect("script");
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
         let mut backend = PiperProcessBackend::defaults(&script, &model, dir.join("tmp")).expect("backend");
         let request = TtsRequest {

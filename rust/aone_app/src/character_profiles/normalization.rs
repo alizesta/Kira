@@ -143,9 +143,9 @@ pub fn revision_of(bytes: &[u8]) -> u64 {
     hash
 }
 
-pub(super) const LEGACY_AONE_DESCRIPTION: &str =
+pub(super) const LEGACY_KIRA_DESCRIPTION: &str =
     "A lively, expressive anime desktop companion with a confident, playful and caring personality.";
-pub(super) const LEGACY_AONE_TRAITS: &[(&str, f64)] = &[
+pub(super) const LEGACY_KIRA_TRAITS: &[(&str, f64)] = &[
     ("playfulness", 0.78),
     ("warmth", 0.76),
     ("curiosity", 0.72),
@@ -157,7 +157,7 @@ pub(super) const LEGACY_AONE_TRAITS: &[(&str, f64)] = &[
     ("patience", 0.70),
     ("carefulness", 0.76),
 ];
-pub(super) const FRIENDSHIP_AONE_TRAITS: &[(&str, f64)] = &[
+pub(super) const FRIENDSHIP_KIRA_TRAITS: &[(&str, f64)] = &[
     ("playfulness", 0.65),
     ("warmth", 0.98),
     ("curiosity", 0.78),

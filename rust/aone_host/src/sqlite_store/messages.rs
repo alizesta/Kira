@@ -327,7 +327,7 @@ impl ChatStore for SqliteChatStore {
             let con = self.con();
             let checkpoint: Option<(i64, String)> = con
                 .query_row(
-                    "SELECT id, content FROM messages WHERE character_id=? AND conversation_id=? AND role='system' AND content LIKE '[AONE_SESSION_COMPACTED %' ORDER BY id DESC LIMIT 1",
+                    "SELECT id, content FROM messages WHERE character_id=? AND conversation_id=? AND role='system' AND content LIKE '[KIRA_SESSION_COMPACTED %' ORDER BY id DESC LIMIT 1",
                     params![character, conversation],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )

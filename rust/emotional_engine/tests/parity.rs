@@ -300,7 +300,7 @@ fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
         assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
         assert_eq!(
             state["recent_events"][0]["name"].as_str(),
-            Some("aone_reply")
+            Some("kira_reply")
         );
         assert_eq!(
             state["recent_events"][0]["detail"].as_str(),

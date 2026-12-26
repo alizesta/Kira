@@ -28,20 +28,20 @@ The owner-managed Cargo build is required before enabling the Rust backend. The 
 The Python bridge keeps its existing Python/ONNX fallback as the default. To use the native worker after building it:
 
 ```powershell
-$env:AONE_TTS_EZAFE = "1"
-$env:AONE_TTS_EZAFE_RUST = "1"
+$env:KIRA_TTS_EZAFE = "1"
+$env:KIRA_TTS_EZAFE_RUST = "1"
 ```
 
-Optionally set `AONE_VOICE_EZAFE_HOST` to an explicit worker executable path.
+Optionally set `KIRA_VOICE_EZAFE_HOST` to an explicit worker executable path.
 
-When `AONE_TTS_EZAFE_RUST=1`, the voice path does not import `transformers`; initialization failure, IPC failure, invalid model output, or an inference response timeout returns the source text unchanged and does not block Piper. Worker startup is bounded to 120 seconds, each inference response to 15 seconds, and failures use exponential backoff (5 seconds to 300 seconds). Set `AONE_TTS_EZAFE_RUST=0` to restore the Python reference backend.
+When `KIRA_TTS_EZAFE_RUST=1`, the voice path does not import `transformers`; initialization failure, IPC failure, invalid model output, or an inference response timeout returns the source text unchanged and does not block Piper. Worker startup is bounded to 120 seconds, each inference response to 15 seconds, and failures use exponential backoff (5 seconds to 300 seconds). Set `KIRA_TTS_EZAFE_RUST=0` to restore the Python reference backend.
 
 ## Model licensing and acceptance
 
 No weights are bundled. The inspected Hugging Face model card and repository metadata do not declare a model license, so the owner must verify the model's terms before distribution or production enablement. Keep the native backend opt-in until the owner has checked:
 
 1. Cargo build and worker startup on the target Windows machine.
-2. Exact output parity with the Python reference on `tests/fixtures/persian_ezafe_gold.json` (`AONE_TEST_PERSIAN_EZAFE_RUST_PARITY=1` runs the dedicated corpus comparison).
+2. Exact output parity with the Python reference on `tests/fixtures/persian_ezafe_gold.json` (`KIRA_TEST_PERSIAN_EZAFE_RUST_PARITY=1` runs the dedicated corpus comparison).
 3. Cold-load and per-call timings reported by `kira.voice` / `kira.persian_ezafe.status()`.
 4. Failure fallback behavior with the model cache unavailable and the worker executable missing.
 

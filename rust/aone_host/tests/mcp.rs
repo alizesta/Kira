@@ -39,7 +39,7 @@ fn python() -> Option<&'static str> {
 /// The fake server is this test binary; forward a loader preload when the build environment needs one.
 fn fake_env() -> Value {
     // PATH is present in the host allow-list; the config stores its name only.
-    let mut env = json!({"AONE_HOST_FAKE_MCP": "PATH"});
+    let mut env = json!({"KIRA_HOST_FAKE_MCP": "PATH"});
     if std::env::var_os("LD_PRELOAD").is_some() {
         env["LD_PRELOAD"] = json!("LD_PRELOAD");
     }
@@ -106,7 +106,7 @@ fn without_a_config_the_runtime_stays_not_connected() {
 
 #[test]
 fn fake_mcp_tool_server_entry() {
-    if std::env::var_os("AONE_HOST_FAKE_MCP").is_none() {
+    if std::env::var_os("KIRA_HOST_FAKE_MCP").is_none() {
         return;
     }
     let stdin = std::io::stdin();

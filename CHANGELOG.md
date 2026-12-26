@@ -1,5 +1,5 @@
 ## AOne edits her own code on GitHub (2026-12-04)
-- New `aone_github_read` / `aone_github_commit` replace the local `aone_fix` tool. One confirmed commit to `new-main` with `[skip ci]`; CI files and write guards are protected. Needs env var `AONE_GITHUB_TOKEN`.
+- New `aone_github_read` / `aone_github_commit` replace the local `aone_fix` tool. One confirmed commit to `new-main` with `[skip ci]`; CI files and write guards are protected. Needs env var `KIRA_GITHUB_TOKEN`.
 
 ## 2026-12-02 — Gemini chat failover responsiveness
 - Gemini chat now has a configurable 12-second first-response-byte deadline (5–30 seconds); after the first byte, the normal per-Route read timeout applies to the rest of the response, for both SSE and JSON.
@@ -451,7 +451,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 ## 2026-11-13 (mandatory version metadata and developer attribution)
 
 - The Settings → General page now has an About section showing Version, Build date (Gregorian `YYYY-MM-DD`), Build time (`HH:MM`, 24-hour) and Developer. The build stamp is generated, not hand-edited.
-- New `kira/build_rules.py`, `kira/about.py`, `kira/build_info.py` and `scripts/build_metadata.py`: the developer tool is auto-detected (explicit `AONE_DEVELOPER` override → build-host markers → recorded stamp → git author) and must be one of the four approved tools.
+- New `kira/build_rules.py`, `kira/about.py`, `kira/build_info.py` and `scripts/build_metadata.py`: the developer tool is auto-detected (explicit `KIRA_DEVELOPER` override → build-host markers → recorded stamp → git author) and must be one of the four approved tools.
 - Release gate: the workflow runs `python scripts/build_metadata.py --check`, and `scripts/build_release.py` re-stamps then validates version, date, time, developer and the CHANGELOG entry, so an incomplete metadata set stops the release.
 - Tests: `tests/test_build_metadata.py` (portable) plus an About assertion in the Windows GUI suite.
 
@@ -519,7 +519,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Idle pose (not T-pose): arms lowered, relaxed fingers, breathing, sway, blinking, eyes follow the cursor, spring bones (hair/clothes) via three-vrm.
 - Lip-sync: the existing voice loudness (`Speaker.level` -> `animator.mouth`) drives the VRM mouth shapes aa/oh/ou/ih/ee.
 - Emotions: the existing EmotionDirector members (24 emotions) are mapped to VRM happy/angry/sad/relaxed/surprised + a small head tilt; sleeping closes the eyes and lowers the head.
-- The three JS libraries (`kira/vrm_vendor.py`) are downloaded to `assets/vrm/vendor/` by install_deps.py or on first start. Without them, without WebEngine/WebGL, or with `AONE_VRM=0`, the old PNG avatar stays.
+- The three JS libraries (`kira/vrm_vendor.py`) are downloaded to `assets/vrm/vendor/` by install_deps.py or on first start. Without them, without WebEngine/WebGL, or with `KIRA_VRM=0`, the old PNG avatar stays.
 - `face.py` gained `aone_art_active`; `backend_png.py` keeps `last_frame`. Model credit and license limits: `assets/vrm/CREDITS.txt` (credit required, no redistribution).
 - Not verified here: no PySide6, WebGL or network in the build sandbox - needs a manual run on Windows.
 

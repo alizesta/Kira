@@ -1128,7 +1128,7 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // BUG-064: let the Host resolve the bundled ASR sidecar from the Tauri resource
     // directory in installed builds, without requiring a repository checkout.
     if let Ok(resource_dir) = app.path().resource_dir() {
-        std::env::set_var("AONE_RESOURCE_DIR", resource_dir);
+        std::env::set_var("KIRA_RESOURCE_DIR", resource_dir);
     }
     let data_dir = data_dir::resolve_data_dir(app.path().app_data_dir()?)?;
     let diagnostics_dir = data_dir.join("diagnostics");

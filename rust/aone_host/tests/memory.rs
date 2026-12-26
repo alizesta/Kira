@@ -430,8 +430,8 @@ fn host_migrates_existing_emotion_files_and_reuses_the_legacy_memory_root() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as f64;
-    let legacy_runtime = data.join("aone_emotional_state.json");
-    let legacy_mood = data.join("aone_mood.json");
+    let legacy_runtime = data.join("kira_emotional_state.json");
+    let legacy_mood = data.join("kira_mood.json");
     std::fs::write(
         &legacy_runtime,
         serde_json::json!({

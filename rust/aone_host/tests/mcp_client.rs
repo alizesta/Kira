@@ -12,10 +12,10 @@ const SEC: Duration = Duration::from_secs(5);
 
 // ------------------------------------------------------------ the fake MCP server (this very test binary)
 
-/// When `AONE_FAKE_MCP` is set, this "test" is really the server: it speaks MCP on stdin/stdout until EOF.
+/// When `KIRA_FAKE_MCP` is set, this "test" is really the server: it speaks MCP on stdin/stdout until EOF.
 #[test]
 fn fake_mcp_server_entry() {
-    let Ok(mode) = std::env::var("AONE_FAKE_MCP") else {
+    let Ok(mode) = std::env::var("KIRA_FAKE_MCP") else {
         return;
     };
     let stdin = std::io::stdin();
@@ -93,14 +93,14 @@ fn fake_cfg() -> ServerConfig {
     let doc = json!({"servers": {"fake": {
         "command": exe,
         "args": ["--exact", "fake_mcp_server_entry", "--nocapture", "--test-threads=1"],
-        "env": {"AONE_FAKE_MCP": "AONE_FAKE_MCP_SOURCE"},
+        "env": {"KIRA_FAKE_MCP": "KIRA_FAKE_MCP_SOURCE"},
     }}});
     parse(&doc.to_string()).servers.remove("fake").expect("fake server config")
 }
 
 fn connect(mode: &str) -> McpClient<StdioTransport> {
     let mode = mode.to_owned();
-    let lookup = move |k: &str| if k == "AONE_FAKE_MCP_SOURCE" { Some(mode.clone()) } else { std::env::var(k).ok() };
+    let lookup = move |k: &str| if k == "KIRA_FAKE_MCP_SOURCE" { Some(mode.clone()) } else { std::env::var(k).ok() };
     McpClient::new(StdioTransport::spawn(&fake_cfg(), lookup).expect("spawn"))
 }
 
@@ -212,13 +212,13 @@ fn a_tool_call_can_be_cancelled_before_its_server_replies() {
 
 #[test]
 fn the_child_never_sees_the_hosts_secrets() {
-    std::env::set_var("AONE_HOST_SECRET_FOR_TEST", "must-not-leak");
+    std::env::set_var("KIRA_HOST_SECRET_FOR_TEST", "must-not-leak");
     let mut c = connect("env");
     c.initialize(SEC).unwrap();
     let r = c.call_tool("env", json!({}), SEC).unwrap();
     let keys = r["content"][0]["text"].as_str().unwrap().to_owned();
-    assert!(!keys.contains("AONE_HOST_SECRET_FOR_TEST"), "{keys}");
-    assert!(keys.contains("AONE_FAKE_MCP"), "{keys}"); // what the user configured is passed
+    assert!(!keys.contains("KIRA_HOST_SECRET_FOR_TEST"), "{keys}");
+    assert!(keys.contains("KIRA_FAKE_MCP"), "{keys}"); // what the user configured is passed
     c.close();
 }
 

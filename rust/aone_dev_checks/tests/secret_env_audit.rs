@@ -5,9 +5,9 @@ use regex::Regex;
 use std::path::{Path, PathBuf};
 
 /// Environment names that look secret-like but hold no secret (a file path).
-/// `GOOGLE_APPLICATION_CREDENTIALS` and `AONE_ASR_TOKENS` contain paths to credential/token
+/// `GOOGLE_APPLICATION_CREDENTIALS` and `KIRA_ASR_TOKENS` contain paths to credential/token
 /// files, not the credential value itself; the files are read by their owning libraries.
-const ENV_NAME_ALLOWLIST: &[&str] = &["AONE_ASR_TOKENS", "GOOGLE_APPLICATION_CREDENTIALS"];
+const ENV_NAME_ALLOWLIST: &[&str] = &["KIRA_ASR_TOKENS", "GOOGLE_APPLICATION_CREDENTIALS"];
 
 fn production_part(text: &str) -> &str {
     text.split("#[cfg(test)]").next().unwrap_or(text)
@@ -49,7 +49,7 @@ fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 fn detectors_flag_known_bad_patterns() {
     assert_eq!(secret_env_reads(r#"let k = std::env::var("GEMINI_API_KEY");"#), ["GEMINI_API_KEY"]);
     assert_eq!(secret_env_reads(r#"env::var_os("MY_TOKEN")"#), ["MY_TOKEN"]);
-    assert!(secret_env_reads(r#"env::var_os("AONE_ASR_TOKENS")"#).is_empty());
+    assert!(secret_env_reads(r#"env::var_os("KIRA_ASR_TOKENS")"#).is_empty());
     assert!(secret_env_reads("#[cfg(test)]\nmod t { fn f() { env::var(\"X_API_KEY\"); } }").is_empty());
     assert!(spawns_without_env_guard("let c = Command::new(path).spawn();"));
     assert!(!spawns_without_env_guard("Command::new(p).env_clear().spawn();"));

@@ -166,7 +166,7 @@ mod path_selection_tests {
 
         let transcript = store.messages("kira", "conv-compact", 50, 0).unwrap();
         assert_eq!(transcript.len(), 5);
-        assert!(transcript[2]["content"].as_str().unwrap().starts_with("[AONE_SESSION_COMPACTED "));
+        assert!(transcript[2]["content"].as_str().unwrap().starts_with("[KIRA_SESSION_COMPACTED "));
 
         drop(store);
         fs::remove_dir_all(root).unwrap();

@@ -504,7 +504,7 @@ fn manual_compaction_emits_scoped_terminal_event_and_keeps_transcript() {
             entry.0 == "kira"
                 && entry.1 == "c1"
                 && entry.2 == "system"
-                && entry.3.starts_with("[AONE_SESSION_COMPACTED ")
+                && entry.3.starts_with("[KIRA_SESSION_COMPACTED ")
         }),
         "successful compaction must append a tagged checkpoint"
     );

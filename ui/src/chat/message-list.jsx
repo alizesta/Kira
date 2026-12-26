@@ -83,7 +83,7 @@ export function normalizeMessage(item, index) {
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
   const rawText = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const contentText = typeof rawText === "string" ? rawText : String(rawText ?? "");
-  const compaction = /^\[AONE_SESSION_COMPACTED input=(\d+) output=(\d+)\]\r?\n?/.exec(contentText);
+  const compaction = /^\[KIRA_SESSION_COMPACTED input=(\d+) output=(\d+)\]\r?\n?/.exec(contentText);
   const role = compaction ? "system" : (roleValue.includes("user") || roleValue === "human" ? "user" : "assistant");
   const attachmentItems = Array.isArray(item?.attachments) ? item.attachments :
     Array.isArray(metadata.attachments) ? metadata.attachments : [];

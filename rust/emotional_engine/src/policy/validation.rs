@@ -136,7 +136,7 @@ impl EmotionPolicy {
             self.model_signal_weight,
             self.reply_intensity,
             self.active_emotion_hysteresis,
-            self.aone_decay_rate,
+            self.kira_decay_rate,
             self.ren_decay_rate,
             self.mika_decay_rate,
             self.min_decay_rate,
@@ -302,7 +302,7 @@ impl EmotionPolicy {
             || self.default_decay_rate > self.max_decay_rate
             || self.min_decay_rate > self.max_decay_rate
             || [
-                self.aone_decay_rate,
+                self.kira_decay_rate,
                 self.ren_decay_rate,
                 self.mika_decay_rate,
             ]

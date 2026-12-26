@@ -360,7 +360,7 @@ impl SettingsReadSnapshot {
         let mut settings = self.settings.clone();
         redact_export(&mut settings, "", &self.schema);
         let mut object = Map::new();
-        object.insert("format".into(), Value::String("aone-settings".into()));
+        object.insert("format".into(), Value::String("kira-settings".into()));
         object.insert("schema_version".into(), Value::from(self.schema.version));
         object.insert("settings".into(), settings);
         Value::Object(object)

@@ -525,7 +525,7 @@ mod gcloud_env_tests {
                 || !secretish.iter().any(|s| name.to_ascii_uppercase().contains(s))
         }));
         let only_secrets = gcloud_child_environment(|name| {
-            (name == "AONE_GCP_ACCESS_TOKEN" || name == "GEMINI_API_KEY").then(|| "x".into())
+            (name == "KIRA_GCP_ACCESS_TOKEN" || name == "GEMINI_API_KEY").then(|| "x".into())
         });
         assert!(only_secrets.is_empty());
     }

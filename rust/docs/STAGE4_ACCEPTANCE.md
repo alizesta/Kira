@@ -11,23 +11,23 @@ Record the exact values before execution:
 - Python 3.9 or newer; use the same interpreter for wheel build, installation, import and Python tests.
 - Maturin 1.7 or newer and below 2.0 in that Python environment.
 - MSVC C++ Build Tools / Windows SDK required by the Rust MSVC target; both `cl.exe` and `link.exe` must be available in the shell.
-- Install the development test dependencies into the selected interpreter with `& $env:AONE_PYTHON -m pip install -r requirements-dev.txt`; this includes pytest for the pytest-based observer suite.
+- Install the development test dependencies into the selected interpreter with `& $env:KIRA_PYTHON -m pip install -r requirements-dev.txt`; this includes pytest for the pytest-based observer suite.
 
 From the repository root, select the interpreter explicitly in PowerShell:
 
 ```powershell
-$env:AONE_PYTHON = (Resolve-Path ".venv\Scripts\python.exe").Path
-& $env:AONE_PYTHON --version
+$env:KIRA_PYTHON = (Resolve-Path ".venv\Scripts\python.exe").Path
+& $env:KIRA_PYTHON --version
 rustc --version
 cargo --version
 rustup show active-toolchain
 rustup target list --installed
 Get-Command cl.exe
 Get-Command link.exe
-& $env:AONE_PYTHON -m maturin --version
+& $env:KIRA_PYTHON -m maturin --version
 ```
 
-If the project virtual environment is not named `.venv`, set `AONE_PYTHON` to the intended Python executable. Do not build with one interpreter and test/import with another.
+If the project virtual environment is not named `.venv`, set `KIRA_PYTHON` to the intended Python executable. Do not build with one interpreter and test/import with another.
 
 ## 1. Windows PyO3 wheel, installation and import
 
@@ -37,7 +37,7 @@ Run from the repository root:
 .\scripts\build_rust_extension.bat
 ```
 
-The script first requires `cargo`, `rustc`, the MSVC compiler (`cl.exe`), the MSVC linker (`link.exe`) and Maturin in the selected interpreter. It then builds the release wheel from `rust/emotional_engine`, installs it into `AONE_PYTHON`, verifies the `aone_emotional_engine` import and required exports (`EmotionalEngine`, `CharacterState`, `SelfAwarenessRuntime`), then runs `scripts/smoke_test_rust_extension.py`. The smoke test verifies that Python loaded a native extension file (not a same-named `.py` module), exercises core transitions/event dispatch and checks snapshot round-trip.
+The script first requires `cargo`, `rustc`, the MSVC compiler (`cl.exe`), the MSVC linker (`link.exe`) and Maturin in the selected interpreter. It then builds the release wheel from `rust/emotional_engine`, installs it into `KIRA_PYTHON`, verifies the `aone_emotional_engine` import and required exports (`EmotionalEngine`, `CharacterState`, `SelfAwarenessRuntime`), then runs `scripts/smoke_test_rust_extension.py`. The smoke test verifies that Python loaded a native extension file (not a same-named `.py` module), exercises core transitions/event dispatch and checks snapshot round-trip.
 
 Acceptance evidence:
 - The generated wheel filename and architecture tag.
@@ -64,8 +64,8 @@ Record each command's exit code and complete failure output. Do not treat a succ
 Use the same interpreter into which the wheel was installed:
 
 ```powershell
-& $env:AONE_PYTHON -m unittest discover -s tests -p "test_rust_*.py"
-& $env:AONE_PYTHON -m pytest -q tests/test_rust_self_model_observer.py
+& $env:KIRA_PYTHON -m unittest discover -s tests -p "test_rust_*.py"
+& $env:KIRA_PYTHON -m pytest -q tests/test_rust_self_model_observer.py
 ```
 
 The unittest discovery includes the real extension parity harness `test_rust_emotion_shadow_integration.py`; it must import the actual extension and must not silently skip when the extension is missing. The pytest command covers the observer contract tests, which use pytest-style test functions.

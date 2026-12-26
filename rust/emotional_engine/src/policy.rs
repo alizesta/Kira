@@ -36,7 +36,7 @@ pub struct EmotionPolicy {
     pub reply_intensity: f64,
     /// Hysteresis gap used when retaining the active emotion.
     pub active_emotion_hysteresis: f64,
-    pub aone_decay_rate: f64,
+    pub kira_decay_rate: f64,
     pub ren_decay_rate: f64,
     pub mika_decay_rate: f64,
     pub min_decay_rate: f64,
@@ -241,7 +241,7 @@ impl Default for EmotionPolicy {
             model_signal_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
             reply_intensity: DEFAULT_REPLY_INTENSITY,
             active_emotion_hysteresis: ACTIVE_EMOTION_HYSTERESIS,
-            aone_decay_rate: AONE_DECAY_RATE,
+            kira_decay_rate: KIRA_DECAY_RATE,
             ren_decay_rate: REN_DECAY_RATE,
             mika_decay_rate: MIKA_DECAY_RATE,
             min_decay_rate: MIN_DECAY_RATE,

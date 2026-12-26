@@ -262,7 +262,7 @@ fn locate_asr_host(
 }
 
 fn development_repository_root() -> Option<PathBuf> {
-    if let Some(value) = std::env::var_os("AONE_PROJECT_ROOT") {
+    if let Some(value) = std::env::var_os("KIRA_PROJECT_ROOT") {
         let path = PathBuf::from(value);
         if path.join("rust").join("Cargo.toml").is_file() {
             return path.canonicalize().ok();
@@ -278,7 +278,7 @@ fn development_repository_root() -> Option<PathBuf> {
 }
 
 pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
-    if let Some(value) = std::env::var_os("AONE_PIPER") {
+    if let Some(value) = std::env::var_os("KIRA_PIPER") {
         let path = PathBuf::from(value);
         if path.is_file() {
             return path.canonicalize().map_err(|_| voice_configuration_error());
@@ -298,7 +298,7 @@ pub(crate) fn piper_executable(data_dir: &Path) -> Result<PathBuf, IpcError> {
 
 pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> {
     const FILE: &str = "fa_IR-mana-medium.onnx";
-    if let Some(value) = std::env::var_os("AONE_PIPER_MODEL") {
+    if let Some(value) = std::env::var_os("KIRA_PIPER_MODEL") {
         let path = PathBuf::from(value);
         if path.is_file() {
             return Ok(path);
@@ -326,14 +326,14 @@ pub(crate) fn default_piper_model(data_dir: &Path) -> Result<PathBuf, IpcError> 
 }
 
 fn asr_host() -> Result<PathBuf, IpcError> {
-    if let Some(value) = std::env::var_os("AONE_VOICE_ASR_HOST") {
+    if let Some(value) = std::env::var_os("KIRA_VOICE_ASR_HOST") {
         let path = PathBuf::from(value);
         if path.is_file() {
             return path.canonicalize().map_err(|_| voice_configuration_error());
         }
         return Err(voice_configuration_error());
     }
-    let resource_dir = std::env::var_os("AONE_RESOURCE_DIR").map(PathBuf::from);
+    let resource_dir = std::env::var_os("KIRA_RESOURCE_DIR").map(PathBuf::from);
     let executable_dir = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf));
@@ -454,9 +454,9 @@ fn local_voice_config<A: SettingsAuthorizer + 'static>(
         sensitivity: number("mic_sensitivity", 100).clamp(50, 200) as u16,
         barge_in_enabled: boolean("barge_in", true),
         mic_gain: (float("mic_gain", 100.0) / 100.0).clamp(0.5, 3.0) as f32,
-        asr_threads: env_number("AONE_ASR_THREADS", 4, 1, 8) as u8,
-        asr_timeout_seconds: env_number("AONE_ASR_TIMEOUT_SECONDS", 30, 5, 120),
-        tts_timeout_seconds: env_number("AONE_TTS_TIMEOUT_SECONDS", 120, 5, 120),
+        asr_threads: env_number("KIRA_ASR_THREADS", 4, 1, 8) as u8,
+        asr_timeout_seconds: env_number("KIRA_ASR_TIMEOUT_SECONDS", 30, 5, 120),
+        tts_timeout_seconds: env_number("KIRA_TTS_TIMEOUT_SECONDS", 120, 5, 120),
         initial_turn_epoch: 1,
     })
 }

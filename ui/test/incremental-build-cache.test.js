@@ -107,8 +107,8 @@ test("Vite cache detects output corruption and unexpected stale files", async t 
 
 test("VITE environment changes invalidate the frontend cache", async t => {
   const { ui } = await createFixture(t);
-  runBuild(ui, { VITE_AONE_MODE: "one" });
-  runBuild(ui, { VITE_AONE_MODE: "two" });
+  runBuild(ui, { VITE_KIRA_MODE: "one" });
+  runBuild(ui, { VITE_KIRA_MODE: "two" });
   assert.equal(await buildCount(ui), 2);
 });
 

@@ -20,7 +20,7 @@ pub struct ToolResult {
 /// A tool may attach one screenshot to its result. The image rides at the end of the result text
 /// after this marker (`\u{1}` never appears in normal text) as `image/<kind>;<base64>`; it is
 /// never clipped, never shown to observers, and only a permitted vision-capable route turns it into pixels.
-pub const IMAGE_MARKER: &str = "\u{1}aone-image:";
+pub const IMAGE_MARKER: &str = "\u{1}kira-image:";
 /// Largest attached image (base64 characters) the loop will carry.
 pub const MAX_IMAGE_B64_CHARS: usize = 8 * 1024 * 1024;
 

@@ -87,7 +87,7 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     const path = await save({ defaultPath: "aone-diagnostics.json", filters: [{ name: "JSON", extensions: ["json"] }] });
     if (!path) return;
     await write(path, JSON.stringify({
-      format: "aone-redacted-diagnostics-v1",
+      format: "kira-redacted-diagnostics-v1",
       exported_at: new Date().toISOString(),
       diagnostics: record(diagnostics).snapshot ?? diagnostics,
       telemetry

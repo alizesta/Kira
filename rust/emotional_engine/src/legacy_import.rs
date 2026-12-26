@@ -171,7 +171,7 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
             .get("kind")
             .and_then(Value::as_str)
             .unwrap_or("interaction");
-        if kind != "interaction" && kind != "aone_emotion" {
+        if kind != "interaction" && kind != "kira_emotion" {
             continue;
         }
         let text = item

@@ -76,7 +76,7 @@ fn read_write_search_catalog_and_export() {
             .is_empty()
     );
     let exp = call(&r, "settings.export", json!({}), None);
-    assert_eq!(exp["payload"]["document"]["format"], json!("aone-settings"));
+    assert_eq!(exp["payload"]["document"]["format"], json!("kira-settings"));
     let reset = call(&r, "settings.reset", json!({"key": "ui_lang"}), None);
     assert_eq!(reset["ok"], json!(true), "{reset}");
 }

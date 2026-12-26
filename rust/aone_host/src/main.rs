@@ -48,7 +48,7 @@ fn main() -> ExitCode {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("aone-data"));
     let mut cfg = HostConfig::new(dir);
-    if let Ok(p) = std::env::var("AONE_NETWORK_POLICY") {
+    if let Ok(p) = std::env::var("KIRA_NETWORK_POLICY") {
         cfg.network_policy = Some(p);
     }
     let (host, mut runtime) = match Host::start(cfg) {

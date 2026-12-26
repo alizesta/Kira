@@ -144,7 +144,7 @@ fn error(message: &str) -> ToolResult {
 
 fn discover_source_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    if let Some(value) = std::env::var_os("AONE_SOURCE_ROOT") {
+    if let Some(value) = std::env::var_os("KIRA_SOURCE_ROOT") {
         candidates.push(PathBuf::from(value));
     }
     if let Ok(current) = std::env::current_dir() {

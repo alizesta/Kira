@@ -97,21 +97,21 @@ impl SherpaAsrConfig {
 
     /// Resolve explicit deployment paths. No model download or cache mutation occurs here.
     pub fn from_environment() -> AudioResult<Self> {
-        let host = env::var_os("AONE_ASR_RUST_HOST")
+        let host = env::var_os("KIRA_ASR_RUST_HOST")
             .map(PathBuf::from)
-            .ok_or(AudioError::InvalidConfiguration("AONE_ASR_RUST_HOST is not configured"))?;
-        let model = env::var_os("AONE_ASR_MODEL")
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_RUST_HOST is not configured"))?;
+        let model = env::var_os("KIRA_ASR_MODEL")
             .map(PathBuf::from)
-            .ok_or(AudioError::InvalidConfiguration("AONE_ASR_MODEL is not configured"))?;
-        let tokens = env::var_os("AONE_ASR_TOKENS")
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_MODEL is not configured"))?;
+        let tokens = env::var_os("KIRA_ASR_TOKENS")
             .map(PathBuf::from)
-            .ok_or(AudioError::InvalidConfiguration("AONE_ASR_TOKENS is not configured"))?;
-        let threads = env::var("AONE_ASR_THREADS")
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_TOKENS is not configured"))?;
+        let threads = env::var("KIRA_ASR_THREADS")
             .ok()
             .and_then(|value| value.parse::<u8>().ok())
             .unwrap_or(4)
             .clamp(1, 8);
-        let timeout_seconds = env::var("AONE_ASR_TIMEOUT_SECONDS")
+        let timeout_seconds = env::var("KIRA_ASR_TIMEOUT_SECONDS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(DEFAULT_INFERENCE_TIMEOUT.as_secs())
@@ -1122,7 +1122,7 @@ mod tests {
             ("TEMP", "/tmp"),
             ("OPENAI_API_KEY", "sk-canary-1"),
             ("GEMINI_API_KEY", "canary-2"),
-            ("AONE_SECRET_TOKEN", "canary-3"),
+            ("KIRA_SECRET_TOKEN", "canary-3"),
             ("HTTPS_PROXY", "http://proxy.invalid"),
         ];
         let environment = super::asr_environment(|key| {

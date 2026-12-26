@@ -22,7 +22,7 @@ if errorlevel 1 (
   where npm >nul 2>nul || (echo ERROR: Node.js installation did not complete. & exit /b 1)
 )
 
-if "%AONE_SKIP_DEP_CHECK%"=="1" (
+if "%KIRA_SKIP_DEP_CHECK%"=="1" (
   echo [0/3] Skipping dependency direction and fixtures: no relevant files changed.
   goto :step1_ui_deps
 )
@@ -33,7 +33,7 @@ cargo test --release --locked --manifest-path rust\Cargo.toml -p aone-dev-checks
 if errorlevel 1 (echo ERROR: Dependency-direction fixtures failed. & exit /b 1)
 
 :step1_ui_deps
-if "%AONE_SKIP_UI_DEPS%"=="1" if exist "ui\node_modules" (
+if "%KIRA_SKIP_UI_DEPS%"=="1" if exist "ui\node_modules" (
   echo [1/3] Skipping UI dependency check: lockfile, runtime, and node_modules unchanged.
   goto :step2_asr
 )
@@ -42,7 +42,7 @@ node scripts\ensure-ui-dependencies.mjs
 if errorlevel 1 (echo ERROR: UI dependency verification failed. & exit /b 1)
 
 :step2_asr
-if "%AONE_SKIP_ASR_BUILD%"=="1" if exist "rust\target\release\aone_voice_asr_host.exe" (
+if "%KIRA_SKIP_ASR_BUILD%"=="1" if exist "rust\target\release\aone_voice_asr_host.exe" (
   echo [2/3] Skipping local speech recognition host build: no rust or build script changes.
   goto :step3_app
 )

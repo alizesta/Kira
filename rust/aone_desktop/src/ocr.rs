@@ -105,7 +105,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn reads_a_rendered_image() {
-        let Ok(path) = std::env::var("AONE_OCR_TEST_PNG") else { return };
+        let Ok(path) = std::env::var("KIRA_OCR_TEST_PNG") else { return };
         let (lines, width, height) = recognize(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!((width, height), (600, 200));
         let rect = find_in_lines(&lines, "Settings").expect("word found");

@@ -109,7 +109,7 @@ fn interleaved_characters_never_share_private_state() {
     runtime.record_uncertainty(&kira).unwrap();
     let memory = EmotionalMemory::new(
         kira.clone(),
-        "aone-memory-1",
+        "kira-memory-1",
         MemoryKind::Interaction,
         "Shared exam stress",
         16.0,

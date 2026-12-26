@@ -1307,7 +1307,7 @@ where
         let mut settings = self.settings.clone();
         redact_export(&mut settings, "", &self.schema);
         let mut object = Map::new();
-        object.insert("format".into(), Value::String("aone-settings".into()));
+        object.insert("format".into(), Value::String("kira-settings".into()));
         object.insert("schema_version".into(), Value::from(self.schema.version));
         object.insert("settings".into(), settings);
         Value::Object(object)
@@ -1316,7 +1316,7 @@ where
     /// Imports a versioned settings export in one repository transaction. Existing secrets
     /// are retained; credentials in imported documents are always discarded.
     pub fn import(&mut self, document: &Value) -> Result<SettingsImportResult, SettingsError> {
-        if document.get("format").and_then(Value::as_str) != Some("aone-settings") {
+        if document.get("format").and_then(Value::as_str) != Some("kira-settings") {
             return Err(SettingsError::InvalidImport);
         }
         let envelope_version = document

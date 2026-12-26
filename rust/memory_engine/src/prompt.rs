@@ -16,8 +16,8 @@ pub const SUMMARIES_SHOWN: usize = 3;
 pub const VOICE_SHOWN: usize = 5;
 pub const DIGEST_LINES: usize = 8;
 
-const AONE_HEADER: &str = "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.";
-const AONE_RELEVANT_HEADER: &str = "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.";
+const KIRA_HEADER: &str = "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.";
+const KIRA_RELEVANT_HEADER: &str = "AOne's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.";
 
 #[derive(Clone, Debug, Default)]
 pub struct OlderMessage {

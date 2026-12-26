@@ -100,7 +100,7 @@ pub trait ChatStore: Send + Sync {
         output_tokens: u64,
     ) -> Result<u64, String> {
         let content = format!(
-            "[AONE_SESSION_COMPACTED input={} output={}]\n{}",
+            "[KIRA_SESSION_COMPACTED input={} output={}]\n{}",
             input_tokens, output_tokens, summary
         );
         self.append(character, conversation, "system", &content)

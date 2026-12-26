@@ -25,7 +25,7 @@ React/TypeScript → Tauri 2 → Rust Host → Rust Application Runtime → doma
 - Chat, Memory, internal Emotion, Settings and provider routing have separate state ownership.
 - Self-inspection is bounded and read-only: AOne can search/read its own source checkout and inspect runtime diagnostics, but cannot edit source, execute Shell, compile or run tests.
 
-See [Architecture Reference](docs/ARCHITECTURE_REFERENCE.md), [Neural Architecture](docs/AONE_NEURAL_ARCHITECTURE.html) and [Rust workspace](rust/README.md).
+See [Architecture Reference](docs/ARCHITECTURE_REFERENCE.md), [Neural Architecture](docs/KIRA_NEURAL_ARCHITECTURE.html) and [Rust workspace](rust/README.md).
 
 ## Main capabilities
 

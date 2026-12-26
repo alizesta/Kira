@@ -16,7 +16,7 @@ impl Hostd {
     fn start(dir: &std::path::Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_aone-hostd"))
             .arg(dir)
-            .env("AONE_NETWORK_POLICY", "offline")
+            .env("KIRA_NETWORK_POLICY", "offline")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
