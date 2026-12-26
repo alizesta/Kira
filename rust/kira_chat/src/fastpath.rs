@@ -20,15 +20,22 @@ const MAX_ARGS_BYTES: usize = 8_192;
 /// Exact normalized phrase -> (tool, arguments). Read-only tools only.
 fn table(phrase: &str) -> Option<(&'static str, Value)> {
     match phrase {
-        "health" | "status" | "system status" | "health check" | "سلامت" | "وضعیت" | "وضعیت سیستم" => {
-            Some(("kira_diagnostics_health", json!({})))
-        }
+        "health"
+        | "status"
+        | "system status"
+        | "health check"
+        | "سلامت"
+        | "وضعیت"
+        | "وضعیت سیستم" => Some(("kira_diagnostics_health", json!({}))),
         "capabilities" | "what can you do" | "list capabilities" | "قابلیت ها" | "توانایی ها" => {
             Some(("kira_runtime_capabilities", json!({})))
         }
-        "show logs" | "console logs" | "show console logs" | "لاگ ها" | "نمایش لاگ ها" | "لاگ کنسول" => {
-            Some(("kira_console_logs", json!({"limit": 50})))
-        }
+        "show logs"
+        | "console logs"
+        | "show console logs"
+        | "لاگ ها"
+        | "نمایش لاگ ها"
+        | "لاگ کنسول" => Some(("kira_console_logs", json!({"limit": 50}))),
         "scroll down" | "اسکرول پایین" | "برو پایین" | "پایین" => {
             Some(("desktop_scroll", json!({"direction": "down", "amount": 3})))
         }
@@ -59,14 +66,24 @@ fn table(phrase: &str) -> Option<(&'static str, Value)> {
 fn shortcut(phrase: &str) -> Option<&'static str> {
     Some(match phrase {
         "copy" | "کپی" | "کپی کن" | "کپیش کن" => "ctrl+c",
-        "paste" | "پیست" | "پیست کن" | "پیستش کن" | "جایگذاری کن" => "ctrl+v",
+        "paste" | "پیست" | "پیست کن" | "پیستش کن" | "جایگذاری کن" => {
+            "ctrl+v"
+        }
         "save" | "save it" | "ذخیره کن" | "سیو کن" | "سیوش کن" => "ctrl+s",
         "undo" | "آندو" | "آندو کن" | "برگردون عقب" => "ctrl+z",
-        "close tab" | "close the tab" | "تب رو ببند" | "تب را ببند" | "ببند تب" | "تبو ببند" => "ctrl+w",
-        "new tab" | "تب جدید" | "تب جدید باز کن" | "تب جدید وا کن" => "ctrl+t",
+        "close tab" | "close the tab" | "تب رو ببند" | "تب را ببند" | "ببند تب" | "تبو ببند" => {
+            "ctrl+w"
+        }
+        "new tab" | "تب جدید" | "تب جدید باز کن" | "تب جدید وا کن" => {
+            "ctrl+t"
+        }
         "next tab" | "تب بعدی" | "برو تب بعدی" => "ctrl+tab",
         "previous tab" | "تب قبلی" | "برو تب قبلی" => "ctrl+shift+tab",
-        "minimize" | "minimize window" | "مینیمایز کن" | "پنجره رو کوچیک کن" | "پنجره را کوچک کن" => "win+down",
+        "minimize"
+        | "minimize window"
+        | "مینیمایز کن"
+        | "پنجره رو کوچیک کن"
+        | "پنجره را کوچک کن" => "win+down",
         _ => return None,
     })
 }
@@ -74,17 +91,64 @@ fn shortcut(phrase: &str) -> Option<&'static str> {
 /// Words that join or sequence instructions. A phrase containing one is a task for the model,
 /// never a fast-path command, even if the rest looks like a known phrase (OPT-061).
 const TASK_WORDS: &[&str] = &[
-    "and", "then", "after", "before", "while", "but", "or", "also", "if", "when", "until",
-    "و", "بعد", "بعدش", "سپس", "ولی", "اما", "یا", "همچنین", "همزمان", "اگه", "اگر", "وقتی", "تا",
+    "and",
+    "then",
+    "after",
+    "before",
+    "while",
+    "but",
+    "or",
+    "also",
+    "if",
+    "when",
+    "until",
+    "و",
+    "بعد",
+    "بعدش",
+    "سپس",
+    "ولی",
+    "اما",
+    "یا",
+    "همچنین",
+    "همزمان",
+    "اگه",
+    "اگر",
+    "وقتی",
+    "تا",
 ];
 
 /// Politeness wrappers removed before matching, longest first. Only whole leading/trailing words.
 const POLITE_PREFIXES: &[&str] = &[
-    "could you please", "can you please", "would you please", "could you", "can you", "would you",
-    "please", "kira", "hey kira", "aone", "hey aone", "ای\u{200c}وان", "ای وان", "میشه لطفا", "میتونی لطفا", "لطفا", "میشه", "میتونی", "ممکنه", "خواهشا", "کیرا",
+    "could you please",
+    "can you please",
+    "would you please",
+    "could you",
+    "can you",
+    "would you",
+    "please",
+    "kira",
+    "hey kira",
+    "aone",
+    "hey aone",
+    "ای\u{200c}وان",
+    "ای وان",
+    "میشه لطفا",
+    "میتونی لطفا",
+    "لطفا",
+    "میشه",
+    "میتونی",
+    "ممکنه",
+    "خواهشا",
+    "کیرا",
 ];
 const POLITE_SUFFIXES: &[&str] = &[
-    "please", "thanks", "thank you", "لطفا", "ممنون", "مرسی", "خواهشا",
+    "please",
+    "thanks",
+    "thank you",
+    "لطفا",
+    "ممنون",
+    "مرسی",
+    "خواهشا",
 ];
 
 /// Persian/Arabic variants folded to one form so the same phrase matches however it was typed:
@@ -139,7 +203,16 @@ fn normalize(text: &str) -> Option<String> {
     let folded = fold(t);
     let cleaned: String = folded
         .chars()
-        .map(|c| if matches!(c, '.' | '!' | '?' | '؟' | '،' | ',' | '؛' | ';' | ':' | '"' | '\'') { ' ' } else { c })
+        .map(|c| {
+            if matches!(
+                c,
+                '.' | '!' | '?' | '؟' | '،' | ',' | '؛' | ';' | ':' | '"' | '\''
+            ) {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let phrase = strip_polite(cleaned.split_whitespace().collect::<Vec<_>>().join(" "));
     if phrase.is_empty() || phrase.split(' ').any(|word| TASK_WORDS.contains(&word)) {
@@ -161,21 +234,42 @@ fn app_launch_call(app: &str) -> Option<ToolCall> {
         "کروم" | "کرومو" | "گوگل کروم" => "Google Chrome",
         "نوت پد" | "نوت پدو" => "Notepad",
         "ماشین حساب" | "ماشین حسابو" => "Calculator",
-        "paint" | "paint exe" | "mspaint" | "mspaint.exe" | "mspaint exe"
-        | "پینت" | "پینتو" | "مایکروسافت پینت" | "مایکروسافت پینتو" => "Paint",
+        "paint"
+        | "paint exe"
+        | "mspaint"
+        | "mspaint.exe"
+        | "mspaint exe"
+        | "پینت"
+        | "پینتو"
+        | "مایکروسافت پینت"
+        | "مایکروسافت پینتو" => "Paint",
         _ => app,
     };
     if app.is_empty()
         || app.chars().count() > 96
-        || app.contains('/') || app.contains(char::from(92)) || app.contains(':')
-        || app.split_whitespace().any(|word| TASK_WORDS.contains(&word))
+        || app.contains('/')
+        || app.contains(char::from(92))
+        || app.contains(':')
+        || app
+            .split_whitespace()
+            .any(|word| TASK_WORDS.contains(&word))
     {
         return None;
     }
     let normalized = app.to_ascii_lowercase();
-    if ["app", "application", "program", "cmd", "cmd.exe", "command prompt",
-        "powershell", "powershell.exe", "terminal", "windows terminal"]
-        .contains(&normalized.as_str())
+    if [
+        "app",
+        "application",
+        "program",
+        "cmd",
+        "cmd.exe",
+        "command prompt",
+        "powershell",
+        "powershell.exe",
+        "terminal",
+        "windows terminal",
+    ]
+    .contains(&normalized.as_str())
     {
         return None;
     }
@@ -188,22 +282,52 @@ fn app_launch_call(app: &str) -> Option<ToolCall> {
 
 fn app_launch_target(phrase: &str) -> Option<ToolCall> {
     const PREFIXES: &[&str] = &[
-        "open the app ", "launch the app ", "start the app ", "open app ", "launch app ",
-        "start app ", "open ", "launch ", "start ", "run ",
-        "باز کن ", "وا کن ", "اجرا کن ", "راه اندازی کن ",
+        "open the app ",
+        "launch the app ",
+        "start the app ",
+        "open app ",
+        "launch app ",
+        "start app ",
+        "open ",
+        "launch ",
+        "start ",
+        "run ",
+        "باز کن ",
+        "وا کن ",
+        "اجرا کن ",
+        "راه اندازی کن ",
     ];
     const SUFFIXES: &[&str] = &[
-        " رو راه اندازی کن", " را راه اندازی کن", " راه اندازی کن",
-        " رو اجرا کن", " را اجرا کن", " اجرا کن",
-        " رو باز کن", " را باز کن", " باز کن",
-        " رو وا کن", " را وا کن", " وا کن",
+        " رو راه اندازی کن",
+        " را راه اندازی کن",
+        " راه اندازی کن",
+        " رو اجرا کن",
+        " را اجرا کن",
+        " اجرا کن",
+        " رو باز کن",
+        " را باز کن",
+        " باز کن",
+        " رو وا کن",
+        " را وا کن",
+        " وا کن",
     ];
-    let mut target = PREFIXES.iter().find_map(|prefix| phrase.strip_prefix(prefix));
+    let mut target = PREFIXES
+        .iter()
+        .find_map(|prefix| phrase.strip_prefix(prefix));
     if target.is_none() {
-        target = SUFFIXES.iter().find_map(|suffix| phrase.strip_suffix(suffix));
+        target = SUFFIXES
+            .iter()
+            .find_map(|suffix| phrase.strip_suffix(suffix));
     }
     let mut target = target?.trim();
-    for prefix in ["the app ", "app ", "application ", "program ", "برنامه ", "نرم افزار "] {
+    for prefix in [
+        "the app ",
+        "app ",
+        "application ",
+        "program ",
+        "برنامه ",
+        "نرم افزار ",
+    ] {
         if let Some(rest) = target.strip_prefix(prefix) {
             target = rest.trim();
             break;
@@ -216,18 +340,39 @@ fn app_launch_target(phrase: &str) -> Option<ToolCall> {
 /// treated as data (not parsed as another command) and remain subject to the normal approval gate.
 fn quoted_type_call(text: &str) -> Option<ToolCall> {
     const PREFIXES: &[&str] = &[
-        "type text ", "type ", "please type ", "could you type ", "can you type ", "would you type ", "enter text ", "enter ", "write ",
-        "تایپ کن ", "لطفا تایپ کن ", "لطفاً تایپ کن ", "میشه تایپ کنی ", "میتونی تایپ کنی ", "بنویس ", "لطفا بنویس ", "متن را تایپ کن ", "متن رو تایپ کن ",
-        "متن را بنویس ", "متن رو بنویس ", "وارد کن ",
+        "type text ",
+        "type ",
+        "please type ",
+        "could you type ",
+        "can you type ",
+        "would you type ",
+        "enter text ",
+        "enter ",
+        "write ",
+        "تایپ کن ",
+        "لطفا تایپ کن ",
+        "لطفاً تایپ کن ",
+        "میشه تایپ کنی ",
+        "میتونی تایپ کنی ",
+        "بنویس ",
+        "لطفا بنویس ",
+        "متن را تایپ کن ",
+        "متن رو تایپ کن ",
+        "متن را بنویس ",
+        "متن رو بنویس ",
+        "وارد کن ",
     ];
     let trimmed = text.trim();
     let lower = trimmed.to_lowercase();
     let prefix = PREFIXES.iter().find(|prefix| lower.starts_with(**prefix))?;
     let payload = trimmed.get(prefix.len()..)?.trim();
     let pairs = [('"', '"'), ('“', '”'), ('«', '»'), ('‘', '’'), ('\'', '\'')];
-    let (open, close) = pairs.iter().find(|(open, close)| {
-        payload.starts_with(*open) && payload.ends_with(*close) && payload.chars().count() >= 2
-    }).copied()?;
+    let (open, close) = pairs
+        .iter()
+        .find(|(open, close)| {
+            payload.starts_with(*open) && payload.ends_with(*close) && payload.chars().count() >= 2
+        })
+        .copied()?;
     let value = payload.strip_prefix(open)?.strip_suffix(close)?;
     if value.trim().is_empty() || value.chars().count() > 2048 {
         return None;
@@ -242,7 +387,9 @@ fn quoted_type_call(text: &str) -> Option<ToolCall> {
 /// `open <app> and type "<text>"`: one launch plus one quoted text, nothing else.
 fn open_and_type_call(text: &str) -> Option<ToolCall> {
     const JOINS: &[&str] = &[" و بنویس ", " و تایپ کن ", " and type ", " and write "];
-    let (left, join) = JOINS.iter().find_map(|join| Some((text.split_once(join)?.0, *join)))?;
+    let (left, join) = JOINS
+        .iter()
+        .find_map(|join| Some((text.split_once(join)?.0, *join)))?;
     let quoted = text.get(left.len() + join.len()..)?;
     let typed = quoted_type_call(&format!("type {quoted}"))?;
     let launch = app_launch_target(&normalize(left)?)?;
@@ -261,8 +408,13 @@ fn open_and_type_call(text: &str) -> Option<ToolCall> {
 /// Parse a bounded numeric scroll command without accepting arbitrary trailing words.
 fn numeric_scroll_call(phrase: &str) -> Option<ToolCall> {
     let words: Vec<_> = phrase.split_whitespace().collect();
-    if words.len() != 3 { return None; }
-    let amount = words[2].parse::<u32>().ok().filter(|n| (1..=10).contains(n))?;
+    if words.len() != 3 {
+        return None;
+    }
+    let amount = words[2]
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (1..=10).contains(n))?;
     let direction = match (words[0], words[1]) {
         ("scroll", "down") | ("اسکرول", "پایین") | ("برو", "پایین") => "down",
         ("scroll", "up") | ("اسکرول", "بالا") | ("برو", "بالا") => "up",
@@ -305,35 +457,68 @@ pub fn parse_fast_command(text: &str) -> Option<ToolCall> {
 }
 
 fn is_scroll_repeat_phrase(phrase: &str) -> bool {
-    matches!(phrase,
-        "again" | "do that again" | "repeat" | "repeat that" | "scroll again"
-        | "a little more" | "a bit more" | "some more"
-        | "دوباره" | "بازم" | "یه کم دیگه" | "یک کم دیگه" | "کمی بیشتر"
-        | "یه مقدار بیشتر" | "یکم بیشتر" | "ادامه بده"
+    matches!(
+        phrase,
+        "again"
+            | "do that again"
+            | "repeat"
+            | "repeat that"
+            | "scroll again"
+            | "a little more"
+            | "a bit more"
+            | "some more"
+            | "دوباره"
+            | "بازم"
+            | "یه کم دیگه"
+            | "یک کم دیگه"
+            | "کمی بیشتر"
+            | "یه مقدار بیشتر"
+            | "یکم بیشتر"
+            | "ادامه بده"
     )
 }
 
 fn is_little_more_phrase(phrase: &str) -> bool {
-    matches!(phrase,
-        "a little more" | "a bit more" | "some more"
-        | "یه کم دیگه" | "یک کم دیگه" | "کمی بیشتر" | "یه مقدار بیشتر" | "یکم بیشتر"
+    matches!(
+        phrase,
+        "a little more"
+            | "a bit more"
+            | "some more"
+            | "یه کم دیگه"
+            | "یک کم دیگه"
+            | "کمی بیشتر"
+            | "یه مقدار بیشتر"
+            | "یکم بیشتر"
     )
 }
 
 fn is_retry_phrase(phrase: &str) -> bool {
-    matches!(phrase,
-        "try again" | "retry" | "try it again" | "do it again" | "do that again"
-        | "run it again" | "once more" | "one more time"
-        | "دوباره امتحان کن" | "دوباره تلاش کن" | "یه بار دیگه امتحان کن"
-        | "یک بار دیگه امتحان کن" | "دوباره انجامش بده" | "بازم امتحان کن"
-        | "مجددا امتحان کن" | "مجدد امتحان کن"
+    matches!(
+        phrase,
+        "try again"
+            | "retry"
+            | "try it again"
+            | "do it again"
+            | "do that again"
+            | "run it again"
+            | "once more"
+            | "one more time"
+            | "دوباره امتحان کن"
+            | "دوباره تلاش کن"
+            | "یه بار دیگه امتحان کن"
+            | "یک بار دیگه امتحان کن"
+            | "دوباره انجامش بده"
+            | "بازم امتحان کن"
+            | "مجددا امتحان کن"
+            | "مجدد امتحان کن"
     )
 }
 
 /// Retain only the two newest user turns needed to resolve an explicit app-launch retry.
 /// This avoids keeping a second copy of the full conversation while ModelRequest owns it.
 pub fn recent_user_messages(history: &[Message]) -> Vec<Message> {
-    let mut recent: Vec<Message> = history.iter()
+    let mut recent: Vec<Message> = history
+        .iter()
         .rev()
         .filter(|message| message.role == "user")
         .take(2)
@@ -356,11 +541,15 @@ pub fn parse_fast_command_with_history_and_scroll(
     }
     let phrase = normalize(text)?;
     if is_scroll_repeat_phrase(&phrase) {
-        let current = history.iter().rposition(|message| {
-            message.role == "user" && message.content.trim() == text.trim()
-        }).unwrap_or(history.len());
+        let current = history
+            .iter()
+            .rposition(|message| message.role == "user" && message.content.trim() == text.trim())
+            .unwrap_or(history.len());
         if let (Some(previous_user), Some(recent)) = (
-            history[..current].iter().rev().find(|message| message.role == "user"),
+            history[..current]
+                .iter()
+                .rev()
+                .find(|message| message.role == "user"),
             recent_scroll,
         ) {
             let previous = parse_fast_command(&previous_user.content)
@@ -391,10 +580,13 @@ pub fn parse_fast_command_with_history_and_scroll(
     if !is_retry_phrase(&phrase) {
         return None;
     }
-    let current = history.iter().rposition(|message| {
-        message.role == "user" && message.content.trim() == text.trim()
-    }).unwrap_or(history.len());
-    let previous_user = history[..current].iter().rev()
+    let current = history
+        .iter()
+        .rposition(|message| message.role == "user" && message.content.trim() == text.trim())
+        .unwrap_or(history.len());
+    let previous_user = history[..current]
+        .iter()
+        .rev()
         .find(|message| message.role == "user")?;
     let previous_phrase = normalize(&previous_user.content)?;
     app_launch_target(&previous_phrase)
@@ -538,7 +730,12 @@ impl LatencyRecorder {
             let idx = (p * s.len()).div_ceil(100).saturating_sub(1);
             s[idx.min(s.len() - 1)]
         };
-        Some(LatencySummary { count: s.len(), p50: rank(50), p95: rank(95), p99: rank(99) })
+        Some(LatencySummary {
+            count: s.len(),
+            p50: rank(50),
+            p95: rank(95),
+            p99: rank(99),
+        })
     }
 }
 
@@ -646,9 +843,20 @@ impl RequestClocks {
         ];
         put(&mut out, "turn_endpoint_ms".into(), self.turn_endpoint);
         put(&mut out, "first_feedback_ms".into(), self.first_feedback);
-        put(&mut out, "first_action_ack_ms".into(), self.first_action_ack);
-        put(&mut out, "done_ms".into(), Some(now.saturating_duration_since(self.origin)));
-        out.push(("actions".into(), (self.actions.len() + self.dropped_actions).to_string()));
+        put(
+            &mut out,
+            "first_action_ack_ms".into(),
+            self.first_action_ack,
+        );
+        put(
+            &mut out,
+            "done_ms".into(),
+            Some(now.saturating_duration_since(self.origin)),
+        );
+        out.push((
+            "actions".into(),
+            (self.actions.len() + self.dropped_actions).to_string(),
+        ));
         for (i, a) in self.actions.iter().enumerate() {
             put(&mut out, format!("a{i}_transport_ms"), a.transport);
             put(&mut out, format!("a{i}_inference_ms"), a.inference);
@@ -724,16 +932,30 @@ mod tests {
                 l.push(call.name.clone());
             }
             ToolResult {
-                text: if call.name == self.fail { "boom".into() } else { format!("ok {}", call.name) },
+                text: if call.name == self.fail {
+                    "boom".into()
+                } else {
+                    format!("ok {}", call.name)
+                },
                 is_error: call.name == self.fail,
             }
         }
     }
     fn act(id: &str, name: &str) -> Action {
-        Action { call: ToolCall { id: id.into(), name: name.into(), arguments: json!({}) }, post: None }
+        Action {
+            call: ToolCall {
+                id: id.into(),
+                name: name.into(),
+                arguments: json!({}),
+            },
+            post: None,
+        }
     }
     fn port(fail: &'static str) -> Port {
-        Port { log: Mutex::new(Vec::new()), fail }
+        Port {
+            log: Mutex::new(Vec::new()),
+            fail,
+        }
     }
     fn names(p: &Port) -> Vec<String> {
         p.log.lock().map(|l| l.clone()).unwrap_or_default()
@@ -741,8 +963,14 @@ mod tests {
 
     #[test]
     fn exact_phrases_match_and_unknown_falls_through() {
-        assert_eq!(parse_fast_command("  Health!! ").map(|c| c.name), Some("kira_diagnostics_health".into()));
-        assert_eq!(parse_fast_command("show   LOGS.").map(|c| c.name), Some("kira_console_logs".into()));
+        assert_eq!(
+            parse_fast_command("  Health!! ").map(|c| c.name),
+            Some("kira_diagnostics_health".into())
+        );
+        assert_eq!(
+            parse_fast_command("show   LOGS.").map(|c| c.name),
+            Some("kira_console_logs".into())
+        );
         assert!(parse_fast_command("show logs and delete them").is_none());
         assert!(parse_fast_command("how is my health today").is_none());
         assert!(parse_fast_command("").is_none());
@@ -752,26 +980,47 @@ mod tests {
     #[test]
     fn desktop_phrases_map_to_bounded_calls_and_near_misses_go_to_the_model() {
         let c = parse_fast_command("please scroll down").unwrap();
-        assert_eq!((c.name.as_str(), c.arguments["direction"].as_str()), ("desktop_scroll", Some("down")));
+        assert_eq!(
+            (c.name.as_str(), c.arguments["direction"].as_str()),
+            ("desktop_scroll", Some("down"))
+        );
         let c = parse_fast_command("اسکرول بالا").unwrap();
         assert_eq!(c.arguments["direction"], "up");
         let c = parse_fast_command("ماشین حساب").unwrap();
-        assert_eq!((c.name.as_str(), c.arguments["app"].as_str()), ("desktop_open_app", Some("calculator")));
-        for no in ["scroll down and click save", "open cmd", "open notepad then type hi", "اسکرول پایین و بعد کلیک کن", "scroll down 50"] {
+        assert_eq!(
+            (c.name.as_str(), c.arguments["app"].as_str()),
+            ("desktop_open_app", Some("calculator"))
+        );
+        for no in [
+            "scroll down and click save",
+            "open cmd",
+            "open notepad then type hi",
+            "اسکرول پایین و بعد کلیک کن",
+            "scroll down 50",
+        ] {
             assert!(parse_fast_command(no).is_none(), "{no}");
         }
     }
 
     #[test]
     fn shortcuts_and_colloquial_launches_match_only_exact_phrases() {
-        let keys = |s: &str| parse_fast_command(s).and_then(|c| c.arguments["keys"].as_str().map(str::to_owned));
+        let keys = |s: &str| {
+            parse_fast_command(s).and_then(|c| c.arguments["keys"].as_str().map(str::to_owned))
+        };
         assert_eq!(keys("لطفا کپی کن").as_deref(), Some("ctrl+c"));
         assert_eq!(keys("Close tab").as_deref(), Some("ctrl+w"));
         assert_eq!(keys("تب جدید وا کن").as_deref(), Some("ctrl+t"));
-        for no in ["اینو ببند", "کپی کن و پیست کن", "save the file as report", "close it"] {
+        for no in [
+            "اینو ببند",
+            "کپی کن و پیست کن",
+            "save the file as report",
+            "close it",
+        ] {
             assert!(parse_fast_command(no).is_none(), "{no}");
         }
-        let app = |s: &str| parse_fast_command(s).and_then(|c| c.arguments["app"].as_str().map(str::to_owned));
+        let app = |s: &str| {
+            parse_fast_command(s).and_then(|c| c.arguments["app"].as_str().map(str::to_owned))
+        };
         assert_eq!(app("کروم رو وا کن").as_deref(), Some("Google Chrome"));
         assert_eq!(app("کرومو باز کن").as_deref(), Some("Google Chrome"));
     }
@@ -780,9 +1029,24 @@ mod tests {
     fn open_and_type_needs_one_app_and_quoted_text() {
         let call = parse_fast_command("نوت پد رو باز کن و بنویس \"سلام و درود\"").unwrap();
         assert_eq!(call.name, "desktop_open_and_type");
-        assert_eq!((call.arguments["app"].as_str(), call.arguments["text"].as_str()), (Some("Notepad"), Some("سلام و درود")));
-        assert_eq!(parse_fast_command("open notepad and type 'hi'").unwrap().name, "desktop_open_and_type");
-        for no in ["open notepad and type hi", "open notepad and type 'hi' then save", "open cmd and type 'dir'"] {
+        assert_eq!(
+            (
+                call.arguments["app"].as_str(),
+                call.arguments["text"].as_str()
+            ),
+            (Some("Notepad"), Some("سلام و درود"))
+        );
+        assert_eq!(
+            parse_fast_command("open notepad and type 'hi'")
+                .unwrap()
+                .name,
+            "desktop_open_and_type"
+        );
+        for no in [
+            "open notepad and type hi",
+            "open notepad and type 'hi' then save",
+            "open cmd and type 'dir'",
+        ] {
             assert!(parse_fast_command(no).is_none(), "{no}");
         }
     }
@@ -805,8 +1069,17 @@ mod tests {
         assert_eq!(name("hey kira health"), health);
         assert_eq!(name("please status please"), health);
         // Task words, extra words and wrappers around unknown phrases never match.
-        for text in ["health and show logs", "status then capabilities", "وضعیت و لاگ ها", "وضعیت بعد قابلیت ها",
-            "show logs if there are errors", "please", "لطفا", "can you do my taxes", "اگه وضعیت خوب بود"] {
+        for text in [
+            "health and show logs",
+            "status then capabilities",
+            "وضعیت و لاگ ها",
+            "وضعیت بعد قابلیت ها",
+            "show logs if there are errors",
+            "please",
+            "لطفا",
+            "can you do my taxes",
+            "اگه وضعیت خوب بود",
+        ] {
             assert_eq!(name(text), None, "{text}");
         }
         // The fold itself: Arabic yeh/kaf and digits.
@@ -873,7 +1146,12 @@ mod tests {
         let persian = parse_fast_command("اسکرول پایین ۵").unwrap();
         assert_eq!(persian.arguments["direction"], "down");
         assert_eq!(persian.arguments["amount"], 5);
-        for invalid in ["scroll down 0", "scroll down 11", "scroll down 3 times", "page down and click"] {
+        for invalid in [
+            "scroll down 0",
+            "scroll down 11",
+            "scroll down 3 times",
+            "page down and click",
+        ] {
             assert!(parse_fast_command(invalid).is_none(), "{invalid}");
         }
     }
@@ -886,11 +1164,14 @@ mod tests {
             Message::new("assistant", "scrolled down 3"),
             Message::new("user", "again"),
         ];
-        let again = parse_fast_command_with_history_and_scroll("again", &history, Some(&scroll)).unwrap();
+        let again =
+            parse_fast_command_with_history_and_scroll("again", &history, Some(&scroll)).unwrap();
         assert_eq!(again.name, "desktop_scroll");
         assert_eq!(again.arguments["direction"], "down");
         assert_eq!(again.arguments["amount"], 3);
-        let more = parse_fast_command_with_history_and_scroll("a little more", &history, Some(&scroll)).unwrap();
+        let more =
+            parse_fast_command_with_history_and_scroll("a little more", &history, Some(&scroll))
+                .unwrap();
         assert_eq!(more.arguments["direction"], "down");
         assert_eq!(more.arguments["amount"], 1);
         assert!(parse_fast_command_with_history_and_scroll("again", &history, None).is_none());
@@ -899,7 +1180,10 @@ mod tests {
             Message::new("user", "open notepad"),
             Message::new("user", "again"),
         ];
-        assert!(parse_fast_command_with_history_and_scroll("again", &interrupted, Some(&scroll)).is_none());
+        assert!(
+            parse_fast_command_with_history_and_scroll("again", &interrupted, Some(&scroll))
+                .is_none()
+        );
     }
 
     #[test]
@@ -943,7 +1227,10 @@ mod tests {
         ];
         let retry_without_current_turn_in_history =
             parse_fast_command_with_history("دوباره امتحان کن", &interrupted).unwrap();
-        assert_eq!(retry_without_current_turn_in_history.arguments["app"], "استیم");
+        assert_eq!(
+            retry_without_current_turn_in_history.arguments["app"],
+            "استیم"
+        );
         assert!(parse_fast_command_with_history("دوباره امتحان کن", &[]).is_none());
     }
 
@@ -951,25 +1238,45 @@ mod tests {
     fn batch_limit_and_validation_reject_before_running() {
         let p = port("");
         let big: Vec<Action> = (0..9).map(|i| act(&format!("a{i}"), "t")).collect();
-        assert!(matches!(dispatch_actions(&p, &big, &AtomicBool::new(false)), Dispatch::Rejected(_)));
+        assert!(matches!(
+            dispatch_actions(&p, &big, &AtomicBool::new(false)),
+            Dispatch::Rejected(_)
+        ));
         let dup = vec![act("a", "t"), act("a", "u")];
-        assert!(matches!(dispatch_actions(&p, &dup, &AtomicBool::new(false)), Dispatch::Rejected(_)));
+        assert!(matches!(
+            dispatch_actions(&p, &dup, &AtomicBool::new(false)),
+            Dispatch::Rejected(_)
+        ));
         let mut bad = act("b", "t");
         bad.call.arguments = json!([1]);
-        assert!(matches!(dispatch_actions(&p, &[act("a", "t"), bad], &AtomicBool::new(false)), Dispatch::Rejected(_)));
+        assert!(matches!(
+            dispatch_actions(&p, &[act("a", "t"), bad], &AtomicBool::new(false)),
+            Dispatch::Rejected(_)
+        ));
         assert!(names(&p).is_empty());
         let eight: Vec<Action> = (0..8).map(|i| act(&format!("a{i}"), "t")).collect();
-        assert!(matches!(dispatch_actions(&p, &eight, &AtomicBool::new(false)), Dispatch::Ran(_)));
+        assert!(matches!(
+            dispatch_actions(&p, &eight, &AtomicBool::new(false)),
+            Dispatch::Ran(_)
+        ));
     }
 
     #[test]
     fn order_kept_and_failure_stops_without_retry() {
         let p = port("b");
-        let r = dispatch_actions(&p, &[act("1", "a"), act("2", "b"), act("3", "c")], &AtomicBool::new(false));
+        let r = dispatch_actions(
+            &p,
+            &[act("1", "a"), act("2", "b"), act("3", "c")],
+            &AtomicBool::new(false),
+        );
         assert_eq!(names(&p), vec!["a", "b"]);
         assert_eq!(
             r,
-            Dispatch::Ran(vec![Step::Done("ok a".into()), Step::Failed("boom".into()), Step::Skipped])
+            Dispatch::Ran(vec![
+                Step::Done("ok a".into()),
+                Step::Failed("boom".into()),
+                Step::Skipped
+            ])
         );
     }
 
@@ -978,11 +1285,21 @@ mod tests {
         let p = port("");
         let mut a = act("1", "set");
         a.post = Some(PostCondition {
-            call: ToolCall { id: "v".into(), name: "get".into(), arguments: json!({}) },
+            call: ToolCall {
+                id: "v".into(),
+                name: "get".into(),
+                arguments: json!({}),
+            },
             expect_contains: "never".into(),
         });
         let r = dispatch_actions(&p, &[a, act("2", "next")], &AtomicBool::new(false));
-        assert_eq!(r, Dispatch::Ran(vec![Step::PostConditionFailed("ok get".into()), Step::Skipped]));
+        assert_eq!(
+            r,
+            Dispatch::Ran(vec![
+                Step::PostConditionFailed("ok get".into()),
+                Step::Skipped
+            ])
+        );
         assert_eq!(names(&p), vec!["set", "get"]);
     }
 
@@ -996,7 +1313,12 @@ mod tests {
         let s = l.summary();
         assert_eq!(
             s.map(|s| (s.count, s.p50, s.p95, s.p99)),
-            Some((100, Duration::from_millis(50), Duration::from_millis(95), Duration::from_millis(99)))
+            Some((
+                100,
+                Duration::from_millis(50),
+                Duration::from_millis(95),
+                Duration::from_millis(99)
+            ))
         );
     }
     /// Local-only harness: prints p50/p95/p99 for the fast path and a 3-action dispatch.
@@ -1016,7 +1338,10 @@ mod tests {
             assert!(s.is_some());
             if let Some(s) = s {
                 assert!(s.p50 <= s.p95 && s.p95 <= s.p99);
-                println!("local {label} n={} p50={:?} p95={:?} p99={:?}", s.count, s.p50, s.p95, s.p99);
+                println!(
+                    "local {label} n={} p50={:?} p95={:?} p99={:?}",
+                    s.count, s.p50, s.p95, s.p99
+                );
             }
         }
     }

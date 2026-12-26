@@ -1,22 +1,26 @@
 //! Composition root for the desktop host: wires every Rust service and exposes exactly two
 //! seams to the shell — `handle(raw_json)` and `drain_events()`.
-use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, ProfilePrompt, SharedPrompt};
 use crate::capture::CaptureWorkerService;
+use crate::character_profile_store::{
+    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
+};
+use crate::chat::{BrainChatConfig, ChatService, HostEvent, Planner, ProfilePrompt, SharedPrompt};
+use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
+use crate::identity::RequestRegistryCanceller;
+use crate::providers::ProviderSwitch;
+use crate::settings::{HostSettingsAuthorizer, HostSettingsChangeSink};
+use crate::settings_runtime::SettingsRuntimeService;
+use crate::sqlite_store::SqliteChatStore;
+use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
 use kira_app::brain::BrainSettings;
 use kira_app::brain_runtime::BrainRuntimeService;
-use crate::settings::{HostSettingsAuthorizer, HostSettingsChangeSink};
-use crate::sqlite_store::SqliteChatStore;
-use crate::providers::ProviderSwitch;
-use crate::identity::RequestRegistryCanceller;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profile_bootstrap::default_kira;
-use crate::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::character_profiles::CharacterProfileRuntimeService;
 use kira_app::crash_evidence::{
     CrashEvidence, CrashEvidenceError, CrashEvidenceHandle, CrashEvidenceRuntimeService,
     CrashEvidenceSink,
 };
-use crate::crash_evidence_file::{JsonlCrashEvidenceFileSink};
 use kira_app::device_inventory::DeviceInventoryService;
 use kira_app::diagnostics::{
     DiagnosticsHandle, DiagnosticsRuntimeService, HealthStatus, ProbeResult, Severity,
@@ -24,9 +28,7 @@ use kira_app::diagnostics::{
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::memory_emotion::{LegacyEmotionFiles, MemoryEmotionServices};
 use kira_app::session::SessionRuntimeService;
-use kira_app::settings::{SettingsChangeSink};
-use crate::settings_runtime::{SettingsRuntimeService};
-use crate::startup_health::{StartupHealthHandle, StartupHealthRuntimeService};
+use kira_app::settings::SettingsChangeSink;
 use kira_app::voice::VoiceRuntimeService;
 use kira_app::{Runtime, RuntimeBuilder};
 use kira_chat::gateway::{GatewayConfig, ModelGateway};
@@ -144,9 +146,16 @@ fn record_startup_timings(timings: &StartupTimings) {
 // Bodies were moved verbatim from the former single function; do not reorder phases. Settings
 // recovery and legacy-secret migration (SEC-003/SEC-014) must run before provider reconciliation.
 type VaultArc = Arc<dyn kira_app::credentials::CredentialVault>;
-type ProfileService = CharacterProfileRuntimeService<JsonFileCharacterProfileRepository, FileSystemProfileDataCleaner>;
-type ProfileHandle = kira_app::character_profiles::CharacterProfileHandle<JsonFileCharacterProfileRepository, FileSystemProfileDataCleaner>;
-type SessionService = SessionRuntimeService<JsonFileCharacterProfileRepository, FileSystemProfileDataCleaner>;
+type ProfileService = CharacterProfileRuntimeService<
+    JsonFileCharacterProfileRepository,
+    FileSystemProfileDataCleaner,
+>;
+type ProfileHandle = kira_app::character_profiles::CharacterProfileHandle<
+    JsonFileCharacterProfileRepository,
+    FileSystemProfileDataCleaner,
+>;
+type SessionService =
+    SessionRuntimeService<JsonFileCharacterProfileRepository, FileSystemProfileDataCleaner>;
 type SettingsService = SettingsRuntimeService<HostSettingsAuthorizer>;
 type SettingsHandleArc = crate::settings_runtime::SettingsHandle<HostSettingsAuthorizer>;
 type ToolFactories = Vec<Arc<dyn crate::chat_tools::ToolFactory>>;
@@ -211,7 +220,14 @@ fn create_safety_services(sink: Arc<dyn CrashEvidenceSink>) -> SafetyServices {
     let startup_health = startup_health_service.handle();
     let crash_service = CrashEvidenceRuntimeService::new_without_panic_hook(128, sink);
     let crash_evidence = crash_service.handle();
-    SafetyServices { hub, registry, startup_health_service, startup_health, crash_service, crash_evidence }
+    SafetyServices {
+        hub,
+        registry,
+        startup_health_service,
+        startup_health,
+        crash_service,
+        crash_evidence,
+    }
 }
 
 /// Phase 3 (construction): character profiles, sessions and diagnostics with the profile probe.
@@ -232,8 +248,10 @@ fn create_profile_session_diagnostics(
         Some("kira".to_owned()),
     );
     let profiles = pservice.handle();
-    let sservice =
-        SessionRuntimeService::new(profiles.clone(), Arc::new(RequestRegistryCanceller(registry.clone())));
+    let sservice = SessionRuntimeService::new(
+        profiles.clone(),
+        Arc::new(RequestRegistryCanceller(registry.clone())),
+    );
     let sessions = sservice.handle();
     let diagnostics_service =
         DiagnosticsRuntimeService::with_crash_evidence(crash_evidence.clone());
@@ -254,10 +272,15 @@ fn create_profile_session_diagnostics(
                 },
             },
         )
-        .map_err(|error| {
-            format!("could not register character profile health probe: {error}")
-        })?;
-    Ok(ProfileServices { pservice, profiles, sservice, sessions, diagnostics_service, diagnostics })
+        .map_err(|error| format!("could not register character profile health probe: {error}"))?;
+    Ok(ProfileServices {
+        pservice,
+        profiles,
+        sservice,
+        sessions,
+        diagnostics_service,
+        diagnostics,
+    })
 }
 
 /// Phase 4 (construction): Settings service with the vault and the event sink.
@@ -286,17 +309,15 @@ fn create_media_services(
 ) -> MediaServices {
     // Voice service lifecycle is part of the one Rust Runtime. It does not claim
     // audio devices during startup; a session opens only after an explicit request.
-    let voice_tts_factory = crate::voice_tts::factory(
-        cfg.data_dir.clone(),
-        settings_handle.clone(),
-    );
+    let voice_tts_factory =
+        crate::voice_tts::factory(cfg.data_dir.clone(), settings_handle.clone());
     let live_tools = Arc::new(crate::voice_live::DeferredLiveTools::default());
     let voice_service = VoiceRuntimeService::new()
         .with_settings(settings_handle.clone())
         .with_tts_engine_factory_with_exit_observer(voice_tts_factory)
-        .with_live_transport_factory(Arc::new(
-            crate::voice_live::HostGeminiLiveToolFactory::new(live_tools.clone()),
-        ))
+        .with_live_transport_factory(Arc::new(crate::voice_live::HostGeminiLiveToolFactory::new(
+            live_tools.clone(),
+        )))
         .with_crash_evidence(crash_evidence.clone());
     let voice = voice_service.handle();
     let device_inventory_service = if cfg.device_inventory_enabled {
@@ -305,19 +326,27 @@ fn create_media_services(
         DeviceInventoryService::with_enumerator(
             Arc::new(HeadlessDeviceEnumerator),
             std::time::Duration::from_secs(30),
-        ).with_crash_evidence(crash_evidence.clone())
+        )
+        .with_crash_evidence(crash_evidence.clone())
     };
     let device_inventory = device_inventory_service.handle();
-    let capture_service =
-        CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
+    let capture_service = CaptureWorkerService::new().with_crash_evidence(crash_evidence.clone());
     let capture = capture_service.handle();
-    let vision_live = crate::vision_live::VisionLiveController::new(
-        capture.clone(),
-        voice.clone(),
-    );
+    let vision_live = crate::vision_live::VisionLiveController::new(capture.clone(), voice.clone());
     let brain_service = BrainRuntimeService::new(cfg.data_dir.clone());
     let brain_handle = brain_service.handle();
-    MediaServices { voice_service, voice, live_tools, device_inventory_service, device_inventory, capture_service, capture, vision_live, brain_service, brain_handle }
+    MediaServices {
+        voice_service,
+        voice,
+        live_tools,
+        device_inventory_service,
+        device_inventory,
+        capture_service,
+        capture,
+        vision_live,
+        brain_service,
+        brain_handle,
+    }
 }
 
 /// Phase 6 (persistence): Memory and Emotion domain services with legacy sidecar files.
@@ -344,13 +373,13 @@ fn create_memory_emotion_domain(
             cfg.data_dir.join("kira_mood.json"),
             sidecar_directory,
         ),
-    )].into_iter().collect::<HashMap<_, _>>();
+    )]
+    .into_iter()
+    .collect::<HashMap<_, _>>();
     let emotion_profiles = profiles.clone();
     let emotion_directory = cfg.data_dir.join("emotion_runtime");
     let checkpoint_store = Arc::new(
-        crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(
-            emotion_directory.clone(),
-        ),
+        crate::emotion_sqlite_store::EmotionSqliteCheckpointStore::new(emotion_directory.clone()),
     );
     let domain = MemoryEmotionServices::new_with_legacy_files(
         checkpoint_store,
@@ -368,7 +397,9 @@ fn create_memory_emotion_domain(
                 let saved = emotion_profiles
                     .with(|store| Ok(store.get(base.id.as_str())))
                     .map_err(|error| {
-                        format!("character profile owner is unavailable for Emotion recovery: {error}")
+                        format!(
+                            "character profile owner is unavailable for Emotion recovery: {error}"
+                        )
                     })?;
                 Ok(match saved {
                     Some(profile) => kira_emotional_engine::CharacterProfile {
@@ -404,7 +435,14 @@ fn build_and_start_runtime(
     device_inventory_service: DeviceInventoryService,
     capture_service: CaptureWorkerService,
     brain_service: BrainRuntimeService,
-) -> Result<(Runtime, kira_app::memory_emotion::EmotionHandle, kira_app::memory_emotion::MemoryHandle), String> {
+) -> Result<
+    (
+        Runtime,
+        kira_app::memory_emotion::EmotionHandle,
+        kira_app::memory_emotion::MemoryHandle,
+    ),
+    String,
+> {
     let (builder, emotion, memory) = domain.register_into(
         RuntimeBuilder::new()
             .register(startup_health_service)
@@ -432,7 +470,6 @@ fn recover_settings_secrets(settings_handle: SettingsHandleArc, credential_vault
     let _ = settings_handle.migrate_legacy_secrets(credential_vault.as_ref());
     // Migrate the old combined Google credential once during startup, not on every request.
     let _ = settings_handle.read_google_key_leases();
-
 }
 
 /// Phase 9 (persistence): chat transcript database.
@@ -453,18 +490,16 @@ fn load_provider_routing(
 ) -> (Arc<Vec<Route>>, Arc<crate::providers::RouteRegistry>) {
     // The ONLY chat route offered to the planner: Google. Local (Ollama) routes are not
     // offered, and user-added provider routes are not offered either (see the planner below).
-    let table = Arc::new(vec![
-        Route {
-                minimal_thinking: false,
-            id: "gemini".into(),
-            provider: "google".into(),
-            model: cfg.gemini_model.clone(),
-            kind: Kind::Cloud,
-            is_google: true,
-            supports_vision: true,
-            vision_enabled: true,
-        },
-    ]);
+    let table = Arc::new(vec![Route {
+        minimal_thinking: false,
+        id: "gemini".into(),
+        provider: "google".into(),
+        model: cfg.gemini_model.clone(),
+        kind: Kind::Cloud,
+        is_google: true,
+        supports_vision: true,
+        vision_enabled: true,
+    }]);
     // Legacy provider metadata is intentionally not exposed through generic settings.get,
     // because these root objects are outside the public schema. Read a redacted projection
     // from the Settings owner so custom routes and their protected credentials stay aligned.
@@ -499,7 +534,9 @@ fn build_gateway_and_planner(
         match google_key_settings.read_google_key_leases() {
             Ok(keys) if keys.is_empty() => Err(CredentialAvailability::NotConfigured),
             Ok(keys) => Ok(keys),
-            Err(kira_app::settings::SettingsError::SecretUnavailable) => Err(CredentialAvailability::UnreadableForThisUser),
+            Err(kira_app::settings::SettingsError::SecretUnavailable) => {
+                Err(CredentialAvailability::UnreadableForThisUser)
+            }
             Err(_) => Err(CredentialAvailability::VaultUnavailable),
         }
     });
@@ -520,12 +557,19 @@ fn build_gateway_and_planner(
     let route_limits_registry = route_registry.clone();
     let gateway = Arc::new(
         ModelGateway::new(
-            Arc::new(ProviderSwitch::new(&cfg.gemini_url, route_registry.clone(), secret, google_keys)),
+            Arc::new(ProviderSwitch::new(
+                &cfg.gemini_url,
+                route_registry.clone(),
+                secret,
+                google_keys,
+            )),
             Arc::new(ProviderRuntimeState::new()),
             Arc::new(SystemMonotonic::default()),
             GatewayConfig::default(),
         )
-        .with_route_limits(Arc::new(move |route_id| route_limits_registry.route_limits(route_id))),
+        .with_route_limits(Arc::new(move |route_id| {
+            route_limits_registry.route_limits(route_id)
+        })),
     );
     let table_for_planner = table.clone();
     let catalog_dir = cfg.data_dir.clone();
@@ -558,7 +602,9 @@ fn build_gateway_and_planner(
                     settings.role_minimal_thinking.insert(role.to_owned(), true);
                 }
                 Some("off") => {
-                    settings.role_minimal_thinking.insert(role.to_owned(), false);
+                    settings
+                        .role_minimal_thinking
+                        .insert(role.to_owned(), false);
                 }
                 _ => {}
             }
@@ -579,7 +625,10 @@ fn build_gateway_and_planner(
         // a manual choice wins over the default; neither is a permission (policy still filters)
         let manual = pick("manual_route_id");
         let manual_pinned = !manual.is_empty();
-        let failover = sh.get("failover_enabled", None).ok().and_then(|v| v.as_bool());
+        let failover = sh
+            .get("failover_enabled", None)
+            .ok()
+            .and_then(|v| v.as_bool());
         apply_route_preferences(&mut settings, &manual, failover);
         let preferred = if manual.is_empty() {
             pick("default_route_id")
@@ -600,7 +649,10 @@ fn build_gateway_and_planner(
         } else {
             let saved = sh.get("routing_weights", None).ok();
             let weight = |key: &str, fallback: f64| {
-                saved.as_ref().and_then(|v| v[key].as_f64()).unwrap_or(fallback)
+                saved
+                    .as_ref()
+                    .and_then(|v| v[key].as_f64())
+                    .unwrap_or(fallback)
             };
             let custom = kira_chat::strategy::Weights {
                 reliability: weight("reliability", 50.0),
@@ -659,7 +711,10 @@ fn create_chat_service(
         sessions.clone(),
         registry.clone(),
         hub.clone(),
-        Arc::new(crate::memory_observer::ObservingStore::new(store.clone(), memory.clone())),
+        Arc::new(crate::memory_observer::ObservingStore::new(
+            store.clone(),
+            memory.clone(),
+        )),
         prompt,
         gateway,
         planner,
@@ -683,18 +738,23 @@ fn create_tool_setup(
     let console = Arc::new(crate::device::ConsoleLog::default());
     let diagnostics_files = Arc::new(crate::chat_tools::DiagnosticsFileAccess::default());
     let mut tool_factories: Vec<Arc<dyn crate::chat_tools::ToolFactory>> = Vec::new();
-    tool_factories.push(Arc::new(crate::chat_tools::RuntimeDiagnosticsTools::new(
-        console.clone(),
-        diagnostics.clone(),
-        diagnostics_files.clone(),
-    ).with_emotion(emotion.clone())));
+    tool_factories.push(Arc::new(
+        crate::chat_tools::RuntimeDiagnosticsTools::new(
+            console.clone(),
+            diagnostics.clone(),
+            diagnostics_files.clone(),
+        )
+        .with_emotion(emotion.clone()),
+    ));
     tool_factories.push(Arc::new(crate::self_inspection::SelfInspectionTools::new()));
     let status_settings = settings_handle.clone();
     let eye_mode_enabled: crate::vision_runtime::EyeModeEnabledReader = Arc::new(move || {
         let value = status_settings
             .get("desktop_vision_enabled", None)
             .map_err(|_| "eye_mode_settings_unavailable".to_owned())?;
-        value.as_bool().ok_or_else(|| "eye_mode_setting_invalid".to_owned())
+        value
+            .as_bool()
+            .ok_or_else(|| "eye_mode_setting_invalid".to_owned())
     });
     tool_factories.push(Arc::new(crate::vision_runtime::VisionRuntimeGuidance::new(
         voice,
@@ -708,68 +768,103 @@ fn create_tool_setup(
         let last_shot = data_dir.join("last_screenshot.png");
         let screenshot_library = data_dir.join("library").join("screenshots");
         // Archive successful one-shot captures in the persistent local Library.
-        tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(Arc::new(move |window_only: bool| {
-            let get = |key: &str| {
-                shot_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
-            };
-            let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
-            let profile = get("eye_mode_profile")
-                .ok()
-                .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "economic".to_owned());
-            let monitor_id = get("desktop_vision_monitor_id")?
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_owned();
-            // Capture the current monitor without minimizing AOne or changing foreground focus.
-            let monitor_id = if window_only {
-                format!("{}{monitor_id}", crate::capture::WINDOW_ONLY_PREFIX)
-            } else {
-                monitor_id
-            };
-            shot_capture
-                .capture_frame("kira", profile, monitor_id, allowlist, blocklist, 10, std::time::Duration::ZERO)
-                .and_then(|frame| {
-                    let window = frame.window.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
-                    let transform = frame.transform.ok_or(crate::capture::CaptureError::PrivacyDenied)?;
-                    if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
-                        return Err(crate::capture::CaptureError::PrivacyDenied);
-                    }
-                    // Library retrieval reads this archive; last_screenshot.png remains a compatibility copy.
-                    let safe_frame_id: String = frame.observation_id.chars()
-                        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-                        .take(64)
-                        .collect();
-                    let archive_name = format!("screenshot-{}-{}.png", frame.captured_at_ms,
-                        if safe_frame_id.is_empty() { "capture" } else { &safe_frame_id });
-                    std::fs::create_dir_all(&screenshot_library)
-                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
-                    let archive_path = screenshot_library.join(archive_name);
-                    let mut archive = std::fs::OpenOptions::new().write(true).create_new(true)
-                        .open(&archive_path)
-                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
-                    archive.write_all(&frame.image).and_then(|_| archive.sync_all())
-                        .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
-                    let _ = std::fs::write(&last_shot, &frame.image);
-                    Ok((frame.image, frame.width, frame.height, crate::screenshot_tool::ScreenshotObservation {
-                        frame_id: frame.observation_id,
-                        hwnd: window.hwnd,
-                        pid: window.pid,
-                        monitor_id: frame.monitor_id,
-                        captured_at_ms: frame.captured_at_ms,
-                        transform,
-                    }))
-                })
-                .map_err(|e| e.safe_message().to_owned())
-        }))));
+        tool_factories.push(Arc::new(crate::screenshot_tool::ScreenshotTools::new(
+            Arc::new(move |window_only: bool| {
+                let get = |key: &str| {
+                    shot_settings
+                        .get(key, None)
+                        .map_err(|_| "settings unavailable".to_owned())
+                };
+                let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
+                let profile = get("eye_mode_profile")
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.trim().to_owned()))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "economic".to_owned());
+                let monitor_id = get("desktop_vision_monitor_id")?
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                // Capture the current monitor without minimizing AOne or changing foreground focus.
+                let monitor_id = if window_only {
+                    format!("{}{monitor_id}", crate::capture::WINDOW_ONLY_PREFIX)
+                } else {
+                    monitor_id
+                };
+                shot_capture
+                    .capture_frame(
+                        "kira",
+                        profile,
+                        monitor_id,
+                        allowlist,
+                        blocklist,
+                        10,
+                        std::time::Duration::ZERO,
+                    )
+                    .and_then(|frame| {
+                        let window = frame
+                            .window
+                            .ok_or(crate::capture::CaptureError::PrivacyDenied)?;
+                        let transform = frame
+                            .transform
+                            .ok_or(crate::capture::CaptureError::PrivacyDenied)?;
+                        if window.hwnd == 0 || window.pid == 0 || frame.observation_id.is_empty() {
+                            return Err(crate::capture::CaptureError::PrivacyDenied);
+                        }
+                        // Library retrieval reads this archive; last_screenshot.png remains a compatibility copy.
+                        let safe_frame_id: String = frame
+                            .observation_id
+                            .chars()
+                            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                            .take(64)
+                            .collect();
+                        let archive_name = format!(
+                            "screenshot-{}-{}.png",
+                            frame.captured_at_ms,
+                            if safe_frame_id.is_empty() {
+                                "capture"
+                            } else {
+                                &safe_frame_id
+                            }
+                        );
+                        std::fs::create_dir_all(&screenshot_library)
+                            .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
+                        let archive_path = screenshot_library.join(archive_name);
+                        let mut archive = std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&archive_path)
+                            .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
+                        archive
+                            .write_all(&frame.image)
+                            .and_then(|_| archive.sync_all())
+                            .map_err(|_| crate::capture::CaptureError::CaptureFailed)?;
+                        let _ = std::fs::write(&last_shot, &frame.image);
+                        Ok((
+                            frame.image,
+                            frame.width,
+                            frame.height,
+                            crate::screenshot_tool::ScreenshotObservation {
+                                frame_id: frame.observation_id,
+                                hwnd: window.hwnd,
+                                pid: window.pid,
+                                monitor_id: frame.monitor_id,
+                                captured_at_ms: frame.captured_at_ms,
+                                transform,
+                            },
+                        ))
+                    })
+                    .map_err(|e| e.safe_message().to_owned())
+            }),
+        )));
     }
     let desktop_kill = kira_desktop::controller::KillSwitch::default();
     // Chat, Live and desktop_task share one pointer and keyboard.
     let input_lease = kira_desktop::lease::InputLease::default();
     // One "do not ask again" grant for all of them, remembered across restarts.
-    let standing = crate::desktop::StandingAccess::persisted(data_dir.join("desktop_standing_access"));
+    let standing =
+        crate::desktop::StandingAccess::persisted(data_dir.join("desktop_standing_access"));
     let revoked = standing.clone();
     desktop_kill.on_trip(move || revoked.revoke());
     {
@@ -777,15 +872,31 @@ fn create_tool_setup(
         let look_capture = capture.clone();
         let screen: crate::computer_agent::ScreenSource = Arc::new(move || {
             let get = |key: &str| {
-                look_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
+                look_settings
+                    .get(key, None)
+                    .map_err(|_| "settings unavailable".to_owned())
             };
             let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
-            let monitor_id = get("desktop_vision_monitor_id")?.as_str().unwrap_or_default().trim().to_owned();
+            let monitor_id = get("desktop_vision_monitor_id")?
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             // The "fast" profile is the sharpest (960x540); the loop paces itself.
             let frame = look_capture
-                .capture_frame("kira-task", "fast", monitor_id, allowlist, blocklist, 120, std::time::Duration::ZERO)
+                .capture_frame(
+                    "kira-task",
+                    "fast",
+                    monitor_id,
+                    allowlist,
+                    blocklist,
+                    120,
+                    std::time::Duration::ZERO,
+                )
                 .map_err(|e| e.safe_message().to_owned())?;
-            let transform = frame.transform.ok_or_else(|| "screen position unknown".to_owned())?;
+            let transform = frame
+                .transform
+                .ok_or_else(|| "screen position unknown".to_owned())?;
             Ok((frame.image, transform.screen_rect()))
         });
         let key_settings = settings_handle.clone();
@@ -807,9 +918,14 @@ fn create_tool_setup(
             backend,
             desktop_kill.clone(),
             input_lease.clone(),
-        ).with_standing_access(standing.clone());
+        )
+        .with_standing_access(standing.clone());
         if let Some(pad) = crate::gamepad_tool::platform_backend() {
-            agent = agent.with_gamepad(crate::gamepad_tool::GamepadTools::new(pad, desktop_kill.clone(), input_lease.clone()));
+            agent = agent.with_gamepad(crate::gamepad_tool::GamepadTools::new(
+                pad,
+                desktop_kill.clone(),
+                input_lease.clone(),
+            ));
         }
         tool_factories.push(Arc::new(agent));
     }
@@ -823,18 +939,30 @@ fn create_tool_setup(
                 .map(kira_desktop::backend::clamp_pointer_tolerance_px)
                 .unwrap_or(kira_desktop::backend::DEFAULT_POINTER_TOLERANCE_PX)
         });
-    tool_factories.push(Arc::new(crate::desktop::DesktopTools::new_with_tolerance_provider(
-        crate::desktop::platform_backend_with_tolerance_provider(
-            &desktop_kill,
-            Arc::clone(&desktop_pointer_tolerance),
-        ),
-        desktop_kill.clone(),
-        desktop_pointer_tolerance,
-    ).with_input_lease(input_lease.clone()).with_standing_access(standing.clone())));
+    tool_factories.push(Arc::new(
+        crate::desktop::DesktopTools::new_with_tolerance_provider(
+            crate::desktop::platform_backend_with_tolerance_provider(
+                &desktop_kill,
+                Arc::clone(&desktop_pointer_tolerance),
+            ),
+            desktop_kill.clone(),
+            desktop_pointer_tolerance,
+        )
+        .with_input_lease(input_lease.clone())
+        .with_standing_access(standing.clone()),
+    ));
     if let Some(backend) = crate::gamepad_tool::platform_backend() {
-        tool_factories.push(Arc::new(crate::gamepad_tool::GamepadTools::new(backend, desktop_kill.clone(), input_lease).with_standing_access(standing)));
+        tool_factories.push(Arc::new(
+            crate::gamepad_tool::GamepadTools::new(backend, desktop_kill.clone(), input_lease)
+                .with_standing_access(standing),
+        ));
     }
-    ToolSetup { console, diagnostics_files, tool_factories, desktop_kill }
+    ToolSetup {
+        console,
+        diagnostics_files,
+        tool_factories,
+        desktop_kill,
+    }
 }
 
 /// Phase 18 (wiring): attachment file, Brain, Emotion and the voice turn clock on the chat service.
@@ -854,34 +982,32 @@ fn attach_chat_runtime(
     let brain_settings_handle = settings_handle.clone();
     let settings_for_brain: Arc<dyn Fn(&str) -> BrainSettings + Send + Sync> =
         Arc::new(move |_character_id| {
-            {
-                    let brain_mode = brain_settings_handle
-                        .get("brain_mode", None)
+            let brain_mode = brain_settings_handle
+                .get("brain_mode", None)
+                .ok()
+                .and_then(|value| value.as_str().map(String::from));
+            let brain_reflection = brain_settings_handle
+                .get("brain_reflection", None)
+                .ok()
+                .and_then(|value| value.as_str().map(String::from));
+            let role_routes = ["surface", "deep", "reflection", "memory"]
+                .into_iter()
+                .filter_map(|role| {
+                    brain_settings_handle
+                        .get(&format!("role_routes.{role}"), None)
                         .ok()
-                        .and_then(|value| value.as_str().map(String::from));
-                    let brain_reflection = brain_settings_handle
-                        .get("brain_reflection", None)
-                        .ok()
-                        .and_then(|value| value.as_str().map(String::from));
-                    let role_routes = ["surface", "deep", "reflection", "memory"]
-                        .into_iter()
-                        .filter_map(|role| {
-                            brain_settings_handle
-                                .get(&format!("role_routes.{role}"), None)
-                                .ok()
-                                .and_then(|value| {
-                                    value
-                                        .as_str()
-                                        .map(|route| (role.to_owned(), route.to_owned()))
-                                })
+                        .and_then(|value| {
+                            value
+                                .as_str()
+                                .map(|route| (role.to_owned(), route.to_owned()))
                         })
-                        .collect::<BTreeMap<String, String>>();
-                    BrainSettings::from_values(
-                        brain_mode.as_deref(),
-                        brain_reflection.as_deref(),
-                        Some(&role_routes),
-                    )
-            }
+                })
+                .collect::<BTreeMap<String, String>>();
+            BrainSettings::from_values(
+                brain_mode.as_deref(),
+                brain_reflection.as_deref(),
+                Some(&role_routes),
+            )
         });
     chat.attach_brain(BrainChatConfig {
         handle: brain_handle.clone(),
@@ -934,7 +1060,10 @@ fn register_host_ipc(
         profiles.clone(),
         cfg.data_dir.clone(),
         capture.clone(),
-        cfg.mic_test_factory.as_ref().map(|f| f.0.clone()).unwrap_or_else(crate::mic_test::real_factory),
+        cfg.mic_test_factory
+            .as_ref()
+            .map(|f| f.0.clone())
+            .unwrap_or_else(crate::mic_test::real_factory),
         Some(crash_evidence.clone()),
         voice_tasks.clone(),
     )?;
@@ -944,10 +1073,26 @@ fn register_host_ipc(
         vision_live.clone(),
         cfg.data_dir.clone(),
     )?;
-    crate::voice::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
-    crate::provider_test::register(&mut dispatcher, route_registry.clone(), settings_handle.clone(), cfg.data_dir.clone())?;
-    crate::model_commands::install_key_project_resolver(cfg.data_dir.clone(), settings_handle.clone());
-    crate::model_commands::register(&mut dispatcher, settings_handle.clone(), cfg.data_dir.clone())?;
+    crate::voice::register(
+        &mut dispatcher,
+        settings_handle.clone(),
+        cfg.data_dir.clone(),
+    )?;
+    crate::provider_test::register(
+        &mut dispatcher,
+        route_registry.clone(),
+        settings_handle.clone(),
+        cfg.data_dir.clone(),
+    )?;
+    crate::model_commands::install_key_project_resolver(
+        cfg.data_dir.clone(),
+        settings_handle.clone(),
+    );
+    crate::model_commands::register(
+        &mut dispatcher,
+        settings_handle.clone(),
+        cfg.data_dir.clone(),
+    )?;
     crate::providers::register(&mut dispatcher, route_registry, settings_handle.clone())?;
     crate::diagnostics::register(&mut dispatcher, diagnostics.clone())?;
     crate::emotion::register(&mut dispatcher, emotion)?;
@@ -968,7 +1113,9 @@ fn register_skills_and_mcp(
     );
     crate::skills::register(dispatcher, skills, cfg.data_dir.clone())?;
     let mcp_runtime = crate::mcp::register(dispatcher, cfg.data_dir.clone())?;
-    tool_factories.push(Arc::new(crate::mcp_runtime::McpToolFactory::new(mcp_runtime)));
+    tool_factories.push(Arc::new(crate::mcp_runtime::McpToolFactory::new(
+        mcp_runtime,
+    )));
     Ok(())
 }
 
@@ -994,14 +1141,31 @@ fn install_composite_tools(
     let live_profiles = profiles.clone();
     let find_text: crate::live_tool_port::TextFinder = Arc::new(move |target: &str| {
         let get = |key: &str| {
-            text_settings.get(key, None).map_err(|_| "settings unavailable".to_owned())
+            text_settings
+                .get(key, None)
+                .map_err(|_| "settings unavailable".to_owned())
         };
         let (allowlist, blocklist) = crate::device::screen_rules(&get)?;
-        let monitor_id = get("desktop_vision_monitor_id")?.as_str().unwrap_or_default().trim().to_owned();
+        let monitor_id = get("desktop_vision_monitor_id")?
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         let frame = text_capture
-            .capture_frame("kira-ocr", "ocr", monitor_id, allowlist, blocklist, 30, std::time::Duration::ZERO)
+            .capture_frame(
+                "kira-ocr",
+                "ocr",
+                monitor_id,
+                allowlist,
+                blocklist,
+                30,
+                std::time::Duration::ZERO,
+            )
             .map_err(|e| e.safe_message().to_owned())?;
-        let screen = frame.transform.ok_or_else(|| "screen position unknown".to_owned())?.screen_rect();
+        let screen = frame
+            .transform
+            .ok_or_else(|| "screen position unknown".to_owned())?
+            .screen_rect();
         let (lines, width, height) = kira_desktop::ocr::recognize(&frame.image)?;
         let [left, top, right, bottom] = kira_desktop::ocr::find_in_lines(&lines, target)
             .ok_or_else(|| "text not found on screen".to_owned())?;
@@ -1020,16 +1184,25 @@ fn install_composite_tools(
     let voice_store = crate::memory_observer::ObservingStore::new(store.clone(), memory);
     // Written on its own thread: the caller holds the voice lock and must not wait for the disk.
     let (turns, incoming) = std::sync::mpsc::sync_channel::<(String, String)>(256);
-    let writer = std::thread::Builder::new().name("kira-voice-history".to_owned()).spawn(move || {
-        for (role, text) in incoming {
-            let saved = store
-                .create_conversation("kira", "conv-live-voice", "Voice (Live)", &serde_json::json!({}))
-                .and_then(|id| crate::chat::ChatStore::append(&voice_store, "kira", &id, &role, &text));
-            if let Err(error) = saved {
-                eprintln!("AOne: a voice turn was not saved: {error}");
+    let writer = std::thread::Builder::new()
+        .name("kira-voice-history".to_owned())
+        .spawn(move || {
+            for (role, text) in incoming {
+                let saved = store
+                    .create_conversation(
+                        "kira",
+                        "conv-live-voice",
+                        "Voice (Live)",
+                        &serde_json::json!({}),
+                    )
+                    .and_then(|id| {
+                        crate::chat::ChatStore::append(&voice_store, "kira", &id, &role, &text)
+                    });
+                if let Err(error) = saved {
+                    eprintln!("AOne: a voice turn was not saved: {error}");
+                }
             }
-        }
-    });
+        });
     if let Err(error) = writer {
         eprintln!("AOne: voice history is off: {error}");
     }
@@ -1038,32 +1211,39 @@ fn install_composite_tools(
             eprintln!("AOne: a voice turn was not saved: the history queue is unavailable");
         }
     });
-    live_tools.install(Arc::new(crate::live_tool_port::PortLiveExecutor::new(
-        composite_tools,
-        crate::live_tool_port::live_approver(
-            hub.clone(),
-            chat.approvals(),
-            Arc::new(move || {
-                sessions_for_live
-                    .with(|manager| {
-                        let kira: Vec<String> = manager
-                            .list()
-                            .into_iter()
-                            .filter(|ctx| ctx.character.as_str() == "kira")
-                            .map(|ctx| ctx.session.as_str().to_owned())
-                            .collect();
-                        let focused = manager.focused().map(|id| id.as_str().to_owned());
-                        Ok(focused.filter(|id| kira.contains(id)).or_else(|| kira.into_iter().next()))
-                    })
-                    .ok()
-                    .flatten()
-            }),
-        ),
-        Arc::new(move || live_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
-    ).with_frames_active({
-        let vision = vision_live.clone();
-        Arc::new(move || vision.is_running())
-    }).with_text_finder(find_text).with_recorder(record)));
+    live_tools.install(Arc::new(
+        crate::live_tool_port::PortLiveExecutor::new(
+            composite_tools,
+            crate::live_tool_port::live_approver(
+                hub.clone(),
+                chat.approvals(),
+                Arc::new(move || {
+                    sessions_for_live
+                        .with(|manager| {
+                            let kira: Vec<String> = manager
+                                .list()
+                                .into_iter()
+                                .filter(|ctx| ctx.character.as_str() == "kira")
+                                .map(|ctx| ctx.session.as_str().to_owned())
+                                .collect();
+                            let focused = manager.focused().map(|id| id.as_str().to_owned());
+                            Ok(focused
+                                .filter(|id| kira.contains(id))
+                                .or_else(|| kira.into_iter().next()))
+                        })
+                        .ok()
+                        .flatten()
+                }),
+            ),
+            Arc::new(move || live_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
+        )
+        .with_frames_active({
+            let vision = vision_live.clone();
+            Arc::new(move || vision.is_running())
+        })
+        .with_text_finder(find_text)
+        .with_recorder(record),
+    ));
 }
 
 /// Phase 22 (IPC registration): Settings and Brain-reflection commands.
@@ -1077,7 +1257,11 @@ fn register_settings_and_brain_ipc(
     crate::settings::register(
         dispatcher,
         settings_handle,
-        Arc::new(move || active_profiles.with(|st| Ok(st.active_id().to_owned())).ok()),
+        Arc::new(move || {
+            active_profiles
+                .with(|st| Ok(st.active_id().to_owned()))
+                .ok()
+        }),
     )?;
     crate::brain_reflection::register(dispatcher, brain_handle, profiles.clone())?;
     Ok(())
@@ -1104,22 +1288,50 @@ impl Host {
         let mut mark = std::time::Instant::now();
         let credential_vault = open_credential_vault(&cfg)?;
         lap(&mut startup_timings, &mut mark, "open_credential_vault");
-        let SafetyServices { hub, registry, startup_health_service, startup_health, crash_service, crash_evidence } =
-            create_safety_services(sink);
+        let SafetyServices {
+            hub,
+            registry,
+            startup_health_service,
+            startup_health,
+            crash_service,
+            crash_evidence,
+        } = create_safety_services(sink);
         lap(&mut startup_timings, &mut mark, "create_safety_services");
-        let ProfileServices { pservice, profiles, sservice, sessions, diagnostics_service, diagnostics } =
-            create_profile_session_diagnostics(&cfg, registry.clone(), crash_evidence.clone())?;
-        lap(&mut startup_timings, &mut mark, "create_profile_session_diagnostics");
+        let ProfileServices {
+            pservice,
+            profiles,
+            sservice,
+            sessions,
+            diagnostics_service,
+            diagnostics,
+        } = create_profile_session_diagnostics(&cfg, registry.clone(), crash_evidence.clone())?;
+        lap(
+            &mut startup_timings,
+            &mut mark,
+            "create_profile_session_diagnostics",
+        );
         let (setsvc, settings_handle) =
             create_settings_service(&cfg, hub.clone(), credential_vault.clone());
         lap(&mut startup_timings, &mut mark, "create_settings_service");
         let MediaServices {
-            voice_service, voice, live_tools, device_inventory_service, device_inventory,
-            capture_service, capture, vision_live, brain_service, brain_handle,
+            voice_service,
+            voice,
+            live_tools,
+            device_inventory_service,
+            device_inventory,
+            capture_service,
+            capture,
+            vision_live,
+            brain_service,
+            brain_handle,
         } = create_media_services(&cfg, settings_handle.clone(), crash_evidence.clone());
         lap(&mut startup_timings, &mut mark, "create_media_services");
         let domain = create_memory_emotion_domain(&cfg, profiles.clone(), crash_evidence.clone())?;
-        lap(&mut startup_timings, &mut mark, "create_memory_emotion_domain");
+        lap(
+            &mut startup_timings,
+            &mut mark,
+            "create_memory_emotion_domain",
+        );
         let (runtime, emotion, memory) = build_and_start_runtime(
             domain,
             startup_health_service,
@@ -1147,7 +1359,11 @@ impl Host {
         let prompt = create_shared_prompt(profiles.clone());
         lap(&mut startup_timings, &mut mark, "create_shared_prompt");
         install_live_memory_provider(memory.clone());
-        lap(&mut startup_timings, &mut mark, "install_live_memory_provider");
+        lap(
+            &mut startup_timings,
+            &mut mark,
+            "install_live_memory_provider",
+        );
         let chat = create_chat_service(
             sessions.clone(),
             registry.clone(),
@@ -1161,7 +1377,12 @@ impl Host {
             crash_evidence.clone(),
         )?;
         lap(&mut startup_timings, &mut mark, "create_chat_service");
-        let ToolSetup { console, diagnostics_files, mut tool_factories, desktop_kill } = create_tool_setup(
+        let ToolSetup {
+            console,
+            diagnostics_files,
+            mut tool_factories,
+            desktop_kill,
+        } = create_tool_setup(
             diagnostics.clone(),
             emotion.clone(),
             settings_handle.clone(),
@@ -1222,7 +1443,11 @@ impl Host {
         );
         lap(&mut startup_timings, &mut mark, "install_composite_tools");
         register_settings_and_brain_ipc(&mut dispatcher, settings_handle, profiles, brain_handle)?;
-        lap(&mut startup_timings, &mut mark, "register_settings_and_brain_ipc");
+        lap(
+            &mut startup_timings,
+            &mut mark,
+            "register_settings_and_brain_ipc",
+        );
         Ok((
             Self {
                 dispatcher,
@@ -1257,11 +1482,11 @@ impl Host {
             JsonlCrashEvidenceFileSink::new(crash_file, max_file_bytes)
                 .map_err(|error| error.to_string())?,
         );
-        let (host, mut runtime) =
-            Self::start_with_crash_evidence_sink(cfg, crash_sink.clone())?;
-        let telemetry_sink = match
-            crate::telemetry_file::install_jsonl_file_sink_with_reader(telemetry_file, max_file_bytes)
-        {
+        let (host, mut runtime) = Self::start_with_crash_evidence_sink(cfg, crash_sink.clone())?;
+        let telemetry_sink = match crate::telemetry_file::install_jsonl_file_sink_with_reader(
+            telemetry_file,
+            max_file_bytes,
+        ) {
             Ok(sink) => sink,
             Err(error) => {
                 host.close();
@@ -1269,7 +1494,10 @@ impl Host {
                 return Err(error.to_string());
             }
         };
-        if let Err(error) = host.diagnostics_files.attach(crash_sink, telemetry_sink, startup_error_file) {
+        if let Err(error) =
+            host.diagnostics_files
+                .attach(crash_sink, telemetry_sink, startup_error_file)
+        {
             host.close();
             runtime.shutdown();
             return Err(error);
@@ -1297,7 +1525,10 @@ impl Host {
 
     /// Names of the timed startup phases in the order they ran (OPT-076/077).
     pub fn startup_phases(&self) -> Vec<&'static str> {
-        self.startup_timings.iter().map(|(phase, _)| *phase).collect()
+        self.startup_timings
+            .iter()
+            .map(|(phase, _)| *phase)
+            .collect()
     }
 
     pub fn unimplemented(&self) -> Vec<String> {
@@ -1344,7 +1575,8 @@ impl Host {
                 Delivery::Lagged { missed_from } => {
                     // Explicit lag policy (BUG-031): the subscriber was cut off, the UI is told
                     // to resync, and the occurrence is counted and recorded.
-                    self.event_lag_markers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    self.event_lag_markers
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     kira_app::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
                         component: "host".to_owned(),
                         operation: "event_forwarder".to_owned(),
@@ -1372,7 +1604,8 @@ impl Host {
 
     /// Number of times the event subscriber lagged (queue overflow) since start.
     pub fn event_lag_count(&self) -> u64 {
-        self.event_lag_markers.load(std::sync::atomic::Ordering::Relaxed)
+        self.event_lag_markers
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn hub(&self) -> &Arc<EventHub<HostEvent>> {
@@ -1416,7 +1649,6 @@ impl Host {
         let _ = self.vision_live.stop();
         // Cancel and drain voice workers (model download, file ASR).
         self.voice_tasks.shutdown(std::time::Duration::from_secs(3));
-
     }
 }
 
@@ -1448,10 +1680,13 @@ pub fn parse_value(s: &str) -> Option<Value> {
     serde_json::from_str(s).ok()
 }
 
-
 /// BUG-053: the user's manual route and failover switch reach the planner every turn.
 /// A missing/invalid failover value keeps the safe default (failover on).
-fn apply_route_preferences(settings: &mut PolicySettings, manual_route_id: &str, failover_enabled: Option<bool>) {
+fn apply_route_preferences(
+    settings: &mut PolicySettings,
+    manual_route_id: &str,
+    failover_enabled: Option<bool>,
+) {
     settings.manual_route_id = manual_route_id.to_owned();
     settings.failover_enabled = failover_enabled.unwrap_or(true);
 }
@@ -1462,7 +1697,7 @@ mod route_preference_tests {
 
     fn local(id: &str) -> Route {
         Route {
-                minimal_thinking: false,
+            minimal_thinking: false,
             id: id.into(),
             provider: "test-local".into(),
             model: id.into(),
@@ -1476,13 +1711,23 @@ mod route_preference_tests {
     fn plan(manual: &str, failover: Option<bool>) -> Vec<String> {
         let routes = vec![local("a"), local("b"), local("c")];
         let mut settings = PolicySettings::default();
-        settings.role_provider_allowlist.insert("surface".into(), vec!["test-local".into()]);
+        settings
+            .role_provider_allowlist
+            .insert("surface".into(), vec!["test-local".into()]);
         apply_route_preferences(&mut settings, manual, failover);
-        select(&routes, &settings, Query { role: "surface", preferred_route_id: manual, ..Default::default() })
-            .0
-            .into_iter()
-            .map(|r| r.id)
-            .collect()
+        select(
+            &routes,
+            &settings,
+            Query {
+                role: "surface",
+                preferred_route_id: manual,
+                ..Default::default()
+            },
+        )
+        .0
+        .into_iter()
+        .map(|r| r.id)
+        .collect()
     }
 
     #[test]
@@ -1491,6 +1736,10 @@ mod route_preference_tests {
         assert_eq!(plan("b", Some(true)).len(), 3);
         assert_eq!(plan("b", Some(false)), vec!["b".to_owned()]);
         assert_eq!(plan("b", None).len(), 3, "missing value keeps failover on");
-        assert_eq!(plan("ghost", Some(false)).len(), 3, "unknown manual route does not empty the plan");
+        assert_eq!(
+            plan("ghost", Some(false)).len(),
+            3,
+            "unknown manual route does not empty the plan"
+        );
     }
 }

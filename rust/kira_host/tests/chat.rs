@@ -3,7 +3,6 @@ use kira_app::brain_runtime::BrainRuntimeService;
 use kira_app::brain_state_store::BrainStateRepository;
 use kira_app::cancel::RequestRegistry;
 use kira_app::character_profiles::*;
-use kira_host::character_profile_store::{FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository};
 use kira_app::events::{Delivery, EventHub, Subscription};
 use kira_app::session::*;
 use kira_chat::context::{ContextRequest, Message, PromptPort};
@@ -12,6 +11,9 @@ use kira_chat::retry::ProviderError;
 use kira_chat::route::{Kind, Route};
 use kira_chat::state::ProviderRuntimeState;
 use kira_core::kernel::{RequestId, SystemMonotonic};
+use kira_host::character_profile_store::{
+    FileSystemProfileDataCleaner, JsonFileCharacterProfileRepository,
+};
 use kira_host::chat::*;
 use kira_ipc::dispatch::Dispatcher;
 use kira_ipc::schema::Registry;
@@ -22,9 +24,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Mem(Mutex<Vec<(String, String, String, String)>>, Mutex<Vec<String>>, AtomicBool);
+struct Mem(
+    Mutex<Vec<(String, String, String, String)>>,
+    Mutex<Vec<String>>,
+    AtomicBool,
+);
 impl ChatStore for Mem {
-    fn append_turn(&self, c: &str, conv: &str, role: &str, text: &str, turn: &str) -> Result<u64, String> {
+    fn append_turn(
+        &self,
+        c: &str,
+        conv: &str,
+        role: &str,
+        text: &str,
+        turn: &str,
+    ) -> Result<u64, String> {
         let id = self.append(c, conv, role, text)?;
         self.1.lock().unwrap().push(turn.into());
         Ok(id)
@@ -86,8 +99,16 @@ impl ModelProvider for Echo {
             .map(|m| m.content.clone())
             .unwrap_or_default();
         if last.starts_with("img") {
-            let imgs = &q.messages.last().map(|m| m.images.clone()).unwrap_or_default();
-            let t = format!("imgs:{}:{}", imgs.len(), imgs.first().map(|i| &i[..21.min(i.len())]).unwrap_or(""));
+            let imgs = &q
+                .messages
+                .last()
+                .map(|m| m.images.clone())
+                .unwrap_or_default();
+            let t = format!(
+                "imgs:{}:{}",
+                imgs.len(),
+                imgs.first().map(|i| &i[..21.min(i.len())]).unwrap_or("")
+            );
             emit(&t);
             return Ok(t);
         }
@@ -132,7 +153,10 @@ impl ModelProvider for Echo {
             return Ok(out);
         }
         let text = self.stream(route, q, cancel, emit)?;
-        Ok(TurnOutput { text, calls: vec![] })
+        Ok(TurnOutput {
+            text,
+            calls: vec![],
+        })
     }
 }
 
@@ -144,15 +168,28 @@ impl Echo {
         history: &[ToolExchange],
         emit: &mut dyn FnMut(&str),
     ) -> Option<TurnOutput> {
-        let last = q.messages.last().map(|m| m.content.clone()).unwrap_or_default();
+        let last = q
+            .messages
+            .last()
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
         if last.contains("How long did your previous answer actually take?")
             && q.system_prompt.contains("do not depend on trigger words")
             && tools.iter().any(|tool| tool.name == "kira_telemetry_logs")
         {
-            if let Some(exchange) = history.iter().find(|exchange| exchange.call.name == "kira_telemetry_logs") {
-                let text = format!("The previous answer took 4321 ms according to telemetry evidence: {}", exchange.result);
+            if let Some(exchange) = history
+                .iter()
+                .find(|exchange| exchange.call.name == "kira_telemetry_logs")
+            {
+                let text = format!(
+                    "The previous answer took 4321 ms according to telemetry evidence: {}",
+                    exchange.result
+                );
                 emit(&text);
-                return Some(TurnOutput { text, calls: vec![] });
+                return Some(TurnOutput {
+                    text,
+                    calls: vec![],
+                });
             }
             return Some(TurnOutput {
                 text: String::new(),
@@ -169,11 +206,18 @@ impl Echo {
         if let Some(h) = history.first() {
             let t = format!("tool said:{}", h.result);
             emit(&t);
-            return Some(TurnOutput { text: t, calls: vec![] });
+            return Some(TurnOutput {
+                text: t,
+                calls: vec![],
+            });
         }
         Some(TurnOutput {
             text: String::new(),
-            calls: vec![ToolCall { id: "1".into(), name: "ask".into(), arguments: json!({}) }],
+            calls: vec![ToolCall {
+                id: "1".into(),
+                name: "ask".into(),
+                arguments: json!({}),
+            }],
         })
     }
 }
@@ -207,7 +251,6 @@ impl UserNameReader for KnownNameMemory {
         }
     }
 }
-
 
 fn rig(max_pending: usize) -> Rig {
     let dir = tempfile::tempdir().unwrap();
@@ -252,7 +295,7 @@ fn rig(max_pending: usize) -> Rig {
     ));
     let planner: Arc<Planner> = Arc::new(|_| {
         vec![Route {
-                minimal_thinking: false,
+            minimal_thinking: false,
             id: "r".into(),
             provider: "ollama".into(),
             model: "m".into(),
@@ -396,7 +439,11 @@ fn manual_compaction_emits_scoped_terminal_event_and_keeps_transcript() {
     let r = rig(4);
     let sid = open(&r);
     let submitted = submit(&r, &sid, "preserve this compaction detail");
-    assert_eq!(submitted["payload"]["status"], json!("dispatched"), "{submitted}");
+    assert_eq!(
+        submitted["payload"]["status"],
+        json!("dispatched"),
+        "{submitted}"
+    );
     let _ = events_until(&r, 1);
 
     let before = r.store.0.lock().unwrap().clone();
@@ -439,7 +486,10 @@ fn manual_compaction_emits_scoped_terminal_event_and_keeps_transcript() {
     assert!(completed.payload["message_id"].is_number());
 
     let after = r.store.0.lock().unwrap().clone();
-    assert!(after.len() > before.len(), "compaction appends a checkpoint");
+    assert!(
+        after.len() > before.len(),
+        "compaction appends a checkpoint"
+    );
     assert!(
         after.iter().any(|entry| {
             entry.0 == "kira"
@@ -495,23 +545,32 @@ fn a_turn_streams_persists_and_ends_exactly_once() {
     );
 }
 
-
 #[test]
 fn rust_chat_persists_character_scoped_brain_review_after_assistant_message() {
     let r = rig(2);
     let sid = open(&r);
     let response = submit(&r, &sid, "claim-name please");
-    assert_eq!(response["payload"]["status"], json!("dispatched"), "{response}");
+    assert_eq!(
+        response["payload"]["status"],
+        json!("dispatched"),
+        "{response}"
+    );
     let events = events_until(&r, 1);
     assert_eq!(events.last().unwrap().0, "request_completed");
-    assert_eq!(events.last().unwrap().1["content"], json!("Your name is Alex."));
+    assert_eq!(
+        events.last().unwrap().1["content"],
+        json!("Your name is Alex.")
+    );
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0);
     let state = BrainStateRepository::new_shadow(r._dir.path())
-        .load(kira_core::CharacterId::new("kira".to_string()).unwrap(), now)
+        .load(
+            kira_core::CharacterId::new("kira".to_string()).unwrap(),
+            now,
+        )
         .unwrap()
         .state;
     assert_eq!(
@@ -545,10 +604,18 @@ fn history_read_failure_is_a_single_typed_terminal_not_an_empty_context() {
     let ev = events_until(&r, 1);
     let terminals: Vec<_> = ev
         .iter()
-        .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+        .filter(|e| {
+            matches!(
+                e.0,
+                "request_completed" | "request_failed" | "request_cancelled"
+            )
+        })
         .collect();
     assert_eq!(terminals.len(), 1, "{ev:?}");
-    assert_eq!((terminals[0].0, terminals[0].1["code"].clone()), ("request_failed", json!("history_unavailable")));
+    assert_eq!(
+        (terminals[0].0, terminals[0].1["code"].clone()),
+        ("request_failed", json!("history_unavailable"))
+    );
     assert!(!kinds(&ev).contains(&"token"), "{ev:?}");
 }
 
@@ -564,7 +631,13 @@ fn per_session_fifo_queues_and_bounds() {
         submit(&r, &sid, "third")["error"]["code"],
         json!("rate_limited")
     );
-    let first = RequestId::new(blocking["payload"]["request_id"].as_str().unwrap().to_string()).unwrap();
+    let first = RequestId::new(
+        blocking["payload"]["request_id"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    )
+    .unwrap();
     assert_eq!(
         wait_for_event(&r, |event| event.event_type == "request_started").event_type,
         "request_started"
@@ -653,26 +726,54 @@ fn submit_with(r: &Rig, sid: &str, text: &str, extra: Value) -> Value {
 }
 
 fn saved(r: &Rig) -> Vec<(String, String)> {
-    r.store.0.lock().unwrap().iter().map(|x| (x.2.clone(), x.3.clone())).collect()
+    r.store
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|x| (x.2.clone(), x.3.clone()))
+        .collect()
 }
 
 #[test]
 fn image_bytes_reach_the_provider_and_bad_images_are_refused() {
     let r = rig(4);
     let sid = open(&r);
-    let ok = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "a.png", "b64": PNG_B64}]}));
+    let ok = submit_with(
+        &r,
+        &sid,
+        "img",
+        json!({"attachments": [{"kind": "image", "name": "a.png", "b64": PNG_B64}]}),
+    );
     assert_eq!(ok["payload"]["status"], json!("dispatched"), "{ok}");
     let ev = events_until(&r, 1);
-    assert_eq!(ev.last().unwrap().1["content"], json!("imgs:1:data:image/png;base64"));
+    assert_eq!(
+        ev.last().unwrap().1["content"],
+        json!("imgs:1:data:image/png;base64")
+    );
     // client-claimed mime is irrelevant; non-image bytes are refused
     let text_b64 = base64_of(b"hello world, not an image");
-    let bad = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "x.png", "b64": text_b64}]}));
+    let bad = submit_with(
+        &r,
+        &sid,
+        "img",
+        json!({"attachments": [{"kind": "image", "name": "x.png", "b64": text_b64}]}),
+    );
     assert_eq!(bad["error"]["code"], json!("invalid_argument"), "{bad}");
     assert!(kira_host::chat::image_data_uri("!!!").is_err());
     assert!(kira_host::chat::image_data_uri(&format!("data:image/png;base64,{PNG_B64}")).is_ok());
     // OPT-029: a name-only image is refused rather than silently attaching a filename
-    let legacy = submit_with(&r, &sid, "img", json!({"attachments": [{"kind": "image", "name": "n.png"}]}));
-    assert_eq!(legacy["error"]["code"], json!("invalid_argument"), "{legacy}");
+    let legacy = submit_with(
+        &r,
+        &sid,
+        "img",
+        json!({"attachments": [{"kind": "image", "name": "n.png"}]}),
+    );
+    assert_eq!(
+        legacy["error"]["code"],
+        json!("invalid_argument"),
+        "{legacy}"
+    );
 }
 
 fn base64_of(b: &[u8]) -> String {
@@ -682,30 +783,65 @@ fn base64_of(b: &[u8]) -> String {
 
 #[test]
 fn regenerate_and_edit_rewind_history_then_answer_again() {
-    let accepted = |reply: &Value| matches!(reply["payload"]["status"].as_str(), Some("dispatched" | "queued"));
+    let accepted = |reply: &Value| {
+        matches!(
+            reply["payload"]["status"].as_str(),
+            Some("dispatched" | "queued")
+        )
+    };
     let r = rig(4);
     let sid = open(&r);
     let first = submit(&r, &sid, "hello");
     let t1 = first["payload"]["request_id"].as_str().unwrap().to_string();
     events_until(&r, 1);
     let second = submit(&r, &sid, "later");
-    let t2 = second["payload"]["request_id"].as_str().unwrap().to_string();
+    let t2 = second["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     events_until(&r, 1);
     assert_eq!(saved(&r).len(), 4);
     // regenerate turn 1: text omitted, original text reused, later turns are rewound
-    let regen = submit_with(&r, &sid, "", json!({"metadata": {"action": "regenerate", "replaces_turn_id": t1}}));
+    let regen = submit_with(
+        &r,
+        &sid,
+        "",
+        json!({"metadata": {"action": "regenerate", "replaces_turn_id": t1}}),
+    );
     assert!(accepted(&regen), "{regen}");
     let ev = events_until(&r, 1);
     assert_eq!(ev.last().unwrap().1["content"], json!("echo:hello"));
-    assert_eq!(saved(&r), vec![("user".into(), "hello".into()), ("assistant".into(), "echo:hello".into())]);
+    assert_eq!(
+        saved(&r),
+        vec![
+            ("user".into(), "hello".into()),
+            ("assistant".into(), "echo:hello".into())
+        ]
+    );
     // edit the (new) latest turn
     let t3 = ev[0].1["request_id"].as_str().unwrap().to_string();
-    let edit = submit_with(&r, &sid, "bye", json!({"metadata": {"action": "edit", "replaces_turn_id": t3}}));
+    let edit = submit_with(
+        &r,
+        &sid,
+        "bye",
+        json!({"metadata": {"action": "edit", "replaces_turn_id": t3}}),
+    );
     assert!(accepted(&edit), "{edit}");
     events_until(&r, 1);
-    assert_eq!(saved(&r), vec![("user".into(), "bye".into()), ("assistant".into(), "echo:bye".into())]);
+    assert_eq!(
+        saved(&r),
+        vec![
+            ("user".into(), "bye".into()),
+            ("assistant".into(), "echo:bye".into())
+        ]
+    );
     // the earlier turn id is gone: typed failure, history untouched
-    let gone = submit_with(&r, &sid, "x", json!({"metadata": {"action": "edit", "replaces_turn_id": t2}}));
+    let gone = submit_with(
+        &r,
+        &sid,
+        "x",
+        json!({"metadata": {"action": "edit", "replaces_turn_id": t2}}),
+    );
     assert!(accepted(&gone), "{gone}");
     let ev = events_until(&r, 1);
     assert_eq!(ev.last().unwrap().1["code"], json!("unknown_turn"));
@@ -725,11 +861,22 @@ impl kira_host::chat_tools::ToolFactory for AskFactory {
         struct Port(kira_host::chat_tools::Approver);
         impl kira_chat::tools::ToolPort for Port {
             fn specs(&self) -> Vec<ToolSpec> {
-                vec![ToolSpec { name: "ask".into(), description: "d".into(), schema: json!({"type": "object"}) }]
+                vec![ToolSpec {
+                    name: "ask".into(),
+                    description: "d".into(),
+                    schema: json!({"type": "object"}),
+                }]
             }
             fn execute(&self, _: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
                 let yes = (self.0)("do the thing");
-                kira_chat::tools::ToolResult { text: if yes { "approved".into() } else { "declined".into() }, is_error: !yes }
+                kira_chat::tools::ToolResult {
+                    text: if yes {
+                        "approved".into()
+                    } else {
+                        "declined".into()
+                    },
+                    is_error: !yes,
+                }
             }
         }
         Some(Box::new(Port(approve)))
@@ -738,10 +885,7 @@ impl kira_host::chat_tools::ToolFactory for AskFactory {
 
 struct RuntimeEvidenceFactory(Arc<std::sync::Mutex<Vec<String>>>);
 impl kira_host::chat_tools::ToolFactory for RuntimeEvidenceFactory {
-    fn system_guidance(
-        &self,
-        _: &kira_host::chat_tools::ToolContext,
-    ) -> Option<String> {
+    fn system_guidance(&self, _: &kira_host::chat_tools::ToolContext) -> Option<String> {
         Some("Decide from meaning; do not depend on trigger words.".into())
     }
 
@@ -789,14 +933,32 @@ impl kira_host::chat_tools::ToolFactory for FastDesktopFactory {
         impl kira_chat::tools::ToolPort for Port {
             fn specs(&self) -> Vec<ToolSpec> {
                 vec![
-                    ToolSpec { name: "desktop_scroll".into(), description: "d".into(), schema: json!({"type": "object"}) },
-                    ToolSpec { name: "desktop_open_app".into(), description: "d".into(), schema: json!({"type": "object"}) },
-                    ToolSpec { name: "desktop_type_text".into(), description: "d".into(), schema: json!({"type": "object"}) },
+                    ToolSpec {
+                        name: "desktop_scroll".into(),
+                        description: "d".into(),
+                        schema: json!({"type": "object"}),
+                    },
+                    ToolSpec {
+                        name: "desktop_open_app".into(),
+                        description: "d".into(),
+                        schema: json!({"type": "object"}),
+                    },
+                    ToolSpec {
+                        name: "desktop_type_text".into(),
+                        description: "d".into(),
+                        schema: json!({"type": "object"}),
+                    },
                 ]
             }
             fn execute(&self, c: &ToolCall, _: &AtomicBool) -> kira_chat::tools::ToolResult {
-                self.0.lock().unwrap().push(format!("{} {}", c.name, c.arguments));
-                kira_chat::tools::ToolResult { text: format!("fast-path:{}", c.name), is_error: false }
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(format!("{} {}", c.name, c.arguments));
+                kira_chat::tools::ToolResult {
+                    text: format!("fast-path:{}", c.name),
+                    is_error: false,
+                }
             }
         }
         Some(Box::new(Port(self.0.clone())))
@@ -807,7 +969,8 @@ impl kira_host::chat_tools::ToolFactory for FastDesktopFactory {
 fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
     let r = rig(4);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
-    r.chat.set_tools(Arc::new(FastDesktopFactory(calls.clone())));
+    r.chat
+        .set_tools(Arc::new(FastDesktopFactory(calls.clone())));
     let sid = open(&r);
 
     submit_voice(&r, &sid, "اسکرول پایین");
@@ -839,7 +1002,11 @@ fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
     let compound = r#"type "hello" and scroll down"#;
     submit_voice(&r, &sid, compound);
     events_until(&r, 1);
-    assert_eq!(calls.lock().unwrap().len(), 5, "compound text must not dispatch locally");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        5,
+        "compound text must not dispatch locally"
+    );
     assert_eq!(saved(&r).last().unwrap().1, format!("echo:{compound}"));
 }
 
@@ -847,7 +1014,8 @@ fn spoken_scroll_repeats_and_quoted_typing_stay_on_the_fast_path() {
 fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_model() {
     let r = rig(4);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
-    r.chat.set_tools(Arc::new(FastDesktopFactory(calls.clone())));
+    r.chat
+        .set_tools(Arc::new(FastDesktopFactory(calls.clone())));
     let sid = open(&r);
     let clock_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let clock_counter = Arc::clone(&clock_calls);
@@ -864,7 +1032,11 @@ fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_mod
     assert_eq!(calls.lock().unwrap().len(), 1);
     assert!(calls.lock().unwrap()[0].starts_with("desktop_scroll"));
     assert!(calls.lock().unwrap()[0].contains("\"direction\":\"down\""));
-    assert!(saved(&r).last().unwrap().1.starts_with("fast-path:desktop_scroll"));
+    assert!(saved(&r)
+        .last()
+        .unwrap()
+        .1
+        .starts_with("fast-path:desktop_scroll"));
     assert!(!saved(&r).last().unwrap().1.starts_with("echo:"));
 
     // English spoken transcript: exactly one bounded app action, not a model-selected tool.
@@ -890,16 +1062,25 @@ fn spoken_desktop_phrases_run_only_the_parsed_action_and_compounds_reach_the_mod
     let response = submit_voice(&r, &sid, compound);
     assert_eq!(response["ok"], json!(true), "{response}");
     events_until(&r, 1);
-    assert_eq!(calls.lock().unwrap().len(), 3, "no chained/model-selected desktop action");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        3,
+        "no chained/model-selected desktop action"
+    );
     assert_eq!(saved(&r).last().unwrap().1, format!("echo:{compound}"));
-    assert_eq!(clock_calls.load(Ordering::SeqCst), 4, "all submissions exercised voice:true");
+    assert_eq!(
+        clock_calls.load(Ordering::SeqCst),
+        4,
+        "all submissions exercised voice:true"
+    );
 }
 
 #[test]
 fn tool_loop_executes_semantically_selected_runtime_telemetry_for_indirect_timing_question() {
     let r = rig(4);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
-    r.chat.set_tools(Arc::new(RuntimeEvidenceFactory(calls.clone())));
+    r.chat
+        .set_tools(Arc::new(RuntimeEvidenceFactory(calls.clone())));
     let sid = open(&r);
 
     submit(&r, &sid, "How long did your previous answer actually take?");
@@ -934,7 +1115,10 @@ fn chat_turn_runs_a_tool_after_owner_approval() {
         event.event_type == "chat.tool_approval" && event.payload["kind"] == json!("approval")
     });
     assert_eq!(approval.payload["kind"], json!("approval"));
-    assert!(!r.chat.approvals().answer("some-other-session", &rid, true), "other sessions cannot approve");
+    assert!(
+        !r.chat.approvals().answer("some-other-session", &rid, true),
+        "other sessions cannot approve"
+    );
     assert!(r.chat.approvals().answer(&sid, &rid, true));
     let ev = events_until(&r, 1);
     assert_eq!(ev.last().unwrap().1["content"], json!("tool said:approved"));
@@ -952,7 +1136,12 @@ fn cancel_while_waiting_for_approval_declines_the_tool() {
         event.event_type == "chat.tool_approval" && event.payload["kind"] == json!("approval")
     });
     assert_eq!(approval.payload["kind"], json!("approval"));
-    let c = call(&r, "chat.cancel_request", Some("kira"), json!({"request_id": rid}));
+    let c = call(
+        &r,
+        "chat.cancel_request",
+        Some("kira"),
+        json!({"request_id": rid}),
+    );
     assert!(c.get("error").is_none() || c["payload"].is_object(), "{c}");
     let ev = events_until(&r, 1);
     assert_eq!(ev.last().unwrap().0, "request_cancelled");
@@ -964,13 +1153,25 @@ fn provider_panic_is_one_terminal_and_the_session_queue_keeps_working() {
     let sid = open(&r);
     submit(&r, &sid, "panic now");
     let first = events_until(&r, 1);
-    let terminals: Vec<_> = first.iter().filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled")).collect();
+    let terminals: Vec<_> = first
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.0,
+                "request_completed" | "request_failed" | "request_cancelled"
+            )
+        })
+        .collect();
     assert_eq!(terminals.len(), 1, "{first:?}");
     assert_eq!(terminals[0].0, "request_failed", "{first:?}");
     // The Runtime is still usable and the session is not wedged.
     submit(&r, &sid, "after");
     let second = events_until(&r, 1);
-    assert_eq!(second.iter().filter(|e| e.0 == "request_completed").count(), 1, "{second:?}");
+    assert_eq!(
+        second.iter().filter(|e| e.0 == "request_completed").count(),
+        1,
+        "{second:?}"
+    );
 }
 
 #[test]
@@ -982,10 +1183,21 @@ fn many_queued_turns_each_end_in_exactly_one_terminal_in_order() {
         assert_eq!(ack["ok"], json!(true), "{ack}");
     }
     let ev = events_until(&r, 6);
-    let terms: Vec<_> = ev.iter().filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled")).collect();
+    let terms: Vec<_> = ev
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.0,
+                "request_completed" | "request_failed" | "request_cancelled"
+            )
+        })
+        .collect();
     assert_eq!(terms.len(), 6, "{ev:?}");
     assert!(terms.iter().all(|e| e.0 == "request_completed"), "{ev:?}");
-    let ids: std::collections::HashSet<_> = terms.iter().map(|e| e.1["request_id"].to_string()).collect();
+    let ids: std::collections::HashSet<_> = terms
+        .iter()
+        .map(|e| e.1["request_id"].to_string())
+        .collect();
     assert_eq!(ids.len(), 6, "duplicate terminal for one request");
 }
 
@@ -1003,7 +1215,12 @@ fn rapid_back_to_back_submits_never_strand_a_queued_turn() {
         let ev = events_until(&r, 3);
         let terms = ev
             .iter()
-            .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+            .filter(|e| {
+                matches!(
+                    e.0,
+                    "request_completed" | "request_failed" | "request_cancelled"
+                )
+            })
             .count();
         assert_eq!(terms, 3, "round {round}: {ev:?}");
     }
@@ -1029,7 +1246,12 @@ fn bug_051_job_is_findable_the_instant_the_queue_registers_a_request() {
     let ev = events_until(&r, 3);
     let terms = ev
         .iter()
-        .filter(|e| matches!(e.0, "request_completed" | "request_failed" | "request_cancelled"))
+        .filter(|e| {
+            matches!(
+                e.0,
+                "request_completed" | "request_failed" | "request_cancelled"
+            )
+        })
         .count();
     assert_eq!(terms, 3, "{ev:?}");
 }
@@ -1067,7 +1289,10 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
     let mut emotion_runtime = builder.build().unwrap();
     emotion_runtime.start().unwrap();
     r.chat.attach_emotion(emotion.clone()).unwrap();
-    assert!(r.chat.attach_emotion(emotion.clone()).is_err(), "attached once");
+    assert!(
+        r.chat.attach_emotion(emotion.clone()).is_err(),
+        "attached once"
+    );
 
     let before = emotion.view(&kira).unwrap();
     let before_seen = format!(
@@ -1090,7 +1315,10 @@ fn tool_outcomes_of_a_chat_turn_reach_the_self_model() {
         "{:?}{:?}{:?}",
         view.verified_capabilities, view.inferred_capabilities, view.unknown_capabilities
     );
-    assert!(seen.contains("\"ask\""), "tool outcome missing from the Self-Model: {seen}");
+    assert!(
+        seen.contains("\"ask\""),
+        "tool outcome missing from the Self-Model: {seen}"
+    );
     emotion_runtime.shutdown();
 }
 

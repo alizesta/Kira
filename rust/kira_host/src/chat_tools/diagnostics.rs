@@ -18,16 +18,52 @@ pub(super) enum ObservationSource {
 impl ObservationSource {
     pub(super) fn tool_call(self) -> ToolCall {
         let (id, name, arguments) = match self {
-            Self::CapabilityInventory => ("self_observation_capabilities", "kira_runtime_capabilities", json!({})),
-            Self::ConsoleLogs => ("self_observation_console_logs", "kira_console_logs", json!({"limit": 100})),
-            Self::Telemetry => ("self_observation_telemetry_logs", "kira_telemetry_logs", json!({"limit": 50})),
-            Self::CrashEvidence => ("self_observation_crash_evidence", "kira_crash_evidence", json!({"limit": 30})),
-            Self::Health => ("self_observation_health", "kira_diagnostics_health", json!({})),
-            Self::StartupError => ("self_observation_startup_error", "kira_startup_error", json!({})),
-            Self::WindowsEventLogs => ("self_observation_windows_events", "kira_windows_event_logs", json!({"limit": 30})),
-            Self::ProviderLogs => ("self_observation_provider_logs", "kira_provider_logs", json!({"limit": 16})),
+            Self::CapabilityInventory => (
+                "self_observation_capabilities",
+                "kira_runtime_capabilities",
+                json!({}),
+            ),
+            Self::ConsoleLogs => (
+                "self_observation_console_logs",
+                "kira_console_logs",
+                json!({"limit": 100}),
+            ),
+            Self::Telemetry => (
+                "self_observation_telemetry_logs",
+                "kira_telemetry_logs",
+                json!({"limit": 50}),
+            ),
+            Self::CrashEvidence => (
+                "self_observation_crash_evidence",
+                "kira_crash_evidence",
+                json!({"limit": 30}),
+            ),
+            Self::Health => (
+                "self_observation_health",
+                "kira_diagnostics_health",
+                json!({}),
+            ),
+            Self::StartupError => (
+                "self_observation_startup_error",
+                "kira_startup_error",
+                json!({}),
+            ),
+            Self::WindowsEventLogs => (
+                "self_observation_windows_events",
+                "kira_windows_event_logs",
+                json!({"limit": 30}),
+            ),
+            Self::ProviderLogs => (
+                "self_observation_provider_logs",
+                "kira_provider_logs",
+                json!({"limit": 16}),
+            ),
         };
-        ToolCall { id: id.to_owned(), name: name.to_owned(), arguments }
+        ToolCall {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            arguments,
+        }
     }
 
     pub(super) fn name(self) -> &'static str {
@@ -82,7 +118,10 @@ impl EvidenceStatus {
     }
 
     pub(super) fn is_error(self) -> bool {
-        matches!(self, Self::PermissionDenied | Self::Cancelled | Self::TimedOut | Self::Failed)
+        matches!(
+            self,
+            Self::PermissionDenied | Self::Cancelled | Self::TimedOut | Self::Failed
+        )
     }
 }
 
@@ -100,34 +139,48 @@ impl EvidenceEnvelope {
         let payload = serde_json::from_str::<Value>(&result.text)
             .unwrap_or_else(|_| Value::String(result.text.clone()));
         let unavailable = payload.get("available").and_then(Value::as_bool) == Some(false);
-        let components = payload.pointer("/snapshot/components").and_then(Value::as_array);
-        let has_cancelled_probe = components.is_some_and(|items| items.iter().any(|item| {
-            item.get("reason_code").and_then(Value::as_str) == Some("PROBE_CANCELLED")
-        }));
-        let has_timed_out_probe = components.is_some_and(|items| items.iter().any(|item| {
-            item.get("reason_code").and_then(Value::as_str) == Some("PROBE_TIMEOUT")
-        }));
-        let health_partial = payload.get("snapshot")
-            .and_then(|snapshot| snapshot.get("complete"))
-            .and_then(Value::as_bool) == Some(false);
-        let mixed_source_availability = ["channels", "providers"].iter().any(|key| {
-            payload.get(*key).and_then(Value::as_array).is_some_and(|items| {
-                let has_available = items.iter().any(|item| {
-                    item.get("available").and_then(Value::as_bool) == Some(true)
-                });
-                let has_unavailable = items.iter().any(|item| {
-                    item.get("available").and_then(Value::as_bool) == Some(false)
-                });
-                has_available && has_unavailable
+        let components = payload
+            .pointer("/snapshot/components")
+            .and_then(Value::as_array);
+        let has_cancelled_probe = components.is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("reason_code").and_then(Value::as_str) == Some("PROBE_CANCELLED")
             })
+        });
+        let has_timed_out_probe = components.is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("reason_code").and_then(Value::as_str) == Some("PROBE_TIMEOUT")
+            })
+        });
+        let health_partial = payload
+            .get("snapshot")
+            .and_then(|snapshot| snapshot.get("complete"))
+            .and_then(Value::as_bool)
+            == Some(false);
+        let mixed_source_availability = ["channels", "providers"].iter().any(|key| {
+            payload
+                .get(*key)
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    let has_available = items
+                        .iter()
+                        .any(|item| item.get("available").and_then(Value::as_bool) == Some(true));
+                    let has_unavailable = items
+                        .iter()
+                        .any(|item| item.get("available").and_then(Value::as_bool) == Some(false));
+                    has_available && has_unavailable
+                })
         });
         let bounded_output = payload.get("truncated").and_then(Value::as_bool) == Some(true)
             || ["channels", "providers"].iter().any(|key| {
-                payload.get(*key).and_then(Value::as_array).is_some_and(|items| {
-                    items.iter().any(|item| {
-                        item.get("truncated").and_then(Value::as_bool) == Some(true)
+                payload
+                    .get(*key)
+                    .and_then(Value::as_array)
+                    .is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.get("truncated").and_then(Value::as_bool) == Some(true)
+                        })
                     })
-                })
             });
         let partial = health_partial || mixed_source_availability || bounded_output;
         let lower = result.text.to_ascii_lowercase();
@@ -164,8 +217,11 @@ impl EvidenceEnvelope {
         let error = result.is_error.then_some(result.text);
         Self {
             source: source.name(),
-            observed_at_unix_ms: SystemTime::now().duration_since(UNIX_EPOCH)
-                .unwrap_or_default().as_millis().min(u128::from(u64::MAX)) as u64,
+            observed_at_unix_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                .min(u128::from(u64::MAX)) as u64,
             status,
             payload: (!result.is_error).then_some(payload),
             error,
@@ -251,14 +307,63 @@ impl ObservationPlan {
         // Persian and English diagnostic intents then use the full normalized phrase resolver.
         let lowered = text.to_ascii_lowercase();
         const HINTS: &[&str] = &[
-            "kira", "aone", "your", "self", "log", "error", "crash", "panic", "health", "status",
-            "latency", "slow", "delay", "hang", "freeze", "startup", "telemetry", "metric",
-            "event", "ollama", "provider", "gemini", "google", "ttft", "previous answer",
-            "response time", "harness", "introspection", "سلف آوارنس", "هارنس",
-            "کیرا", "ای\u{200c}وان", "ای وان", "خود", "لاگ", "خطا", "کرش", "پانیک", "سلامت",
-            "وضعیت", "کندی", "تأخیر", "تاخیر", "هنگ", "فریز", "استارتاپ", "راه‌اندازی",
-            "متریک", "آمار عملکرد", "رویداد", "پروایدر", "اولاما", "جمنای", "گوگل",
-            "چقدر طول کشید", "پاسخ قبلی", "زمان پاسخ",
+            "kira",
+            "aone",
+            "your",
+            "self",
+            "log",
+            "error",
+            "crash",
+            "panic",
+            "health",
+            "status",
+            "latency",
+            "slow",
+            "delay",
+            "hang",
+            "freeze",
+            "startup",
+            "telemetry",
+            "metric",
+            "event",
+            "ollama",
+            "provider",
+            "gemini",
+            "google",
+            "ttft",
+            "previous answer",
+            "response time",
+            "harness",
+            "introspection",
+            "سلف آوارنس",
+            "هارنس",
+            "کیرا",
+            "ای\u{200c}وان",
+            "ای وان",
+            "خود",
+            "لاگ",
+            "خطا",
+            "کرش",
+            "پانیک",
+            "سلامت",
+            "وضعیت",
+            "کندی",
+            "تأخیر",
+            "تاخیر",
+            "هنگ",
+            "فریز",
+            "استارتاپ",
+            "راه‌اندازی",
+            "متریک",
+            "آمار عملکرد",
+            "رویداد",
+            "پروایدر",
+            "اولاما",
+            "جمنای",
+            "گوگل",
+            "چقدر طول کشید",
+            "پاسخ قبلی",
+            "زمان پاسخ",
         ];
         if !HINTS.iter().any(|hint| lowered.contains(hint)) {
             return None;
@@ -267,7 +372,13 @@ impl ObservationPlan {
         let normalize_intent = |value: &str| {
             normalize_text(value)
                 .chars()
-                .map(|character| if character.is_alphanumeric() { character } else { ' ' })
+                .map(|character| {
+                    if character.is_alphanumeric() {
+                        character
+                    } else {
+                        ' '
+                    }
+                })
                 .collect::<String>()
                 .split_whitespace()
                 .collect::<Vec<_>>()
@@ -283,69 +394,191 @@ impl ObservationPlan {
         };
 
         let self_reference = contains(&[
-            "kira", "kira's", "aone", "aone's", "your own", "yourself", "your tools", "your logs",
-            "your errors", "your error logs", "your runtime", "your service",
-            "your capabilities", "your permissions",
-            "کیرای", "کیرات", "کیرا", "ای\u{200c}وان", "ای وان", "ای\u{200c}وانِ", "ای\u{200c}وانت", "خودت", "لاگت", "خطاهات",
+            "kira",
+            "kira's",
+            "aone",
+            "aone's",
+            "your own",
+            "yourself",
+            "your tools",
+            "your logs",
+            "your errors",
+            "your error logs",
+            "your runtime",
+            "your service",
+            "your capabilities",
+            "your permissions",
+            "کیرای",
+            "کیرات",
+            "کیرا",
+            "ای\u{200c}وان",
+            "ای وان",
+            "ای\u{200c}وانِ",
+            "ای\u{200c}وانت",
+            "خودت",
+            "لاگت",
+            "خطاهات",
         ]);
         let self_awareness_question = contains(&[
-            "self awareness", "self-awareness", "introspection",
-            "سلف آوارنس", "خودآگاهی", "خودشناسی",
+            "self awareness",
+            "self-awareness",
+            "introspection",
+            "سلف آوارنس",
+            "خودآگاهی",
+            "خودشناسی",
         ]);
-        let remote_provider_question = self_reference && contains(&[
-            "gemini", "google provider", "remote provider", "hosted provider",
-            "سرور جمنای", "سرور گوگل",
-        ]);
+        let remote_provider_question = self_reference
+            && contains(&[
+                "gemini",
+                "google provider",
+                "remote provider",
+                "hosted provider",
+                "سرور جمنای",
+                "سرور گوگل",
+            ]);
         let capability_question = self_awareness_question
             || remote_provider_question
-            || (self_reference && contains(&[
-                "capability", "capabilities", "tool", "tools", "access", "permission",
-                "harness", "توانایی", "قابلیت", "ابزار", "دسترسی", "مجوز", "هارنس",
-            ]));
+            || (self_reference
+                && contains(&[
+                    "capability",
+                    "capabilities",
+                    "tool",
+                    "tools",
+                    "access",
+                    "permission",
+                    "harness",
+                    "توانایی",
+                    "قابلیت",
+                    "ابزار",
+                    "دسترسی",
+                    "مجوز",
+                    "هارنس",
+                ]));
 
-        let log_question = self_reference && contains(&[
-            "log", "logs", "log file", "console logs", "error", "errors",
-            "لاگ", "لاگت", "فایل لاگ", "خطا", "خطاهات",
-        ]);
+        let log_question = self_reference
+            && contains(&[
+                "log",
+                "logs",
+                "log file",
+                "console logs",
+                "error",
+                "errors",
+                "لاگ",
+                "لاگت",
+                "فایل لاگ",
+                "خطا",
+                "خطاهات",
+            ]);
         let explicit_console = contains(&[
-            "console log", "console logs", "error log", "errors tab", "error tab",
-            "لاگ کنسول", "لاگ خطا", "لاگ خطاها", "تب خطا", "تب خطاها",
+            "console log",
+            "console logs",
+            "error log",
+            "errors tab",
+            "error tab",
+            "لاگ کنسول",
+            "لاگ خطا",
+            "لاگ خطاها",
+            "تب خطا",
+            "تب خطاها",
         ]);
         let explicit_telemetry = contains(&[
-            "telemetry", "metrics", "metric", "متریک", "متریک‌ها", "آمار عملکرد",
+            "telemetry",
+            "metrics",
+            "metric",
+            "متریک",
+            "متریک‌ها",
+            "آمار عملکرد",
         ]);
         let response_timing_question = contains(&[
-            "how long did your previous answer", "previous answer actually take",
-            "how long was your last answer", "how long did your last reply take",
-            "چقدر طول کشید", "مدت پاسخ قبلی", "پاسخ قبلی چقدر طول کشید",
-        ]) || (self_reference && contains(&[
-            "response time", "request latency", "ttft", "زمان پاسخ",
-        ]));
-        let observation_request = self_reference || contains(&[
-            "show", "read", "inspect", "check", "look at", "list", "fetch", "open",
-            "بررسی کن", "بخوان", "ببین", "نمایش بده", "نشون بده",
-        ]);
-        let windows_event_question = observation_request && contains(&[
-            "event viewer", "windows event", "event log", "application event",
-            "system event", "رویداد ویندوز", "رویدادهای ویندوز", "ایونت ویوئر",
-        ]);
-        let local_provider_question = observation_request && contains(&[
-            "ollama", "local provider logs", "provider logs", "provider log",
-            "لاگ اولاما", "لاگ‌های اولاما", "لاگ پروایدر",
-        ]);
-        let crash_question = observation_request && contains(&[
-            "crash", "crashes", "panic", "worker exit", "worker panic", "crash evidence",
-            "کرش", "پانیک", "خروج ورکر", "خروج پردازش", "سقوط",
-        ]);
-        let health_question = observation_request && contains(&[
-            "health", "health status", "status", "latency", "slow", "delay", "hang", "freeze",
-            "سلامت", "وضعیت", "کندی", "تاخیر", "تأخیر", "فریز", "هنگ",
-        ]);
+            "how long did your previous answer",
+            "previous answer actually take",
+            "how long was your last answer",
+            "how long did your last reply take",
+            "چقدر طول کشید",
+            "مدت پاسخ قبلی",
+            "پاسخ قبلی چقدر طول کشید",
+        ]) || (self_reference
+            && contains(&["response time", "request latency", "ttft", "زمان پاسخ"]));
+        let observation_request = self_reference
+            || contains(&[
+                "show",
+                "read",
+                "inspect",
+                "check",
+                "look at",
+                "list",
+                "fetch",
+                "open",
+                "بررسی کن",
+                "بخوان",
+                "ببین",
+                "نمایش بده",
+                "نشون بده",
+            ]);
+        let windows_event_question = observation_request
+            && contains(&[
+                "event viewer",
+                "windows event",
+                "event log",
+                "application event",
+                "system event",
+                "رویداد ویندوز",
+                "رویدادهای ویندوز",
+                "ایونت ویوئر",
+            ]);
+        let local_provider_question = observation_request
+            && contains(&[
+                "ollama",
+                "local provider logs",
+                "provider logs",
+                "provider log",
+                "لاگ اولاما",
+                "لاگ‌های اولاما",
+                "لاگ پروایدر",
+            ]);
+        let crash_question = observation_request
+            && contains(&[
+                "crash",
+                "crashes",
+                "panic",
+                "worker exit",
+                "worker panic",
+                "crash evidence",
+                "کرش",
+                "پانیک",
+                "خروج ورکر",
+                "خروج پردازش",
+                "سقوط",
+            ]);
+        let health_question = observation_request
+            && contains(&[
+                "health",
+                "health status",
+                "status",
+                "latency",
+                "slow",
+                "delay",
+                "hang",
+                "freeze",
+                "سلامت",
+                "وضعیت",
+                "کندی",
+                "تاخیر",
+                "تأخیر",
+                "فریز",
+                "هنگ",
+            ]);
         let startup_error_question = contains(&["startup-error.log", "startup error log"])
-            || (self_reference && contains(&[
-                "startup error", "startup failure", "startup log",
-                "خطای راه اندازی", "خطای راه‌اندازی", "خطای استارتاپ", "خطای شروع",
-            ]));
+            || (self_reference
+                && contains(&[
+                    "startup error",
+                    "startup failure",
+                    "startup log",
+                    "خطای راه اندازی",
+                    "خطای راه‌اندازی",
+                    "خطای استارتاپ",
+                    "خطای شروع",
+                ]));
 
         let mut sources = Vec::new();
         let mut add_source = |source| {
@@ -421,7 +654,9 @@ impl DiagnosticsFileAccess {
         telemetry: Arc<JsonlTelemetryFileSink>,
         startup_error: Option<File>,
     ) -> Result<(), String> {
-        let mut readers = self.readers.write()
+        let mut readers = self
+            .readers
+            .write()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?;
         readers.crash = Some(crash);
         readers.telemetry = Some(telemetry);
@@ -441,16 +676,20 @@ impl DiagnosticsFileAccess {
         if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
             return Err("cancelled".to_owned());
         }
-        let reader = self.readers.read()
+        let reader = self
+            .readers
+            .read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?
             .startup_error
             .clone();
         let Some(reader) = reader else {
             return Ok(None);
         };
-        let mut file = reader.lock()
+        let mut file = reader
+            .lock()
             .map_err(|_| "startup diagnostics file is busy".to_owned())?;
-        let length = file.metadata()
+        let length = file
+            .metadata()
             .map_err(|_| "startup diagnostics file is unavailable".to_owned())?
             .len();
         let start = length.saturating_sub(MAX_STARTUP_ERROR_BYTES);
@@ -464,7 +703,8 @@ impl DiagnosticsFileAccess {
                 return Err("cancelled".to_owned());
             }
             let want = (remaining as usize).min(buffer.len());
-            let read = (&mut *file).read(&mut buffer[..want])
+            let read = (&mut *file)
+                .read(&mut buffer[..want])
                 .map_err(|_| "startup diagnostics file could not be read".to_owned())?;
             if read == 0 {
                 break;
@@ -479,7 +719,8 @@ impl DiagnosticsFileAccess {
             .map_err(|_| "startup diagnostics file could not be repositioned".to_owned())?;
         let decoded = String::from_utf8_lossy(&bytes);
         let redacted = kira_capability::broker::redact(&decoded);
-        let sanitized: String = redacted.chars()
+        let sanitized: String = redacted
+            .chars()
             .map(|character| {
                 if character.is_control() && !matches!(character, '\n' | '\r' | '\t') {
                     ' '
@@ -500,7 +741,9 @@ impl DiagnosticsFileAccess {
     }
 
     pub(super) fn crash_recent(&self, limit: usize) -> Result<Option<Vec<CrashEvidence>>, String> {
-        let reader = self.readers.read()
+        let reader = self
+            .readers
+            .read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?
             .crash
             .clone();
@@ -508,7 +751,9 @@ impl DiagnosticsFileAccess {
     }
 
     pub(super) fn telemetry_recent(&self, limit: usize) -> Result<Option<Vec<Value>>, String> {
-        let reader = self.readers.read()
+        let reader = self
+            .readers
+            .read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?
             .telemetry
             .clone();
@@ -516,7 +761,9 @@ impl DiagnosticsFileAccess {
     }
 
     pub(super) fn availability(&self) -> Result<(bool, bool, bool), String> {
-        let readers = self.readers.read()
+        let readers = self
+            .readers
+            .read()
             .map_err(|_| "diagnostics file access is unavailable".to_owned())?;
         Ok((
             readers.crash.is_some(),
@@ -528,10 +775,12 @@ impl DiagnosticsFileAccess {
 
 pub(crate) fn wire_name(id: &str) -> String {
     id.chars()
-        .map(|character| if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
-            character
-        } else {
-            '_'
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+                character
+            } else {
+                '_'
+            }
         })
         .collect()
 }
@@ -556,7 +805,12 @@ impl RuntimeDiagnosticsTools {
         diagnostics: DiagnosticsHandle,
         files: Arc<DiagnosticsFileAccess>,
     ) -> Self {
-        Self { console, diagnostics, files, emotion: None }
+        Self {
+            console,
+            diagnostics,
+            files,
+            emotion: None,
+        }
     }
 
     /// Let the capability inventory report the character's evidence-backed Self-Model. This
@@ -573,7 +827,6 @@ impl RuntimeDiagnosticsTools {
     }
 }
 
-
 pub(super) fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Result<(), String> {
     let read_capability = |id: &str, args: Vec<ArgSpec>, max_output: usize| {
         let mut capability = Capability::new(id, Permission::Read, DIAGNOSTICS_BACKEND);
@@ -589,33 +842,67 @@ pub(super) fn register_diagnostics_capabilities(catalogue: &mut Catalogue) -> Re
     let mut query = ArgSpec::new("query", ArgType::Str, false);
     query.max_len = 256;
     let mut level = ArgSpec::new("level", ArgType::Str, false);
-    level.allowed = ["all", "debug", "info", "warning", "error", "critical", "fatal"]
-        .iter().map(|value| (*value).to_owned()).collect();
+    level.allowed = [
+        "all", "debug", "info", "warning", "error", "critical", "fatal",
+    ]
+    .iter()
+    .map(|value| (*value).to_owned())
+    .collect();
 
-    catalogue.register(read_capability(
-        "kira.runtime.capabilities", Vec::new(), 8_000
-    )).map_err(|error| format!("could not register runtime capabilities: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.console.logs", vec![optional_int("limit"), query, level], 18_000
-    )).map_err(|error| format!("could not register console logs: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.diagnostics.health", Vec::new(), 18_000
-    )).map_err(|error| format!("could not register health diagnostics: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.telemetry.logs", vec![optional_int("limit")], 22_000
-    )).map_err(|error| format!("could not register telemetry logs: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.crash.evidence", vec![optional_int("limit")], 12_000
-    )).map_err(|error| format!("could not register crash evidence: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.startup.error", Vec::new(), 40_000
-    )).map_err(|error| format!("could not register startup error diagnostics: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.windows.event.logs", vec![optional_int("limit")], 48_000
-    )).map_err(|error| format!("could not register Windows Event Viewer diagnostics: {error:?}"))?;
-    catalogue.register(read_capability(
-        "kira.provider.logs", vec![optional_int("limit")], 48_000
-    )).map_err(|error| format!("could not register local provider logs: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.runtime.capabilities",
+            Vec::new(),
+            8_000,
+        ))
+        .map_err(|error| format!("could not register runtime capabilities: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.console.logs",
+            vec![optional_int("limit"), query, level],
+            18_000,
+        ))
+        .map_err(|error| format!("could not register console logs: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.diagnostics.health",
+            Vec::new(),
+            18_000,
+        ))
+        .map_err(|error| format!("could not register health diagnostics: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.telemetry.logs",
+            vec![optional_int("limit")],
+            22_000,
+        ))
+        .map_err(|error| format!("could not register telemetry logs: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.crash.evidence",
+            vec![optional_int("limit")],
+            12_000,
+        ))
+        .map_err(|error| format!("could not register crash evidence: {error:?}"))?;
+    catalogue
+        .register(read_capability("kira.startup.error", Vec::new(), 40_000))
+        .map_err(|error| format!("could not register startup error diagnostics: {error:?}"))?;
+    catalogue
+        .register(read_capability(
+            "kira.windows.event.logs",
+            vec![optional_int("limit")],
+            48_000,
+        ))
+        .map_err(|error| {
+            format!("could not register Windows Event Viewer diagnostics: {error:?}")
+        })?;
+    catalogue
+        .register(read_capability(
+            "kira.provider.logs",
+            vec![optional_int("limit")],
+            48_000,
+        ))
+        .map_err(|error| format!("could not register local provider logs: {error:?}"))?;
     Ok(())
 }
 
@@ -653,11 +940,12 @@ impl Adapter for RuntimeDiagnosticsAdapter {
         ensure_not_cancelled(cancel)?;
         let payload = match capability {
             "kira.runtime.capabilities" => {
-                let (crash_available, telemetry_available, startup_error_available) = self.files.availability()
-                    .map_err(AdapterError::Failed)?;
+                let (crash_available, telemetry_available, startup_error_available) =
+                    self.files.availability().map_err(AdapterError::Failed)?;
                 // Evidence states stay distinct: verified, inferred and unknown are never merged,
                 // and a missing Self-Model is reported as unavailable, not as "no capabilities".
-                let self_model = match (&self.emotion, kira_core::CharacterId::new(&self.character)) {
+                let self_model = match (&self.emotion, kira_core::CharacterId::new(&self.character))
+                {
                     (Some(handle), Ok(id)) => match handle.view(&id) {
                         Ok(view) => json!({
                             "available": true,
@@ -698,8 +986,12 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 json!({"source": "in_process_console", "entries": entries})
             }
             "kira.diagnostics.health" => {
-                let run = self.diagnostics.check_health_cancellable(None, cancel)
-                    .map_err(|_| AdapterError::Failed("live health diagnostics are unavailable".to_owned()))?;
+                let run = self
+                    .diagnostics
+                    .check_health_cancellable(None, cancel)
+                    .map_err(|_| {
+                        AdapterError::Failed("live health diagnostics are unavailable".to_owned())
+                    })?;
                 json!({
                     "snapshot": run.snapshot,
                     "metrics": run.metrics,
@@ -709,7 +1001,9 @@ impl Adapter for RuntimeDiagnosticsAdapter {
             "kira.telemetry.logs" => {
                 ensure_not_cancelled(cancel)?;
                 let limit = arg_limit(args, 50, 100);
-                let entries = self.files.telemetry_recent(limit)
+                let entries = self
+                    .files
+                    .telemetry_recent(limit)
                     .map_err(AdapterError::Failed)?;
                 ensure_not_cancelled(cancel)?;
                 json!({
@@ -723,7 +1017,9 @@ impl Adapter for RuntimeDiagnosticsAdapter {
             "kira.crash.evidence" => {
                 ensure_not_cancelled(cancel)?;
                 let limit = arg_limit(args, 30, 50);
-                let entries = self.files.crash_recent(limit)
+                let entries = self
+                    .files
+                    .crash_recent(limit)
                     .map_err(AdapterError::Failed)?;
                 ensure_not_cancelled(cancel)?;
                 json!({
@@ -733,7 +1029,9 @@ impl Adapter for RuntimeDiagnosticsAdapter {
                 })
             }
             "kira.startup.error" => {
-                let entry = self.files.startup_error_recent_cancellable(Some(cancel))
+                let entry = self
+                    .files
+                    .startup_error_recent_cancellable(Some(cancel))
                     .map_err(AdapterError::Failed)?;
                 ensure_not_cancelled(cancel)?;
                 let content_opt = entry.as_ref().map(|(content, _)| content.clone());
@@ -792,7 +1090,10 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             };
             let mut spec = spec_for(capability);
             spec.description = description.to_owned();
-            let Some(source) = plan.sources.iter().copied()
+            let Some(source) = plan
+                .sources
+                .iter()
+                .copied()
                 .find(|source| source.tool_call().name == spec.name)
             else {
                 continue;
@@ -848,7 +1149,9 @@ impl ToolFactory for RuntimeDiagnosticsTools {
             return None;
         }
         let plan = ctx.resolved_observation_plan()?;
-        let source_names = plan.sources.iter()
+        let source_names = plan
+            .sources
+            .iter()
             .map(|source| source.name())
             .collect::<Vec<_>>()
             .join(", ");

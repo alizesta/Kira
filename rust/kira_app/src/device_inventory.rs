@@ -2,14 +2,14 @@
 //!
 //! Enumeration runs on a dedicated worker; UI/IPC reads only the cached immutable
 //! snapshot and never calls CPAL from the WebView/main-thread request path.
-use crate::Service;
 use crate::crash_evidence::CrashEvidenceHandle;
+use crate::Service;
 use kira_voice_runtime::{enumerate_devices, DeviceDescriptor};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{sync_channel, Receiver};
-use std::sync::{Arc, Condvar, Mutex};
 #[cfg(windows)]
 use std::sync::{mpsc::SyncSender, OnceLock};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -28,7 +28,8 @@ enum CpalEnumerationRequest {
 }
 
 #[cfg(windows)]
-static CPAL_ENUMERATION_REQUESTS: OnceLock<Result<SyncSender<CpalEnumerationRequest>, ()>> = OnceLock::new();
+static CPAL_ENUMERATION_REQUESTS: OnceLock<Result<SyncSender<CpalEnumerationRequest>, ()>> =
+    OnceLock::new();
 
 #[cfg(windows)]
 fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
@@ -46,7 +47,8 @@ fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
                     while let Ok(request) = request_rx.recv() {
                         match request {
                             CpalEnumerationRequest::Enumerate(reply) => {
-                                let result = match catch_unwind(AssertUnwindSafe(enumerate_devices)) {
+                                let result = match catch_unwind(AssertUnwindSafe(enumerate_devices))
+                                {
                                     Ok(result) => result.map_err(|_| ()),
                                     Err(_) => Err(()),
                                 };
@@ -62,7 +64,9 @@ fn enumerate_cpal_devices() -> Result<Vec<DeviceDescriptor>, ()> {
         .map_err(|_| ())?;
 
     let (reply_tx, reply_rx) = sync_channel(1);
-    sender.send(CpalEnumerationRequest::Enumerate(reply_tx)).map_err(|_| ())?;
+    sender
+        .send(CpalEnumerationRequest::Enumerate(reply_tx))
+        .map_err(|_| ())?;
     reply_rx.recv().map_err(|_| ())?
 }
 #[cfg(not(windows))]
@@ -102,7 +106,9 @@ pub struct DeviceInventoryHandle {
 
 impl Clone for DeviceInventoryHandle {
     fn clone(&self) -> Self {
-        Self { shared: Arc::clone(&self.shared) }
+        Self {
+            shared: Arc::clone(&self.shared),
+        }
     }
 }
 
@@ -129,14 +135,15 @@ impl DeviceInventoryHandle {
             Ok(snapshot) => snapshot,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let (snapshot, _) = match self.shared.changed.wait_timeout_while(
-            snapshot,
-            timeout,
-            |current| current.generation <= after,
-        ) {
-            Ok(result) => result,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let (snapshot, _) =
+            match self
+                .shared
+                .changed
+                .wait_timeout_while(snapshot, timeout, |current| current.generation <= after)
+            {
+                Ok(result) => result,
+                Err(poisoned) => poisoned.into_inner(),
+            };
         (snapshot.generation > after).then(|| snapshot.clone())
     }
 }
@@ -148,9 +155,12 @@ struct DeviceInventoryExitGuard {
 
 impl Drop for DeviceInventoryExitGuard {
     fn drop(&mut self) {
-        if let Some(exit_code) = crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code) {
+        if let Some(exit_code) =
+            crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code)
+        {
             if let Some(evidence) = &self.evidence {
-                let _ = evidence.record_worker_exit_bounded("audio_device_inventory", Some(exit_code));
+                let _ =
+                    evidence.record_worker_exit_bounded("audio_device_inventory", Some(exit_code));
             }
         }
     }
@@ -171,10 +181,7 @@ impl DeviceInventoryService {
         Self::with_enumerator(Arc::new(CpalDeviceEnumerator), DEFAULT_POLL_INTERVAL)
     }
 
-    pub fn with_enumerator(
-        enumerator: Arc<dyn DeviceEnumerator>,
-        poll_interval: Duration,
-    ) -> Self {
+    pub fn with_enumerator(enumerator: Arc<dyn DeviceEnumerator>, poll_interval: Duration) -> Self {
         Self {
             shared: Arc::new(SharedInventory::default()),
             enumerator,
@@ -192,7 +199,9 @@ impl DeviceInventoryService {
     }
 
     pub fn handle(&self) -> DeviceInventoryHandle {
-        DeviceInventoryHandle { shared: Arc::clone(&self.shared) }
+        DeviceInventoryHandle {
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     fn stop_worker(&mut self) {
@@ -209,7 +218,9 @@ impl DeviceInventoryService {
             }
         }
         if let Some(worker) = self.worker.take() {
-            let finished = self.worker_done.take()
+            let finished = self
+                .worker_done
+                .take()
                 .is_some_and(|done| done.recv_timeout(STOP_TIMEOUT).is_ok());
             if finished {
                 let _ = worker.join();
@@ -222,7 +233,9 @@ impl DeviceInventoryService {
                     Ok(snapshot) => snapshot,
                     Err(poisoned) => poisoned.into_inner(),
                 };
-                if snapshot.available || snapshot.last_error != Some("device_inventory_shutdown_timeout") {
+                if snapshot.available
+                    || snapshot.last_error != Some("device_inventory_shutdown_timeout")
+                {
                     snapshot.generation = snapshot.generation.saturating_add(1);
                 }
                 snapshot.available = false;
@@ -268,7 +281,10 @@ impl Service for DeviceInventoryService {
         let worker = thread::Builder::new()
             .name("kira-audio-device-inventory".to_owned())
             .spawn(move || {
-                let mut exit_guard = DeviceInventoryExitGuard { evidence: crash_evidence, exit_code: None };
+                let mut exit_guard = DeviceInventoryExitGuard {
+                    evidence: crash_evidence,
+                    exit_code: None,
+                };
                 loop {
                     let enumeration = catch_unwind(AssertUnwindSafe(|| enumerator.enumerate()));
                     let panicked = enumeration.is_err();
@@ -295,7 +311,11 @@ impl Service for DeviceInventoryService {
                             snapshot.last_error = None;
                         }
                         Err(()) => {
-                            let error_code = if panicked { "device_enumerator_panicked" } else { "device_enumeration_failed" };
+                            let error_code = if panicked {
+                                "device_enumerator_panicked"
+                            } else {
+                                "device_enumeration_failed"
+                            };
                             if snapshot.available || snapshot.last_error != Some(error_code) {
                                 snapshot.generation = snapshot.generation.saturating_add(1);
                             }
@@ -316,10 +336,11 @@ impl Service for DeviceInventoryService {
                         Ok(state) => state,
                         Err(poisoned) => poisoned.into_inner(),
                     };
-                    let (state, _) = match wake.wait_timeout_while(state, interval, |state| !state.requested) {
-                        Ok(result) => result,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
+                    let (state, _) =
+                        match wake.wait_timeout_while(state, interval, |state| !state.requested) {
+                            Ok(result) => result,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
                     if state.requested {
                         break;
                     }
@@ -392,17 +413,25 @@ mod tests {
         let first_snapshot = first_handle
             .wait_for_generation(0, Duration::from_secs(5))
             .expect("first CPAL enumeration should publish a snapshot");
-        assert!(first_snapshot.available, "first CPAL enumeration failed: {first_snapshot:?}");
+        assert!(
+            first_snapshot.available,
+            "first CPAL enumeration failed: {first_snapshot:?}"
+        );
         first.stop();
         drop(first);
 
         let mut second = DeviceInventoryService::new();
         let second_handle = second.handle();
-        second.start().expect("second inventory service should start");
+        second
+            .start()
+            .expect("second inventory service should start");
         let second_snapshot = second_handle
             .wait_for_generation(0, Duration::from_secs(5))
             .expect("second CPAL enumeration should publish a snapshot");
-        assert!(second_snapshot.available, "second CPAL enumeration failed: {second_snapshot:?}");
+        assert!(
+            second_snapshot.available,
+            "second CPAL enumeration failed: {second_snapshot:?}"
+        );
         second.stop();
     }
 
@@ -439,12 +468,10 @@ mod tests {
     #[test]
     fn enumeration_failure_keeps_last_known_devices_but_marks_them_stale() {
         let enumerator = Arc::new(FakeEnumerator {
-            results: Mutex::new(VecDeque::from([
-                Ok(vec![descriptor("Mic")]),
-                Err(()),
-            ])),
+            results: Mutex::new(VecDeque::from([Ok(vec![descriptor("Mic")]), Err(())])),
         });
-        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
+        let mut owner =
+            DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
         let handle = owner.handle();
         assert!(owner.start().is_ok());
         let first = wait_snapshot(&handle);
@@ -468,7 +495,8 @@ mod tests {
                 Ok(vec![descriptor("USB Mic")]),
             ])),
         });
-        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
+        let mut owner =
+            DeviceInventoryService::with_enumerator(enumerator, Duration::from_millis(50));
         let handle = owner.handle();
         assert!(owner.start().is_ok());
 
@@ -498,7 +526,11 @@ mod tests {
     impl DeviceEnumerator for BlockingEnumerator {
         fn enumerate(&self) -> Result<Vec<DeviceDescriptor>, ()> {
             let _ = self.started.send(());
-            self.release.lock().map_err(|_| ())?.recv().map_err(|_| ())?;
+            self.release
+                .lock()
+                .map_err(|_| ())?
+                .recv()
+                .map_err(|_| ())?;
             Ok(vec![descriptor("Late Mic")])
         }
     }
@@ -511,7 +543,8 @@ mod tests {
             started: started_tx,
             release: Mutex::new(release_rx),
         });
-        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
+        let mut owner =
+            DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
         let handle = owner.handle();
         assert!(owner.start().is_ok());
         assert!(started_rx.recv_timeout(Duration::from_secs(1)).is_ok());
@@ -532,7 +565,8 @@ mod tests {
         let enumerator = Arc::new(FakeEnumerator {
             results: Mutex::new(VecDeque::from([Ok(vec![descriptor("Mic")])])),
         });
-        let mut owner = DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
+        let mut owner =
+            DeviceInventoryService::with_enumerator(enumerator, Duration::from_secs(30));
         assert!(owner.start().is_ok());
         owner.stop();
         assert!(owner.worker.is_none());

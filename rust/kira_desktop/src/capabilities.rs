@@ -4,7 +4,9 @@ use crate::controller::{Controller, DesktopError};
 use crate::raw::RawInput;
 use kira_capability::authorize::Args;
 use kira_capability::broker::{Adapter, AdapterError};
-use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission};
+use kira_capability::catalogue::{
+    ArgSpec, ArgType, Capability, Catalogue, CatalogueError, Permission,
+};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -36,10 +38,21 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     cat.register(cap(
         "desktop.click",
         Permission::Elevated,
-        vec![s("name", true), s("role", false), i("ordinal"), i("x"), i("y")],
+        vec![
+            s("name", true),
+            s("role", false),
+            i("ordinal"),
+            i("x"),
+            i("y"),
+        ],
         &[],
     ))?;
-    cat.register(cap("desktop.key", Permission::Elevated, vec![s("key", true)], &[]))?;
+    cat.register(cap(
+        "desktop.key",
+        Permission::Elevated,
+        vec![s("key", true)],
+        &[],
+    ))?;
     cat.register(cap(
         "desktop.drag",
         Permission::Elevated,
@@ -57,7 +70,12 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     // One public launcher replaces the old fixed allowlist and the separate
     // discover/launch model tools. Discovery remains internal and read-only; this
     // single externally visible operation is approval-gated before any OS action.
-    cat.register(cap("desktop.open_app", Permission::Elevated, vec![s("app", true)], &[]))?;
+    cat.register(cap(
+        "desktop.open_app",
+        Permission::Elevated,
+        vec![s("app", true)],
+        &[],
+    ))?;
     cat.register(cap("desktop.processes", Permission::Read, vec![], &[]))?;
     cat.register(cap("desktop.windows", Permission::Read, vec![], &[]))?;
     cat.register(cap(
@@ -81,7 +99,12 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
     cat.register(cap(
         "desktop.type",
         Permission::Elevated,
-        vec![s("name", true), s("role", false), i("ordinal"), s("text", true)],
+        vec![
+            s("name", true),
+            s("role", false),
+            i("ordinal"),
+            s("text", true),
+        ],
         &[],
     ))?;
     // Absolute-coordinate screen control (see `raw`): every action is Elevated and owner-approved.
@@ -107,10 +130,30 @@ pub fn register(cat: &mut Catalogue) -> Result<(), CatalogueError> {
         vec![ri("from_x"), ri("from_y"), ri("to_x"), ri("to_y")],
         &[],
     ))?;
-    cat.register(cap("desktop.mouse_path", Permission::Elevated, vec![s("path", true)], &[]))?;
-    cat.register(cap("desktop.key_combo", Permission::Elevated, vec![s("keys", true)], &[]))?;
-    cat.register(cap("desktop.type_text", Permission::Elevated, vec![s("text", true)], &[]))?;
-    cat.register(cap("desktop.open_and_type", Permission::Elevated, vec![s("app", true), s("text", true)], &[]))
+    cat.register(cap(
+        "desktop.mouse_path",
+        Permission::Elevated,
+        vec![s("path", true)],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.key_combo",
+        Permission::Elevated,
+        vec![s("keys", true)],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.type_text",
+        Permission::Elevated,
+        vec![s("text", true)],
+        &[],
+    ))?;
+    cat.register(cap(
+        "desktop.open_and_type",
+        Permission::Elevated,
+        vec![s("app", true), s("text", true)],
+        &[],
+    ))
 }
 
 pub struct DesktopAdapter {
@@ -167,25 +210,48 @@ fn point(args: &Args) -> Result<Option<(i64, i64)>, AdapterError> {
 }
 
 impl Adapter for DesktopAdapter {
-    fn execute(&self, capability: &str, args: &Args, cancel: &AtomicBool) -> Result<String, AdapterError> {
-        let need = |k: &str| arg(args, k).ok_or_else(|| AdapterError::Failed(format!("missing {k}")));
+    fn execute(
+        &self,
+        capability: &str,
+        args: &Args,
+        cancel: &AtomicBool,
+    ) -> Result<String, AdapterError> {
+        let need =
+            |k: &str| arg(args, k).ok_or_else(|| AdapterError::Failed(format!("missing {k}")));
         let r = match capability {
             "desktop.snapshot" => {
                 let hwnd = args.get("expected_hwnd").and_then(|v| v.as_u64());
-                let pid = args.get("expected_pid").and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok());
+                let pid = args
+                    .get("expected_pid")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|v| u32::try_from(v).ok());
                 match (args.get("expected_hwnd"), args.get("expected_pid"), hwnd, pid) {
                     (None, None, _, _) => self.ctl.snapshot().map_err(|error| AdapterError::Failed(error.message())),
                     (Some(_), Some(_), Some(hwnd), Some(pid)) if hwnd > 0 && pid > 0 =>
                         self.ctl.snapshot_expected(Some((hwnd, pid))).map_err(|error| AdapterError::Failed(error.message())),
                     _ => return Err(AdapterError::Failed("expected_hwnd and expected_pid must be supplied together as positive integers".into())),
                 }
-            },
-            "desktop.click" => {
-                self.ctl.click_target(need("name")?, arg(args, "role"), ordinal(args)?, point(args)?, cancel).map_err(|error| AdapterError::Failed(error.message()))
             }
-            "desktop.type" => {
-                self.ctl.type_target(need("name")?, arg(args, "role"), ordinal(args)?, need("text")?, cancel).map_err(|error| AdapterError::Failed(error.message()))
-            }
+            "desktop.click" => self
+                .ctl
+                .click_target(
+                    need("name")?,
+                    arg(args, "role"),
+                    ordinal(args)?,
+                    point(args)?,
+                    cancel,
+                )
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.type" => self
+                .ctl
+                .type_target(
+                    need("name")?,
+                    arg(args, "role"),
+                    ordinal(args)?,
+                    need("text")?,
+                    cancel,
+                )
+                .map_err(|error| AdapterError::Failed(error.message())),
             "desktop.scroll" => {
                 let amount = match args.get("amount") {
                     None => 3,
@@ -194,43 +260,86 @@ impl Adapter for DesktopAdapter {
                         .and_then(|n| u32::try_from(n).ok())
                         .ok_or_else(|| AdapterError::Failed(DesktopError::BadScroll.message()))?,
                 };
-                self.ctl.scroll(need("direction")?, amount, cancel).map_err(|error| AdapterError::Failed(error.message()))
+                self.ctl
+                    .scroll(need("direction")?, amount, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()))
             }
-            "desktop.open_app" => self.ctl.open_app(need("app")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.open_app" => self
+                .ctl
+                .open_app(need("app")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
             "desktop.open_and_type" => {
                 let (app, text) = (need("app")?, need("text")?);
                 let raw = self.raw()?;
-                self.ctl.open_app(app, cancel).map_err(|error| AdapterError::Failed(error.message()))?;
-                let result = self.ctl.wait_for_app_foreground(app, std::time::Duration::from_secs(8), cancel)
+                self.ctl
+                    .open_app(app, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()))?;
+                let result = self
+                    .ctl
+                    .wait_for_app_foreground(app, std::time::Duration::from_secs(8), cancel)
                     .and_then(|()| raw.type_text(text, cancel))
-                    .map_err(|error| AdapterError::Failed(format!("{app} was opened, but: {}", error.message())));
+                    .map_err(|error| {
+                        AdapterError::Failed(format!("{app} was opened, but: {}", error.message()))
+                    });
                 self.ctl.invalidate_observation();
                 result
             }
-            "desktop.processes" => self.ctl.processes(cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.windows" => self.ctl.windows(cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.activate_window" => self.ctl.activate_window(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.close_window" => self.ctl.close_window(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.close_process" => self.ctl.close_process(need("target_id")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.key" => self.ctl.press_key(need("key")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.drag" => self.ctl.drag(need("from")?, need("to")?, cancel).map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.screen" => self.raw()?.screen().map_err(|error| AdapterError::Failed(error.message())),
-            "desktop.scan" => self.ctl.scan(cancel).map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.processes" => self
+                .ctl
+                .processes(cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.windows" => self
+                .ctl
+                .windows(cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.activate_window" => self
+                .ctl
+                .activate_window(need("target_id")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.close_window" => self
+                .ctl
+                .close_window(need("target_id")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.close_process" => self
+                .ctl
+                .close_process(need("target_id")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.key" => self
+                .ctl
+                .press_key(need("key")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.drag" => self
+                .ctl
+                .drag(need("from")?, need("to")?, cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.screen" => self
+                .raw()?
+                .screen()
+                .map_err(|error| AdapterError::Failed(error.message())),
+            "desktop.scan" => self
+                .ctl
+                .scan(cancel)
+                .map_err(|error| AdapterError::Failed(error.message())),
             "desktop.mouse_move" => {
-                let duration_ms = args.get("duration_ms").map(|value| {
-                    value.as_i64().ok_or_else(|| AdapterError::Failed(
-                        "duration_ms must be an integer between 60 and 2000".into()
-                    ))
-                }).transpose()?;
-                let result = self.raw()?.move_pointer(
-                    int(args, "x")?,
-                    int(args, "y")?,
-                    duration_ms,
-                    cancel,
-                ).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let duration_ms = args
+                    .get("duration_ms")
+                    .map(|value| {
+                        value.as_i64().ok_or_else(|| {
+                            AdapterError::Failed(
+                                "duration_ms must be an integer between 60 and 2000".into(),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                let result = self
+                    .raw()?
+                    .move_pointer(int(args, "x")?, int(args, "y")?, duration_ms, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
-            },
+            }
             "desktop.mouse_click" => {
                 let count = match args.get("count") {
                     None => 1,
@@ -239,40 +348,65 @@ impl Adapter for DesktopAdapter {
                         .and_then(|n| u32::try_from(n).ok())
                         .ok_or_else(|| AdapterError::Failed("count must be 1 to 3".into()))?,
                 };
-                let result = self.raw()?.click_at(
-                    int(args, "x")?,
-                    int(args, "y")?,
-                    arg(args, "button").unwrap_or("left"),
-                    count,
-                    cancel,
-                ).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let result = self
+                    .raw()?
+                    .click_at(
+                        int(args, "x")?,
+                        int(args, "y")?,
+                        arg(args, "button").unwrap_or("left"),
+                        count,
+                        cancel,
+                    )
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
             }
             "desktop.mouse_drag" => {
-                let result = self.raw()?.drag_between(
-                    (int(args, "from_x")?, int(args, "from_y")?),
-                    (int(args, "to_x")?, int(args, "to_y")?),
-                    cancel,
-                ).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let result = self
+                    .raw()?
+                    .drag_between(
+                        (int(args, "from_x")?, int(args, "from_y")?),
+                        (int(args, "to_x")?, int(args, "to_y")?),
+                        cancel,
+                    )
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
             }
             "desktop.mouse_path" => {
-                let result = self.raw()?.draw_path(need("path")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let result = self
+                    .raw()?
+                    .draw_path(need("path")?, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
             }
             "desktop.key_combo" => {
-                let result = self.raw()?.key_combo(need("keys")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let result = self
+                    .raw()?
+                    .key_combo(need("keys")?, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
             }
             "desktop.type_text" => {
-                let result = self.raw()?.type_text(need("text")?, cancel).map_err(|error| AdapterError::Failed(error.message()));
-                if result.is_ok() { self.ctl.invalidate_observation(); }
+                let result = self
+                    .raw()?
+                    .type_text(need("text")?, cancel)
+                    .map_err(|error| AdapterError::Failed(error.message()));
+                if result.is_ok() {
+                    self.ctl.invalidate_observation();
+                }
                 result
-            },
+            }
             _ => return Err(AdapterError::Unavailable),
         };
         r

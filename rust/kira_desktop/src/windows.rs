@@ -3,56 +3,63 @@
 //! revalidation is point- and HWND-bound, without retaining COM pointers across threads. Text is never logged.
 use crate::backend::*;
 use crate::controller::KillSwitch;
-use crate::raw::{trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS};
+use crate::raw::{
+    trajectory_point, trajectory_steps, DEFAULT_DRAG_DURATION_MS, DEFAULT_MOVE_DURATION_MS,
+};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::mem::size_of;
-use std::path::{Path, PathBuf};
 use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
+use windows::core::HSTRING;
+use windows::ApplicationModel::Core::AppListEntry;
+use windows::Management::Deployment::PackageManager;
 use windows::Win32::Foundation::{
     CloseHandle, BOOL, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
-use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
-use windows::ApplicationModel::Core::AppListEntry;
-use windows::Management::Deployment::PackageManager;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-use windows::core::HSTRING;
-use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Ole::{
+    SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetLBound, SafeArrayGetUBound,
+    SafeArrayUnaccessData,
+};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS,
-    REG_SZ,
+    HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS, REG_SZ,
 };
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetProcessTimes, OpenProcess, WaitForSingleObject,
     PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
 };
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationTogglePattern, IUIAutomationTreeWalker, TreeScope_Element, UIA_BoundingRectanglePropertyId,
-    UIA_ControlTypePropertyId, UIA_E_NOTSUPPORTED, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId,
-    UIA_TogglePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationInvokePattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    TreeScope_Element, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId,
+    UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_ProcessIdPropertyId, UIA_TogglePatternId,
+    UIA_E_NOTSUPPORTED,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, GetAsyncKeyState,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    GetAncestor, IsWindow, IsWindowVisible, PostMessageW, SetCursorPos, SetForegroundWindow, IsIconic, ShowWindow, SW_RESTORE,
-    WindowFromPoint, GA_ROOT, SW_SHOWNORMAL, WM_CLOSE,
+    EnumWindows, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SetCursorPos,
+    SetForegroundWindow, ShowWindow, WindowFromPoint, GA_ROOT, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE,
 };
-
 
 static APPX_OPERATION_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -69,8 +76,13 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, BackendError> + Send + 'static,
 {
-    if APPX_OPERATION_ACTIVE.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err(BackendError::Failed("Windows package catalog is already busy".into()));
+    if APPX_OPERATION_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err(BackendError::Failed(
+            "Windows package catalog is already busy".into(),
+        ));
     }
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let spawned = std::thread::Builder::new()
@@ -83,16 +95,18 @@ where
         });
     if spawned.is_err() {
         APPX_OPERATION_ACTIVE.store(false, Ordering::SeqCst);
-        return Err(BackendError::Failed("Windows package worker could not start".into()));
+        return Err(BackendError::Failed(
+            "Windows package worker could not start".into(),
+        ));
     }
     match receiver.recv_timeout(timeout) {
         Ok(result) => result,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Err(BackendError::Failed("Windows package operation timed out".into()))
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            Err(BackendError::Failed("Windows package worker stopped unexpectedly".into()))
-        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(BackendError::Failed(
+            "Windows package operation timed out".into(),
+        )),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(BackendError::Failed(
+            "Windows package worker stopped unexpectedly".into(),
+        )),
     }
 }
 
@@ -100,7 +114,9 @@ struct WinRtMta;
 
 impl Drop for WinRtMta {
     fn drop(&mut self) {
-        unsafe { RoUninitialize(); }
+        unsafe {
+            RoUninitialize();
+        }
     }
 }
 
@@ -110,7 +126,9 @@ thread_local! {
 
 fn ensure_winrt_mta() -> bool {
     WINRT_MTA.with(|state| {
-        state.get_or_init(|| unsafe { RoInitialize(RO_INIT_MULTITHREADED).ok().map(|_| WinRtMta) }).is_some()
+        state
+            .get_or_init(|| unsafe { RoInitialize(RO_INIT_MULTITHREADED).ok().map(|_| WinRtMta) })
+            .is_some()
     })
 }
 
@@ -122,15 +140,47 @@ const MAX_PORTABLE_SCAN_DEPTH: usize = 4;
 const MAX_PACKAGED_APP_RECORDS: usize = 1_024;
 const PORTABLE_SCAN_BUDGET: Duration = Duration::from_millis(650);
 const MAX_PORTABLE_APPS: usize = 512;
-const EXCLUDED_PORTABLE_DIRS: &[&str] = &["$recycle.bin", "system volume information", "windows", "windowsapps", "programdata", "users", "appdata", "node_modules", ".git", "temp", "cache", "recovery", "common files", "drivers", "winsxs", "installer"];
-const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &["app", "launcher", "start", "setup", "install", "uninstall", "update", "unins000", "crashpad_handler"];
+const EXCLUDED_PORTABLE_DIRS: &[&str] = &[
+    "$recycle.bin",
+    "system volume information",
+    "windows",
+    "windowsapps",
+    "programdata",
+    "users",
+    "appdata",
+    "node_modules",
+    ".git",
+    "temp",
+    "cache",
+    "recovery",
+    "common files",
+    "drivers",
+    "winsxs",
+    "installer",
+];
+const GENERIC_PORTABLE_EXE_NAMES: &[&str] = &[
+    "app",
+    "launcher",
+    "start",
+    "setup",
+    "install",
+    "uninstall",
+    "update",
+    "unins000",
+    "crashpad_handler",
+];
 
 fn start_menu_roots() -> Vec<PathBuf> {
     ["APPDATA", "PROGRAMDATA"]
         .into_iter()
         .filter_map(|key| std::env::var_os(key))
         .map(PathBuf::from)
-        .map(|base| base.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))
+        .map(|base| {
+            base.join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs")
+        })
         .collect()
 }
 
@@ -146,28 +196,49 @@ fn collect_shortcuts(
     if depth > MAX_APP_SCAN_DEPTH || *visited >= MAX_APP_SCAN_VISITED || output.len() >= max {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(directory) else { return; };
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
     for entry in entries {
-        if *visited >= MAX_APP_SCAN_VISITED || output.len() >= max { break; }
+        if *visited >= MAX_APP_SCAN_VISITED || output.len() >= max {
+            break;
+        }
         *visited += 1;
-        let Ok(entry) = entry else { continue; };
-        let Ok(kind) = entry.file_type() else { continue; };
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
         if kind.is_dir() {
             collect_shortcuts(&path, root, depth + 1, visited, output, max, query);
             continue;
         }
-        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk")) {
+        if !kind.is_file()
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk"))
+        {
             continue;
         }
-        let Ok(canonical) = path.canonicalize() else { continue; };
-        if !canonical.starts_with(root) { continue; }
-        let Some(stem) = canonical.file_stem().and_then(|name| name.to_str()) else { continue; };
-        let display_name: String = stem.chars()
+        let Ok(canonical) = path.canonicalize() else {
+            continue;
+        };
+        if !canonical.starts_with(root) {
+            continue;
+        }
+        let Some(stem) = canonical.file_stem().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let display_name: String = stem
+            .chars()
             .filter(|ch| !ch.is_control() && *ch != '|' && *ch != '\n')
             .take(100)
             .collect();
-        if display_name.is_empty() || !app_name_matches(&display_name, query) { continue; }
+        if display_name.is_empty() || !app_name_matches(&display_name, query) {
+            continue;
+        }
         output.push(AppLaunchTarget {
             display_name,
             locator: canonical.to_string_lossy().into_owned(),
@@ -184,7 +255,9 @@ struct RegistryKey(HKEY);
 impl Drop for RegistryKey {
     fn drop(&mut self) {
         // SAFETY: this wrapper uniquely owns the key returned by RegOpenKeyExW.
-        unsafe { let _ = RegCloseKey(self.0); }
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
     }
 }
 
@@ -206,7 +279,11 @@ fn open_registry_key(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<Regi
             &mut key,
         )
     };
-    if status.0 == 0 { Some(RegistryKey(key)) } else { None }
+    if status.0 == 0 {
+        Some(RegistryKey(key))
+    } else {
+        None
+    }
 }
 
 fn registry_default_string(hive: HKEY, path: &str, view: REG_SAM_FLAGS) -> Option<String> {
@@ -280,11 +357,15 @@ fn canonical_registered_executable(value: &str) -> Option<PathBuf> {
     for candidate in registered_executable_candidates(value) {
         let path = PathBuf::from(candidate);
         if !path.is_absolute()
-            || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
         {
             continue;
         }
-        let Ok(canonical) = path.canonicalize() else { continue; };
+        let Ok(canonical) = path.canonicalize() else {
+            continue;
+        };
         if canonical.is_file() {
             return Some(canonical);
         }
@@ -302,9 +383,7 @@ fn registered_locator(
         return None;
     }
     let path = executable.to_str()?;
-    (!path.contains('|')).then(|| {
-        format!("app-paths|{hive_name}|{view_name}|{key_name}|{path}")
-    })
+    (!path.contains('|')).then(|| format!("app-paths|{hive_name}|{view_name}|{key_name}|{path}"))
 }
 
 fn registered_locator_parts(locator: &str) -> Option<(&str, &str, &str, &str)> {
@@ -329,15 +408,30 @@ fn registered_locator_parts(locator: &str) -> Option<(&str, &str, &str, &str)> {
 fn validate_registered_app_locator(locator: &str) -> Result<PathBuf, BackendError> {
     let (hive_name, view_name, key_name, expected_path) = registered_locator_parts(locator)
         .ok_or_else(|| BackendError::Failed("registered application target is invalid".into()))?;
-    let hive = if hive_name == "HKCU" { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
-    let view = if view_name == "32" { KEY_WOW64_32KEY } else { KEY_WOW64_64KEY };
+    let hive = if hive_name == "HKCU" {
+        HKEY_CURRENT_USER
+    } else {
+        HKEY_LOCAL_MACHINE
+    };
+    let view = if view_name == "32" {
+        KEY_WOW64_32KEY
+    } else {
+        KEY_WOW64_64KEY
+    };
     let key_path = format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{key_name}");
-    let raw = registry_default_string(hive, &key_path, view)
-        .ok_or_else(|| BackendError::Failed("registered application is no longer available".into()))?;
-    let executable = canonical_registered_executable(&raw)
-        .ok_or_else(|| BackendError::Failed("registered application executable is invalid".into()))?;
-    if !executable.to_string_lossy().eq_ignore_ascii_case(expected_path) {
-        return Err(BackendError::Failed("registered application target changed after discovery".into()));
+    let raw = registry_default_string(hive, &key_path, view).ok_or_else(|| {
+        BackendError::Failed("registered application is no longer available".into())
+    })?;
+    let executable = canonical_registered_executable(&raw).ok_or_else(|| {
+        BackendError::Failed("registered application executable is invalid".into())
+    })?;
+    if !executable
+        .to_string_lossy()
+        .eq_ignore_ascii_case(expected_path)
+    {
+        return Err(BackendError::Failed(
+            "registered application target changed after discovery".into(),
+        ));
     }
     Ok(executable)
 }
@@ -360,7 +454,9 @@ fn collect_registered_app_paths(
     query: Option<&str>,
 ) {
     let root = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
-    let Some(key) = open_registry_key(hive, root, view) else { return; };
+    let Some(key) = open_registry_key(hive, root, view) else {
+        return;
+    };
     for index in 0..MAX_REGISTERED_APP_PATH_KEYS {
         let mut name = [0u16; 260];
         let mut length = name.len() as u32;
@@ -385,31 +481,56 @@ fn collect_registered_app_paths(
             continue;
         }
         let key_path = format!("{root}\\{key_name}");
-        let Some(raw) = registry_default_string(hive, &key_path, view) else { continue; };
-        let Some(executable) = canonical_registered_executable(&raw) else { continue; };
-        let Some(locator) = registered_locator(hive_name, view_name, &key_name, &executable) else { continue; };
+        let Some(raw) = registry_default_string(hive, &key_path, view) else {
+            continue;
+        };
+        let Some(executable) = canonical_registered_executable(&raw) else {
+            continue;
+        };
+        let Some(locator) = registered_locator(hive_name, view_name, &key_name, &executable) else {
+            continue;
+        };
         let display_name = key_name
             .strip_suffix(".exe")
             .or_else(|| key_name.strip_suffix(".EXE"))
             .unwrap_or(&key_name)
             .trim()
             .to_owned();
-        if display_name.is_empty() || !app_name_matches(&display_name, query) || has_start_menu_entry(output, &display_name) {
+        if display_name.is_empty()
+            || !app_name_matches(&display_name, query)
+            || has_start_menu_entry(output, &display_name)
+        {
             continue;
         }
-        output.push(AppLaunchTarget { display_name, locator });
+        output.push(AppLaunchTarget {
+            display_name,
+            locator,
+        });
     }
 }
 
 fn launch_registered_app(path: &Path) -> Result<(), BackendError> {
     use windows::core::PCWSTR;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: the absolute executable path is NUL-terminated and lives through ShellExecuteW.
     let result = unsafe {
-        ShellExecuteW(HWND(0), PCWSTR::null(), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            HWND(0),
+            PCWSTR::null(),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
     };
     if result.0 as isize <= 32 {
-        return Err(BackendError::Failed("Windows could not launch the registered application".into()));
+        return Err(BackendError::Failed(
+            "Windows could not launch the registered application".into(),
+        ));
     }
     Ok(())
 }
@@ -421,64 +542,103 @@ fn same_discovered_app(a: &AppLaunchTarget, b: &AppLaunchTarget) -> bool {
     if !a.display_name.eq_ignore_ascii_case(&b.display_name) {
         return false;
     }
-    match (registered_locator_parts(&a.locator), registered_locator_parts(&b.locator)) {
+    match (
+        registered_locator_parts(&a.locator),
+        registered_locator_parts(&b.locator),
+    ) {
         (Some((_, _, _, left)), Some((_, _, _, right))) => left.eq_ignore_ascii_case(right),
-        _ if a.locator.starts_with("appx|") && b.locator.starts_with("appx|") => a.locator.eq_ignore_ascii_case(&b.locator),
-        _ if a.locator.starts_with("portable|") && b.locator.starts_with("portable|") => a.locator.eq_ignore_ascii_case(&b.locator),
+        _ if a.locator.starts_with("appx|") && b.locator.starts_with("appx|") => {
+            a.locator.eq_ignore_ascii_case(&b.locator)
+        }
+        _ if a.locator.starts_with("portable|") && b.locator.starts_with("portable|") => {
+            a.locator.eq_ignore_ascii_case(&b.locator)
+        }
         _ => false,
     }
 }
 
-
 fn app_name_matches(name: &str, query: Option<&str>) -> bool {
-    query.map_or(true, |needle| name.to_lowercase().contains(&needle.trim().to_lowercase()))
+    query.map_or(true, |needle| {
+        name.to_lowercase().contains(&needle.trim().to_lowercase())
+    })
 }
 
 fn valid_aumid(value: &str) -> bool {
     if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
         return false;
     }
-    let Some((family, app)) = value.split_once('!') else { return false; };
-    !family.is_empty() && !app.is_empty() && !app.contains('!')
-        && value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '!'))
+    let Some((family, app)) = value.split_once('!') else {
+        return false;
+    };
+    !family.is_empty()
+        && !app.is_empty()
+        && !app.contains('!')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '!'))
 }
 
 fn discover_packaged_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
     let query = query.map(str::to_owned);
-    run_appx_worker(Duration::from_secs(3), move || discover_packaged_apps_inner(query.as_deref()))
-        .unwrap_or_default()
+    run_appx_worker(Duration::from_secs(3), move || {
+        discover_packaged_apps_inner(query.as_deref())
+    })
+    .unwrap_or_default()
 }
 
 fn discover_packaged_apps_inner(query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
     if !ensure_winrt_mta() {
-        return Err(BackendError::Failed("Windows Runtime initialization is unavailable".into()));
+        return Err(BackendError::Failed(
+            "Windows Runtime initialization is unavailable".into(),
+        ));
     }
     let manager = PackageManager::new().map_err(fail)?;
-    let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+    let packages = manager
+        .FindPackagesByUserSecurityId(&HSTRING::new())
+        .map_err(fail)?;
     let mut output = Vec::new();
     let mut visited_packages = 0usize;
     for package in packages {
-        if visited_packages >= MAX_PACKAGED_APP_RECORDS { break; }
+        if visited_packages >= MAX_PACKAGED_APP_RECORDS {
+            break;
+        }
         visited_packages += 1;
         if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
             continue;
         }
-        let Ok(entries) = package.GetAppListEntriesAsync().and_then(|operation| operation.get()) else {
+        let Ok(entries) = package
+            .GetAppListEntriesAsync()
+            .and_then(|operation| operation.get())
+        else {
             continue;
         };
         for entry in entries {
-            let Ok(display_name) = entry.DisplayInfo().and_then(|info| info.DisplayName()) else { continue; };
+            let Ok(display_name) = entry.DisplayInfo().and_then(|info| info.DisplayName()) else {
+                continue;
+            };
             let display_name = display_name.to_string();
-            let Ok(aumid) = entry.AppUserModelId() else { continue; };
+            let Ok(aumid) = entry.AppUserModelId() else {
+                continue;
+            };
             let aumid = aumid.to_string();
-            if display_name.trim().is_empty() || !app_name_matches(&display_name, query) || !valid_aumid(&aumid) {
+            if display_name.trim().is_empty()
+                || !app_name_matches(&display_name, query)
+                || !valid_aumid(&aumid)
+            {
                 continue;
             }
             output.push(AppLaunchTarget {
-                display_name: display_name.trim().chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect(),
+                display_name: display_name
+                    .trim()
+                    .chars()
+                    .filter(|ch| !ch.is_control() && *ch != '|')
+                    .take(100)
+                    .collect(),
                 locator: format!("appx|{aumid}"),
             });
-            if output.len() >= MAX_PORTABLE_APPS { return Ok(output); }
+            if output.len() >= MAX_PORTABLE_APPS {
+                return Ok(output);
+            }
         }
     }
     Ok(output)
@@ -486,37 +646,60 @@ fn discover_packaged_apps_inner(query: Option<&str>) -> Result<Vec<AppLaunchTarg
 
 fn find_packaged_entry(aumid: &str) -> Result<AppListEntry, BackendError> {
     if !valid_aumid(aumid) {
-        return Err(BackendError::Failed("packaged application identity is invalid".into()));
+        return Err(BackendError::Failed(
+            "packaged application identity is invalid".into(),
+        ));
     }
     if !ensure_winrt_mta() {
-        return Err(BackendError::Failed("Windows Runtime initialization is unavailable".into()));
+        return Err(BackendError::Failed(
+            "Windows Runtime initialization is unavailable".into(),
+        ));
     }
     let manager = PackageManager::new().map_err(fail)?;
-    let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+    let packages = manager
+        .FindPackagesByUserSecurityId(&HSTRING::new())
+        .map_err(fail)?;
     let mut visited_packages = 0usize;
     for package in packages {
-        if visited_packages >= MAX_PACKAGED_APP_RECORDS { break; }
+        if visited_packages >= MAX_PACKAGED_APP_RECORDS {
+            break;
+        }
         visited_packages += 1;
         if package.IsFramework().unwrap_or(true) || package.IsResourcePackage().unwrap_or(true) {
             continue;
         }
-        let Ok(entries) = package.GetAppListEntriesAsync().and_then(|operation| operation.get()) else { continue; };
+        let Ok(entries) = package
+            .GetAppListEntriesAsync()
+            .and_then(|operation| operation.get())
+        else {
+            continue;
+        };
         for entry in entries {
-            if entry.AppUserModelId().is_ok_and(|candidate| candidate.to_string() == aumid) {
+            if entry
+                .AppUserModelId()
+                .is_ok_and(|candidate| candidate.to_string() == aumid)
+            {
                 return Ok(entry);
             }
         }
     }
-    Err(BackendError::Failed("packaged application is no longer installed for this user".into()))
+    Err(BackendError::Failed(
+        "packaged application is no longer installed for this user".into(),
+    ))
 }
 
 fn launch_packaged_app(aumid: &str) -> Result<(), BackendError> {
     let aumid = aumid.to_owned();
     run_appx_worker(Duration::from_secs(5), move || {
         let entry = find_packaged_entry(&aumid)?;
-        let launched = entry.LaunchAsync().and_then(|operation| operation.get()).map_err(fail)?;
+        let launched = entry
+            .LaunchAsync()
+            .and_then(|operation| operation.get())
+            .map_err(fail)?;
         if !launched {
-            return Err(BackendError::Failed("Windows declined to activate the packaged application".into()));
+            return Err(BackendError::Failed(
+                "Windows declined to activate the packaged application".into(),
+            ));
         }
         Ok(())
     })
@@ -524,22 +707,33 @@ fn launch_packaged_app(aumid: &str) -> Result<(), BackendError> {
 
 fn portable_file_stamp(path: &Path) -> Option<(u64, u128)> {
     let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_file() { return None; }
-    let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    if !metadata.is_file() {
+        return None;
+    }
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
     Some((metadata.len(), modified))
 }
 
 fn portable_locator(path: &Path) -> Option<String> {
     let canonical = path.canonicalize().ok()?;
     let value = canonical.to_str()?;
-    if !canonical.is_file() || value.contains('|') || value.chars().any(char::is_control) { return None; }
+    if !canonical.is_file() || value.contains('|') || value.chars().any(char::is_control) {
+        return None;
+    }
     let (length, modified) = portable_file_stamp(&canonical)?;
     Some(format!("portable|{length}|{modified}|{value}"))
 }
 
 fn portable_locator_parts(locator: &str) -> Option<(u64, u128, &str)> {
     let mut parts = locator.splitn(4, '|');
-    if parts.next()? != "portable" { return None; }
+    if parts.next()? != "portable" {
+        return None;
+    }
     let length = parts.next()?.parse().ok()?;
     let modified = parts.next()?.parse().ok()?;
     let path = parts.next()?;
@@ -548,10 +742,19 @@ fn portable_locator_parts(locator: &str) -> Option<(u64, u128, &str)> {
 
 fn portable_display_name(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_str()?.trim();
-    let selected = if GENERIC_PORTABLE_EXE_NAMES.iter().any(|name| stem.eq_ignore_ascii_case(name)) {
+    let selected = if GENERIC_PORTABLE_EXE_NAMES
+        .iter()
+        .any(|name| stem.eq_ignore_ascii_case(name))
+    {
         path.parent()?.file_name()?.to_str()?.trim()
-    } else { stem };
-    let name: String = selected.chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect();
+    } else {
+        stem
+    };
+    let name: String = selected
+        .chars()
+        .filter(|ch| !ch.is_control() && *ch != '|')
+        .take(100)
+        .collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -565,31 +768,58 @@ fn portable_display_name_for_query(path: &Path, query: Option<&str>) -> Option<S
     }
     let parent = path.parent()?.file_name()?.to_str()?.trim();
     if parent.to_lowercase().contains(&needle.to_lowercase()) {
-        let display: String = parent.chars().filter(|ch| !ch.is_control() && *ch != '|').take(100).collect();
+        let display: String = parent
+            .chars()
+            .filter(|ch| !ch.is_control() && *ch != '|')
+            .take(100)
+            .collect();
         return (!display.is_empty()).then_some(display);
     }
     Some(name)
 }
 
 fn excluded_portable_directory(name: &str) -> bool {
-    EXCLUDED_PORTABLE_DIRS.iter().any(|excluded| name.eq_ignore_ascii_case(excluded))
+    EXCLUDED_PORTABLE_DIRS
+        .iter()
+        .any(|excluded| name.eq_ignore_ascii_case(excluded))
 }
 
 fn push_portable_root(roots: &mut Vec<(PathBuf, usize)>, path: PathBuf, depth: usize) {
-    let Ok(canonical) = path.canonicalize() else { return; };
-    if !canonical.is_dir() { return; }
-    if let Some(windows_dir) = std::env::var_os("WINDIR").and_then(|value| PathBuf::from(value).canonicalize().ok()) {
-        if canonical.starts_with(windows_dir) { return; }
+    let Ok(canonical) = path.canonicalize() else {
+        return;
+    };
+    if !canonical.is_dir() {
+        return;
     }
-    if roots.iter().any(|(existing, _)| existing == &canonical) { return; }
+    if let Some(windows_dir) =
+        std::env::var_os("WINDIR").and_then(|value| PathBuf::from(value).canonicalize().ok())
+    {
+        if canonical.starts_with(windows_dir) {
+            return;
+        }
+    }
+    if roots.iter().any(|(existing, _)| existing == &canonical) {
+        return;
+    }
     roots.push((canonical, depth));
 }
 
 fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
     let mut roots = Vec::new();
     if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-        for folder in ["Desktop", "Downloads", "Documents", "PortableApps", "Portable Apps",
-            "Apps", "Applications", "Programs", "Tools", "Games", "Software"] {
+        for folder in [
+            "Desktop",
+            "Downloads",
+            "Documents",
+            "PortableApps",
+            "Portable Apps",
+            "Apps",
+            "Applications",
+            "Programs",
+            "Tools",
+            "Games",
+            "Software",
+        ] {
             push_portable_root(&mut roots, profile.join(folder), MAX_PORTABLE_SCAN_DEPTH);
         }
         // Also cover user-created folders outside the conventional portable-app locations.
@@ -614,7 +844,9 @@ fn portable_scan_roots() -> Vec<(PathBuf, usize)> {
     for letter in b'A'..=b'Z' {
         let root = format!("{}:\\", letter as char);
         let wide = wide_null(&root);
-        if unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) } != 3 { continue; }
+        if unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) } != 3 {
+            continue;
+        }
         push_portable_root(&mut roots, PathBuf::from(root), MAX_PORTABLE_SCAN_DEPTH);
     }
     roots
@@ -631,45 +863,109 @@ fn collect_portable_executables(
     query: Option<&str>,
     deadline: Instant,
 ) {
-    if Instant::now() >= deadline || depth > max_depth
-        || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { return; }
-    let Ok(canonical_directory) = directory.canonicalize() else { return; };
-    if !canonical_directory.starts_with(root) || !seen_directories.insert(canonical_directory.clone()) { return; }
-    let Ok(directory_entries) = std::fs::read_dir(&canonical_directory) else { return; };
+    if Instant::now() >= deadline
+        || depth > max_depth
+        || *visited >= MAX_PORTABLE_SCAN_VISITED
+        || output.len() >= MAX_PORTABLE_APPS
+    {
+        return;
+    }
+    let Ok(canonical_directory) = directory.canonicalize() else {
+        return;
+    };
+    if !canonical_directory.starts_with(root)
+        || !seen_directories.insert(canonical_directory.clone())
+    {
+        return;
+    }
+    let Ok(directory_entries) = std::fs::read_dir(&canonical_directory) else {
+        return;
+    };
     let remaining = MAX_PORTABLE_SCAN_VISITED.saturating_sub(*visited);
     let per_directory_limit = remaining.min(MAX_PORTABLE_DIRECTORY_ENTRIES);
     let mut entries = Vec::new();
     for entry in directory_entries {
-        if Instant::now() >= deadline || entries.len() >= per_directory_limit { break; }
-        if let Ok(entry) = entry { entries.push(entry); }
+        if Instant::now() >= deadline || entries.len() >= per_directory_limit {
+            break;
+        }
+        if let Ok(entry) = entry {
+            entries.push(entry);
+        }
     }
     entries.sort_by_key(|entry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
         let query_match = query.map_or(false, |needle| name.contains(&needle.to_lowercase()));
-        let preferred = ["portableapps", "apps", "applications", "programs", "tools", "games", "software"]
-            .iter().any(|value| name == *value);
+        let preferred = [
+            "portableapps",
+            "apps",
+            "applications",
+            "programs",
+            "tools",
+            "games",
+            "software",
+        ]
+        .iter()
+        .any(|value| name == *value);
         (!query_match, !preferred, name)
     });
     for entry in entries {
-        if Instant::now() >= deadline || *visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
+        if Instant::now() >= deadline
+            || *visited >= MAX_PORTABLE_SCAN_VISITED
+            || output.len() >= MAX_PORTABLE_APPS
+        {
+            break;
+        }
         *visited += 1;
-        let Ok(kind) = entry.file_type() else { continue; };
-        if kind.is_symlink() { continue; }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
         let path = entry.path();
         if kind.is_dir() {
             let name = entry.file_name().to_string_lossy().to_string();
             if depth < max_depth && !excluded_portable_directory(&name) {
-                collect_portable_executables(&path, root, depth + 1, max_depth, visited, seen_directories, output, query, deadline);
+                collect_portable_executables(
+                    &path,
+                    root,
+                    depth + 1,
+                    max_depth,
+                    visited,
+                    seen_directories,
+                    output,
+                    query,
+                    deadline,
+                );
             }
             continue;
         }
-        if !kind.is_file() || !path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe")) { continue; }
-        let Ok(canonical) = path.canonicalize() else { continue; };
-        if !canonical.starts_with(root) { continue; }
-        let Some(display_name) = portable_display_name_for_query(&canonical, query) else { continue; };
-        if !app_name_matches(&display_name, query) { continue; }
-        let Some(locator) = portable_locator(&canonical) else { continue; };
-        output.push(AppLaunchTarget { display_name, locator });
+        if !kind.is_file()
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+        {
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else {
+            continue;
+        };
+        if !canonical.starts_with(root) {
+            continue;
+        }
+        let Some(display_name) = portable_display_name_for_query(&canonical, query) else {
+            continue;
+        };
+        if !app_name_matches(&display_name, query) {
+            continue;
+        }
+        let Some(locator) = portable_locator(&canonical) else {
+            continue;
+        };
+        output.push(AppLaunchTarget {
+            display_name,
+            locator,
+        });
     }
 }
 
@@ -679,8 +975,23 @@ fn discover_portable_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
     let mut seen_directories = std::collections::HashSet::new();
     let deadline = Instant::now() + PORTABLE_SCAN_BUDGET;
     for (root, depth) in portable_scan_roots() {
-        if Instant::now() >= deadline || visited >= MAX_PORTABLE_SCAN_VISITED || output.len() >= MAX_PORTABLE_APPS { break; }
-        collect_portable_executables(&root, &root, 0, depth, &mut visited, &mut seen_directories, &mut output, query, deadline);
+        if Instant::now() >= deadline
+            || visited >= MAX_PORTABLE_SCAN_VISITED
+            || output.len() >= MAX_PORTABLE_APPS
+        {
+            break;
+        }
+        collect_portable_executables(
+            &root,
+            &root,
+            0,
+            depth,
+            &mut visited,
+            &mut seen_directories,
+            &mut output,
+            query,
+            deadline,
+        );
     }
     output
 }
@@ -688,43 +999,74 @@ fn discover_portable_apps(query: Option<&str>) -> Vec<AppLaunchTarget> {
 fn validate_portable_locator(locator: &str) -> Result<PathBuf, BackendError> {
     let (expected_length, expected_modified, raw_path) = portable_locator_parts(locator)
         .ok_or_else(|| BackendError::Failed("portable application target is invalid".into()))?;
-    let canonical = PathBuf::from(raw_path).canonicalize()
+    let canonical = PathBuf::from(raw_path)
+        .canonicalize()
         .map_err(|_| BackendError::Failed("portable application is no longer available".into()))?;
-    let inside_discovery_root = portable_scan_roots().iter().any(|(root, _)| canonical.starts_with(root));
+    let inside_discovery_root = portable_scan_roots()
+        .iter()
+        .any(|(root, _)| canonical.starts_with(root));
     let inside_windows_directory = std::env::var_os("WINDIR")
         .and_then(|value| PathBuf::from(value).canonicalize().ok())
         .is_some_and(|root| canonical.starts_with(root));
     if !canonical.is_file()
-        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
+        || !canonical
+            .extension()
+            .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("exe"))
         || !inside_discovery_root
-        || inside_windows_directory {
-        return Err(BackendError::Failed("portable application is outside supported discovery roots".into()));
+        || inside_windows_directory
+    {
+        return Err(BackendError::Failed(
+            "portable application is outside supported discovery roots".into(),
+        ));
     }
     if portable_file_stamp(&canonical) != Some((expected_length, expected_modified)) {
-        return Err(BackendError::Failed("portable application changed after discovery".into()));
+        return Err(BackendError::Failed(
+            "portable application changed after discovery".into(),
+        ));
     }
     Ok(canonical)
 }
 
 fn launch_portable_app(path: &Path) -> Result<(), BackendError> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let result = unsafe {
-        ShellExecuteW(HWND(0), windows::core::PCWSTR::null(), windows::core::PCWSTR(wide.as_ptr()),
-            windows::core::PCWSTR::null(), windows::core::PCWSTR::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            HWND(0),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR(wide.as_ptr()),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
     };
     if result.0 as isize <= 32 {
-        return Err(BackendError::Failed("Windows could not launch the discovered portable application".into()));
+        return Err(BackendError::Failed(
+            "Windows could not launch the discovered portable application".into(),
+        ));
     }
     Ok(())
 }
 
-fn discover_start_menu_apps(max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+fn discover_start_menu_apps(
+    max: usize,
+    query: Option<&str>,
+) -> Result<Vec<AppLaunchTarget>, BackendError> {
     let mut output = Vec::new();
     let mut visited = 0usize;
     for root in start_menu_roots() {
-        if visited >= MAX_APP_SCAN_VISITED { break; }
-        let Ok(canonical_root) = root.canonicalize() else { continue; };
-        if !canonical_root.is_dir() { continue; }
+        if visited >= MAX_APP_SCAN_VISITED {
+            break;
+        }
+        let Ok(canonical_root) = root.canonicalize() else {
+            continue;
+        };
+        if !canonical_root.is_dir() {
+            continue;
+        }
         collect_shortcuts(
             &canonical_root,
             &canonical_root,
@@ -754,27 +1096,48 @@ fn validate_shortcut_locator(locator: &str) -> Result<PathBuf, BackendError> {
     let path = PathBuf::from(locator);
     let canonical = path.canonicalize().map_err(fail)?;
     if !canonical.is_file()
-        || !canonical.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk"))
+        || !canonical
+            .extension()
+            .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("lnk"))
     {
-        return Err(BackendError::Failed("application shortcut is no longer valid".into()));
+        return Err(BackendError::Failed(
+            "application shortcut is no longer valid".into(),
+        ));
     }
-    let trusted = start_menu_roots().into_iter().filter_map(|root| root.canonicalize().ok())
+    let trusted = start_menu_roots()
+        .into_iter()
+        .filter_map(|root| root.canonicalize().ok())
         .any(|root| canonical.starts_with(root));
     if !trusted {
-        return Err(BackendError::Failed("application shortcut is outside trusted Start Menu roots".into()));
+        return Err(BackendError::Failed(
+            "application shortcut is outside trusted Start Menu roots".into(),
+        ));
     }
     Ok(canonical)
 }
 
 fn launch_shortcut(path: &Path) -> Result<(), BackendError> {
     use windows::core::PCWSTR;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: both strings are NUL-terminated and remain alive for the synchronous ShellExecuteW call.
     let result = unsafe {
-        ShellExecuteW(HWND(0), PCWSTR::null(), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            HWND(0),
+            PCWSTR::null(),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
     };
     if result.0 as isize <= 32 {
-        return Err(BackendError::Failed("Windows could not launch the discovered application shortcut".into()));
+        return Err(BackendError::Failed(
+            "Windows could not launch the discovered application shortcut".into(),
+        ));
     }
     Ok(())
 }
@@ -818,10 +1181,7 @@ pub struct WindowsBackend {
 
 impl WindowsBackend {
     pub fn new(kill: KillSwitch) -> Self {
-        Self::with_tolerance_provider(
-            kill,
-            Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
-        )
+        Self::with_tolerance_provider(kill, Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX))
     }
 
     pub fn with_tolerance_provider(
@@ -849,7 +1209,10 @@ impl WindowsBackend {
     }
 
     fn snapshot_identity(&self, window: &WindowId, id: &str) -> Option<SnapshotIdentity> {
-        let cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+        let cache = self
+            .snapshot_cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if cache.window_handle != window.handle || cache.process_id != window.pid {
             return None;
         }
@@ -866,14 +1229,17 @@ impl WindowsBackend {
             return Err(BackendError::Failed("interrupted".into()));
         }
         self.ensure_foreground(window)?;
-        let identity = self.snapshot_identity(window, &expected.id)
+        let identity = self
+            .snapshot_identity(window, &expected.id)
             .ok_or_else(|| BackendError::Failed("element snapshot is stale".into()))?;
         let live = resolve_live_element(window, &identity)?
             .ok_or_else(|| BackendError::Failed("element is no longer visible".into()))?;
         let fresh = cached_element(&live, &expected.id)
             .ok_or_else(|| BackendError::Failed("element is no longer actionable".into()))?;
         if &fresh != expected || !fresh.enabled || fresh.secure {
-            return Err(BackendError::Failed("element changed since the snapshot".into()));
+            return Err(BackendError::Failed(
+                "element changed since the snapshot".into(),
+            ));
         }
         // A foreground application can still contain a popup owned by another top-level HWND.
         // Refuse the action if the element centre is currently covered by a different root window.
@@ -883,7 +1249,9 @@ impl WindowsBackend {
         unsafe {
             let hit = WindowFromPoint(POINT { x, y });
             if hit.0 == 0 || GetAncestor(hit, GA_ROOT).0 as usize != window.handle as usize {
-                return Err(BackendError::Failed("element is covered by another window".into()));
+                return Err(BackendError::Failed(
+                    "element is covered by another window".into(),
+                ));
             }
         }
         self.ensure_foreground(window)?;
@@ -909,7 +1277,10 @@ impl WindowsBackend {
                 let _ = self.release_all();
                 return Err(BackendError::UserTookControl);
             }
-            self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).push(unit_value);
+            self.held_text_units
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(unit_value);
             if let Err(error) = send(&[unit(unit_value, false)]) {
                 let _ = self.release_all();
                 return Err(error);
@@ -923,7 +1294,10 @@ impl WindowsBackend {
                 let _ = self.release_all();
                 return Err(error);
             }
-            let mut held = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner());
+            let mut held = self
+                .held_text_units
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(index) = held.iter().rposition(|value| *value == unit_value) {
                 held.remove(index);
             }
@@ -932,7 +1306,8 @@ impl WindowsBackend {
     }
 
     fn set_expected(&self, x: i32, y: i32) {
-        *self.expected.lock().unwrap_or_else(|e| e.into_inner()) = Some(((x, y), std::time::Instant::now()));
+        *self.expected.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(((x, y), std::time::Instant::now()));
     }
 
     /// Move from the actual cursor position to a point with a bounded ease-in/ease-out path.
@@ -995,7 +1370,8 @@ impl WindowsBackend {
             return Ok(false);
         }
         let tolerance = clamp_pointer_tolerance_px(i64::from((self.pointer_tolerance)()));
-        let moved = point.x.abs_diff(ex) > tolerance as u32 || point.y.abs_diff(ey) > tolerance as u32;
+        let moved =
+            point.x.abs_diff(ex) > tolerance as u32 || point.y.abs_diff(ey) > tolerance as u32;
         if !moved {
             // Keep the same coordinates, but extend the observation window while an action polls.
             let mut expected = self.expected.lock().unwrap_or_else(|e| e.into_inner());
@@ -1085,7 +1461,10 @@ fn on_top(w: &Walk<'_>, el: &IUIAutomationElement, r: &RECT) -> bool {
     let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     // SAFETY: plain COM calls on interfaces we own; every failed lookup rejects the target.
     unsafe {
-        let Ok(mut hit) = w.auto.ElementFromPointBuildCache(POINT { x: cx, y: cy }, w.cache_request) else {
+        let Ok(mut hit) = w
+            .auto
+            .ElementFromPointBuildCache(POINT { x: cx, y: cy }, w.cache_request)
+        else {
             return false;
         };
         for _ in 0..=MAX_DEPTH {
@@ -1141,22 +1520,33 @@ fn runtime_id(element: &IUIAutomationElement) -> Result<Vec<i32>, BackendError> 
     unsafe {
         let raw = element.GetRuntimeId().map_err(fail)?;
         if raw.is_null() {
-            return Err(BackendError::Failed("UI Automation returned an empty runtime identity".into()));
+            return Err(BackendError::Failed(
+                "UI Automation returned an empty runtime identity".into(),
+            ));
         }
         let _guard = SafeArrayGuard(raw);
         if SafeArrayGetDim(raw) != 1 {
-            return Err(BackendError::Failed("UI Automation returned an invalid runtime identity".into()));
+            return Err(BackendError::Failed(
+                "UI Automation returned an invalid runtime identity".into(),
+            ));
         }
         let lower = SafeArrayGetLBound(raw, 1).map_err(fail)?;
         let upper = SafeArrayGetUBound(raw, 1).map_err(fail)?;
-        let length = upper.checked_sub(lower).and_then(|n| usize::try_from(n).ok()).and_then(|n| n.checked_add(1))
+        let length = upper
+            .checked_sub(lower)
+            .and_then(|n| usize::try_from(n).ok())
+            .and_then(|n| n.checked_add(1))
             .filter(|n| (1..=MAX_RUNTIME_ID_PARTS).contains(n))
-            .ok_or_else(|| BackendError::Failed("UI Automation runtime identity size is invalid".into()))?;
+            .ok_or_else(|| {
+                BackendError::Failed("UI Automation runtime identity size is invalid".into())
+            })?;
         let mut data = std::ptr::null_mut();
         SafeArrayAccessData(raw, &mut data).map_err(fail)?;
         if data.is_null() {
             let _ = SafeArrayUnaccessData(raw);
-            return Err(BackendError::Failed("UI Automation runtime identity data is unavailable".into()));
+            return Err(BackendError::Failed(
+                "UI Automation runtime identity data is unavailable".into(),
+            ));
         }
         let values = std::slice::from_raw_parts(data.cast::<i32>(), length).to_vec();
         SafeArrayUnaccessData(raw).map_err(fail)?;
@@ -1174,13 +1564,15 @@ fn resolve_live_element(
     let cache_request = create_cache_request(&auto)?;
     // SAFETY: each COM object is created and consumed on this call's COM-initialized thread.
     let root = unsafe {
-        auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?
+        auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request)
+            .map_err(fail)?
     };
     let walker = unsafe { auto.ControlViewWalker().map_err(fail)? };
     let (x, y) = identity.rect.center();
     // Re-hit-test the original point, then walk only its bounded parent chain.
     let mut current = unsafe {
-        auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request).map_err(fail)?
+        auto.ElementFromPointBuildCache(POINT { x, y }, &cache_request)
+            .map_err(fail)?
     };
     let mut matched = None;
     for _ in 0..=MAX_DEPTH {
@@ -1189,7 +1581,8 @@ fn resolve_live_element(
             Ok(_) => {}
             Err(_) => return Ok(None),
         }
-        if matched.is_none() && runtime_id(&current).is_ok_and(|value| value == identity.runtime_id) {
+        if matched.is_none() && runtime_id(&current).is_ok_and(|value| value == identity.runtime_id)
+        {
             let process_id = unsafe { current.CachedProcessId().map_err(fail)? };
             if process_id < 0 || process_id as u32 != window.pid {
                 return Ok(None);
@@ -1220,8 +1613,14 @@ fn cached_element(element: &IUIAutomationElement, id: &str) -> Option<Element> {
         }
         let control_type = element.CachedControlType().ok()?.0;
         let role = role(control_type);
-        let name = element.CachedName().map(|value| value.to_string()).unwrap_or_default();
-        let enabled = element.CachedIsEnabled().map(|value| value.as_bool()).unwrap_or(false);
+        let name = element
+            .CachedName()
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let enabled = element
+            .CachedIsEnabled()
+            .map(|value| value.as_bool())
+            .unwrap_or(false);
         let secure = match element.CachedIsPassword() {
             Ok(value) => value.as_bool(),
             Err(_) => control_type == UIA_EDIT_CONTROL_TYPE,
@@ -1230,7 +1629,12 @@ fn cached_element(element: &IUIAutomationElement, id: &str) -> Option<Element> {
             id: id.to_owned(),
             role: role.to_owned(),
             name,
-            rect: Rect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            rect: Rect {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+            },
             enabled,
             secure,
         })
@@ -1240,14 +1644,23 @@ fn cached_element(element: &IUIAutomationElement, id: &str) -> Option<Element> {
 fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
     // SAFETY: plain COM calls on interfaces we own; every failure just skips that branch.
     unsafe {
-        let mut child = w.walker.GetFirstChildElementBuildCache(el, w.cache_request).ok();
+        let mut child = w
+            .walker
+            .GetFirstChildElementBuildCache(el, w.cache_request)
+            .ok();
         while let Some(c) = child {
-            if w.out.len() >= w.max || w.visited >= MAX_VISITED || std::time::Instant::now() >= w.deadline {
+            if w.out.len() >= w.max
+                || w.visited >= MAX_VISITED
+                || std::time::Instant::now() >= w.deadline
+            {
                 return;
             }
             w.visited += 1;
             // An offscreen element or an unreadable offscreen flag hides its whole subtree.
-            let offscreen = c.CachedIsOffscreen().map(|value| value.as_bool()).unwrap_or(true);
+            let offscreen = c
+                .CachedIsOffscreen()
+                .map(|value| value.as_bool())
+                .unwrap_or(true);
             if !offscreen {
                 let rect = c.CachedBoundingRectangle();
                 let control_type = c.CachedControlType();
@@ -1259,7 +1672,13 @@ fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
                             let index = w.out.len();
                             let id = format!("uia#{}-{index}", w.generation);
                             if let Some(element) = cached_element(&c, &id) {
-                                w.identities.insert(id.clone(), SnapshotIdentity { runtime_id, rect: element.rect });
+                                w.identities.insert(
+                                    id.clone(),
+                                    SnapshotIdentity {
+                                        runtime_id,
+                                        rect: element.rect,
+                                    },
+                                );
                                 w.out.push(element);
                             }
                         }
@@ -1271,7 +1690,10 @@ fn visit(w: &mut Walk<'_>, el: &IUIAutomationElement, depth: usize) {
                     visit(w, &c, depth + 1);
                 }
             }
-            child = w.walker.GetNextSiblingElementBuildCache(&c, w.cache_request).ok();
+            child = w
+                .walker
+                .GetNextSiblingElementBuildCache(&c, w.cache_request)
+                .ok();
         }
     }
 }
@@ -1288,7 +1710,9 @@ fn walk_with(
     let cache_request = create_cache_request(&auto)?;
     // SAFETY: the root and each traversed child are fetched with the configured property cache.
     unsafe {
-        let root = auto.ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request).map_err(fail)?;
+        let root = auto
+            .ElementFromHandleBuildCache(HWND(window.handle as isize), &cache_request)
+            .map_err(fail)?;
         let walker = auto.ControlViewWalker().map_err(fail)?;
         let mut walk = Walk {
             auto: &auto,
@@ -1319,7 +1743,16 @@ fn send(inputs: &[INPUT]) -> Result<(), BackendError> {
 fn mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     }
 }
 
@@ -1369,7 +1802,11 @@ fn vkey(code: u16, up: bool) -> INPUT {
             ki: KEYBDINPUT {
                 wVk: VIRTUAL_KEY(code),
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
@@ -1380,30 +1817,37 @@ fn vkey(code: u16, up: bool) -> INPUT {
 /// Global kill hotkey Ctrl+Alt+Pause (`RegisterHotKey` on a dedicated message-loop thread). Each press
 /// toggles the switch. Returns false if the hotkey is taken. UNVERIFIED on Windows.
 pub fn spawn_kill_hotkey(kill: KillSwitch) -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
     let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new().name("kira-desktop-kill-hotkey".into()).spawn(move || {
-        // SAFETY: registers on this thread's queue, then pumps only its own messages.
-        let ok = unsafe { RegisterHotKey(HWND(0), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x13) }.is_ok();
-        // With Ctrl held, many keyboards report the Pause key as Break (VK_CANCEL), so register both.
-        let _ = unsafe { RegisterHotKey(HWND(0), 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x03) };
-        let _ = tx.send(ok);
-        if !ok {
-            return;
-        }
-        let mut msg = MSG::default();
-        // SAFETY: valid MSG buffer; loop ends when GetMessageW reports quit/error.
-        while unsafe { GetMessageW(&mut msg, HWND(0), 0, 0) }.0 > 0 {
-            if msg.message == WM_HOTKEY {
-                if kill.tripped() {
-                    kill.reset();
-                } else {
-                    kill.trip();
+    let spawned = std::thread::Builder::new()
+        .name("kira-desktop-kill-hotkey".into())
+        .spawn(move || {
+            // SAFETY: registers on this thread's queue, then pumps only its own messages.
+            let ok =
+                unsafe { RegisterHotKey(HWND(0), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x13) }
+                    .is_ok();
+            // With Ctrl held, many keyboards report the Pause key as Break (VK_CANCEL), so register both.
+            let _ =
+                unsafe { RegisterHotKey(HWND(0), 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x03) };
+            let _ = tx.send(ok);
+            if !ok {
+                return;
+            }
+            let mut msg = MSG::default();
+            // SAFETY: valid MSG buffer; loop ends when GetMessageW reports quit/error.
+            while unsafe { GetMessageW(&mut msg, HWND(0), 0, 0) }.0 > 0 {
+                if msg.message == WM_HOTKEY {
+                    if kill.tripped() {
+                        kill.reset();
+                    } else {
+                        kill.trip();
+                    }
                 }
             }
-        }
-    });
+        });
     spawned.is_ok() && rx.recv().unwrap_or(false)
 }
 
@@ -1520,7 +1964,10 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
     let mut pid = 0u32;
     // SAFETY: pid is a valid writable output; hwnd is supplied by EnumWindows.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    if pid == 0 || pid == state.current_pid || state.only_pid.is_some_and(|expected| expected != pid) {
+    if pid == 0
+        || pid == state.current_pid
+        || state.only_pid.is_some_and(|expected| expected != pid)
+    {
         return BOOL(1);
     }
     if !is_same_process_session(pid, state.session_id) {
@@ -1611,7 +2058,9 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
     loop {
         visited += 1;
         if visited > MAX_PROCESS_SCAN {
-            return Err(BackendError::Failed("process enumeration exceeded its safety bound".into()));
+            return Err(BackendError::Failed(
+                "process enumeration exceeded its safety bound".into(),
+            ));
         }
 
         let pid = entry.th32ProcessID;
@@ -1624,7 +2073,11 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
                         .position(|unit| *unit == 0)
                         .unwrap_or(entry.szExeFile.len());
                     let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-                    result.push(ProcessInfo { pid, name, started_at });
+                    result.push(ProcessInfo {
+                        pid,
+                        name,
+                        started_at,
+                    });
                 }
             }
         }
@@ -1645,13 +2098,19 @@ fn enumerate_processes(max: usize) -> Result<Vec<ProcessInfo>, BackendError> {
 }
 
 impl DesktopBackend for WindowsBackend {
-    fn discover_apps(&self, max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+    fn discover_apps(
+        &self,
+        max: usize,
+        query: Option<&str>,
+    ) -> Result<Vec<AppLaunchTarget>, BackendError> {
         let limit = max.min(crate::controller::MAX_APP_DISCOVERY_CANDIDATES);
         let mut output = discover_start_menu_apps(limit, query)?;
         for target in discover_packaged_apps(query) {
             let has_classic_registration = output.iter().any(|existing| {
                 existing.locator.starts_with("app-paths|")
-                    && existing.display_name.eq_ignore_ascii_case(&target.display_name)
+                    && existing
+                        .display_name
+                        .eq_ignore_ascii_case(&target.display_name)
             });
             if !has_start_menu_entry(&output, &target.display_name) && !has_classic_registration {
                 output.push(target);
@@ -1660,14 +2119,20 @@ impl DesktopBackend for WindowsBackend {
         for target in discover_portable_apps(query) {
             let has_registered_name = output.iter().any(|existing| {
                 !existing.locator.starts_with("portable|")
-                    && existing.display_name.eq_ignore_ascii_case(&target.display_name)
+                    && existing
+                        .display_name
+                        .eq_ignore_ascii_case(&target.display_name)
             });
             if !has_registered_name {
                 output.push(target);
             }
         }
-        output.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase())
-            .then_with(|| a.locator.cmp(&b.locator)));
+        output.sort_by(|a, b| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+                .then_with(|| a.locator.cmp(&b.locator))
+        });
         output.dedup_by(|a, b| same_discovered_app(a, b));
         output.truncate(limit);
         Ok(output)
@@ -1704,14 +2169,29 @@ impl DesktopBackend for WindowsBackend {
             GetWindowThreadProcessId(h, Some(&mut pid));
             let mut buf = [0u16; 256];
             let len = GetWindowTextW(h, &mut buf).max(0) as usize;
-            Ok(WindowId { handle: h.0 as u64, pid, title: String::from_utf16_lossy(&buf[..len.min(256)]) })
+            Ok(WindowId {
+                handle: h.0 as u64,
+                pid,
+                title: String::from_utf16_lossy(&buf[..len.min(256)]),
+            })
         }
     }
 
     fn snapshot(&self, window: &WindowId, max: usize) -> Result<Vec<Element>, BackendError> {
-        let generation = self.next_snapshot_generation.fetch_add(1, Ordering::Relaxed).max(1);
-        let (elements, identities) = walk_with(window, max.min(crate::controller::MAX_NODES), SNAPSHOT_BUDGET, generation)?;
-        let mut cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+        let generation = self
+            .next_snapshot_generation
+            .fetch_add(1, Ordering::Relaxed)
+            .max(1);
+        let (elements, identities) = walk_with(
+            window,
+            max.min(crate::controller::MAX_NODES),
+            SNAPSHOT_BUDGET,
+            generation,
+        )?;
+        let mut cache = self
+            .snapshot_cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         // Concurrent captures may finish out of order. Never let an older walk replace the
         // identity map belonging to a newer model-visible snapshot.
         if generation > cache.generation {
@@ -1725,7 +2205,10 @@ impl DesktopBackend for WindowsBackend {
 
     fn element(&self, window: &WindowId, id: &str) -> Result<Option<Element>, BackendError> {
         let identity = {
-            let cache = self.snapshot_cache.lock().unwrap_or_else(|error| error.into_inner());
+            let cache = self
+                .snapshot_cache
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             if cache.window_handle != window.handle || cache.process_id != window.pid {
                 return Ok(None);
             }
@@ -1743,7 +2226,8 @@ impl DesktopBackend for WindowsBackend {
     fn activate(&self, window: &WindowId, expected: &Element) -> Result<Activation, BackendError> {
         let live = self.revalidated_live_element(window, expected)?;
         // Prefer Toggle for checkable controls; a control may expose both patterns.
-        let toggle = unsafe { live.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) };
+        let toggle =
+            unsafe { live.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) };
         match toggle {
             Ok(pattern) => {
                 // Re-check foreground immediately before invoking the already-bound UIA pattern.
@@ -1754,12 +2238,16 @@ impl DesktopBackend for WindowsBackend {
                 if self.user_takeover_detected(&[]) {
                     return Err(BackendError::UserTookControl);
                 }
-                unsafe { pattern.Toggle().map_err(fail)?; }
+                unsafe {
+                    pattern.Toggle().map_err(fail)?;
+                }
                 Ok(Activation::Toggled)
             }
             Err(error) if unsupported_pattern(&error) => {
                 let live = self.revalidated_live_element(window, expected)?;
-                let invoke = unsafe { live.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) };
+                let invoke = unsafe {
+                    live.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                };
                 match invoke {
                     Ok(pattern) => {
                         self.ensure_foreground(window)?;
@@ -1769,7 +2257,9 @@ impl DesktopBackend for WindowsBackend {
                         if self.user_takeover_detected(&[]) {
                             return Err(BackendError::UserTookControl);
                         }
-                        unsafe { pattern.Invoke().map_err(fail)?; }
+                        unsafe {
+                            pattern.Invoke().map_err(fail)?;
+                        }
                         Ok(Activation::Invoked)
                     }
                     Err(error) if unsupported_pattern(&error) => Ok(Activation::NoPattern),
@@ -1826,12 +2316,19 @@ impl DesktopBackend for WindowsBackend {
         if self.user_takeover_detected(&[]) {
             return Err(BackendError::UserTookControl);
         }
-        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(vk);
+        self.held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(vk);
         if let Err(error) = send(&[vkey(vk, false)]) {
             let _ = self.release_all();
             return Err(error);
         }
-        let owned_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let owned_keys = self
+            .held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         if self.user_takeover_detected(&owned_keys) {
             let _ = self.release_all();
             return Err(BackendError::UserTookControl);
@@ -1900,7 +2397,14 @@ impl DesktopBackend for WindowsBackend {
         let input = INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
-                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: delta as u32,
+                    dwFlags: MOUSEEVENTF_WHEEL,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         };
         if self.user_takeover_detected(&[]) {
@@ -1927,9 +2431,27 @@ impl DesktopBackend for WindowsBackend {
         // Start the app with a minimal environment: no inherited secrets, only what Windows apps need.
         command.env_clear();
         for name in [
-            "SystemRoot", "windir", "SystemDrive", "COMSPEC", "PATHEXT", "PATH", "USERPROFILE", "APPDATA",
-            "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
-            "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC", "ALLUSERSPROFILE",
+            "SystemRoot",
+            "windir",
+            "SystemDrive",
+            "COMSPEC",
+            "PATHEXT",
+            "PATH",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "USERNAME",
+            "USERDOMAIN",
+            "COMPUTERNAME",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+            "PUBLIC",
+            "ALLUSERSPROFILE",
         ] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
@@ -1955,11 +2477,15 @@ impl DesktopBackend for WindowsBackend {
 
     fn activate_window(&self, window: &WindowInfo) -> Result<(), BackendError> {
         if !window_matches(window)? {
-            return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
+            return Err(BackendError::Failed(
+                "window identity changed; refresh desktop_windows".into(),
+            ));
         }
         let (_, session_id) = current_session()?;
         if !is_same_process_session(window.pid, session_id) {
-            return Err(BackendError::Failed("window is outside the current interactive session".into()));
+            return Err(BackendError::Failed(
+                "window is outside the current interactive session".into(),
+            ));
         }
         let hwnd = HWND(window.handle as isize);
         // SetForegroundWindow leaves a minimized window minimized.
@@ -1968,11 +2494,15 @@ impl DesktopBackend for WindowsBackend {
         }
         // SAFETY: hwnd was revalidated against HWND, PID and process creation time.
         if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
-            return Err(BackendError::Failed("Windows refused to activate the selected window".into()));
+            return Err(BackendError::Failed(
+                "Windows refused to activate the selected window".into(),
+            ));
         }
         // SAFETY: a read-only query of the foreground handle.
         if unsafe { GetForegroundWindow() } != hwnd {
-            return Err(BackendError::Failed("selected window did not become foreground".into()));
+            return Err(BackendError::Failed(
+                "selected window did not become foreground".into(),
+            ));
         }
         Ok(())
     }
@@ -1982,16 +2512,22 @@ impl DesktopBackend for WindowsBackend {
             return Err(BackendError::Failed("interrupted".into()));
         }
         if !window_matches(window)? {
-            return Err(BackendError::Failed("window identity changed; refresh desktop_windows".into()));
+            return Err(BackendError::Failed(
+                "window identity changed; refresh desktop_windows".into(),
+            ));
         }
         let (_, session_id) = current_session()?;
         if !is_same_process_session(window.pid, session_id) {
-            return Err(BackendError::Failed("window is outside the current interactive session".into()));
+            return Err(BackendError::Failed(
+                "window is outside the current interactive session".into(),
+            ));
         }
         let hwnd = HWND(window.handle as isize);
         // WM_CLOSE asks the owning application to close gracefully; no process termination API
         // is used. Success requires the exact HWND/PID/process-generation tuple to disappear.
-        unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+        unsafe {
+            PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?;
+        }
         let deadline = Instant::now() + CLOSE_GRACE;
         loop {
             if cancel.load(Ordering::Acquire) || self.kill.tripped() {
@@ -2009,17 +2545,25 @@ impl DesktopBackend for WindowsBackend {
         }
     }
 
-    fn close_process(&self, process: &ProcessInfo, cancel: &AtomicBool) -> Result<(), BackendError> {
+    fn close_process(
+        &self,
+        process: &ProcessInfo,
+        cancel: &AtomicBool,
+    ) -> Result<(), BackendError> {
         if cancel.load(Ordering::Acquire) || self.kill.tripped() {
             return Err(BackendError::Failed("interrupted".into()));
         }
         let (_, current_session) = current_session()?;
         if !is_same_process_session(process.pid, current_session) {
-            return Err(BackendError::Failed("process is outside the current interactive session".into()));
+            return Err(BackendError::Failed(
+                "process is outside the current interactive session".into(),
+            ));
         }
         let handle = open_query_process(process.pid)?;
         if creation_time(handle.0)? != process.started_at {
-            return Err(BackendError::Failed("process identity changed; refresh desktop_processes".into()));
+            return Err(BackendError::Failed(
+                "process identity changed; refresh desktop_processes".into(),
+            ));
         }
         if !is_process_still_running(handle.0)? {
             return Ok(());
@@ -2034,7 +2578,8 @@ impl DesktopBackend for WindowsBackend {
         )?;
         if windows.is_empty() {
             return Err(BackendError::Failed(
-                "the process has no closeable top-level window; no force termination was attempted".into(),
+                "the process has no closeable top-level window; no force termination was attempted"
+                    .into(),
             ));
         }
 
@@ -2045,12 +2590,16 @@ impl DesktopBackend for WindowsBackend {
                 ));
             }
             if window.started_at != process.started_at {
-                return Err(BackendError::Failed("window/process identity changed during close".into()));
+                return Err(BackendError::Failed(
+                    "window/process identity changed during close".into(),
+                ));
             }
             if window_matches(&window)? {
                 let hwnd = HWND(window.handle as isize);
                 // SAFETY: each HWND is checked against the same PID and process generation first.
-                unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?; }
+                unsafe {
+                    PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(fail)?;
+                }
             }
         }
 
@@ -2079,11 +2628,18 @@ impl DesktopBackend for WindowsBackend {
 
     fn release_all(&self) -> Result<(), BackendError> {
         let left_down = self.kira_button_down.load(Ordering::SeqCst);
-        let held_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let held_text = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut inputs = Vec::with_capacity(
-            (if left_down { 1 } else { 0 }) + held_keys.len() + held_text.len(),
-        );
+        let held_keys = self
+            .held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let held_text = self
+            .held_text_units
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut inputs =
+            Vec::with_capacity((if left_down { 1 } else { 0 }) + held_keys.len() + held_text.len());
         if left_down {
             inputs.push(mouse(MOUSEEVENTF_LEFTUP));
         }
@@ -2098,12 +2654,17 @@ impl DesktopBackend for WindowsBackend {
         }
         send(&inputs)?;
         self.kira_button_down.store(false, Ordering::SeqCst);
-        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.held_text_units
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         Ok(())
     }
 }
-
 
 #[cfg(test)]
 mod registered_app_discovery_tests {
@@ -2112,8 +2673,15 @@ mod registered_app_discovery_tests {
     #[test]
     fn registered_app_locators_are_opaque_and_strictly_parsed() {
         assert_eq!(
-            registered_locator_parts(r"app-paths|HKLM|64|steam.exe|C:\Program Files\Steam\steam.exe"),
-            Some(("HKLM", "64", "steam.exe", r"C:\Program Files\Steam\steam.exe"))
+            registered_locator_parts(
+                r"app-paths|HKLM|64|steam.exe|C:\Program Files\Steam\steam.exe"
+            ),
+            Some((
+                "HKLM",
+                "64",
+                "steam.exe",
+                r"C:\Program Files\Steam\steam.exe"
+            ))
         );
         for invalid in [
             "app-paths|HKLM|64|steam.exe",
@@ -2162,10 +2730,14 @@ mod registered_app_discovery_tests {
     fn winrt_package_manager_can_query_the_current_users_catalog_with_a_bounded_wait() {
         let result = run_appx_worker(Duration::from_secs(8), || {
             if !ensure_winrt_mta() {
-                return Err(BackendError::Failed("WinRT MTA initialization failed".into()));
+                return Err(BackendError::Failed(
+                    "WinRT MTA initialization failed".into(),
+                ));
             }
             let manager = PackageManager::new().map_err(fail)?;
-            let packages = manager.FindPackagesByUserSecurityId(&HSTRING::new()).map_err(fail)?;
+            let packages = manager
+                .FindPackagesByUserSecurityId(&HSTRING::new())
+                .map_err(fail)?;
             for package in packages {
                 let identity = package.Id().map_err(fail)?;
                 let name = identity.Name().map_err(fail)?;
@@ -2174,7 +2746,10 @@ mod registered_app_discovery_tests {
             }
             Ok(())
         });
-        assert!(result.is_ok(), "current-user package catalog must be queryable: {result:?}");
+        assert!(
+            result.is_ok(),
+            "current-user package catalog must be queryable: {result:?}"
+        );
     }
 
     #[test]
@@ -2196,28 +2771,39 @@ mod registered_app_discovery_tests {
 
     #[test]
     fn portable_display_names_use_parent_for_generic_launchers() {
-        assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\vlc.exe")).as_deref(), Some("vlc"));
-        assert_eq!(portable_display_name(Path::new(r"C:\Apps\VLC\launcher.exe")).as_deref(), Some("VLC"));
+        assert_eq!(
+            portable_display_name(Path::new(r"C:\Apps\VLC\vlc.exe")).as_deref(),
+            Some("vlc")
+        );
+        assert_eq!(
+            portable_display_name(Path::new(r"C:\Apps\VLC\launcher.exe")).as_deref(),
+            Some("VLC")
+        );
     }
 
     #[test]
     fn portable_query_can_match_the_application_folder_name() {
         assert_eq!(
-            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("mytool")).as_deref(),
+            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("mytool"))
+                .as_deref(),
             Some("MyTool")
         );
         assert_eq!(
-            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("core")).as_deref(),
+            portable_display_name_for_query(Path::new(r"C:\Apps\MyTool\core.exe"), Some("core"))
+                .as_deref(),
             Some("core")
         );
     }
 
     #[test]
     fn portable_scan_finds_unregistered_exe_and_rejects_replaced_file() {
-        let temporary_root = std::env::temp_dir().join(format!("kira-portable-discovery-{}", std::process::id()));
+        let temporary_root =
+            std::env::temp_dir().join(format!("kira-portable-discovery-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temporary_root);
         std::fs::create_dir_all(&temporary_root).expect("temporary portable root");
-        let root = temporary_root.canonicalize().expect("canonical temporary portable root");
+        let root = temporary_root
+            .canonicalize()
+            .expect("canonical temporary portable root");
         let executable = root.join("PortableDemo.exe");
         std::fs::write(&executable, b"MZ").expect("temporary executable fixture");
 
@@ -2238,11 +2824,17 @@ mod registered_app_discovery_tests {
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].display_name, "PortableDemo");
         let locator = discovered[0].locator.clone();
-        assert!(validate_portable_locator(&locator).is_ok(), "fresh file identity must validate");
+        assert!(
+            validate_portable_locator(&locator).is_ok(),
+            "fresh file identity must validate"
+        );
 
         std::fs::write(&executable, b"MZ replacement with a different size")
             .expect("replace executable fixture");
-        assert!(validate_portable_locator(&locator).is_err(), "replaced file must not reuse an old discovery token");
+        assert!(
+            validate_portable_locator(&locator).is_err(),
+            "replaced file must not reuse an old discovery token"
+        );
         std::fs::remove_dir_all(&temporary_root).expect("remove temporary portable root");
     }
 
@@ -2261,6 +2853,9 @@ mod registered_app_discovery_tests {
             ]
         );
         assert!(registered_executable_candidates(r"%LOCALAPPDATA%\Steam\steam.exe").is_empty());
-        assert_eq!(registered_executable_candidates("steam.exe"), vec!["steam.exe"]);
+        assert_eq!(
+            registered_executable_candidates("steam.exe"),
+            vec!["steam.exe"]
+        );
     }
 }

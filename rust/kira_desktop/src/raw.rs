@@ -45,7 +45,12 @@ pub trait ScreenBackend: Send + Sync {
     }
     /// Keep a chord pressed for `duration`, then release it on every exit path. Implementations
     /// must check cancellation and the kill switch while waiting.
-    fn hold(&self, _keys: &[String], _duration: Duration, _cancel: &AtomicBool) -> Result<(), BackendError> {
+    fn hold(
+        &self,
+        _keys: &[String],
+        _duration: Duration,
+        _cancel: &AtomicBool,
+    ) -> Result<(), BackendError> {
         Err(BackendError::Unavailable)
     }
     /// Handle and process id of the focused window, when the platform can tell.
@@ -106,21 +111,29 @@ const MAX_CIRCLE_RADIUS: i64 = 2_000;
 
 /// Parse a path spec: `circle:cx,cy,r` (closed circle) or `x,y;x,y;...` (freehand polyline).
 pub fn parse_path(spec: &str) -> Result<Vec<(i64, i64)>, DesktopError> {
-    let bad = || failure("path must be circle:cx,cy,r or 2 to 64 points like 100,100;200,150;300,100");
+    let bad =
+        || failure("path must be circle:cx,cy,r or 2 to 64 points like 100,100;200,150;300,100");
     let spec = spec.trim();
     let nums = |s: &str| -> Result<Vec<i64>, DesktopError> {
-        s.split(',').map(|n| n.trim().parse::<i64>().map_err(|_| bad())).collect()
+        s.split(',')
+            .map(|n| n.trim().parse::<i64>().map_err(|_| bad()))
+            .collect()
     };
     if let Some(rest) = spec.strip_prefix("circle:") {
         let v = nums(rest)?;
-        let [cx, cy, r] = v[..] else { return Err(bad()) };
+        let [cx, cy, r] = v[..] else {
+            return Err(bad());
+        };
         if !(5..=MAX_CIRCLE_RADIUS).contains(&r) {
             return Err(failure("circle radius must be 5 to 2000 pixels"));
         }
         let mut pts = Vec::with_capacity(CIRCLE_SEGMENTS + 1);
         for i in 0..=CIRCLE_SEGMENTS {
             let a = std::f64::consts::TAU * (i % CIRCLE_SEGMENTS) as f64 / CIRCLE_SEGMENTS as f64;
-            pts.push((cx + (r as f64 * a.cos()).round() as i64, cy + (r as f64 * a.sin()).round() as i64));
+            pts.push((
+                cx + (r as f64 * a.cos()).round() as i64,
+                cy + (r as f64 * a.sin()).round() as i64,
+            ));
         }
         return Ok(pts);
     }
@@ -158,12 +171,16 @@ fn densify(points: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, DesktopError> {
         }
     }
     if out.len() > MAX_PATH_SAMPLES {
-        return Err(failure("path needs too many samples; use fewer or shorter segments"));
+        return Err(failure(
+            "path needs too many samples; use fewer or shorter segments",
+        ));
     }
     Ok(out)
 }
 const MODIFIERS: &[&str] = &["ctrl", "shift", "alt", "win"];
-const FUNCTION_KEYS: &[&str] = &["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
+const FUNCTION_KEYS: &[&str] = &[
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+];
 
 fn failure(message: &str) -> DesktopError {
     DesktopError::Backend(message.into())
@@ -179,7 +196,8 @@ fn convert(e: BackendError) -> DesktopError {
 
 fn is_plain_key(key: &str) -> bool {
     let mut chars = key.chars();
-    let single = matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_alphanumeric());
+    let single =
+        matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_alphanumeric());
     single || ALLOWED_KEYS.contains(&key) || key == "insert" || FUNCTION_KEYS.contains(&key)
 }
 
@@ -190,7 +208,10 @@ pub fn parse_chord(spec: &str) -> Result<Vec<String>, DesktopError> {
     let bad = || {
         failure("key combination not allowed; use up to four modifiers (ctrl, shift, alt, win) then one key, like ctrl+c")
     };
-    let tokens: Vec<String> = spec.split('+').map(|t| t.trim().to_ascii_lowercase()).collect();
+    let tokens: Vec<String> = spec
+        .split('+')
+        .map(|t| t.trim().to_ascii_lowercase())
+        .collect();
     let Some((key, modifiers)) = tokens.split_last() else {
         return Err(bad());
     };
@@ -248,7 +269,8 @@ impl RawInput {
 
     /// Reject any point outside the virtual screen before the backend sees it.
     fn on_screen(&self, x: i64, y: i64) -> Result<(i32, i32), DesktopError> {
-        let off = || failure("coordinates are outside the screen; call desktop_screen for its size");
+        let off =
+            || failure("coordinates are outside the screen; call desktop_screen for its size");
         let bounds = self.backend.screen_bounds().map_err(convert)?;
         let x = i32::try_from(x).map_err(|_| off())?;
         let y = i32::try_from(y).map_err(|_| off())?;
@@ -336,7 +358,9 @@ impl RawInput {
                 std::thread::sleep(remaining);
             }
         }
-        Ok(format!("moved pointer smoothly to {x},{y} in {steps} steps over {duration_ms}ms"))
+        Ok(format!(
+            "moved pointer smoothly to {x},{y} in {steps} steps over {duration_ms}ms"
+        ))
     }
 
     pub fn click_at(
@@ -353,7 +377,9 @@ impl RawInput {
         }
         let (x, y) = self.on_screen(x, y)?;
         self.move_pointer(i64::from(x), i64::from(y), None, cancel)?;
-        self.guarded(cancel, || self.backend.click_at(x, y, button_kind, count as u8))?;
+        self.guarded(cancel, || {
+            self.backend.click_at(x, y, button_kind, count as u8)
+        })?;
         Ok(format!("{button} clicked {count}x at {x},{y}"))
     }
 
@@ -409,7 +435,14 @@ impl RawInput {
         Ok(format!("pressed {}", chord.join("+")))
     }
 
-    pub fn scroll_at(&self, x: i64, y: i64, direction: &str, notches: u32, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn scroll_at(
+        &self,
+        x: i64,
+        y: i64,
+        direction: &str,
+        notches: u32,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         let notches = notches.clamp(1, MAX_SCROLL_NOTCHES) as i32;
         let signed = match direction {
             "down" => notches,
@@ -422,10 +455,18 @@ impl RawInput {
     }
 
     /// Hold a key or chord, for example to walk in a game.
-    pub fn hold_keys(&self, keys: &str, millis: u64, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn hold_keys(
+        &self,
+        keys: &str,
+        millis: u64,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         let chord = parse_chord(keys)?;
         let millis = millis.clamp(MIN_HOLD_MS, MAX_HOLD_MS);
-        self.guarded(cancel, || self.backend.hold(&chord, Duration::from_millis(millis), cancel))?;
+        self.guarded(cancel, || {
+            self.backend
+                .hold(&chord, Duration::from_millis(millis), cancel)
+        })?;
         Ok(format!("held {} for {millis} ms", chord.join("+")))
     }
 

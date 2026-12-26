@@ -1,5 +1,5 @@
-use kira_host::chat::ChatStore;
 use kira_host::bootstrap::{Host, HostConfig};
+use kira_host::chat::ChatStore;
 use kira_host::sqlite_store::SqliteChatStore;
 use serde_json::{json, Value};
 
@@ -16,7 +16,8 @@ impl kira_app::credentials::CredentialVault for EmptyVault {
     fn read(
         &self,
         _: &kira_app::credentials::CredentialTarget,
-    ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError> {
+    ) -> Result<kira_app::credentials::SecretLease, kira_app::credentials::CredentialVaultError>
+    {
         Err(kira_app::credentials::CredentialVaultError::NotFound)
     }
     fn remove(
@@ -32,9 +33,12 @@ fn call(h: &Host, cmd: &str, payload: Value) -> Value {
 }
 
 fn call_with_id(h: &Host, request_id: &str, cmd: &str, payload: Value) -> Value {
-    serde_json::from_str(&h.handle(
-        &json!({"protocol_version":1,"request_id":request_id,"command":cmd,"payload":payload}).to_string(),
-    ))
+    serde_json::from_str(
+        &h.handle(
+            &json!({"protocol_version":1,"request_id":request_id,"command":cmd,"payload":payload})
+                .to_string(),
+        ),
+    )
     .unwrap()
 }
 
@@ -282,7 +286,9 @@ fn voice_settings_only_touch_voice_keys() {
     );
     assert_eq!(unavailable["ok"], false, "{unavailable}");
     assert_eq!(unavailable["error"]["code"], "invalid_payload");
-    assert!(unavailable["error"]["message"].as_str().is_some_and(|m| m.contains("unavailable")));
+    assert!(unavailable["error"]["message"]
+        .as_str()
+        .is_some_and(|m| m.contains("unavailable")));
     let after = call(&host, "voice.settings_snapshot", json!({}));
     assert_ne!(after["payload"]["values"]["default_tts_backend"], "kitten");
     host.close();
@@ -343,9 +349,12 @@ fn conversation_lifecycle_and_character_crud() {
 fn provider_registry_crud_persists_and_protects_built_ins() {
     let dir = tempfile::tempdir().unwrap();
     let (host, mut rt) = Host::start(HostConfig {
-        credential_vault: Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(EmptyVault))),
+        credential_vault: Some(kira_host::credential_vault::VaultHandle(
+            std::sync::Arc::new(EmptyVault),
+        )),
         ..HostConfig::new(dir.path().to_path_buf())
-    }).unwrap();
+    })
+    .unwrap();
     let bad = call(
         &host,
         "providers.add_provider",
@@ -647,7 +656,6 @@ fn chat_history_backfill_resumes_by_memory_watermark_and_is_character_scoped() {
     rt.shutdown();
 }
 
-
 #[test]
 fn introspection_confirm_capability_is_scoped() {
     let dir = tempfile::tempdir().unwrap();
@@ -658,10 +666,28 @@ fn introspection_confirm_capability_is_scoped() {
         json!({"character_id":"kira","capability":"singing"}),
     );
     assert_eq!(w["ok"], true, "{w}");
-    let k = call(&host, "introspection.self_model", json!({"character_id":"kira"}));
-    assert!(k["payload"]["verified_capabilities"].to_string().contains("singing"), "{k}");
-    let r = call(&host, "introspection.self_model", json!({"character_id":"ren"}));
-    assert!(!r["payload"]["verified_capabilities"].to_string().contains("singing"), "{r}");
+    let k = call(
+        &host,
+        "introspection.self_model",
+        json!({"character_id":"kira"}),
+    );
+    assert!(
+        k["payload"]["verified_capabilities"]
+            .to_string()
+            .contains("singing"),
+        "{k}"
+    );
+    let r = call(
+        &host,
+        "introspection.self_model",
+        json!({"character_id":"ren"}),
+    );
+    assert!(
+        !r["payload"]["verified_capabilities"]
+            .to_string()
+            .contains("singing"),
+        "{r}"
+    );
     host.close();
     rt.shutdown();
 }

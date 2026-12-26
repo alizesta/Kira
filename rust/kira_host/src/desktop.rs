@@ -6,21 +6,25 @@
 //! offers to stop asking for desktop actions. While granted, the approval callback of every desktop
 //! tool port answers from the grant. The grant is process-local, never persisted, and is revoked
 //! as soon as the kill switch is seen tripped (which also re-arms the offer).
-use kira_desktop::lease::{needs_input_lease, InputGuard, InputLease};
-use kira_chat::gateway::{ToolCall, ToolSpec};
-use kira_chat::tools::ToolResult;
-use serde_json::Value;
-use crate::chat_tools::{spec_for, wire_name, Approver, CapabilityToolPort, ToolContext, ToolFactory};
-use kira_chat::tools::ToolPort;
+use crate::chat_tools::{
+    spec_for, wire_name, Approver, CapabilityToolPort, ToolContext, ToolFactory,
+};
 use kira_capability::authorize::{AuthContext, Authorizer};
 use kira_capability::broker::ExecutionBroker;
 use kira_capability::catalogue::Catalogue;
-use kira_desktop::backend::{DesktopBackend, PointerToleranceProvider, DEFAULT_POINTER_TOLERANCE_PX};
+use kira_chat::gateway::{ToolCall, ToolSpec};
+use kira_chat::tools::ToolPort;
+use kira_chat::tools::ToolResult;
+use kira_desktop::backend::{
+    DesktopBackend, PointerToleranceProvider, DEFAULT_POINTER_TOLERANCE_PX,
+};
 use kira_desktop::capabilities::{register, DesktopAdapter, BACKEND};
 use kira_desktop::controller::{Controller, KillSwitch};
+use kira_desktop::lease::{needs_input_lease, InputGuard, InputLease};
 use kira_desktop::raw::{RawInput, ScreenBackend};
 use kira_ipc::dispatch::Dispatcher;
 use serde_json::json;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -105,11 +109,7 @@ pub struct DesktopTools {
 
 impl DesktopTools {
     pub fn new(backend: Option<Arc<dyn DesktopBackend>>, kill: KillSwitch) -> Self {
-        Self::new_with_tolerance_provider(
-            backend,
-            kill,
-            Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
-        )
+        Self::new_with_tolerance_provider(backend, kill, Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX))
     }
 
     pub fn new_with_tolerance_provider(
@@ -120,7 +120,9 @@ impl DesktopTools {
         let tripwire = kill.clone();
         let raw = backend
             .as_ref()
-            .and_then(|_| screen_backend_with_tolerance_provider(&kill, Arc::clone(&pointer_tolerance)))
+            .and_then(|_| {
+                screen_backend_with_tolerance_provider(&kill, Arc::clone(&pointer_tolerance))
+            })
             .map(|screen| Arc::new(RawInput::new(screen, kill.clone())));
         Self {
             controller: backend.map(|b| Arc::new(Controller::new(b, kill))),
@@ -160,10 +162,17 @@ impl RiskGate {
         if !needs_input_lease(tool) {
             return Ok(None);
         }
-        self.lease.try_acquire("another desktop action").map(Some).map_err(|holder| {
-            let text = format!("the mouse and keyboard are in use by {holder}; wait for it to finish");
-            ToolResult { text, is_error: true }
-        })
+        self.lease
+            .try_acquire("another desktop action")
+            .map(Some)
+            .map_err(|holder| {
+                let text =
+                    format!("the mouse and keyboard are in use by {holder}; wait for it to finish");
+                ToolResult {
+                    text,
+                    is_error: true,
+                }
+            })
     }
 }
 
@@ -184,7 +193,12 @@ impl ToolPort for RiskGate {
             self.ordinary.execute(call, cancel)
         };
         // A launched app needs a moment to create its window before anything looks for it.
-        if !result.is_error && matches!(call.name.as_str(), "desktop_open_app" | "desktop_launch_discovered_app") {
+        if !result.is_error
+            && matches!(
+                call.name.as_str(),
+                "desktop_open_app" | "desktop_launch_discovered_app"
+            )
+        {
             std::thread::sleep(std::time::Duration::from_millis(1000));
         }
         result
@@ -194,35 +208,62 @@ impl ToolPort for RiskGate {
 /// Actions that can lose data, send something or run a command. Coordinate clicks cannot be
 /// classified and are not covered.
 fn is_risky(name: &str, args: &Value, title: impl Fn() -> String) -> bool {
-    let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_lowercase()
+    };
     let terminal = || {
         let title = title().to_lowercase();
-        ["powershell", "command prompt", "cmd.exe", "terminal", "windows run"].iter().any(|t| title.contains(t))
+        [
+            "powershell",
+            "command prompt",
+            "cmd.exe",
+            "terminal",
+            "windows run",
+        ]
+        .iter()
+        .any(|t| title.contains(t))
     };
     match name {
         "desktop_close_window" | "desktop_close_process" => true,
         "desktop_key" => matches!(text("key").as_str(), "enter" | "delete"),
         "desktop_key_combo" => {
             let keys = text("keys").replace(' ', "");
-            keys.ends_with("enter") || keys.ends_with("delete") || keys == "win+r" || keys == "alt+f4"
+            keys.ends_with("enter")
+                || keys.ends_with("delete")
+                || keys == "win+r"
+                || keys == "alt+f4"
         }
         "desktop_type" | "desktop_type_text" => text("text").contains(['\n', '\r']) || terminal(),
         "desktop_open_and_type" => {
-            text("text").contains(['\n', '\r']) || ["powershell", "cmd", "terminal"].iter().any(|t| text("app").contains(t))
+            text("text").contains(['\n', '\r'])
+                || ["powershell", "cmd", "terminal"]
+                    .iter()
+                    .any(|t| text("app").contains(t))
         }
-        "desktop_click" => ["delete", "remove", "send", "pay", "buy", "format", "حذف", "ارسال", "پرداخت", "خرید"]
-            .iter()
-            .any(|word| text("name").contains(word)),
+        "desktop_click" => [
+            "delete",
+            "remove",
+            "send",
+            "pay",
+            "buy",
+            "format",
+            "حذف",
+            "ارسال",
+            "پرداخت",
+            "خرید",
+        ]
+        .iter()
+        .any(|word| text("name").contains(word)),
         _ => false,
     }
 }
 
 /// The OS backend for this platform; `None` where desktop control does not exist.
 pub fn platform_backend(kill: &KillSwitch) -> Option<Arc<dyn DesktopBackend>> {
-    platform_backend_with_tolerance_provider(
-        kill,
-        Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
-    )
+    platform_backend_with_tolerance_provider(kill, Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX))
 }
 
 pub fn platform_backend_with_tolerance_provider(
@@ -233,10 +274,12 @@ pub fn platform_backend_with_tolerance_provider(
     {
         // Ctrl+Alt+Pause toggles the kill switch; if the hotkey is taken the UI button still works.
         let _ = kira_desktop::windows::spawn_kill_hotkey(kill.clone());
-        Some(Arc::new(kira_desktop::windows::WindowsBackend::with_tolerance_provider(
-            kill.clone(),
-            pointer_tolerance,
-        )))
+        Some(Arc::new(
+            kira_desktop::windows::WindowsBackend::with_tolerance_provider(
+                kill.clone(),
+                pointer_tolerance,
+            ),
+        ))
     }
     #[cfg(not(windows))]
     {
@@ -247,10 +290,7 @@ pub fn platform_backend_with_tolerance_provider(
 
 /// Absolute-coordinate input for this platform; `None` where desktop control does not exist.
 pub fn screen_backend(kill: &KillSwitch) -> Option<Arc<dyn ScreenBackend>> {
-    screen_backend_with_tolerance_provider(
-        kill,
-        Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX),
-    )
+    screen_backend_with_tolerance_provider(kill, Arc::new(|| DEFAULT_POINTER_TOLERANCE_PX))
 }
 
 pub fn screen_backend_with_tolerance_provider(
@@ -259,10 +299,12 @@ pub fn screen_backend_with_tolerance_provider(
 ) -> Option<Arc<dyn ScreenBackend>> {
     #[cfg(windows)]
     {
-        Some(Arc::new(kira_desktop::windows_raw::WindowsScreen::with_tolerance_provider(
-            kill.clone(),
-            pointer_tolerance,
-        )))
+        Some(Arc::new(
+            kira_desktop::windows_raw::WindowsScreen::with_tolerance_provider(
+                kill.clone(),
+                pointer_tolerance,
+            ),
+        ))
     }
     #[cfg(not(windows))]
     {
@@ -342,7 +384,12 @@ impl ToolFactory for DesktopTools {
         let ordinary = self.capability_port(controller, ctx.clone(), standing)?;
         let strict = self.capability_port(controller, ctx, approve)?;
         let lease = self.lease.clone();
-        Some(Box::new(RiskGate { ordinary, strict, controller: Arc::clone(controller), lease }))
+        Some(Box::new(RiskGate {
+            ordinary,
+            strict,
+            controller: Arc::clone(controller),
+            lease,
+        }))
     }
 }
 
@@ -395,7 +442,11 @@ pub fn register_ipc(d: &mut Dispatcher, kill: KillSwitch) -> Result<(), String> 
     d.register(
         "desktop.kill",
         Box::new(move |r| {
-            let engaged = r.payload.get("engaged").and_then(|v| v.as_bool()).unwrap_or(true);
+            let engaged = r
+                .payload
+                .get("engaged")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             if engaged {
                 kill.trip();
             } else {
@@ -437,46 +488,77 @@ mod tests {
         let summaries = Arc::new(Mutex::new(Vec::<String>::new()));
         let captured = Arc::clone(&summaries);
         let tools = DesktopTools::new(Some(Arc::new(backend.clone())), KillSwitch::default());
-        let port = tools.open(ctx(), Arc::new(move |summary| {
-            captured.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
-            summary != STANDING_ACCESS_PROMPT
-        })).expect("desktop tools");
+        let port = tools
+            .open(
+                ctx(),
+                Arc::new(move |summary| {
+                    captured
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(summary.to_owned());
+                    summary != STANDING_ACCESS_PROMPT
+                }),
+            )
+            .expect("desktop tools");
         let cancel = AtomicBool::new(false);
-        let launch = port.execute(&ToolCall {
-            id: "open-steam".into(),
-            name: "desktop_open_app".into(),
-            arguments: json!({"app": "Steam"}),
-        }, &cancel);
+        let launch = port.execute(
+            &ToolCall {
+                id: "open-steam".into(),
+                name: "desktop_open_app".into(),
+                arguments: json!({"app": "Steam"}),
+            },
+            &cancel,
+        );
         assert!(!launch.is_error, "{}", launch.text);
         assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned()]);
         {
             let seen = summaries.lock().unwrap_or_else(|e| e.into_inner());
             assert_eq!(
-                seen.iter().filter(|s| s.as_str() != STANDING_ACCESS_PROMPT).count(),
+                seen.iter()
+                    .filter(|s| s.as_str() != STANDING_ACCESS_PROMPT)
+                    .count(),
                 1,
                 "launch must request owner approval exactly once"
             );
             assert!(
-                seen.iter().any(|s| s != STANDING_ACCESS_PROMPT && s.contains("Steam")),
+                seen.iter()
+                    .any(|s| s != STANDING_ACCESS_PROMPT && s.contains("Steam")),
                 "approval must identify the app by display name: {seen:?}"
             );
         }
 
         let denied_backend = FakeBackend::default();
-        denied_backend.state().discovered_apps.push(AppLaunchTarget {
-            display_name: "Steam".into(),
-            locator: "trusted-start-menu-shortcut".into(),
-        });
-        let denied_tools = DesktopTools::new(Some(Arc::new(denied_backend.clone())), KillSwitch::default());
-        let denied_port = denied_tools.open(ctx(), Arc::new(|_| false)).expect("desktop tools");
-        let denied = denied_port.execute(&ToolCall {
-            id: "open-steam".into(),
-            name: "desktop_open_app".into(),
-            arguments: json!({"app": "Steam"}),
-        }, &cancel);
+        denied_backend
+            .state()
+            .discovered_apps
+            .push(AppLaunchTarget {
+                display_name: "Steam".into(),
+                locator: "trusted-start-menu-shortcut".into(),
+            });
+        let denied_tools = DesktopTools::new(
+            Some(Arc::new(denied_backend.clone())),
+            KillSwitch::default(),
+        );
+        let denied_port = denied_tools
+            .open(ctx(), Arc::new(|_| false))
+            .expect("desktop tools");
+        let denied = denied_port.execute(
+            &ToolCall {
+                id: "open-steam".into(),
+                name: "desktop_open_app".into(),
+                arguments: json!({"app": "Steam"}),
+            },
+            &cancel,
+        );
         assert!(denied.is_error);
-        assert!(denied_backend.state().launched_apps.is_empty(), "denial must prevent the OS action");
-        assert!(!denied_tools.standing_access(), "a denied action never offers or grants standing access");
+        assert!(
+            denied_backend.state().launched_apps.is_empty(),
+            "denial must prevent the OS action"
+        );
+        assert!(
+            !denied_tools.standing_access(),
+            "a denied action never offers or grants standing access"
+        );
     }
 
     fn two_app_backend() -> FakeBackend {
@@ -493,11 +575,14 @@ mod tests {
 
     fn launch(port: &dyn ToolPort, app: &str) -> kira_chat::tools::ToolResult {
         use kira_chat::gateway::ToolCall;
-        port.execute(&ToolCall {
-            id: format!("open-{app}"),
-            name: "desktop_open_app".into(),
-            arguments: json!({ "app": app }),
-        }, &AtomicBool::new(false))
+        port.execute(
+            &ToolCall {
+                id: format!("open-{app}"),
+                name: "desktop_open_app".into(),
+                arguments: json!({ "app": app }),
+            },
+            &AtomicBool::new(false),
+        )
     }
 
     #[test]
@@ -507,21 +592,34 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = Arc::clone(&seen);
         let tools = DesktopTools::new(Some(Arc::new(backend.clone())), KillSwitch::default());
-        let port = tools.open(ctx(), Arc::new(move |summary| {
-            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
-            true
-        })).expect("desktop tools");
+        let port = tools
+            .open(
+                ctx(),
+                Arc::new(move |summary| {
+                    log.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(summary.to_owned());
+                    true
+                }),
+            )
+            .expect("desktop tools");
         assert!(!launch(port.as_ref(), "Steam").is_error);
         assert!(tools.standing_access());
         let after_first = seen.lock().unwrap_or_else(|e| e.into_inner()).len();
-        assert_eq!(after_first, 2, "one action prompt plus the standing-access offer");
+        assert_eq!(
+            after_first, 2,
+            "one action prompt plus the standing-access offer"
+        );
         assert!(!launch(port.as_ref(), "Notepad").is_error);
         assert_eq!(
             seen.lock().unwrap_or_else(|e| e.into_inner()).len(),
             after_first,
             "no prompt while standing access is granted"
         );
-        assert_eq!(backend.state().launched_apps, vec!["Steam".to_owned(), "Notepad".to_owned()]);
+        assert_eq!(
+            backend.state().launched_apps,
+            vec!["Steam".to_owned(), "Notepad".to_owned()]
+        );
     }
 
     #[test]
@@ -531,16 +629,28 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = Arc::clone(&seen);
         let tools = DesktopTools::new(Some(Arc::new(backend)), KillSwitch::default());
-        let port = tools.open(ctx(), Arc::new(move |summary| {
-            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
-            summary != STANDING_ACCESS_PROMPT
-        })).expect("desktop tools");
+        let port = tools
+            .open(
+                ctx(),
+                Arc::new(move |summary| {
+                    log.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(summary.to_owned());
+                    summary != STANDING_ACCESS_PROMPT
+                }),
+            )
+            .expect("desktop tools");
         assert!(!launch(port.as_ref(), "Steam").is_error);
         assert!(!tools.standing_access());
         assert!(!launch(port.as_ref(), "Notepad").is_error);
         let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(seen.len(), 3, "action, offer, then only the second action");
-        assert_eq!(seen.iter().filter(|s| s.as_str() == STANDING_ACCESS_PROMPT).count(), 1);
+        assert_eq!(
+            seen.iter()
+                .filter(|s| s.as_str() == STANDING_ACCESS_PROMPT)
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -551,23 +661,36 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let log = Arc::clone(&seen);
         let tools = DesktopTools::new(Some(Arc::new(backend)), kill.clone());
-        let port = tools.open(ctx(), Arc::new(move |summary| {
-            log.lock().unwrap_or_else(|e| e.into_inner()).push(summary.to_owned());
-            true
-        })).expect("desktop tools");
+        let port = tools
+            .open(
+                ctx(),
+                Arc::new(move |summary| {
+                    log.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(summary.to_owned());
+                    true
+                }),
+            )
+            .expect("desktop tools");
         assert!(!launch(port.as_ref(), "Steam").is_error);
         assert!(tools.standing_access());
         kill.trip();
         let before = seen.lock().unwrap_or_else(|e| e.into_inner()).len();
         let _ = launch(port.as_ref(), "Notepad");
-        assert!(!tools.standing_access(), "the kill switch revokes the grant");
+        assert!(
+            !tools.standing_access(),
+            "the kill switch revokes the grant"
+        );
         assert!(
             seen.lock().unwrap_or_else(|e| e.into_inner()).len() > before,
             "with the grant revoked the owner is asked again"
         );
         kill.reset();
         let _ = launch(port.as_ref(), "Notepad");
-        assert!(tools.standing_access(), "the offer is made again after a revocation");
+        assert!(
+            tools.standing_access(),
+            "the offer is made again after a revocation"
+        );
     }
 
     #[test]
@@ -576,7 +699,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("grant");
         let kill = KillSwitch::default();
-        assert!(StandingAccess::persisted(file.clone()).wrap(Arc::new(|_| true), kill.clone())("act"));
+        assert!(
+            StandingAccess::persisted(file.clone()).wrap(Arc::new(|_| true), kill.clone())("act")
+        );
         let restarted = StandingAccess::persisted(file.clone());
         assert!(restarted.granted());
         kill.trip();
@@ -593,7 +718,10 @@ mod tests {
 
     #[test]
     fn backend_exposes_typed_tools_and_other_characters_get_none() {
-        let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
+        let t = DesktopTools::new(
+            Some(Arc::new(FakeBackend::default())),
+            KillSwitch::default(),
+        );
         let port = t.open(ctx(), Arc::new(|_| false)).expect("tools");
         let mut names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
         names.sort();
@@ -629,20 +757,30 @@ mod tests {
 
     #[test]
     fn process_and_window_tools_are_exposed_with_read_control_boundary() {
-        let t = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
+        let t = DesktopTools::new(
+            Some(Arc::new(FakeBackend::default())),
+            KillSwitch::default(),
+        );
         let port = t.open(ctx(), Arc::new(|_| true)).expect("tools");
         let names: Vec<String> = port.specs().into_iter().map(|s| s.name).collect();
         for name in ["desktop_processes", "desktop_windows"] {
             assert!(names.iter().any(|candidate| candidate == name));
         }
-        for name in ["desktop_activate_window", "desktop_close_window", "desktop_close_process"] {
+        for name in [
+            "desktop_activate_window",
+            "desktop_close_window",
+            "desktop_close_process",
+        ] {
             assert!(names.iter().any(|candidate| candidate == name));
         }
     }
 
     #[test]
     fn desktop_guidance_requires_discovery_approval_and_post_launch_verification() {
-        let tools = DesktopTools::new(Some(Arc::new(FakeBackend::default())), KillSwitch::default());
+        let tools = DesktopTools::new(
+            Some(Arc::new(FakeBackend::default())),
+            KillSwitch::default(),
+        );
         let guidance = tools.system_guidance(&ctx()).expect("desktop guidance");
         assert!(guidance.contains("desktop_open_app"));
         assert!(!guidance.contains("desktop_discover_apps"));
@@ -657,14 +795,23 @@ mod tests {
 
     #[test]
     fn pixel_tools_are_described_as_last_resort_and_order_is_shared() {
-        for id in ["desktop.mouse_move", "desktop.mouse_click", "desktop.mouse_drag", "desktop.mouse_path"] {
+        for id in [
+            "desktop.mouse_move",
+            "desktop.mouse_click",
+            "desktop.mouse_drag",
+            "desktop.mouse_path",
+        ] {
             assert!(describe(id).contains("Last resort"), "{id}");
         }
         assert!(!describe("desktop.click").contains("Last resort"));
         let order = DESKTOP_TOOL_ORDER;
-        let deterministic = order.find("desktop_open_app").expect("deterministic tools listed");
+        let deterministic = order
+            .find("desktop_open_app")
+            .expect("deterministic tools listed");
         let named = order.find("desktop_snapshot").expect("named UIA listed");
-        let pixel = order.find("desktop_mouse_click").expect("pixel tools listed");
+        let pixel = order
+            .find("desktop_mouse_click")
+            .expect("pixel tools listed");
         assert!(deterministic < named && named < pixel);
     }
 
@@ -685,7 +832,9 @@ mod tests {
     #[test]
     fn click_description_forbids_raw_coordinates() {
         assert!(describe("desktop.click").contains("never click raw coordinates"));
-        assert!(describe("desktop.click").contains("desktop_scan now primes the named-target cache"));
+        assert!(
+            describe("desktop.click").contains("desktop_scan now primes the named-target cache")
+        );
         assert!(describe("desktop.type").contains("ordinal"));
     }
 }
@@ -696,14 +845,23 @@ mod risk_tests {
 
     #[test]
     fn dangerous_actions_are_risky_and_ordinary_ones_are_not() {
-        let risky = |name: &str, args: Value, title: &str| is_risky(name, &args, || title.to_owned());
+        let risky =
+            |name: &str, args: Value, title: &str| is_risky(name, &args, || title.to_owned());
         assert!(risky("desktop_key_combo", json!({"keys": "Win + R"}), ""));
         assert!(risky("desktop_key", json!({"key": "enter"}), ""));
         assert!(risky("desktop_close_process", json!({}), ""));
-        assert!(risky("desktop_type_text", json!({"text": "dir"}), "Windows PowerShell"));
+        assert!(risky(
+            "desktop_type_text",
+            json!({"text": "dir"}),
+            "Windows PowerShell"
+        ));
         assert!(risky("desktop_click", json!({"name": "حذف"}), ""));
         assert!(!risky("desktop_key_combo", json!({"keys": "ctrl+c"}), ""));
-        assert!(!risky("desktop_type_text", json!({"text": "hello"}), "Untitled - Notepad"));
+        assert!(!risky(
+            "desktop_type_text",
+            json!({"text": "hello"}),
+            "Untitled - Notepad"
+        ));
         assert!(!risky("desktop_open_app", json!({"app": "Notepad"}), ""));
     }
 }

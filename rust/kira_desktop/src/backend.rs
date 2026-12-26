@@ -12,7 +12,10 @@ pub const MAX_POINTER_TOLERANCE_PX: i32 = 32;
 
 /// Clamp an externally configured pointer-drift threshold to a safe, finite range.
 pub fn clamp_pointer_tolerance_px(value: i64) -> i32 {
-    value.clamp(i64::from(MIN_POINTER_TOLERANCE_PX), i64::from(MAX_POINTER_TOLERANCE_PX)) as i32
+    value.clamp(
+        i64::from(MIN_POINTER_TOLERANCE_PX),
+        i64::from(MAX_POINTER_TOLERANCE_PX),
+    ) as i32
 }
 
 /// True when any currently-held keyboard key is not one of AOne's own held chord keys.
@@ -162,7 +165,9 @@ pub trait DesktopBackend: Send + Sync {
         for character in text.chars() {
             let foreground = self.foreground()?;
             if foreground.handle != window.handle || foreground.pid != window.pid {
-                return Err(BackendError::Failed("focus changed while typing; stopped".into()));
+                return Err(BackendError::Failed(
+                    "focus changed while typing; stopped".into(),
+                ));
             }
             self.type_text(&character.to_string())?;
         }
@@ -185,7 +190,11 @@ pub trait DesktopBackend: Send + Sync {
         Err(BackendError::Unavailable)
     }
     /// Discover installed applications from bounded, trusted OS registration sources.
-    fn discover_apps(&self, max: usize, query: Option<&str>) -> Result<Vec<AppLaunchTarget>, BackendError> {
+    fn discover_apps(
+        &self,
+        max: usize,
+        query: Option<&str>,
+    ) -> Result<Vec<AppLaunchTarget>, BackendError> {
         let _ = (max, query);
         Err(BackendError::Unavailable)
     }
@@ -210,12 +219,20 @@ pub trait DesktopBackend: Send + Sync {
         Err(BackendError::Unavailable)
     }
     /// Gracefully request closure of a previously observed window and verify it disappears.
-    fn close_window(&self, window: &WindowInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
+    fn close_window(
+        &self,
+        window: &WindowInfo,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), BackendError> {
         let _ = (window, cancel);
         Err(BackendError::Unavailable)
     }
     /// Gracefully close a previously observed process (and verify exit); never force-kill it.
-    fn close_process(&self, process: &ProcessInfo, cancel: &std::sync::atomic::AtomicBool) -> Result<(), BackendError> {
+    fn close_process(
+        &self,
+        process: &ProcessInfo,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), BackendError> {
         let _ = (process, cancel);
         Err(BackendError::Unavailable)
     }

@@ -1,13 +1,13 @@
 //! Native Chat tools. Read-only introspection and approved desktop actions share the
 //! same Authorizer + ExecutionBroker path.
+use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
+use crate::device::ConsoleLog;
+use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_app::crash_evidence::CrashEvidence;
 use kira_app::diagnostics::DiagnosticsHandle;
 use kira_capability::authorize::{normalize_text, Args, AuthContext, Authorizer, Decision};
 use kira_capability::broker::{Adapter, AdapterError, ExecutionBroker, Status};
 use kira_capability::catalogue::{ArgSpec, ArgType, Capability, Catalogue, Permission};
-use crate::crash_evidence_file::JsonlCrashEvidenceFileSink;
-use crate::device::ConsoleLog;
-use crate::telemetry_file::JsonlTelemetryFileSink;
 use kira_chat::gateway::{ToolCall, ToolSpec};
 use kira_chat::tools::{ToolPort, ToolResult};
 use serde_json::{json, Map, Value};
@@ -171,7 +171,10 @@ pub(crate) fn spec_for(cap: &Capability) -> ToolSpec {
     }
     ToolSpec {
         name: wire_name(&cap.id),
-        description: format!("Workspace tool {} (elevated actions need owner approval)", cap.id),
+        description: format!(
+            "Workspace tool {} (elevated actions need owner approval)",
+            cap.id
+        ),
         schema: json!({"type": "object", "properties": props, "required": required}),
     }
 }
@@ -187,7 +190,10 @@ pub(crate) struct CapabilityToolPort {
 }
 
 fn err(text: &str) -> ToolResult {
-    ToolResult { text: text.into(), is_error: true }
+    ToolResult {
+        text: text.into(),
+        is_error: true,
+    }
 }
 
 impl ToolPort for CapabilityToolPort {
@@ -213,7 +219,13 @@ impl ToolPort for CapabilityToolPort {
         if let Decision::RequireApproval { digest, .. } = &decision {
             // The owner must see which app they are approving; typed text is never echoed here.
             let target = call.arguments["app"].as_str().map(|app| {
-                format!(": {}", app.chars().filter(|c| !c.is_control()).take(80).collect::<String>())
+                format!(
+                    ": {}",
+                    app.chars()
+                        .filter(|c| !c.is_control())
+                        .take(80)
+                        .collect::<String>()
+                )
             });
             let prompt = format!("{id} requires approval{}", target.unwrap_or_default());
             if cancel.load(Ordering::Acquire) || !(self.approve)(&prompt) {
@@ -225,9 +237,13 @@ impl ToolPort for CapabilityToolPort {
         match decision {
             Decision::Allow(auth) => {
                 let result = self.broker.execute(&auth, &self.cancel);
-                self.authorizer.record_result(&auth, result.status == Status::Ok);
+                self.authorizer
+                    .record_result(&auth, result.status == Status::Ok);
                 if result.status == Status::Ok {
-                    ToolResult { text: result.text, is_error: false }
+                    ToolResult {
+                        text: result.text,
+                        is_error: false,
+                    }
                 } else {
                     err(&format!("{:?}: {}", result.status, result.text))
                 }
@@ -279,12 +295,17 @@ impl ToolFactory for CompositeToolFactory {
             None
         } else {
             specs.sort_by(|a, b| a.name.cmp(&b.name));
-            Some(Box::new(CompositeToolPort { ports, owners, specs }))
+            Some(Box::new(CompositeToolPort {
+                ports,
+                owners,
+                specs,
+            }))
         }
     }
 
     fn system_guidance(&self, ctx: &ToolContext) -> Option<String> {
-        let guidance: Vec<String> = self.factories
+        let guidance: Vec<String> = self
+            .factories
             .iter()
             .filter_map(|factory| factory.system_guidance(ctx))
             .collect();
@@ -296,7 +317,8 @@ impl ToolFactory for CompositeToolFactory {
     }
 
     fn preflight_observation(&self, ctx: &ToolContext) -> Option<String> {
-        let observations: Vec<String> = self.factories
+        let observations: Vec<String> = self
+            .factories
             .iter()
             .filter_map(|factory| factory.preflight_observation(ctx))
             .collect();
@@ -314,13 +336,16 @@ impl ToolPort for CompositeToolPort {
     }
 
     fn execute(&self, call: &ToolCall, cancel: &AtomicBool) -> ToolResult {
-        match self.owners.get(&call.name).and_then(|index| self.ports.get(*index)) {
+        match self
+            .owners
+            .get(&call.name)
+            .and_then(|index| self.ports.get(*index))
+        {
             Some(port) => port.execute(call, cancel),
             None => err("unknown tool"),
         }
     }
 }
-
 
 mod diagnostics;
 #[allow(unused_imports)]
@@ -349,7 +374,9 @@ mod observation_cancellation_tests {
         );
         let context = cancelled_context("AOne logs");
         let batch: Value = serde_json::from_str(
-            &factory.preflight_observation(&context).expect("planned sources produce a batch"),
+            &factory
+                .preflight_observation(&context)
+                .expect("planned sources produce a batch"),
         )
         .expect("structured evidence batch");
         let observations = batch["observations"].as_array().expect("observation array");
@@ -357,7 +384,10 @@ mod observation_cancellation_tests {
         assert_eq!(observations.len(), 3);
         for observation in observations {
             assert_eq!(observation["status"], "cancelled");
-            assert!(observation.get("payload").is_none(), "cancelled sources must not carry data");
+            assert!(
+                observation.get("payload").is_none(),
+                "cancelled sources must not carry data"
+            );
         }
     }
 
@@ -379,7 +409,10 @@ mod observation_cancellation_tests {
             },
         );
         assert_eq!(envelope.status, EvidenceStatus::TimedOut);
-        assert!(envelope.payload.is_none(), "failed reads must not carry a payload");
+        assert!(
+            envelope.payload.is_none(),
+            "failed reads must not carry a payload"
+        );
         assert!(envelope.to_value().get("error").is_some());
     }
 }

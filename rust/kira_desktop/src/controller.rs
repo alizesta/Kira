@@ -10,7 +10,14 @@ use std::time::{Duration, Instant};
 pub const MAX_SCROLL_NOTCHES: u32 = 10;
 
 /// Programs and folders `open_app` may start. Adding one is an owner decision.
-pub const OPEN_APPS: &[&str] = &["notepad", "calculator", "explorer", "paint", "downloads", "documents"];
+pub const OPEN_APPS: &[&str] = &[
+    "notepad",
+    "calculator",
+    "explorer",
+    "paint",
+    "downloads",
+    "documents",
+];
 
 fn normalize_installed_app_alias(requested: &str) -> String {
     match requested.trim().to_ascii_lowercase().as_str() {
@@ -37,8 +44,20 @@ const MAX_TARGET_ID_CHARS: usize = 32;
 pub const POINT_SLACK_PX: i64 = 4;
 /// Single keys only; no modifier chords, so a model cannot synthesise shortcuts like Ctrl+Alt+Del.
 pub const ALLOWED_KEYS: &[&str] = &[
-    "enter", "tab", "escape", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end",
-    "pageup", "pagedown",
+    "enter",
+    "tab",
+    "escape",
+    "backspace",
+    "delete",
+    "space",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,7 +87,9 @@ impl DesktopError {
         match self {
             Self::NoSnapshot => "take a desktop snapshot first".into(),
             Self::NotFound => "no matching element".into(),
-            Self::Ambiguous(n) => format!("ambiguous target ({n} matches); refine name, role or ordinal"),
+            Self::Ambiguous(n) => {
+                format!("ambiguous target ({n} matches); refine name, role or ordinal")
+            }
             Self::Secure => "secure control refused".into(),
             Self::Disabled => "element is disabled".into(),
             Self::Stale(why) => format!("stale target: {why}; take a new snapshot"),
@@ -96,7 +117,9 @@ fn parse_target_token(target_id: &str, prefix: &str) -> Result<(u64, usize), Des
     if target_id.len() > MAX_TARGET_ID_CHARS {
         return Err(DesktopError::NotFound);
     }
-    let raw = target_id.strip_prefix(prefix).ok_or(DesktopError::NotFound)?;
+    let raw = target_id
+        .strip_prefix(prefix)
+        .ok_or(DesktopError::NotFound)?;
     let (generation, index) = raw.split_once('-').ok_or(DesktopError::NotFound)?;
     let generation = generation
         .parse::<u64>()
@@ -122,13 +145,27 @@ fn safe_label(value: &str, max_chars: usize) -> String {
 /// Windows that look like password managers, banking or wallets are never read by a screen scan.
 fn is_sensitive_title(title: &str) -> bool {
     let t = title.to_lowercase();
-    ["keepass", "bitwarden", "1password", "lastpass", "password", "bank", "wallet"].iter().any(|k| t.contains(k))
+    [
+        "keepass",
+        "bitwarden",
+        "1password",
+        "lastpass",
+        "password",
+        "bank",
+        "wallet",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
 }
 
 /// Centre point and size, so the model can aim absolute-coordinate tools at the element.
 fn position(rect: &Rect) -> String {
     let (x, y) = rect.center();
-    format!("{x},{y}|{}x{}", rect.right - rect.left, rect.bottom - rect.top)
+    format!(
+        "{x},{y}|{}x{}",
+        rect.right - rect.left,
+        rect.bottom - rect.top
+    )
 }
 
 fn near(rect: &Rect, x: i64, y: i64) -> bool {
@@ -154,7 +191,10 @@ impl KillSwitch {
     /// Runs `hook` at every trip, so a grant is revoked even if the switch is reset again before
     /// anything asks for input.
     pub fn on_trip(&self, hook: impl Fn() + Send + Sync + 'static) {
-        self.1.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(hook));
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(hook));
     }
     pub fn reset(&self) {
         self.0.store(false, Ordering::SeqCst);
@@ -220,9 +260,12 @@ impl Controller {
         let window = self.backend.foreground().map_err(be)?;
         if expected.is_some_and(|(hwnd, pid)| hwnd != window.handle || pid != window.pid) {
             *self.last() = None;
-            return Err(DesktopError::Stale("foreground does not match the screenshot HWND/PID"));
+            return Err(DesktopError::Stale(
+                "foreground does not match the screenshot HWND/PID",
+            ));
         }
-        let elements: Vec<Element> = self.backend
+        let elements: Vec<Element> = self
+            .backend
             .snapshot(&window, MAX_NODES)
             .map_err(be)?
             .into_iter()
@@ -232,17 +275,33 @@ impl Controller {
         // UIA providers can yield while another window takes focus. Bind the tree to the
         // foreground identity both before and after traversal; otherwise publish no snapshot.
         let after = self.backend.foreground().map_err(be)?;
-        if after.handle != window.handle || after.pid != window.pid
+        if after.handle != window.handle
+            || after.pid != window.pid
             || expected.is_some_and(|(hwnd, pid)| hwnd != after.handle || pid != after.pid)
         {
             *self.last() = None;
-            return Err(DesktopError::Stale("foreground changed or no longer matches screenshot HWND/PID"));
+            return Err(DesktopError::Stale(
+                "foreground changed or no longer matches screenshot HWND/PID",
+            ));
         }
-        let mut out = format!("window hwnd={} pid={} title={}\n", window.handle, window.pid, window.title);
+        let mut out = format!(
+            "window hwnd={} pid={} title={}\n",
+            window.handle, window.pid, window.title
+        );
         for e in &elements {
-            out.push_str(&format!("{}|{}|{}|{}\n", e.id, e.role, e.name, position(&e.rect)));
+            out.push_str(&format!(
+                "{}|{}|{}|{}\n",
+                e.id,
+                e.role,
+                e.name,
+                position(&e.rect)
+            ));
         }
-        *self.last() = Some(Snap { window, elements, captured_at });
+        *self.last() = Some(Snap {
+            window,
+            elements,
+            captured_at,
+        });
         Ok(out)
     }
 
@@ -254,7 +313,9 @@ impl Controller {
         }
         let foreground = self.backend.foreground().map_err(be)?;
         if foreground.handle != snap.window.handle || foreground.pid != snap.window.pid {
-            return Err(DesktopError::Stale("foreground or process changed after UIA observation"));
+            return Err(DesktopError::Stale(
+                "foreground or process changed after UIA observation",
+            ));
         }
         Ok(snap.window.clone())
     }
@@ -271,8 +332,13 @@ impl Controller {
             "screen scan, front window first. Lines: role|name|centre x,y|size WxH; use the centre with desktop_mouse_click\n",
         );
         let mut shown = 0;
-        for w in windows.iter().filter(|w| w.visible && w.handle != 0 && !w.title.trim().is_empty()) {
-            if shown >= SCAN_MAX_WINDOWS { break; }
+        for w in windows
+            .iter()
+            .filter(|w| w.visible && w.handle != 0 && !w.title.trim().is_empty())
+        {
+            if shown >= SCAN_MAX_WINDOWS {
+                break;
+            }
             if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
                 return Err(DesktopError::Interrupted);
             }
@@ -282,11 +348,26 @@ impl Controller {
                 out.push_str("window|(hidden: sensitive window)\n");
                 continue;
             }
-            let id = WindowId { handle: w.handle, pid: w.pid, title: w.title.clone() };
+            let id = WindowId {
+                handle: w.handle,
+                pid: w.pid,
+                title: w.title.clone(),
+            };
             out.push_str(&format!("window|{title}\n"));
-            let Ok(elements) = self.backend.snapshot(&id, SCAN_MAX_ELEMENTS) else { continue; };
-            for e in elements.iter().filter(|e| !e.secure && !e.rect.is_empty()).take(SCAN_MAX_ELEMENTS) {
-                out.push_str(&format!("{}|{}|{}\n", e.role, safe_label(&e.name, 80), position(&e.rect)));
+            let Ok(elements) = self.backend.snapshot(&id, SCAN_MAX_ELEMENTS) else {
+                continue;
+            };
+            for e in elements
+                .iter()
+                .filter(|e| !e.secure && !e.rect.is_empty())
+                .take(SCAN_MAX_ELEMENTS)
+            {
+                out.push_str(&format!(
+                    "{}|{}|{}\n",
+                    e.role,
+                    safe_label(&e.name, 80),
+                    position(&e.rect)
+                ));
             }
         }
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
@@ -297,7 +378,9 @@ impl Controller {
         // Controller snapshot, so a following named click cannot resolve against another window.
         if let Ok(foreground) = self.backend.foreground() {
             let foreground_was_scanned = windows.iter().any(|window| {
-                window.visible && window.handle == foreground.handle && window.pid == foreground.pid
+                window.visible
+                    && window.handle == foreground.handle
+                    && window.pid == foreground.pid
                     && !is_sensitive_title(&window.title)
             });
             if foreground_was_scanned {
@@ -305,11 +388,19 @@ impl Controller {
                     let after = self.backend.foreground().ok();
                     if after.as_ref().is_some_and(|window| {
                         window.handle == foreground.handle && window.pid == foreground.pid
-                    }) && !cancel.load(Ordering::SeqCst) && !self.kill.tripped() {
-                        let elements = elements.into_iter()
+                    }) && !cancel.load(Ordering::SeqCst)
+                        && !self.kill.tripped()
+                    {
+                        let elements = elements
+                            .into_iter()
                             .filter(|element| !element.secure && !element.rect.is_empty())
-                            .take(MAX_NODES).collect();
-                        *self.last() = Some(Snap { window: foreground, elements, captured_at: Instant::now() });
+                            .take(MAX_NODES)
+                            .collect();
+                        *self.last() = Some(Snap {
+                            window: foreground,
+                            elements,
+                            captured_at: Instant::now(),
+                        });
                     }
                 }
             }
@@ -408,7 +499,12 @@ impl Controller {
         out.map_err(be)
     }
 
-    pub fn click(&self, name: &str, role: Option<&str>, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn click(
+        &self,
+        name: &str,
+        role: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         self.click_target(name, role, None, None, cancel)
     }
 
@@ -429,11 +525,17 @@ impl Controller {
         match self.guarded(cancel, || self.backend.activate(&window, &fresh))? {
             Activation::Invoked => {
                 self.invalidate_snapshot();
-                return Ok(format!("dispatched {} via UIA invoke; observe the result before the next action", target.role));
+                return Ok(format!(
+                    "dispatched {} via UIA invoke; observe the result before the next action",
+                    target.role
+                ));
             }
             Activation::Toggled => {
                 self.invalidate_snapshot();
-                return Ok(format!("dispatched {} via UIA toggle; observe the result before the next action", target.role));
+                return Ok(format!(
+                    "dispatched {} via UIA toggle; observe the result before the next action",
+                    target.role
+                ));
             }
             Activation::NoPattern => {}
         }
@@ -474,7 +576,10 @@ impl Controller {
         self.revalidate(&window, &target)?;
         self.guarded(cancel, || self.backend.type_text_in(&window, text))?;
         self.invalidate_snapshot();
-        Ok(format!("typed {} chars; observe the field before the next action", text.chars().count()))
+        Ok(format!(
+            "typed {} chars; observe the field before the next action",
+            text.chars().count()
+        ))
     }
 
     /// Press one allowed key in the snapshot window after revalidating focus.
@@ -493,12 +598,19 @@ impl Controller {
         }
         self.guarded(cancel, || self.backend.key(&key))?;
         self.invalidate_snapshot();
-        Ok(format!("dispatched {key}; observe the result before the next action"))
+        Ok(format!(
+            "dispatched {key}; observe the result before the next action"
+        ))
     }
 
     /// Scroll at the current pointer position. No snapshot is needed and the pointer does not
     /// move; the kill switch and takeover guard still apply.
-    pub fn scroll(&self, direction: &str, notches: u32, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn scroll(
+        &self,
+        direction: &str,
+        notches: u32,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         let sign = match direction {
             "down" => 1,
             "up" => -1,
@@ -509,12 +621,19 @@ impl Controller {
         }
         self.guarded(cancel, || self.backend.scroll(sign * notches as i32))?;
         self.invalidate_snapshot();
-        Ok(format!("scrolled {direction} {notches}; observe the result before the next action"))
+        Ok(format!(
+            "scrolled {direction} {notches}; observe the result before the next action"
+        ))
     }
 
     /// Wait until the focused window's title names `app`, seen twice in a row. Used before typing
     /// into a just-launched application; anything else is refused so text never lands elsewhere.
-    pub fn wait_for_app_foreground(&self, app: &str, timeout: Duration, cancel: &AtomicBool) -> Result<(), DesktopError> {
+    pub fn wait_for_app_foreground(
+        &self,
+        app: &str,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<(), DesktopError> {
         let needle = normalize_installed_app_alias(app.trim()).to_lowercase();
         let started = Instant::now();
         let mut seen = None;
@@ -522,7 +641,10 @@ impl Controller {
             if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
                 return Err(DesktopError::Interrupted);
             }
-            let now = self.backend.foreground().ok()
+            let now = self
+                .backend
+                .foreground()
+                .ok()
                 .filter(|w| !needle.is_empty() && w.title.to_lowercase().contains(&needle))
                 .map(|w| (w.handle, w.pid));
             if now.is_some() && now == seen {
@@ -530,7 +652,9 @@ impl Controller {
             }
             seen = now;
             if started.elapsed() >= timeout {
-                return Err(DesktopError::Stale("the opened application did not come to the front; nothing was typed"));
+                return Err(DesktopError::Stale(
+                    "the opened application did not come to the front; nothing was typed",
+                ));
             }
             std::thread::sleep(Duration::from_millis(250));
         }
@@ -553,18 +677,23 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES, Some(&canonical)).map_err(be)?;
+        let observed = self
+            .backend
+            .discover_apps(MAX_APP_DISCOVERY_CANDIDATES, Some(&canonical))
+            .map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
         let needle = canonical.to_lowercase();
-        let exact: Vec<AppLaunchTarget> = observed.iter()
+        let exact: Vec<AppLaunchTarget> = observed
+            .iter()
             .filter(|target| target.display_name.trim().eq_ignore_ascii_case(&canonical))
             .take(2)
             .cloned()
             .collect();
         let matches: Vec<AppLaunchTarget> = if exact.is_empty() {
-            observed.into_iter()
+            observed
+                .into_iter()
                 .filter(|target| target.display_name.to_lowercase().contains(&needle))
                 .take(2)
                 .collect()
@@ -583,7 +712,10 @@ impl Controller {
             }
             [target] => {
                 self.backend.launch_discovered_app(target).map_err(be)?;
-                Ok(format!("launched {}", safe_label(&target.display_name, 100)))
+                Ok(format!(
+                    "launched {}",
+                    safe_label(&target.display_name, 100)
+                ))
             }
             many => Err(DesktopError::Ambiguous(many.len())),
         }
@@ -591,26 +723,45 @@ impl Controller {
 
     /// Discover bounded installed-app targets and issue generation-scoped opaque IDs.
     /// A later discovery invalidates every earlier app ID.
-    pub fn discover_apps(&self, query: Option<&str>, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn discover_apps(
+        &self,
+        query: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        let generation = self
+            .next_observation_id
+            .fetch_add(1, Ordering::Relaxed)
+            .max(1);
         {
             let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
             *state = (generation, Vec::new());
         }
-        let observed = self.backend.discover_apps(MAX_APP_DISCOVERY_CANDIDATES, query).map_err(be)?;
+        let observed = self
+            .backend
+            .discover_apps(MAX_APP_DISCOVERY_CANDIDATES, query)
+            .map_err(be)?;
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let query = query.map(str::trim).filter(|value| !value.is_empty()).map(str::to_lowercase);
+        let query = query
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_lowercase);
         let mut current = Vec::new();
         let mut seen = HashSet::new();
         let mut output = String::from("applications: target_id|name\n");
-        for target in observed.into_iter().filter(|target| {
-            query.as_ref().map_or(true, |needle| target.display_name.to_lowercase().contains(needle))
-        }).take(MAX_DESKTOP_RECORDS) {
+        for target in observed
+            .into_iter()
+            .filter(|target| {
+                query.as_ref().map_or(true, |needle| {
+                    target.display_name.to_lowercase().contains(needle)
+                })
+            })
+            .take(MAX_DESKTOP_RECORDS)
+        {
             let name = safe_label(&target.display_name, 100);
             let key = target.locator.clone();
             if name.is_empty() || target.locator.is_empty() || !seen.insert(key) {
@@ -618,11 +769,16 @@ impl Controller {
             }
             let index = current.len() + 1;
             output.push_str(&format!("app#{generation}-{index}|{name}\n"));
-            current.push(AppLaunchTarget { display_name: name, locator: target.locator });
+            current.push(AppLaunchTarget {
+                display_name: name,
+                locator: target.locator,
+            });
         }
         let mut state = self.last_apps.lock().unwrap_or_else(|e| e.into_inner());
         if state.0 != generation {
-            return Err(DesktopError::Stale("a newer application discovery superseded this result"));
+            return Err(DesktopError::Stale(
+                "a newer application discovery superseded this result",
+            ));
         }
         *state = (generation, current);
         Ok(output)
@@ -630,7 +786,12 @@ impl Controller {
 
     /// Launch only a target from the most recent discovery. Approval is enforced by the
     /// capability authorizer before this method is reached.
-    pub fn launch_discovered_app(&self, target_id: &str, app_name: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn launch_discovered_app(
+        &self,
+        target_id: &str,
+        app_name: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -647,7 +808,10 @@ impl Controller {
             return Err(DesktopError::Interrupted);
         }
         self.backend.launch_discovered_app(&target).map_err(be)?;
-        Ok(format!("launched {} from the latest application discovery", safe_label(&target.display_name, 100)))
+        Ok(format!(
+            "launched {} from the latest application discovery",
+            safe_label(&target.display_name, 100)
+        ))
     }
 
     /// Observe bounded process metadata and issue short-lived process target tokens.
@@ -656,11 +820,19 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        let generation = self
+            .next_observation_id
+            .fetch_add(1, Ordering::Relaxed)
+            .max(1);
         {
-            let mut state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = self
+                .last_processes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if state.0 >= generation {
-                return Err(DesktopError::Stale("a newer process observation superseded this request"));
+                return Err(DesktopError::Stale(
+                    "a newer process observation superseded this request",
+                ));
             }
             *state = (generation, Vec::new());
         }
@@ -677,12 +849,20 @@ impl Controller {
             }
             let index = current.len() + 1;
             let name = safe_label(&process.name, 128);
-            output.push_str(&format!("process#{generation}-{index}|{}|{name}\n", process.pid));
+            output.push_str(&format!(
+                "process#{generation}-{index}|{}|{name}\n",
+                process.pid
+            ));
             current.push(process);
         }
-        let mut state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .last_processes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if state.0 != generation {
-            return Err(DesktopError::Stale("a newer process observation superseded this result"));
+            return Err(DesktopError::Stale(
+                "a newer process observation superseded this result",
+            ));
         }
         *state = (generation, current);
         Ok(output)
@@ -693,11 +873,16 @@ impl Controller {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
-        let generation = self.next_observation_id.fetch_add(1, Ordering::Relaxed).max(1);
+        let generation = self
+            .next_observation_id
+            .fetch_add(1, Ordering::Relaxed)
+            .max(1);
         {
             let mut state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
             if state.0 >= generation {
-                return Err(DesktopError::Stale("a newer window observation superseded this request"));
+                return Err(DesktopError::Stale(
+                    "a newer window observation superseded this request",
+                ));
             }
             *state = (generation, Vec::new());
         }
@@ -709,7 +894,8 @@ impl Controller {
         let mut seen = HashSet::new();
         let mut output = String::from("windows: target_id|pid|visible|title\n");
         for window in observed.into_iter().take(MAX_DESKTOP_RECORDS) {
-            if window.handle == 0 || window.pid == 0
+            if window.handle == 0
+                || window.pid == 0
                 || !seen.insert((window.handle, window.pid, window.started_at))
             {
                 continue;
@@ -718,21 +904,26 @@ impl Controller {
             let title = safe_label(&window.title, 160);
             output.push_str(&format!(
                 "window#{generation}-{index}|{}|{}|{title}\n",
-                window.pid,
-                window.visible
+                window.pid, window.visible
             ));
             current.push(window);
         }
         let mut state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
         if state.0 != generation {
-            return Err(DesktopError::Stale("a newer window observation superseded this result"));
+            return Err(DesktopError::Stale(
+                "a newer window observation superseded this result",
+            ));
         }
         *state = (generation, current);
         Ok(output)
     }
 
     /// Focus a window selected from the most recent desktop_windows result.
-    pub fn activate_window(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn activate_window(
+        &self,
+        target_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -752,7 +943,11 @@ impl Controller {
     }
 
     /// Gracefully close a window selected from the most recent desktop_windows result.
-    pub fn close_window(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn close_window(
+        &self,
+        target_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
@@ -769,16 +964,27 @@ impl Controller {
     }
 
     /// Gracefully close a process selected from the most recent desktop_processes result.
-    pub fn close_process(&self, target_id: &str, cancel: &AtomicBool) -> Result<String, DesktopError> {
+    pub fn close_process(
+        &self,
+        target_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, DesktopError> {
         if cancel.load(Ordering::SeqCst) || self.kill.tripped() {
             return Err(DesktopError::Interrupted);
         }
         let (generation, index) = parse_target_token(target_id, "process#")?;
-        let mut process_state = self.last_processes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut process_state = self
+            .last_processes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if process_state.0 != generation {
             return Err(DesktopError::NotFound);
         }
-        let process = process_state.1.get(index).cloned().ok_or(DesktopError::NotFound)?;
+        let process = process_state
+            .1
+            .get(index)
+            .cloned()
+            .ok_or(DesktopError::NotFound)?;
         let mut window_state = self.last_windows.lock().unwrap_or_else(|e| e.into_inner());
         // Keep both observations locked while closing: neither a replacement process list nor
         // a replacement window list may race this process-generation-checked operation.
@@ -798,7 +1004,9 @@ impl Controller {
         let (_, b) = self.resolve(to, None)?;
         let fa = self.revalidate(&window, &a)?;
         let fb = self.revalidate(&window, &b)?;
-        self.guarded(cancel, || self.backend.drag(fa.rect.center(), fb.rect.center()))?;
+        self.guarded(cancel, || {
+            self.backend.drag(fa.rect.center(), fb.rect.center())
+        })?;
         self.invalidate_snapshot();
         Ok("drag dispatched; observe the result before the next action".into())
     }
@@ -824,8 +1032,11 @@ mod snapshot_freshness_tests {
         let backend = test_backend();
         let controller = Controller::new(Arc::new(backend), KillSwitch::default());
         controller.snapshot().expect("initial snapshot");
-        controller.last().as_mut().expect("cached snapshot").captured_at =
-            Instant::now() - SNAPSHOT_MAX_AGE - Duration::from_millis(1);
+        controller
+            .last()
+            .as_mut()
+            .expect("cached snapshot")
+            .captured_at = Instant::now() - SNAPSHOT_MAX_AGE - Duration::from_millis(1);
         assert!(matches!(
             controller.require_fresh_snapshot(),
             Err(DesktopError::Stale("UIA observation expired"))
@@ -838,10 +1049,15 @@ mod snapshot_freshness_tests {
         let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
         assert!(matches!(
             controller.snapshot_expected(Some((99, 20))),
-            Err(DesktopError::Stale("foreground does not match the screenshot HWND/PID"))
+            Err(DesktopError::Stale(
+                "foreground does not match the screenshot HWND/PID"
+            ))
         ));
         assert!(controller.last().is_none());
-        assert!(controller.snapshot_expected(Some((10, 20))).unwrap().contains("window hwnd=10 pid=20"));
+        assert!(controller
+            .snapshot_expected(Some((10, 20)))
+            .unwrap()
+            .contains("window hwnd=10 pid=20"));
     }
 
     #[test]
@@ -856,21 +1072,34 @@ mod snapshot_freshness_tests {
         });
         assert!(matches!(
             controller.require_fresh_snapshot(),
-            Err(DesktopError::Stale("foreground or process changed after UIA observation"))
+            Err(DesktopError::Stale(
+                "foreground or process changed after UIA observation"
+            ))
         ));
     }
-
 
     #[test]
     fn screen_scan_primes_the_foreground_snapshot_for_named_uia_click() {
         let backend = test_backend();
         backend.state().elements.push(Element {
-            id: "save-1".into(), role: "button".into(), name: "Save".into(),
-            rect: Rect { left: 10, top: 10, right: 30, bottom: 30 },
-            enabled: true, secure: false,
+            id: "save-1".into(),
+            role: "button".into(),
+            name: "Save".into(),
+            rect: Rect {
+                left: 10,
+                top: 10,
+                right: 30,
+                bottom: 30,
+            },
+            enabled: true,
+            secure: false,
         });
         backend.state().windows.push(WindowInfo {
-            handle: 10, pid: 20, started_at: 1, title: "Test".into(), visible: true,
+            handle: 10,
+            pid: 20,
+            started_at: 1,
+            title: "Test".into(),
+            visible: true,
         });
         let controller = Controller::new(Arc::new(backend.clone()), KillSwitch::default());
         assert_eq!(
@@ -878,10 +1107,17 @@ mod snapshot_freshness_tests {
             Err(DesktopError::NoSnapshot),
             "this reproduces the former scan-then-click failure before a UIA snapshot exists",
         );
-        let scan = controller.scan(&AtomicBool::new(false)).expect("screen scan");
+        let scan = controller
+            .scan(&AtomicBool::new(false))
+            .expect("screen scan");
         assert!(scan.contains("button|Save|"));
-        assert!(controller.last().is_some(), "scan must publish the foreground Controller snapshot");
-        controller.click("Save", Some("button"), &AtomicBool::new(false)).expect("named click after scan");
+        assert!(
+            controller.last().is_some(),
+            "scan must publish the foreground Controller snapshot"
+        );
+        controller
+            .click("Save", Some("button"), &AtomicBool::new(false))
+            .expect("named click after scan");
         assert_eq!(backend.state().clicks, vec![(20, 20)]);
     }
 
@@ -890,8 +1126,13 @@ mod snapshot_freshness_tests {
         let backend = test_backend();
         let controller = Controller::new(Arc::new(backend), KillSwitch::default());
         controller.snapshot().expect("fresh UIA snapshot");
-        controller.scroll("down", 1, &AtomicBool::new(false)).expect("scroll dispatch");
-        assert!(matches!(controller.require_fresh_snapshot(), Err(DesktopError::NoSnapshot)));
+        controller
+            .scroll("down", 1, &AtomicBool::new(false))
+            .expect("scroll dispatch");
+        assert!(matches!(
+            controller.require_fresh_snapshot(),
+            Err(DesktopError::NoSnapshot)
+        ));
     }
 
     #[test]
@@ -901,14 +1142,26 @@ mod snapshot_freshness_tests {
             id: "save-1".into(),
             role: "button".into(),
             name: "Save".into(),
-            rect: Rect { left: 10, top: 10, right: 30, bottom: 30 },
+            rect: Rect {
+                left: 10,
+                top: 10,
+                right: 30,
+                bottom: 30,
+            },
             enabled: true,
             secure: false,
         });
         let controller = Controller::new(Arc::new(backend), KillSwitch::default());
         controller.snapshot().expect("fresh UIA snapshot");
-        controller.click("Save", Some("button"), &AtomicBool::new(false)).expect("click dispatch");
-        assert!(matches!(controller.require_fresh_snapshot(), Err(DesktopError::NoSnapshot)),
-            "a dependent action must not reuse the pre-click observation");
+        controller
+            .click("Save", Some("button"), &AtomicBool::new(false))
+            .expect("click dispatch");
+        assert!(
+            matches!(
+                controller.require_fresh_snapshot(),
+                Err(DesktopError::NoSnapshot)
+            ),
+            "a dependent action must not reuse the pre-click observation"
+        );
     }
 }

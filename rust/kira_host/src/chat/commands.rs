@@ -18,12 +18,32 @@ pub fn register(d: &mut Dispatcher, svc: Arc<ChatService>) -> Result<(), String>
         "chat.approve_tool",
         Box::new(move |r| {
             let invalid = || IpcError::new("invalid_argument", "Invalid tool approval", false);
-            let session = r.payload.get("session_id").and_then(Value::as_str).ok_or_else(invalid)?;
-            let character = r.payload.get("character_id").and_then(Value::as_str).ok_or_else(invalid)?;
-            let run_id = r.payload.get("run_id").and_then(Value::as_str).ok_or_else(invalid)?;
-            let approved = r.payload.get("approved").and_then(Value::as_bool).ok_or_else(invalid)?;
+            let session = r
+                .payload
+                .get("session_id")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            let character = r
+                .payload
+                .get("character_id")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            let run_id = r
+                .payload
+                .get("run_id")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            let approved = r
+                .payload
+                .get("approved")
+                .and_then(Value::as_bool)
+                .ok_or_else(invalid)?;
             if character != "kira" {
-                return Err(IpcError::new("forbidden", "Only AOne can approve this action", false));
+                return Err(IpcError::new(
+                    "forbidden",
+                    "Only AOne can approve this action",
+                    false,
+                ));
             }
             Ok(json!(approvals.answer(session, run_id, approved)))
         }),

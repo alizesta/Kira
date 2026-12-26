@@ -4,7 +4,9 @@ const MEMORY_PROMPT_BUDGET: usize = 4_000;
 const SHORTCUT_NOTE_PREFIX: &str = "desktop-shortcut:v1:";
 
 fn parse_shortcut_note(value: &str) -> Option<(&str, &str)> {
-    let (phrase, keys) = value.strip_prefix(SHORTCUT_NOTE_PREFIX)?.split_once(" => ")?;
+    let (phrase, keys) = value
+        .strip_prefix(SHORTCUT_NOTE_PREFIX)?
+        .split_once(" => ")?;
     Some((phrase.trim(), keys.trim()))
 }
 
@@ -69,7 +71,12 @@ impl ChatService {
     /// Bounded long-term memory block for this turn (OPT-085). Pending observations are
     /// drained with the worker's bounded flush timeout before reading shared character memory.
     /// Sync or context failures are reported through telemetry and never fail the Chat request.
-    pub(super) fn memory_block(&self, character: &str, user_text: &str, request_id: &str) -> String {
+    pub(super) fn memory_block(
+        &self,
+        character: &str,
+        user_text: &str,
+        request_id: &str,
+    ) -> String {
         let Some(memory) = lock(&self.memory).clone() else {
             return String::new();
         };
@@ -125,7 +132,9 @@ impl ChatService {
     /// Fold messages that left the chat window into Memory, one chunk per turn. Call after the
     /// reply is delivered; it never fails the turn.
     pub(super) fn summarize_old_messages(&self, character: &str) {
-        use kira_memory_engine::lifecycle::{HistoryMessage, DEFAULT_WINDOW, SUMMARY_CHUNK, SUMMARY_KEEP};
+        use kira_memory_engine::lifecycle::{
+            HistoryMessage, DEFAULT_WINDOW, SUMMARY_CHUNK, SUMMARY_KEEP,
+        };
         let Some(memory) = lock(&self.memory).clone() else {
             return;
         };
@@ -136,7 +145,10 @@ impl ChatService {
             return;
         };
         let keep = DEFAULT_WINDOW + SUMMARY_KEEP;
-        let Ok(rows) = self.store.summary_chunk(character, cursor, keep, SUMMARY_CHUNK) else {
+        let Ok(rows) = self
+            .store
+            .summary_chunk(character, cursor, keep, SUMMARY_CHUNK)
+        else {
             return;
         };
         if rows.is_empty() {
@@ -157,7 +169,11 @@ impl ChatService {
     }
 
     /// The chord the owner agreed to run for exactly this phrase; conflicts resolve to nothing.
-    pub(super) fn lookup_learned_shortcut(&self, character: &CharacterId, phrase: &str) -> Option<String> {
+    pub(super) fn lookup_learned_shortcut(
+        &self,
+        character: &CharacterId,
+        phrase: &str,
+    ) -> Option<String> {
         if !valid_desktop_app_alias(phrase) {
             return None;
         }
@@ -193,7 +209,9 @@ impl ChatService {
         let Some(keys) = learnable_shortcut(exchanges) else {
             return;
         };
-        if !valid_desktop_app_alias(phrase) || self.lookup_learned_shortcut(character, phrase).is_some() {
+        if !valid_desktop_app_alias(phrase)
+            || self.lookup_learned_shortcut(character, phrase).is_some()
+        {
             return;
         }
         let note = format!("{SHORTCUT_NOTE_PREFIX}{} => {keys}", phrase.trim());
@@ -272,8 +290,7 @@ impl ChatService {
         };
         match self.lookup_desktop_app_alias(character, alias) {
             Ok(Some(existing)) => {
-                if normalize_desktop_app_alias(&existing)
-                    == normalize_desktop_app_alias(&canonical)
+                if normalize_desktop_app_alias(&existing) == normalize_desktop_app_alias(&canonical)
                 {
                     return;
                 }
@@ -313,7 +330,6 @@ impl ChatService {
             details: Vec::new(),
         });
     }
-
 }
 
 #[cfg(test)]
@@ -322,7 +338,11 @@ mod shortcut_tests {
 
     fn exchange(name: &str, keys: &str, is_error: bool) -> ToolExchange {
         ToolExchange {
-            call: ToolCall { id: "1".into(), name: name.into(), arguments: json!({"keys": keys}) },
+            call: ToolCall {
+                id: "1".into(),
+                name: name.into(),
+                arguments: json!({"keys": keys}),
+            },
             result: String::new(),
             is_error,
         }
@@ -331,7 +351,10 @@ mod shortcut_tests {
     #[test]
     fn only_one_successful_harmless_key_press_is_learnable() {
         let ok = exchange("desktop_key_combo", "ctrl+w", false);
-        assert_eq!(learnable_shortcut(std::slice::from_ref(&ok)), Some("ctrl+w"));
+        assert_eq!(
+            learnable_shortcut(std::slice::from_ref(&ok)),
+            Some("ctrl+w")
+        );
         assert_eq!(learnable_shortcut(&[ok.clone(), ok]), None);
         for bad in [
             exchange("desktop_key_combo", "ctrl+w", true),
@@ -341,7 +364,10 @@ mod shortcut_tests {
         ] {
             assert_eq!(learnable_shortcut(&[bad]), None);
         }
-        assert_eq!(parse_shortcut_note("desktop-shortcut:v1:ببندش => ctrl+w"), Some(("ببندش", "ctrl+w")));
+        assert_eq!(
+            parse_shortcut_note("desktop-shortcut:v1:ببندش => ctrl+w"),
+            Some(("ببندش", "ctrl+w"))
+        );
         assert_eq!(parse_shortcut_note("desktop-app-alias:v1:a => b"), None);
     }
 }

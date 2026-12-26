@@ -11,11 +11,54 @@ pub(super) const MAX_TURN_FILE_TEXT_BYTES: usize = 3 * 1024 * 1024;
 pub(super) const MAX_ATTACHMENT_JSON_BYTES: usize = 5 * 1024 * 1024 - 4 * 1024;
 pub(super) const MAX_ATTACHMENT_NAME_BYTES: usize = 255;
 pub(super) const SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
-    ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi",
-    ".js", ".jsx", ".ts", ".tsx", ".html", ".htm", ".css", ".scss", ".xml", ".yaml",
-    ".yml", ".toml", ".ini", ".cfg", ".conf", ".bat", ".cmd", ".ps1", ".sh", ".sql",
-    ".java", ".kt", ".kts", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".php",
-    ".rb", ".swift", ".dart", ".vue", ".svelte", ".gradle", ".properties",
+    ".txt",
+    ".md",
+    ".rst",
+    ".json",
+    ".jsonl",
+    ".csv",
+    ".tsv",
+    ".log",
+    ".py",
+    ".pyi",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".html",
+    ".htm",
+    ".css",
+    ".scss",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".sh",
+    ".sql",
+    ".java",
+    ".kt",
+    ".kts",
+    ".c",
+    ".h",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".go",
+    ".rs",
+    ".php",
+    ".rb",
+    ".swift",
+    ".dart",
+    ".vue",
+    ".svelte",
+    ".gradle",
+    ".properties",
 ];
 pub(super) const SUPPORTED_IMAGE_EXTENSIONS: &[&str] = &[".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -50,12 +93,24 @@ pub(super) fn checked_attachment_name(value: &str) -> Result<String, IpcError> {
 }
 
 pub(super) fn checked_text_mime(a: &Value) -> Result<String, IpcError> {
-    let raw = a.get("mime").and_then(Value::as_str).unwrap_or("text/plain").trim();
+    let raw = a
+        .get("mime")
+        .and_then(Value::as_str)
+        .unwrap_or("text/plain")
+        .trim();
     if raw.len() > 128 || raw.chars().any(char::is_control) {
         return Err(bad("Invalid text attachment MIME type"));
     }
-    let mime = raw.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-    let extension = a.get("name").and_then(Value::as_str).and_then(|name| name.rsplit_once('.'))
+    let mime = raw
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let extension = a
+        .get("name")
+        .and_then(Value::as_str)
+        .and_then(|name| name.rsplit_once('.'))
         .map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()));
     let typescript_transport_mime = mime == "video/mp2t" && extension.as_deref() == Some(".ts");
     if mime.is_empty()
@@ -78,37 +133,59 @@ pub(super) fn checked_text_mime(a: &Value) -> Result<String, IpcError> {
     Ok(mime)
 }
 
-pub(super) fn checked_file_text(a: &Value, total_bytes: &mut usize) -> Result<AttachedFile, IpcError> {
+pub(super) fn checked_file_text(
+    a: &Value,
+    total_bytes: &mut usize,
+) -> Result<AttachedFile, IpcError> {
     let name = checked_attachment_name(a.get("name").and_then(Value::as_str).unwrap_or_default())?;
     let _mime = checked_text_mime(a)?;
-    let extension = name.rsplit_once('.').map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()))
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| format!(".{}", extension.to_ascii_lowercase()))
         .ok_or_else(|| bad("Unsupported text attachment type"))?;
     if !SUPPORTED_TEXT_EXTENSIONS.contains(&extension.as_str()) {
         return Err(bad("Unsupported text attachment type"));
     }
-    let text = a.get("text").and_then(Value::as_str).ok_or_else(|| bad("Text attachment content is missing"))?;
+    let text = a
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("Text attachment content is missing"))?;
     if text.is_empty() {
         return Err(bad("Empty text attachments are not supported"));
     }
-    if text.chars().any(|ch| ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t' | '\u{000C}'))) {
+    if text
+        .chars()
+        .any(|ch| ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t' | '\u{000C}')))
+    {
         return Err(bad("Text attachment contains binary control characters"));
     }
     let bytes = text.len();
     if bytes > MAX_FILE_TEXT_BYTES {
         return Err(bad("Attached text file exceeds the 2 MiB per-file limit"));
     }
-    *total_bytes = total_bytes.checked_add(bytes).ok_or_else(|| bad("Attachment size overflow"))?;
+    *total_bytes = total_bytes
+        .checked_add(bytes)
+        .ok_or_else(|| bad("Attachment size overflow"))?;
     if *total_bytes > MAX_TURN_FILE_TEXT_BYTES {
-        return Err(bad("Combined attached text exceeds the 3 MiB per-message limit"));
+        return Err(bad(
+            "Combined attached text exceeds the 3 MiB per-message limit",
+        ));
     }
-    Ok(AttachedFile { name, text: text.to_owned(), truncated: false })
+    Ok(AttachedFile {
+        name,
+        text: text.to_owned(),
+        truncated: false,
+    })
 }
 
 /// Validate an attachment's base64 and return the inline `data:` URI for the provider.
 /// The mime comes from the bytes, never from the client's claim.
 pub fn image_data_uri(b64: &str) -> Result<String, &'static str> {
     let raw = match b64.strip_prefix("data:") {
-        Some(rest) => rest.split_once(";base64,").map(|(_, d)| d).ok_or("Invalid image data")?,
+        Some(rest) => rest
+            .split_once(";base64,")
+            .map(|(_, d)| d)
+            .ok_or("Invalid image data")?,
         None => b64,
     };
     if raw.is_empty() || raw.len() > MAX_IMAGE_B64 {
@@ -135,10 +212,19 @@ impl ChatService {
                 if let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(&text) {
                     let mut keep = lock(&self.turn_attachments);
                     for row in rows.iter().take(MAX_KEPT_TURNS) {
-                        let field = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
-                        if let (Some(turn), Some(character), Some(session), Some(Value::Array(attachments))) =
-                            (field("turn_id"), field("character_id"), field("session_id"), row.get("attachments"))
-                        {
+                        let field =
+                            |key: &str| row.get(key).and_then(Value::as_str).map(str::to_owned);
+                        if let (
+                            Some(turn),
+                            Some(character),
+                            Some(session),
+                            Some(Value::Array(attachments)),
+                        ) = (
+                            field("turn_id"),
+                            field("character_id"),
+                            field("session_id"),
+                            row.get("attachments"),
+                        ) {
                             let _ = session; // Sessions do not survive restart; match reloaded turns by character.
                             keep.push_back((turn, character, String::new(), attachments.clone()));
                         }
@@ -150,7 +236,9 @@ impl ChatService {
     }
 
     pub(super) fn persist_attachments(&self, keep: &mut VecDeque<TurnAttachments>) {
-        let Some(path) = lock(&self.attachments_file).clone() else { return };
+        let Some(path) = lock(&self.attachments_file).clone() else {
+            return;
+        };
         let render = |k: &VecDeque<TurnAttachments>| {
             Value::Array(
                 k.iter()

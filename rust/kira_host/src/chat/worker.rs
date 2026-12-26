@@ -19,7 +19,8 @@ fn screenshot_attachment_payload(
     }
     let (_, image) = kira_chat::tools::split_image(image_payload?);
     let (mime, b64) = image?;
-    if mime != "image/png" || b64.is_empty() || b64.len() > MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS {
+    if mime != "image/png" || b64.is_empty() || b64.len() > MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS
+    {
         return None;
     }
     Some(json!({
@@ -62,7 +63,10 @@ impl ChatService {
         let _ = tracker.begin(&rid, session);
         let frame = tracker.finish(&rid, session, Status::Failed, "");
         drop(tracker);
-        let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+        let final_payload = if let Some(Frame::Final {
+            content, truncated, ..
+        }) = frame
+        {
             Some(json!({
                 "request_id": rid,
                 "code": "worker_panic",
@@ -90,7 +94,10 @@ impl ChatService {
         let (character, session) = (job.scope.character.as_str(), job.scope.session.as_str());
         let started = std::time::Instant::now();
         let first_token_ms = Cell::new(None::<u64>);
-        let queue_wait_ms = started.saturating_duration_since(job.submitted_at).as_millis().min(u128::from(u64::MAX)) as u64;
+        let queue_wait_ms = started
+            .saturating_duration_since(job.submitted_at)
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
         lock(&self.tracker).begin(&rid, session);
         let finish =
             |status: Status, kind: &'static str, payload: Value, outcome: Outcome, text: &str| {
@@ -109,7 +116,10 @@ impl ChatService {
                     details.push(("error_code".to_owned(), code.to_owned()));
                 }
                 if let Some(detail) = payload["detail"].as_str() {
-                    details.push(("error_detail".to_owned(), detail.chars().take(300).collect()));
+                    details.push((
+                        "error_detail".to_owned(),
+                        detail.chars().take(300).collect(),
+                    ));
                 }
                 telemetry::record(RuntimeEvent {
                     component: "chat".to_owned(),
@@ -120,7 +130,10 @@ impl ChatService {
                     details,
                 });
                 let frame = lock(&self.tracker).finish(&rid, session, status, text);
-                let final_payload = if let Some(Frame::Final { content, truncated, .. }) = frame {
+                let final_payload = if let Some(Frame::Final {
+                    content, truncated, ..
+                }) = frame
+                {
                     let mut payload = payload;
                     payload["request_id"] = json!(rid);
                     payload["content"] = json!(content);
@@ -164,7 +177,8 @@ impl ChatService {
                 Err(error) => Err(error),
             }
         } else {
-            self.store.append_turn(character, &job.conversation, "user", &user_text, &rid)
+            self.store
+                .append_turn(character, &job.conversation, "user", &user_text, &rid)
         };
         match saved {
             Ok(id) => {
@@ -191,28 +205,40 @@ impl ChatService {
                 );
             }
         }
-        let mut history = match self.store.recent(character, &job.conversation, COMPACTION_HISTORY_LIMIT) {
-            Ok(history) => history,
-            Err(_) => {
-                return finish(
-                    Status::Failed,
-                    "request_failed",
-                    json!({"code": "history_unavailable", "retryable": true}),
-                    Outcome::Failed,
-                    "",
-                );
-            }
-        };
+        let mut history =
+            match self
+                .store
+                .recent(character, &job.conversation, COMPACTION_HISTORY_LIMIT)
+            {
+                Ok(history) => history,
+                Err(_) => {
+                    return finish(
+                        Status::Failed,
+                        "request_failed",
+                        json!({"code": "history_unavailable", "retryable": true}),
+                        Outcome::Failed,
+                        "",
+                    );
+                }
+            };
         if history.last().map(|m| m.role.as_str()) != Some("user") {
             history.push(Message::new("user", &user_text));
         }
         close_unanswered_requests(&mut history);
         if estimate_history_tokens(&history) >= AUTO_COMPACT_THRESHOLD_TOKENS {
             let mut compaction_history = history.clone();
-            if compaction_history.last().is_some_and(|message| message.role == "user") {
+            if compaction_history
+                .last()
+                .is_some_and(|message| message.role == "user")
+            {
                 compaction_history.pop();
             }
-            match self.compact_messages(character, &job.conversation, compaction_history, &job.token.flag()) {
+            match self.compact_messages(
+                character,
+                &job.conversation,
+                compaction_history,
+                &job.token.flag(),
+            ) {
                 Ok((message_id, input_tokens, output_tokens)) => {
                     self.publish_compaction_event(
                         "session_compacted",
@@ -226,8 +252,14 @@ impl ChatService {
                             "automatic": true
                         }),
                     );
-                    if let Ok(mut compacted) = self.store.recent(character, &job.conversation, COMPACTION_HISTORY_LIMIT) {
-                        if compacted.last().is_none_or(|message| message.role != "user") {
+                    if let Ok(mut compacted) =
+                        self.store
+                            .recent(character, &job.conversation, COMPACTION_HISTORY_LIMIT)
+                    {
+                        if compacted
+                            .last()
+                            .is_none_or(|message| message.role != "user")
+                        {
                             compacted.push(Message::new("user", &user_text));
                         }
                         history = compacted;
@@ -251,7 +283,14 @@ impl ChatService {
             let has_attachment = !job.files.is_empty() || !job.images.is_empty();
             config
                 .handle
-                .decide(&user_text, Some("chat"), false, false, has_attachment, &settings)
+                .decide(
+                    &user_text,
+                    Some("chat"),
+                    false,
+                    false,
+                    has_attachment,
+                    &settings,
+                )
                 .ok()
         });
         let mood = match self.current_emotion_context(&job.scope.character) {
@@ -270,7 +309,10 @@ impl ChatService {
         };
         let memory_started = std::time::Instant::now();
         let memory_block = self.memory_block(character, &user_text, &rid);
-        let memory_ms = memory_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        let memory_ms = memory_started
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
         let ctx = build(
             &*self.prompt,
             &ContextRequest {
@@ -342,7 +384,8 @@ impl ChatService {
             }
             _ => ctx.system_prompt.clone(),
         };
-        if let Some(guidance) = tool_factory.as_ref()
+        if let Some(guidance) = tool_factory
+            .as_ref()
             .and_then(|factory| factory.system_guidance(&tool_context))
         {
             system_prompt.push_str("\n\n");
@@ -362,13 +405,20 @@ impl ChatService {
         };
         let emit_chunk = |chunk: &str| {
             if first_token_ms.get().is_none() {
-                first_token_ms.set(Some(job.submitted_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
+                first_token_ms.set(Some(
+                    job.submitted_at
+                        .elapsed()
+                        .as_millis()
+                        .min(u128::from(u64::MAX)) as u64,
+                ));
             }
             // Split provider callbacks before creating IPC events. ResponseTracker enforces the
             // cumulative cap as a second boundary and returns only the accepted UTF-8 fragment.
             let mut start = 0usize;
             while start < chunk.len() {
-                let mut end = start.saturating_add(MAX_STREAM_CHUNK_BYTES).min(chunk.len());
+                let mut end = start
+                    .saturating_add(MAX_STREAM_CHUNK_BYTES)
+                    .min(chunk.len());
                 while !chunk.is_char_boundary(end) {
                     end -= 1;
                 }
@@ -376,7 +426,12 @@ impl ChatService {
                     break;
                 }
                 let frame = lock(&self.tracker).chunk(&rid, session, &chunk[start..end]);
-                if let Some(Frame::Chunk { chunk: accepted, received, truncated }) = frame {
+                if let Some(Frame::Chunk {
+                    chunk: accepted,
+                    received,
+                    truncated,
+                }) = frame
+                {
                     if !accepted.is_empty() {
                         self.emit(
                             "stream_chunk_received",
@@ -458,7 +513,9 @@ impl ChatService {
         }
         impl ToolObserver for Progress<'_> {
             fn call_started(&mut self, call: &ToolCall) {
-                self.clocks.borrow_mut().action_started(std::time::Instant::now());
+                self.clocks
+                    .borrow_mut()
+                    .action_started(std::time::Instant::now());
                 self.svc.emit(
                     "chat.code_output",
                     self.job,
@@ -475,15 +532,24 @@ impl ChatService {
                 result: &ToolResult,
                 image_payload: Option<&str>,
             ) {
-                self.clocks.borrow_mut().action_finished(std::time::Instant::now());
-                let kind = if result.is_error { "tool_error" } else { "tool_result" };
+                self.clocks
+                    .borrow_mut()
+                    .action_finished(std::time::Instant::now());
+                let kind = if result.is_error {
+                    "tool_error"
+                } else {
+                    "tool_result"
+                };
                 self.svc.emit(
                     "chat.code_output",
                     self.job,
                     json!({"run_id": self.rid, "kind": kind, "text": call.name}),
                 );
-                if let Some(payload) = screenshot_attachment_payload(call, result, image_payload, self.rid) {
-                    self.svc.emit("chat.screenshot_attachment", self.job, payload);
+                if let Some(payload) =
+                    screenshot_attachment_payload(call, result, image_payload, self.rid)
+                {
+                    self.svc
+                        .emit("chat.screenshot_attachment", self.job, payload);
                 }
             }
         }
@@ -502,12 +568,13 @@ impl ChatService {
                             .then(|| call.clone())
                     },
                 );
-                let mut parsed_call = kira_chat::fastpath::parse_fast_command_with_history_and_scroll(
-                    &user_text,
-                    &fastpath_history,
-                    recent_scroll.as_ref(),
-                )
-                .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
+                let mut parsed_call =
+                    kira_chat::fastpath::parse_fast_command_with_history_and_scroll(
+                        &user_text,
+                        &fastpath_history,
+                        recent_scroll.as_ref(),
+                    )
+                    .filter(|call| port.specs().iter().any(|spec| spec.name == call.name));
                 let mut requested_app_alias = parsed_call
                     .as_ref()
                     .filter(|call| call.name == "desktop_open_app")
@@ -559,7 +626,9 @@ impl ChatService {
                     }
                 }
                 if let Some(call) = fast_call {
-                    clocks.borrow_mut().action_started(std::time::Instant::now());
+                    clocks
+                        .borrow_mut()
+                        .action_started(std::time::Instant::now());
                     self.emit(
                         "chat.code_output",
                         job,
@@ -569,23 +638,24 @@ impl ChatService {
                         call: call.clone(),
                         post: None,
                     };
-                    let dispatch = kira_chat::fastpath::dispatch_actions(
-                        port.as_ref(),
-                        &[action],
-                        &flag,
-                    );
+                    let dispatch =
+                        kira_chat::fastpath::dispatch_actions(port.as_ref(), &[action], &flag);
                     let (is_error, output_text) = match dispatch {
                         kira_chat::fastpath::Dispatch::Ran(mut steps) => match steps.pop() {
                             Some(kira_chat::fastpath::Step::Done(out)) => (false, out),
                             Some(kira_chat::fastpath::Step::Failed(err)) => (true, err),
-                            Some(kira_chat::fastpath::Step::PostConditionFailed(err)) => (true, err),
+                            Some(kira_chat::fastpath::Step::PostConditionFailed(err)) => {
+                                (true, err)
+                            }
                             Some(kira_chat::fastpath::Step::Skipped) | None => {
                                 (true, "Fast-path command was skipped.".to_owned())
                             }
                         },
                         kira_chat::fastpath::Dispatch::Rejected(err) => (true, err),
                     };
-                    clocks.borrow_mut().action_finished(std::time::Instant::now());
+                    clocks
+                        .borrow_mut()
+                        .action_finished(std::time::Instant::now());
                     if call.name == "desktop_scroll" {
                         let mut last_scroll = lock(&self.last_fast_scroll);
                         if is_error {
@@ -614,7 +684,9 @@ impl ChatService {
                         );
                         let mut fallback_model = model.clone();
                         fallback_model.system_prompt.push_str("\n\n");
-                        fallback_model.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                        fallback_model
+                            .system_prompt
+                            .push_str(APP_RESOLUTION_GUIDANCE);
                         let mut progress = Progress {
                             svc: self,
                             job,
@@ -638,11 +710,7 @@ impl ChatService {
                             is_error: true,
                         });
                         all_exchanges.extend(exchanges.iter().cloned());
-                        self.record_tool_evidence(
-                            &job.scope.character,
-                            &rid,
-                            &all_exchanges,
-                        );
+                        self.record_tool_evidence(&job.scope.character, &rid, &all_exchanges);
                         if let Some(alias) = requested_app_alias.as_deref() {
                             self.remember_desktop_app_alias(
                                 &job.scope.character,
@@ -667,7 +735,11 @@ impl ChatService {
                             "fastpath_to_gemini".to_owned(),
                         )
                     } else {
-                        let kind = if is_error { "tool_error" } else { "tool_result" };
+                        let kind = if is_error {
+                            "tool_error"
+                        } else {
+                            "tool_result"
+                        };
                         self.emit(
                             "chat.code_output",
                             job,
@@ -687,7 +759,9 @@ impl ChatService {
                     let mut model_for_tools = model.clone();
                     if alias_needs_model {
                         model_for_tools.system_prompt.push_str("\n\n");
-                        model_for_tools.system_prompt.push_str(APP_RESOLUTION_GUIDANCE);
+                        model_for_tools
+                            .system_prompt
+                            .push_str(APP_RESOLUTION_GUIDANCE);
                     }
                     let mut progress = Progress {
                         svc: self,
@@ -870,7 +944,6 @@ impl ChatService {
     }
 }
 
-
 #[cfg(test)]
 mod screenshot_delivery_tests {
     use super::*;
@@ -891,8 +964,9 @@ mod screenshot_delivery_tests {
             is_error: false,
         };
         let image = with_image("", "image/png", "AQID");
-        let payload = screenshot_attachment_payload(&screenshot_call(), &result, Some(&image), "run-1")
-            .expect("successful screenshot should reach the visible chat");
+        let payload =
+            screenshot_attachment_payload(&screenshot_call(), &result, Some(&image), "run-1")
+                .expect("successful screenshot should reach the visible chat");
         assert_eq!(payload["run_id"], "run-1");
         assert_eq!(payload["name"], "screen-capture.png");
         assert_eq!(payload["mime"], "image/png");
@@ -903,8 +977,13 @@ mod screenshot_delivery_tests {
     fn screenshot_delivery_rejects_errors_other_tools_invalid_mime_and_oversized_images() {
         let screenshot = screenshot_call();
         let image = with_image("", "image/png", "AQID");
-        let failed = ToolResult { text: "blocked".to_owned(), is_error: true };
-        assert!(screenshot_attachment_payload(&screenshot, &failed, Some(&image), "run-1").is_none());
+        let failed = ToolResult {
+            text: "blocked".to_owned(),
+            is_error: true,
+        };
+        assert!(
+            screenshot_attachment_payload(&screenshot, &failed, Some(&image), "run-1").is_none()
+        );
 
         let mut other = screenshot_call();
         other.name = "desktop_snapshot".to_owned();
@@ -912,15 +991,31 @@ mod screenshot_delivery_tests {
             text: "snapshot".to_owned(),
             is_error: false,
         };
-        assert!(screenshot_attachment_payload(&other, &successful, Some(&image), "run-1").is_none());
+        assert!(
+            screenshot_attachment_payload(&other, &successful, Some(&image), "run-1").is_none()
+        );
 
         let wrong_mime = with_image("", "image/jpeg", "AQID");
-        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&wrong_mime), "run-1").is_none());
+        assert!(screenshot_attachment_payload(
+            &screenshot,
+            &successful,
+            Some(&wrong_mime),
+            "run-1"
+        )
+        .is_none());
 
         let oversized = "A".repeat(MAX_SCREENSHOT_CHAT_ATTACHMENT_B64_CHARS + 1);
         let oversized_image = with_image("", "image/png", &oversized);
-        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&oversized_image), "run-1").is_none());
-        assert!(screenshot_attachment_payload(&screenshot, &successful, Some(&image), "").is_none());
+        assert!(screenshot_attachment_payload(
+            &screenshot,
+            &successful,
+            Some(&oversized_image),
+            "run-1"
+        )
+        .is_none());
+        assert!(
+            screenshot_attachment_payload(&screenshot, &successful, Some(&image), "").is_none()
+        );
         assert!(screenshot_attachment_payload(&screenshot, &successful, None, "run-1").is_none());
     }
 }
@@ -945,9 +1040,15 @@ mod unanswered_tests {
 
     #[test]
     fn a_request_without_a_reply_is_marked_closed() {
-        let mut history = vec![Message::new("user", "open Madify"), Message::new("user", "open Make Drama")];
+        let mut history = vec![
+            Message::new("user", "open Madify"),
+            Message::new("user", "open Make Drama"),
+        ];
         close_unanswered_requests(&mut history);
-        let roles: Vec<&str> = history.iter().map(|message| message.role.as_str()).collect();
+        let roles: Vec<&str> = history
+            .iter()
+            .map(|message| message.role.as_str())
+            .collect();
         assert_eq!(roles, ["user", "assistant", "user"]);
     }
 }

@@ -184,7 +184,6 @@ impl RequestRegistry {
         Ok(outcome)
     }
 
-
     /// Current lifecycle phase, including terminal outcomes retained for bounded history.
     pub fn phase(&self, id: &RequestId) -> Option<RequestPhase> {
         lock(&self.entries).get(id).map(|entry| entry.phase)
@@ -258,8 +257,13 @@ impl RequestRegistry {
         let mut order = lock(&self.finished_order);
         let mut removed = 0;
         while order.len() > limit {
-            let Some(oldest) = order.pop_front() else { break };
-            if entries.get(&oldest).is_some_and(|entry| entry.outcome.is_some()) {
+            let Some(oldest) = order.pop_front() else {
+                break;
+            };
+            if entries
+                .get(&oldest)
+                .is_some_and(|entry| entry.outcome.is_some())
+            {
                 entries.remove(&oldest);
                 removed += 1;
             }
@@ -336,7 +340,10 @@ mod tests {
         let child = handle.join().unwrap();
         cancel_handle.join().unwrap();
         assert!(root.is_cancelled());
-        assert!(child.is_cancelled(), "a child registered during cancel() must be cancelled");
+        assert!(
+            child.is_cancelled(),
+            "a child registered during cancel() must be cancelled"
+        );
     }
 
     #[test]
@@ -462,9 +469,15 @@ mod tests {
         assert_eq!(registry.phase(&request), Some(RequestPhase::Finalizing));
         assert!(!registry.begin_finalizing(&request).unwrap());
         assert_eq!(registry.cancel(&request), Ok(false));
-        assert_eq!(registry.finish(&request, Outcome::Completed), Ok(Outcome::Completed));
+        assert_eq!(
+            registry.finish(&request, Outcome::Completed),
+            Ok(Outcome::Completed)
+        );
         assert_eq!(registry.phase(&request), Some(RequestPhase::Completed));
-        assert_eq!(registry.finish(&request, Outcome::Failed), Ok(Outcome::Completed));
+        assert_eq!(
+            registry.finish(&request, Outcome::Failed),
+            Ok(Outcome::Completed)
+        );
     }
 
     #[test]
@@ -478,7 +491,10 @@ mod tests {
         let rejected = id("rejected");
         registry.begin(rejected.clone(), None).unwrap();
         assert!(registry.begin_finalizing(&rejected).unwrap());
-        assert_eq!(registry.finish(&rejected, Outcome::Failed), Ok(Outcome::Failed));
+        assert_eq!(
+            registry.finish(&rejected, Outcome::Failed),
+            Ok(Outcome::Failed)
+        );
         assert_eq!(registry.phase(&rejected), Some(RequestPhase::Failed));
     }
 

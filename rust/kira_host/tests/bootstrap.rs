@@ -3,7 +3,10 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -213,7 +216,11 @@ fn host_mcp_list_exposes_only_safe_configuration_metadata() {
     assert_eq!(response["ok"], true, "{response}");
     let payload = &response["payload"];
     assert_eq!(payload["available"], false);
-    assert!(["starting", "failed", "not_connected"].contains(&payload["runtime_state"].as_str().unwrap_or("")), "{payload}");
+    assert!(
+        ["starting", "failed", "not_connected"]
+            .contains(&payload["runtime_state"].as_str().unwrap_or("")),
+        "{payload}"
+    );
     assert_eq!(payload["configuration_valid"], true);
     assert_eq!(payload["configured_server_count"], 1);
     assert_eq!(payload["configured_agent_count"], 1);
@@ -273,7 +280,9 @@ fn full_turn_through_the_composition_root() {
     );
     assert_eq!(sub["ok"], json!(true), "{sub}");
     let events = wait_for_events(&h, Duration::from_secs(10), |events| {
-        events.iter().any(|e| e["event_type"] == "request_completed")
+        events
+            .iter()
+            .any(|e| e["event_type"] == "request_completed")
     });
     let done = events
         .iter()
@@ -304,7 +313,6 @@ fn full_turn_through_the_composition_root() {
     rt.shutdown();
 }
 
-
 #[test]
 fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
     let dir = tempfile::tempdir().unwrap();
@@ -330,13 +338,24 @@ fn host_settings_reads_and_writes_through_the_runtime_owned_service() {
         .filter_map(|line| serde_json::from_str(line).ok())
         .filter(|event: &Value| event["event_type"] == "settings_changed")
         .collect();
-    let changed = change_events.last().expect("SettingsChanged event reaches Host stream");
+    let changed = change_events
+        .last()
+        .expect("SettingsChanged event reaches Host stream");
     assert_eq!(changed["payload"]["key"], json!("appearance.glow"));
     assert_eq!(changed["payload"]["apply_mode"], json!("live"));
     assert!(written["payload"]["generation"].is_number());
-    assert_eq!(changed["payload"]["generation"], written["payload"]["generation"]);
-    assert!(changed["payload"].get("revision").is_none(), "events carry the generation, never the ETag");
-    assert!(changed["payload"].get("value").is_none(), "events must remain metadata-only");
+    assert_eq!(
+        changed["payload"]["generation"],
+        written["payload"]["generation"]
+    );
+    assert!(
+        changed["payload"].get("revision").is_none(),
+        "events carry the generation, never the ETag"
+    );
+    assert!(
+        changed["payload"].get("value").is_none(),
+        "events must remain metadata-only"
+    );
 
     let reread = call(&host, "settings.get", json!({"keys": ["appearance.glow"]}));
     assert_eq!(reread["ok"], json!(true), "{reread}");
@@ -371,33 +390,20 @@ fn host_exposes_only_aggregate_telemetry_counters() {
 #[test]
 fn host_exposes_kira_scoped_brain_status_and_reset() {
     let dir = tempfile::tempdir().unwrap();
-    let (host, mut runtime) =
-        Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
+    let (host, mut runtime) = Host::start(headless_host_config(dir.path().to_path_buf())).unwrap();
 
-    let status = call(
-        &host,
-        "brain.status",
-        json!({"character_id": "kira"}),
-    );
+    let status = call(&host, "brain.status", json!({"character_id": "kira"}));
     assert_eq!(status["ok"], json!(true), "{status}");
     assert_eq!(status["payload"]["turn"], json!(0));
     assert_eq!(status["payload"]["hint_pending"], json!(false));
     assert_eq!(status["payload"]["background_running"], json!([]));
 
-    let reset = call(
-        &host,
-        "brain.reset",
-        json!({"character_id": "kira"}),
-    );
+    let reset = call(&host, "brain.reset", json!({"character_id": "kira"}));
     assert_eq!(reset["ok"], json!(true), "{reset}");
     assert_eq!(reset["payload"]["reset"], json!(true));
 
     for retired in ["ren", "mika"] {
-        let retired_status = call(
-            &host,
-            "brain.status",
-            json!({"character_id": retired}),
-        );
+        let retired_status = call(&host, "brain.status", json!({"character_id": retired}));
         assert_eq!(retired_status["ok"], json!(false), "{retired_status}");
         assert_eq!(retired_status["error"]["code"], json!("invalid_argument"));
     }
@@ -414,15 +420,19 @@ fn host_exposes_kira_scoped_brain_status_and_reset() {
     assert_eq!(unknown["ok"], json!(false));
     assert_eq!(unknown["error"]["code"], json!("invalid_argument"));
 
-    let mismatch: Value = serde_json::from_str(&host.handle(
-        &json!({
-            "protocol_version": 1,
-            "request_id": "brain-scope-mismatch",
-            "command": "brain.status",
-            "character_id": "kira",
-            "payload": {"character_id": "ren"}
-        }).to_string(),
-    )).unwrap();
+    let mismatch: Value = serde_json::from_str(
+        &host.handle(
+            &json!({
+                "protocol_version": 1,
+                "request_id": "brain-scope-mismatch",
+                "command": "brain.status",
+                "character_id": "kira",
+                "payload": {"character_id": "ren"}
+            })
+            .to_string(),
+        ),
+    )
+    .unwrap();
     assert_eq!(mismatch["ok"], json!(false));
     assert_eq!(mismatch["error"]["code"], json!("invalid_request"));
 
@@ -447,8 +457,8 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     config.gemini_url = fake.url.clone();
     config.credential_vault = Some(vault);
     let (host, mut runtime) = Host::start(config).unwrap();
-    let session = call(&host, "session.create", json!({"character_id":"kira"}))
-        ["payload"]["session_id"]
+    let session = call(&host, "session.create", json!({"character_id":"kira"}))["payload"]
+        ["session_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -479,10 +489,14 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
     assert_eq!(submitted["ok"], json!(true), "{submitted}");
 
     let events = wait_for_events(&host, Duration::from_secs(10), |events| {
-        events.iter().any(|event| event["event_type"] == "request_completed")
+        events
+            .iter()
+            .any(|event| event["event_type"] == "request_completed")
     });
     assert!(
-        events.iter().any(|event| event["event_type"] == "request_completed"),
+        events
+            .iter()
+            .any(|event| event["event_type"] == "request_completed"),
         "Chat turn should complete through the Host"
     );
 
@@ -490,7 +504,8 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())
         .unwrap_or(0.0);
-    let shadow_repository = kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path());
+    let shadow_repository =
+        kira_app::brain_state_store::BrainStateRepository::new_shadow(dir.path());
     let state = shadow_repository
         .load(kira_core::CharacterId::new("kira").unwrap(), now)
         .unwrap()
@@ -506,8 +521,14 @@ fn host_brain_reads_reflection_mode_from_the_rust_settings_owner() {
             .is_file(),
         "Rust Host state must be persisted only in its separate shadow file"
     );
-    assert_eq!(state.turn, 1, "Reflection=off still advances completed-turn state");
-    assert!(state.hint.is_none(), "Reflection=off must not create a prompt hint");
+    assert_eq!(
+        state.turn, 1,
+        "Reflection=off still advances completed-turn state"
+    );
+    assert!(
+        state.hint.is_none(),
+        "Reflection=off must not create a prompt hint"
+    );
 
     host.close();
     runtime.shutdown();
@@ -657,9 +678,11 @@ fn host_wires_a_bounded_jsonl_crash_evidence_file_sink() {
         kira_host::crash_evidence_file::JsonlCrashEvidenceFileSink::new(file, 1024 * 1024)
             .expect("bounded JSONL sink"),
     );
-    let (host, mut runtime) =
-        Host::start_with_crash_evidence_sink(headless_host_config(directory.path().to_path_buf()), sink)
-            .expect("Host start with file sink");
+    let (host, mut runtime) = Host::start_with_crash_evidence_sink(
+        headless_host_config(directory.path().to_path_buf()),
+        sink,
+    )
+    .expect("Host start with file sink");
 
     assert_eq!(
         host.crash_evidence_handle()
@@ -745,9 +768,9 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = headless_host_config(dir.path().to_path_buf());
     cfg.network_policy = Some("local_only".into());
-    cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(std::sync::Arc::new(
-        kira_host::credential_vault::MemoryCredentialVault::new(),
-    )));
+    cfg.credential_vault = Some(kira_host::credential_vault::VaultHandle(
+        std::sync::Arc::new(kira_host::credential_vault::MemoryCredentialVault::new()),
+    ));
     let (h, mut rt) = Host::start(cfg).unwrap();
 
     let added = call(
@@ -761,10 +784,7 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
         }),
     );
     assert_eq!(added["ok"], json!(true), "{added}");
-    let provider_id = added["payload"]["provider_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let provider_id = added["payload"]["provider_id"].as_str().unwrap().to_owned();
     let route_id = format!("{provider_id}/m1");
 
     let set = call(
@@ -780,14 +800,13 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     assert!(
         routes["payload"]["routes"]
             .as_array()
-            .is_some_and(|items| items.iter().any(|item| {
-                item["route_id"] == route_id && item["built_in"] == json!(false)
-            })),
+            .is_some_and(|items| items
+                .iter()
+                .any(|item| { item["route_id"] == route_id && item["built_in"] == json!(false) })),
         "the user-added route should remain registered and visible: {routes}"
     );
 
-    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]
-        ["session_id"]
+    let sid = call(&h, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -821,8 +840,7 @@ fn a_user_added_local_route_is_registered_but_not_admitted_by_chat_planner() {
     // custom route remains visible in Settings but cannot widen that authorization boundary.
     let events = wait_for_events(&h, Duration::from_secs(5), |events| {
         events.iter().any(|event| {
-            event["event_type"] == "request_failed"
-                && event["payload"]["request_id"] == request_id
+            event["event_type"] == "request_failed" && event["payload"]["request_id"] == request_id
         })
     });
     assert!(
@@ -868,23 +886,37 @@ fn turn_attachments_survive_a_restart() {
     };
     let (h1, mut rt1) = start();
     let sid = call(&h1, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
-        .as_str().unwrap().to_string();
-    let conv = call(&h1, "chat.create_conversation", json!({"character_id": "kira"}))["payload"]["conversation_id"]
-        .as_str().unwrap().to_string();
-    call(&h1, "session.activate", json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}));
-    let sub = call(&h1, "chat.submit_message", json!({"session_id": sid, "character_id": "kira", "text": "look",
-        "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}));
+        .as_str()
+        .unwrap()
+        .to_string();
+    let conv = call(
+        &h1,
+        "chat.create_conversation",
+        json!({"character_id": "kira"}),
+    )["payload"]["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    call(
+        &h1,
+        "session.activate",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv}),
+    );
+    let sub = call(
+        &h1,
+        "chat.submit_message",
+        json!({"session_id": sid, "character_id": "kira", "text": "look",
+        "attachments": [{"kind": "text", "name": "a.txt", "text": "hello"}]}),
+    );
     let turn = sub["payload"]["request_id"].as_str().unwrap().to_string();
     let saved = wait_for_events(&h1, Duration::from_secs(5), |events| {
         events.iter().any(|event| {
-            event["event_type"] == "message_saved"
-                && event["payload"]["request_id"] == turn
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
         })
     });
     assert!(
         saved.iter().any(|event| {
-            event["event_type"] == "message_saved"
-                && event["payload"]["request_id"] == turn
+            event["event_type"] == "message_saved" && event["payload"]["request_id"] == turn
         }),
         "user turn was not durably saved before restart: {saved:?}"
     );
@@ -897,12 +929,20 @@ fn turn_attachments_survive_a_restart() {
 
     let (h2, mut rt2) = start();
     let sid = call(&h2, "session.create", json!({"character_id": "kira"}))["payload"]["session_id"]
-        .as_str().unwrap().to_string();
-    let got = call(&h2, "chat.get_turn_attachments",
-        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}));
+        .as_str()
+        .unwrap()
+        .to_string();
+    let got = call(
+        &h2,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "kira", "conversation_id": conv, "turn_id": turn}),
+    );
     assert_eq!(got["payload"]["attachments"][0]["name"], "a.txt", "{got}");
-    let other = call(&h2, "chat.get_turn_attachments",
-        json!({"session_id": sid, "character_id": "ren", "conversation_id": conv, "turn_id": turn}));
+    let other = call(
+        &h2,
+        "chat.get_turn_attachments",
+        json!({"session_id": sid, "character_id": "ren", "conversation_id": conv, "turn_id": turn}),
+    );
     assert_eq!(other["payload"]["attachments"], json!([]));
     h2.close();
     rt2.shutdown();
@@ -940,7 +980,10 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         status: "ok".to_owned(),
         duration_ms: Some(1.0),
         trace_id: None,
-        details: vec![("api_key".to_owned(), "must-not-persist-this-secret".to_owned())],
+        details: vec![(
+            "api_key".to_owned(),
+            "must-not-persist-this-secret".to_owned(),
+        )],
     });
     assert!(
         kira_app::telemetry_runtime::flush(Duration::from_secs(2)),
@@ -974,13 +1017,15 @@ fn host_installs_bounded_jsonl_telemetry_and_crash_sinks_together() {
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).expect("valid Crash Evidence record"))
         .collect::<Vec<_>>();
-    assert!(crash_records.iter().any(|record| {
-        record["kind"] == "native_worker_exit"
-            && record["worker_name"] == "host_test_worker"
-            && record["exit_code"] == 0
-    }), "the deterministic host test worker exit should be durably recorded");
+    assert!(
+        crash_records.iter().any(|record| {
+            record["kind"] == "native_worker_exit"
+                && record["worker_name"] == "host_test_worker"
+                && record["exit_code"] == 0
+        }),
+        "the deterministic host test worker exit should be durably recorded"
+    );
 }
-
 
 #[test]
 fn host_registers_every_command_in_the_canonical_ipc_schema() {
@@ -989,7 +1034,10 @@ fn host_registers_every_command_in_the_canonical_ipc_schema() {
         Host::start(headless_host_config(dir.path().to_path_buf())).expect("Host start");
 
     let missing = host.unimplemented();
-    assert!(missing.is_empty(), "commands without Host handlers: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "commands without Host handlers: {missing:?}"
+    );
 
     host.close();
     runtime.shutdown();

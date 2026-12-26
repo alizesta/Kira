@@ -1,20 +1,26 @@
 //! Windows implementation of [`crate::raw::ScreenBackend`]: absolute pointer moves, clicks with any
 //! button, key chords, drags and typing through SendInput. UNVERIFIED on Windows.
-use crate::backend::{clamp_pointer_tolerance_px, has_unowned_pressed_key, BackendError, PointerToleranceProvider, Rect, DEFAULT_POINTER_TOLERANCE_PX};
+use crate::backend::{
+    clamp_pointer_tolerance_px, has_unowned_pressed_key, BackendError, PointerToleranceProvider,
+    Rect, DEFAULT_POINTER_TOLERANCE_PX,
+};
 use crate::controller::KillSwitch;
-use crate::raw::{trajectory_point, trajectory_steps, MouseButton, ScreenBackend, DEFAULT_DRAG_DURATION_MS};
+use crate::raw::{
+    trajectory_point, trajectory_steps, MouseButton, ScreenBackend, DEFAULT_DRAG_DURATION_MS,
+};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
-    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN,
+    GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
 /// After this long without AOne input the pointer position is no longer compared.
@@ -73,7 +79,8 @@ impl WindowsScreen {
             return Ok(false);
         }
         let tolerance = clamp_pointer_tolerance_px(i64::from((self.pointer_tolerance)()));
-        let moved = point.x.abs_diff(ex) > tolerance as u32 || point.y.abs_diff(ey) > tolerance as u32;
+        let moved =
+            point.x.abs_diff(ex) > tolerance as u32 || point.y.abs_diff(ey) > tolerance as u32;
         if !moved {
             // Keep the same coordinates, but extend the observation window while an action polls.
             let mut expected = self.expected.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,7 +104,11 @@ impl WindowsScreen {
                 return true;
             }
         }
-        let mut owned_keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut owned_keys = self
+            .held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         owned_keys.extend_from_slice(kira_pressed_keys);
         let pressed: Vec<u16> = (0x08_u16..=0xFE)
             .filter(|key| unsafe { GetAsyncKeyState(i32::from(*key)) } < 0)
@@ -107,11 +118,18 @@ impl WindowsScreen {
 
     fn release_owned_inputs(&self) -> Result<(), BackendError> {
         let button = self.held_mouse_button.load(Ordering::SeqCst);
-        let keys = self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let text_units = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut inputs = Vec::with_capacity(
-            keys.len() + text_units.len() + if button != 0 { 1 } else { 0 },
-        );
+        let keys = self
+            .held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let text_units = self
+            .held_text_units
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut inputs =
+            Vec::with_capacity(keys.len() + text_units.len() + if button != 0 { 1 } else { 0 });
         let mouse_up = match button {
             0x01 => Some(MOUSEEVENTF_LEFTUP),
             0x02 => Some(MOUSEEVENTF_RIGHTUP),
@@ -132,8 +150,14 @@ impl WindowsScreen {
         }
         send(&inputs)?;
         self.held_mouse_button.store(0, Ordering::SeqCst);
-        self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.held_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.held_text_units
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         Ok(())
     }
 
@@ -171,7 +195,16 @@ fn send(inputs: &[INPUT]) -> Result<(), BackendError> {
 fn mouse(flags: MOUSE_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
     }
 }
 
@@ -182,7 +215,11 @@ fn vkey(code: u16, up: bool) -> INPUT {
             ki: KEYBDINPUT {
                 wVk: VIRTUAL_KEY(code),
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
@@ -198,7 +235,13 @@ fn unit(u: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
-            ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: u, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: u,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
         },
     }
 }
@@ -252,7 +295,10 @@ impl ScreenBackend for WindowsScreen {
                 return None;
             }
             let mut pid = 0u32;
-            windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(window, Some(&mut pid));
+            windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+                window,
+                Some(&mut pid),
+            );
             Some((window.0 as u64, pid))
         }
     }
@@ -270,7 +316,12 @@ impl ScreenBackend for WindowsScreen {
         if w <= 0 || h <= 0 {
             return Err(BackendError::Failed("screen size unavailable".into()));
         }
-        Ok(Rect { left: x, top: y, right: x + w, bottom: y + h })
+        Ok(Rect {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        })
     }
 
     fn cursor_position(&self) -> Result<(i32, i32), BackendError> {
@@ -307,7 +358,14 @@ impl ScreenBackend for WindowsScreen {
                 let _ = self.release_owned_inputs();
                 return Err(BackendError::UserTookControl);
             }
-            self.held_mouse_button.store(match button { MouseButton::Left => 1, MouseButton::Right => 2, MouseButton::Middle => 4 }, Ordering::SeqCst);
+            self.held_mouse_button.store(
+                match button {
+                    MouseButton::Left => 1,
+                    MouseButton::Right => 2,
+                    MouseButton::Middle => 4,
+                },
+                Ordering::SeqCst,
+            );
             if let Err(error) = send(&[mouse(down)]) {
                 let _ = self.release_owned_inputs();
                 return Err(error);
@@ -410,7 +468,8 @@ impl ScreenBackend for WindowsScreen {
         self.check_kill()?;
         let mut codes = Vec::with_capacity(keys.len());
         for key in keys {
-            codes.push(chord_vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?);
+            codes
+                .push(chord_vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?);
         }
         if codes.is_empty() {
             return Err(BackendError::Failed("empty key combination".into()));
@@ -423,7 +482,10 @@ impl ScreenBackend for WindowsScreen {
                 result = Err(BackendError::UserTookControl);
                 break;
             }
-            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
+            self.held_keys
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(*code);
             if let Err(error) = send(&[vkey(*code, false)]) {
                 result = Err(error);
                 break;
@@ -458,16 +520,25 @@ impl ScreenBackend for WindowsScreen {
         }])
     }
 
-    fn hold(&self, keys: &[String], duration: Duration, cancel: &AtomicBool) -> Result<(), BackendError> {
+    fn hold(
+        &self,
+        keys: &[String],
+        duration: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<(), BackendError> {
         self.check_kill()?;
         let mut codes = Vec::with_capacity(keys.len());
         for key in keys {
-            codes.push(chord_vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?);
+            codes
+                .push(chord_vk(key).ok_or_else(|| BackendError::Failed("key not allowed".into()))?);
         }
         let mut pressed: Vec<u16> = Vec::new();
         let mut result = Ok(());
         for code in &codes {
-            self.held_keys.lock().unwrap_or_else(|e| e.into_inner()).push(*code);
+            self.held_keys
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(*code);
             if let Err(error) = send(&[vkey(*code, false)]) {
                 result = Err(error);
                 break;
@@ -497,7 +568,10 @@ impl ScreenBackend for WindowsScreen {
                 let _ = self.release_owned_inputs();
                 return Err(BackendError::UserTookControl);
             }
-            self.held_text_units.lock().unwrap_or_else(|e| e.into_inner()).push(u);
+            self.held_text_units
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(u);
             if let Err(error) = send(&[unit(u, false)]) {
                 let _ = self.release_owned_inputs();
                 return Err(error);
@@ -511,7 +585,10 @@ impl ScreenBackend for WindowsScreen {
                 let _ = self.release_owned_inputs();
                 return Err(error);
             }
-            let mut held = self.held_text_units.lock().unwrap_or_else(|e| e.into_inner());
+            let mut held = self
+                .held_text_units
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(index) = held.iter().rposition(|value| *value == u) {
                 held.remove(index);
             }

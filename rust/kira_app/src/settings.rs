@@ -1157,7 +1157,10 @@ mod tests {
         migrate_settings(&mut settings, 12, &schema, &mut Vec::new()).expect("v12 migration");
         merge_defaults(&mut settings, &schema.defaults);
         // migration always ends at the current version, not at the next one after 12
-        assert_eq!(settings["settings_version"], CURRENT_SETTINGS_SCHEMA_VERSION);
+        assert_eq!(
+            settings["settings_version"],
+            CURRENT_SETTINGS_SCHEMA_VERSION
+        );
         assert_eq!(settings["desktop_pointer_tolerance_px"], 8);
         assert_eq!(settings["desktop_vision_enabled"], true);
         assert_eq!(settings["custom_extension"]["preserve"], true);

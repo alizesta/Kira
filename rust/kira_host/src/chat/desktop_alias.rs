@@ -30,13 +30,26 @@ pub(super) fn valid_desktop_app_alias(alias: &str) -> bool {
     let normalized = normalize_desktop_app_alias(trimmed);
     (2..=64).contains(&trimmed.chars().count())
         && !trimmed.chars().any(|ch| ch.is_control())
-        && !trimmed.chars().any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
+        && !trimmed
+            .chars()
+            .any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
         && !trimmed.contains("=>")
         && !matches!(
             normalized.as_str(),
-            "app" | "application" | "program" | "the app" | "this app" | "that app"
-                | "it" | "this" | "that" | "برنامه" | "نرم افزار" | "این برنامه"
-                | "اون برنامه" | "همون برنامه"
+            "app"
+                | "application"
+                | "program"
+                | "the app"
+                | "this app"
+                | "that app"
+                | "it"
+                | "this"
+                | "that"
+                | "برنامه"
+                | "نرم افزار"
+                | "این برنامه"
+                | "اون برنامه"
+                | "همون برنامه"
         )
 }
 
@@ -44,7 +57,9 @@ pub(super) fn valid_desktop_app_display_name(name: &str) -> bool {
     let trimmed = name.trim();
     (2..=80).contains(&trimmed.chars().count())
         && !trimmed.chars().any(|ch| ch.is_control())
-        && !trimmed.chars().any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
+        && !trimmed
+            .chars()
+            .any(|ch| matches!(ch, '/' | '\\' | ':' | '|'))
         && !trimmed.contains("=>")
 }
 
@@ -75,9 +90,7 @@ pub(super) fn is_desktop_app_resolution_miss(result: &str) -> bool {
 
 pub(super) fn desktop_app_identity_key(name: &str) -> Option<String> {
     let canonical = canonical_desktop_app_name(name)?;
-    let without_extension = canonical
-        .strip_suffix(".exe")
-        .unwrap_or(&canonical);
+    let without_extension = canonical.strip_suffix(".exe").unwrap_or(&canonical);
     Some(normalize_desktop_app_alias(without_extension))
 }
 

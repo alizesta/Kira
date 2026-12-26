@@ -3,22 +3,22 @@
 //! Exactly one session can own the microphone and speaker. Hardware is opened only
 //! on an explicit request; application startup/recovery never claims an audio device.
 use crate::crash_evidence::CrashEvidenceHandle;
+use crate::credentials::SecretLease;
 use crate::settings::{SettingsError, SettingsReader};
 use kira_core::boundary::IntoEnvelope;
 use kira_voice_runtime::{
-    resolve_voice_route, AudioError, AudioSpec, LocalVoiceConfig, LocalVoiceEvent, LocalVoiceMetrics,
-    LocalVoiceRuntime, RouteCapabilities, RouteDecision, TtsEngine, TtsEngineKind,
-    AsrExitKind, AsrExitObserver, TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
+    resolve_voice_route, AsrExitKind, AsrExitObserver, AudioError, AudioSpec, LocalVoiceConfig,
+    LocalVoiceEvent, LocalVoiceMetrics, LocalVoiceRuntime, RouteCapabilities, RouteDecision,
+    TtsEngine, TtsEngineKind, TtsProfileSnapshot, TtsProsodySnapshot, VoiceRoute,
 };
 use serde_json::{json, Value};
-use crate::credentials::SecretLease;
 use std::collections::VecDeque;
-use std::sync::mpsc::{sync_channel, Receiver};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VoicePhase {
@@ -97,9 +97,9 @@ impl ResolvedVoiceProfile {
         let character_id = character_id.trim().to_ascii_lowercase();
         if character_id.is_empty()
             || character_id.len() > 80
-            || !character_id.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
-            })
+            || !character_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
         {
             return Err(VoiceError::InvalidConfiguration);
         }
@@ -117,7 +117,8 @@ impl ResolvedVoiceProfile {
         ])
         .to_ascii_lowercase();
         let engine = match configured_engine.as_str() {
-            "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud" | "cloud_wav" => "cloud_wav".to_owned(),
+            "cloud" | "cloudwav" | "gemini" | "gemini_cloud" | "gemini_tts" | "google_cloud"
+            | "cloud_wav" => "cloud_wav".to_owned(),
             _ => configured_engine,
         };
 
@@ -156,7 +157,10 @@ impl ResolvedVoiceProfile {
 
         let rate = global_rate.as_i64().unwrap_or(0).clamp(-50, 50);
         let rate_milli = (1000_i64 + rate * 10).clamp(500, 1500) as u16;
-        let volume = global_volume.as_f64().filter(|value| value.is_finite()).unwrap_or(0.9);
+        let volume = global_volume
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.9);
         let volume_milli = (volume.clamp(0.0, 2.0) * 1000.0).round() as u16;
 
         Ok(Self {
@@ -201,7 +205,8 @@ impl<R: SettingsReader> VoiceProfileProvider for SettingsVoiceProfileProvider<R>
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-        let values = self.settings
+        let values = self
+            .settings
             .get_many(&keys, Some(&character_id))
             .map_err(VoiceError::Settings)?;
         let value = |key: &str| {
@@ -210,15 +215,7 @@ impl<R: SettingsReader> VoiceProfileProvider for SettingsVoiceProfileProvider<R>
                 .cloned()
                 .ok_or_else(|| VoiceError::Settings(SettingsError::NotReady))
         };
-        let (
-            profile,
-            default_engine,
-            legacy_engine,
-            rate,
-            volume,
-            default_model,
-            cloud_model,
-        ) = (
+        let (profile, default_engine, legacy_engine, rate, volume, default_model, cloud_model) = (
             value("character_voice")?,
             value("default_tts_backend")?,
             value("tts_engine")?,
@@ -255,7 +252,11 @@ fn contains_arabic_script(text: &str) -> bool {
 }
 
 fn first_non_empty<'a>(values: &[&'a str]) -> &'a str {
-    values.iter().copied().find(|value| !value.trim().is_empty()).unwrap_or("piper")
+    values
+        .iter()
+        .copied()
+        .find(|value| !value.trim().is_empty())
+        .unwrap_or("piper")
 }
 
 /// Ephemeral Gemini Live connection input. The API key is never formatted, logged or
@@ -275,7 +276,12 @@ pub struct GeminiLiveConfig {
 
 impl GeminiLiveConfig {
     fn validate(&self) -> Result<(), VoiceError> {
-        if self.api_key.as_str().map(|key| key.trim().is_empty() || key.len() > 4096).unwrap_or(true) {
+        if self
+            .api_key
+            .as_str()
+            .map(|key| key.trim().is_empty() || key.len() > 4096)
+            .unwrap_or(true)
+        {
             return Err(VoiceError::InvalidConfiguration);
         }
         if self.setup_payload.is_empty() || self.setup_payload.len() > 128 * 1024 {
@@ -341,16 +347,25 @@ impl std::fmt::Display for VoiceError {
             Self::AlreadyOpen => f.write_str("A Voice session is already open"),
             Self::Opening => f.write_str("A Voice session is currently opening"),
             Self::NotOpen => f.write_str("No Voice session is open"),
-            Self::WrongRoute => f.write_str("The operation is not supported by the active Voice route"),
+            Self::WrongRoute => {
+                f.write_str("The operation is not supported by the active Voice route")
+            }
             Self::InvalidConfiguration => f.write_str("Voice configuration is invalid"),
             Self::LockPoisoned => f.write_str("Voice service state is unavailable"),
             Self::OpenPanicked => f.write_str("Local Voice initialization failed unexpectedly"),
-            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => f.write_str("Gemini Live could not be initialized"),
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => {
+                f.write_str("Gemini Live could not be initialized")
+            }
             Self::LiveOperationFailed => f.write_str("The Gemini Live operation failed"),
             Self::Backend(error) => write!(f, "{error}"),
             Self::Settings(error) => write!(f, "Voice settings are unavailable: {error}"),
-            Self::ProfileUnavailable => f.write_str("Per-character Voice settings are not connected"),
-            Self::UnsupportedTtsEngine(engine) => write!(f, "The Local Rust Voice runtime does not support TTS engine '{engine}'"),
+            Self::ProfileUnavailable => {
+                f.write_str("Per-character Voice settings are not connected")
+            }
+            Self::UnsupportedTtsEngine(engine) => write!(
+                f,
+                "The Local Rust Voice runtime does not support TTS engine '{engine}'"
+            ),
         }
     }
 }
@@ -368,7 +383,9 @@ impl IntoEnvelope for VoiceError {
             Self::InvalidConfiguration => "voice.invalid_configuration",
             Self::LockPoisoned => "voice.state_unavailable",
             Self::OpenPanicked => "voice.initialization_failed",
-            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => "voice.live_initialization_failed",
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => {
+                "voice.live_initialization_failed"
+            }
             Self::LiveOperationFailed => "voice.live_operation_failed",
             Self::Backend(_) => "voice.backend",
             Self::Settings(_) => "voice.settings",
@@ -387,14 +404,17 @@ impl IntoEnvelope for VoiceError {
             Self::InvalidConfiguration => "Voice configuration is invalid.",
             Self::LockPoisoned => "Voice is temporarily unavailable.",
             Self::OpenPanicked => "Voice could not be initialized.",
-            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => "Gemini Live could not be initialized.",
+            Self::LiveInitializationFailed | Self::LiveInitializationFailedWithDetail(_) => {
+                "Gemini Live could not be initialized."
+            }
             Self::LiveOperationFailed => "The Voice operation could not be completed.",
             Self::Backend(_) | Self::Settings(_) => "The Voice operation could not be completed.",
             Self::ProfileUnavailable => "Per-character Voice settings are not available.",
-            Self::UnsupportedTtsEngine(_) => "The selected voice engine is not supported by this Local runtime.",
+            Self::UnsupportedTtsEngine(_) => {
+                "The selected voice engine is not supported by this Local runtime."
+            }
         }
     }
-
 }
 
 impl VoiceError {
@@ -441,10 +461,9 @@ pub type VoiceTtsEngineFactory =
 
 /// Non-blocking child-process exit callback passed to an observer-aware TTS factory.
 pub type VoiceProcessExitObserver = Arc<dyn Fn(Option<i32>) + Send + Sync>;
-pub type VoiceTtsEngineFactoryWithExitObserver =
-    dyn Fn(AudioSpec, VoiceProcessExitObserver) -> Result<Box<dyn TtsEngine>, AudioError>
-        + Send
-        + Sync;
+pub type VoiceTtsEngineFactoryWithExitObserver = dyn Fn(AudioSpec, VoiceProcessExitObserver) -> Result<Box<dyn TtsEngine>, AudioError>
+    + Send
+    + Sync;
 
 #[derive(Clone)]
 pub struct VoiceHandle {
@@ -476,11 +495,15 @@ pub fn plan_voice_route(
     gemini_live_ready: bool,
     allow_local_fallback: bool,
 ) -> Result<RouteDecision, VoiceError> {
-    resolve_voice_route(requested, RouteCapabilities {
-        local_ready,
-        gemini_live_ready,
-        allow_local_fallback,
-    }).map_err(VoiceError::Backend)
+    resolve_voice_route(
+        requested,
+        RouteCapabilities {
+            local_ready,
+            gemini_live_ready,
+            allow_local_fallback,
+        },
+    )
+    .map_err(VoiceError::Backend)
 }
 
 impl VoiceHandle {
@@ -499,7 +522,10 @@ impl VoiceHandle {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, VoiceState>, VoiceError> {
-        self.shared.state.lock().map_err(|_| VoiceError::LockPoisoned)
+        self.shared
+            .state
+            .lock()
+            .map_err(|_| VoiceError::LockPoisoned)
     }
 
     fn begin_open(&self) -> Result<Arc<AtomicBool>, VoiceError> {
@@ -530,14 +556,20 @@ impl VoiceHandle {
             state.last_error_detail = error.diagnostic_detail().map(str::to_owned);
             self.shared.changed.notify_all();
         }
-        enqueue_voice_event(&self.events, json!({
-            "kind": "error",
-            "code": error.code(),
-            "message": error.safe_message()
-        }));
+        enqueue_voice_event(
+            &self.events,
+            json!({
+                "kind": "error",
+                "code": error.code(),
+                "message": error.safe_message()
+            }),
+        );
     }
 
-    fn finish_open(&self, opened: Result<ActiveVoiceSession, VoiceError>) -> Result<(), VoiceError> {
+    fn finish_open(
+        &self,
+        opened: Result<ActiveVoiceSession, VoiceError>,
+    ) -> Result<(), VoiceError> {
         let mut state = match self.shared.state.lock() {
             Ok(state) => state,
             Err(poisoned) => {
@@ -554,10 +586,13 @@ impl VoiceHandle {
         state.open_cancel = None;
         let result = match opened {
             Ok(session) if state.phase == VoicePhase::Ready && !state.cancel_requested => {
-                enqueue_voice_event(&self.events, json!({
-                    "kind": "started",
-                    "route": session.route().as_str()
-                }));
+                enqueue_voice_event(
+                    &self.events,
+                    json!({
+                        "kind": "started",
+                        "route": session.route().as_str()
+                    }),
+                );
                 state.session = Some(session);
                 state.cancel_requested = false;
                 state.last_error_code = None;
@@ -568,15 +603,22 @@ impl VoiceHandle {
             Ok(session) => {
                 let cancelled = state.cancel_requested;
                 state.cancel_requested = false;
-                state.phase = if cancelled { VoicePhase::Ready } else { VoicePhase::Stopped };
+                state.phase = if cancelled {
+                    VoicePhase::Ready
+                } else {
+                    VoicePhase::Stopped
+                };
                 state.last_error_code = Some("voice.not_ready");
                 state.last_error_message = Some("Voice start was cancelled.");
                 state.last_error_detail = None;
-                enqueue_voice_event(&self.events, json!({
-                    "kind": "cancelled",
-                    "code": "voice.not_ready",
-                    "message": "Voice start was cancelled."
-                }));
+                enqueue_voice_event(
+                    &self.events,
+                    json!({
+                        "kind": "cancelled",
+                        "code": "voice.not_ready",
+                        "message": "Voice start was cancelled."
+                    }),
+                );
                 drop(state);
                 drop(session);
                 self.shared.changed.notify_all();
@@ -588,22 +630,28 @@ impl VoiceHandle {
                 state.last_error_code = Some("voice.not_ready");
                 state.last_error_message = Some("Voice start was cancelled.");
                 state.last_error_detail = None;
-                enqueue_voice_event(&self.events, json!({
-                    "kind": "cancelled",
-                    "code": "voice.not_ready",
-                    "message": "Voice start was cancelled."
-                }));
+                enqueue_voice_event(
+                    &self.events,
+                    json!({
+                        "kind": "cancelled",
+                        "code": "voice.not_ready",
+                        "message": "Voice start was cancelled."
+                    }),
+                );
                 Err(VoiceError::NotReady)
             }
             Err(error) => {
                 state.last_error_code = Some(error.code());
                 state.last_error_message = Some(error.safe_message());
                 state.last_error_detail = error.diagnostic_detail().map(str::to_owned);
-                enqueue_voice_event(&self.events, json!({
-                    "kind": "error",
-                    "code": error.code(),
-                    "message": error.safe_message()
-                }));
+                enqueue_voice_event(
+                    &self.events,
+                    json!({
+                        "kind": "error",
+                        "code": error.code(),
+                        "message": error.safe_message()
+                    }),
+                );
                 if state.phase == VoicePhase::Stopping {
                     state.phase = VoicePhase::Stopped;
                 }
@@ -656,13 +704,11 @@ impl VoiceHandle {
         let exit_observer = self.piper_process_exit_observer();
         let asr_exit_observer = self.asr_exit_observer();
         let opened = catch_unwind(AssertUnwindSafe(|| match (factory, observer_factory) {
-            (Some(factory), _) => {
-                LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
-                    config,
-                    move |spec| factory(spec),
-                    Arc::clone(&asr_exit_observer),
-                )
-            }
+            (Some(factory), _) => LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
+                config,
+                move |spec| factory(spec),
+                Arc::clone(&asr_exit_observer),
+            ),
             (None, Some(factory)) => LocalVoiceRuntime::open_with_tts_engine_and_exit_observer(
                 config,
                 move |spec| factory(spec, Arc::clone(&exit_observer)),
@@ -735,9 +781,10 @@ impl VoiceHandle {
                 match self.open_gemini_live(config) {
                     Ok(()) => Ok(decision),
                     Err(VoiceError::NotReady) => Err(VoiceError::NotReady),
-                    Err(_error) if requested == VoiceRoute::GeminiLive
-                        && allow_local_fallback
-                        && local_config.is_some() =>
+                    Err(_error)
+                        if requested == VoiceRoute::GeminiLive
+                            && allow_local_fallback
+                            && local_config.is_some() =>
                     {
                         let local = local_config.ok_or(VoiceError::InvalidConfiguration)?;
                         self.open_local(local)?;
@@ -791,7 +838,10 @@ impl VoiceHandle {
             if state.opening {
                 return Err(VoiceError::Opening);
             }
-            if matches!(state.session.as_ref(), Some(ActiveVoiceSession::GeminiLive(_))) {
+            if matches!(
+                state.session.as_ref(),
+                Some(ActiveVoiceSession::GeminiLive(_))
+            ) {
                 return Err(VoiceError::WrongRoute);
             }
         }
@@ -799,7 +849,10 @@ impl VoiceHandle {
     }
 
     pub fn resolved_profile(&self, character_id: &str) -> Result<ResolvedVoiceProfile, VoiceError> {
-        let provider = self.profile_provider.as_ref().ok_or(VoiceError::ProfileUnavailable)?;
+        let provider = self
+            .profile_provider
+            .as_ref()
+            .ok_or(VoiceError::ProfileUnavailable)?;
         provider.resolve_profile(character_id)
     }
 
@@ -885,12 +938,16 @@ impl VoiceHandle {
 
     pub fn poll_local(&self) -> Result<Vec<LocalVoiceEvent>, VoiceError> {
         let mut state = self.lock()?;
-        Self::local_mut(&mut state)?.poll().map_err(VoiceError::Backend)
+        Self::local_mut(&mut state)?
+            .poll()
+            .map_err(VoiceError::Backend)
     }
 
     pub fn local_metrics(&self) -> Result<LocalVoiceMetrics, VoiceError> {
         let mut state = self.lock()?;
-        Self::local_mut(&mut state)?.metrics().map_err(VoiceError::Backend)
+        Self::local_mut(&mut state)?
+            .metrics()
+            .map_err(VoiceError::Backend)
     }
 
     pub fn send_live_video_frame(&self, jpeg: &[u8]) -> Result<bool, VoiceError> {
@@ -921,11 +978,14 @@ impl VoiceHandle {
             (state.session.take(), reason)
         };
         drop(session);
-        enqueue_voice_event(&self.events, json!({
-            "kind": "error",
-            "code": "voice.live_operation_failed",
-            "message": reason.clone()
-        }));
+        enqueue_voice_event(
+            &self.events,
+            json!({
+                "kind": "error",
+                "code": "voice.live_operation_failed",
+                "message": reason.clone()
+            }),
+        );
         Some(reason)
     }
 
@@ -1027,7 +1087,9 @@ struct VoicePollerExitGuard {
 
 impl Drop for VoicePollerExitGuard {
     fn drop(&mut self) {
-        if let Some(exit_code) = crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code) {
+        if let Some(exit_code) =
+            crate::crash_evidence::abnormal_worker_exit(std::thread::panicking(), self.exit_code)
+        {
             if let Some(evidence) = &self.evidence {
                 let _ = evidence.try_record_worker_exit("voice_event_poller", Some(exit_code));
             }
@@ -1078,20 +1140,14 @@ impl VoiceRuntimeService {
         }
     }
 
-    pub fn with_profile_provider(
-        mut self,
-        provider: Arc<dyn VoiceProfileProvider>,
-    ) -> Self {
+    pub fn with_profile_provider(mut self, provider: Arc<dyn VoiceProfileProvider>) -> Self {
         self.profile_provider = Some(provider);
         self
     }
 
     /// Installs the engine router used by Local Voice. One router owns Piper, Kitten
     /// and Cloud WAV adapters behind the existing single TTS scheduler.
-    pub fn with_tts_engine_factory(
-        mut self,
-        factory: Arc<VoiceTtsEngineFactory>,
-    ) -> Self {
+    pub fn with_tts_engine_factory(mut self, factory: Arc<VoiceTtsEngineFactory>) -> Self {
         self.tts_engine_factory = Some(factory);
         self.tts_engine_factory_with_exit_observer = None;
         self
@@ -1161,7 +1217,10 @@ impl VoiceRuntimeService {
         let worker = thread::Builder::new()
             .name("kira-voice-event-poller".to_owned())
             .spawn(move || {
-                let mut exit_guard = VoicePollerExitGuard { evidence: crash_evidence, exit_code: None };
+                let mut exit_guard = VoicePollerExitGuard {
+                    evidence: crash_evidence,
+                    exit_code: None,
+                };
                 let mut endpoint_clock = TurnEndpointClock::default();
                 let outcome = catch_unwind(AssertUnwindSafe(|| loop {
                     let stopped = match stop.0.lock() {
@@ -1178,60 +1237,87 @@ impl VoiceRuntimeService {
                                 Some(VoiceRoute::Local) => {
                                     poll_interval = Duration::from_millis(20);
                                     match handle.poll_local() {
-                                    Ok(items) => {
-                                        for event in items {
-                                            let observed_at = std::time::Instant::now();
-                                            if let Some(ms) = endpoint_clock.observe(event.kind, event.turn_epoch, observed_at) {
-                                                if let Some(ended) = observed_at.checked_sub(Duration::from_secs_f64(ms / 1_000.0)) {
-                                                    *handle.last_turn.lock().unwrap_or_else(|e| e.into_inner()) = Some((ended, observed_at));
+                                        Ok(items) => {
+                                            for event in items {
+                                                let observed_at = std::time::Instant::now();
+                                                if let Some(ms) = endpoint_clock.observe(
+                                                    event.kind,
+                                                    event.turn_epoch,
+                                                    observed_at,
+                                                ) {
+                                                    if let Some(ended) = observed_at.checked_sub(
+                                                        Duration::from_secs_f64(ms / 1_000.0),
+                                                    ) {
+                                                        *handle
+                                                            .last_turn
+                                                            .lock()
+                                                            .unwrap_or_else(|e| e.into_inner()) =
+                                                            Some((ended, observed_at));
+                                                    }
+                                                    crate::telemetry_runtime::record(
+                                                        kira_core::telemetry::RuntimeEvent {
+                                                            component: "voice".to_owned(),
+                                                            operation: "request_latency".to_owned(),
+                                                            status: "measured".to_owned(),
+                                                            duration_ms: None,
+                                                            trace_id: None,
+                                                            details: vec![
+                                                                (
+                                                                    "schema".to_owned(),
+                                                                    "1".to_owned(),
+                                                                ),
+                                                                (
+                                                                    "origin".to_owned(),
+                                                                    "end_of_speech".to_owned(),
+                                                                ),
+                                                                (
+                                                                    "turn_endpoint_ms".to_owned(),
+                                                                    format!("{ms:.3}"),
+                                                                ),
+                                                            ],
+                                                        },
+                                                    );
                                                 }
-                                                crate::telemetry_runtime::record(kira_core::telemetry::RuntimeEvent {
-                                                    component: "voice".to_owned(),
-                                                    operation: "request_latency".to_owned(),
-                                                    status: "measured".to_owned(),
-                                                    duration_ms: None,
-                                                    trace_id: None,
-                                                    details: vec![
-                                                        ("schema".to_owned(), "1".to_owned()),
-                                                        ("origin".to_owned(), "end_of_speech".to_owned()),
-                                                        ("turn_endpoint_ms".to_owned(), format!("{ms:.3}")),
-                                                    ],
-                                                });
+                                                enqueue_voice_event(
+                                                    &events,
+                                                    json!({
+                                                        "kind": event.kind,
+                                                        "turn_epoch": event.turn_epoch,
+                                                        "request_id": event.request_id,
+                                                        "text": event.text,
+                                                        "code": event.code,
+                                                        "message": event.message
+                                                    }),
+                                                );
                                             }
-                                            enqueue_voice_event(&events, json!({
-                                                "kind": event.kind,
-                                                "turn_epoch": event.turn_epoch,
-                                                "request_id": event.request_id,
-                                                "text": event.text,
-                                                "code": event.code,
-                                                "message": event.message
-                                            }));
                                         }
-                                    }
-                                    Err(error) if session_already_gone(&error) => {}
-                                    Err(error) => {
-                                        handle.record_error(&error);
-                                        let _ = handle.close_active();
-                                    }
+                                        Err(error) if session_already_gone(&error) => {}
+                                        Err(error) => {
+                                            handle.record_error(&error);
+                                            let _ = handle.close_active();
+                                        }
                                     }
                                 }
                                 Some(VoiceRoute::GeminiLive) => {
                                     poll_interval = Duration::from_millis(20);
                                     match handle.drain_live_events() {
-                                    Ok(items) => {
-                                        for message in items {
-                                            record_live_failure(&message);
-                                            enqueue_voice_event(&events, json!({
-                                                "kind": "live",
-                                                "message": message
-                                            }));
+                                        Ok(items) => {
+                                            for message in items {
+                                                record_live_failure(&message);
+                                                enqueue_voice_event(
+                                                    &events,
+                                                    json!({
+                                                        "kind": "live",
+                                                        "message": message
+                                                    }),
+                                                );
+                                            }
                                         }
-                                    }
-                                    Err(error) if session_already_gone(&error) => {}
-                                    Err(error) => {
-                                        handle.record_error(&error);
-                                        let _ = handle.close_active();
-                                    }
+                                        Err(error) if session_already_gone(&error) => {}
+                                        Err(error) => {
+                                            handle.record_error(&error);
+                                            let _ = handle.close_active();
+                                        }
                                     }
                                     let _ = handle.reap_stopped_live();
                                 }
@@ -1244,14 +1330,11 @@ impl VoiceRuntimeService {
                         Ok(state) => state,
                         Err(poisoned) => poisoned.into_inner(),
                     };
-                    let (state, _) = match wake.wait_timeout_while(
-                        state,
-                        poll_interval,
-                        |state| !*state,
-                    ) {
-                        Ok(result) => result,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
+                    let (state, _) =
+                        match wake.wait_timeout_while(state, poll_interval, |state| !*state) {
+                            Ok(result) => result,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
                     if *state {
                         break;
                     }
@@ -1283,7 +1366,9 @@ impl VoiceRuntimeService {
             }
         }
         if let Some(worker) = self.poller.take() {
-            let finished = self.poller_done.take()
+            let finished = self
+                .poller_done
+                .take()
                 .is_some_and(|done| done.recv_timeout(POLLER_STOP_TIMEOUT).is_ok());
             if finished {
                 let _ = worker.join();
@@ -1312,7 +1397,10 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn depends_on(&self) -> &'static [&'static str] {
-        match (self.profile_provider.is_some(), self.crash_evidence.is_some()) {
+        match (
+            self.profile_provider.is_some(),
+            self.crash_evidence.is_some(),
+        ) {
             (false, false) => &[],
             (true, false) => &["settings"],
             (false, true) => &["crash_evidence"],
@@ -1321,7 +1409,10 @@ impl crate::Service for VoiceRuntimeService {
     }
 
     fn recover(&mut self) -> Result<(), String> {
-        let mut state = self.shared.state.lock()
+        let mut state = self
+            .shared
+            .state
+            .lock()
             .map_err(|_| "Voice state lock is poisoned".to_owned())?;
         match state.phase {
             VoicePhase::Built => {
@@ -1335,7 +1426,10 @@ impl crate::Service for VoiceRuntimeService {
 
     fn start(&mut self) -> Result<(), String> {
         {
-            let mut state = self.shared.state.lock()
+            let mut state = self
+                .shared
+                .state
+                .lock()
                 .map_err(|_| "Voice state lock is poisoned".to_owned())?;
             match state.phase {
                 VoicePhase::Recovered => {
@@ -1362,14 +1456,15 @@ impl crate::Service for VoiceRuntimeService {
             cancel.store(true, Ordering::Release);
         }
 
-        let (next, _) = match self.shared.changed.wait_timeout_while(
-            state,
-            OPEN_STOP_TIMEOUT,
-            |state| state.opening,
-        ) {
-            Ok(result) => result,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let (next, _) =
+            match self
+                .shared
+                .changed
+                .wait_timeout_while(state, OPEN_STOP_TIMEOUT, |state| state.opening)
+            {
+                Ok(result) => result,
+                Err(poisoned) => poisoned.into_inner(),
+            };
         state = next;
         if state.opening {
             // The open worker cannot be force-killed safely. Mark the service stopped;
@@ -1394,16 +1489,26 @@ impl crate::Service for VoiceRuntimeService {
 /// The session was closed or replaced between the status check and the poll. That is not a
 /// failure: reporting it showed a false error and could close the session opened just after.
 fn session_already_gone(error: &VoiceError) -> bool {
-    matches!(error, VoiceError::NotOpen | VoiceError::NotReady | VoiceError::WrongRoute)
+    matches!(
+        error,
+        VoiceError::NotOpen | VoiceError::NotReady | VoiceError::WrongRoute
+    )
 }
 
 /// Live errors, with their reason, go to the diagnostic log. Reasons are already redacted.
 fn record_live_failure(message: &str) {
-    let Ok(event) = serde_json::from_str::<Value>(message) else { return };
+    let Ok(event) = serde_json::from_str::<Value>(message) else {
+        return;
+    };
     let kind = event["type"].as_str().unwrap_or_default();
     if !matches!(
         kind,
-        "fatal_error" | "startup_failed" | "reconnecting" | "session_reset" | "device_error" | "recoverable_error"
+        "fatal_error"
+            | "startup_failed"
+            | "reconnecting"
+            | "session_reset"
+            | "device_error"
+            | "recoverable_error"
     ) {
         return;
     }
@@ -1436,7 +1541,6 @@ mod tests {
     use super::*;
     use crate::{Phase, RuntimeBuilder};
 
-
     struct FakeLiveTransport {
         dropped: Arc<std::sync::atomic::AtomicBool>,
         frames_sent: Arc<std::sync::atomic::AtomicUsize>,
@@ -1444,14 +1548,16 @@ mod tests {
 
     impl Drop for FakeLiveTransport {
         fn drop(&mut self) {
-            self.dropped.store(true, std::sync::atomic::Ordering::SeqCst);
+            self.dropped
+                .store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
     impl LiveVoiceTransport for FakeLiveTransport {
         fn send_video_frame(&self, jpeg: &[u8]) -> bool {
             if jpeg == b"jpeg" {
-                self.frames_sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.frames_sent
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 true
             } else {
                 false
@@ -1484,9 +1590,14 @@ mod tests {
     }
 
     impl LiveVoiceTransportFactory for FakeLiveTransportFactory {
-        fn start(&self, config: GeminiLiveConfig, _cancel: Arc<AtomicBool>) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
+        fn start(
+            &self,
+            config: GeminiLiveConfig,
+            _cancel: Arc<AtomicBool>,
+        ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
             assert_eq!(config.api_key.as_str(), Ok("test-key"));
-            self.starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.starts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Box::new(FakeLiveTransport {
                 dropped: Arc::clone(&self.dropped),
                 frames_sent: Arc::clone(&self.frames_sent),
@@ -1503,7 +1614,7 @@ mod tests {
             _cancel: Arc<AtomicBool>,
         ) -> Result<Box<dyn LiveVoiceTransport>, VoiceError> {
             Err(VoiceError::LiveInitializationFailedWithDetail(
-                "gemini-live-1 · Google key slot 1: HTTP 503 UNAVAILABLE".to_owned()
+                "gemini-live-1 · Google key slot 1: HTTP 503 UNAVAILABLE".to_owned(),
             ))
         }
     }
@@ -1579,11 +1690,15 @@ mod tests {
         let mut runtime = RuntimeBuilder::new().register(service).build().unwrap();
         runtime.start().unwrap();
 
-        let error = handle.open_gemini_live(valid_live_config())
+        let error = handle
+            .open_gemini_live(valid_live_config())
             .expect_err("the fake transport intentionally fails");
         assert_eq!(error.code(), "voice.live_initialization_failed");
         let status = handle.status().unwrap();
-        assert_eq!(status.last_error_code, Some("voice.live_initialization_failed"));
+        assert_eq!(
+            status.last_error_code,
+            Some("voice.live_initialization_failed")
+        );
         assert_eq!(
             status.last_error_detail.as_deref(),
             Some("gemini-live-1 · Google key slot 1: HTTP 503 UNAVAILABLE")
@@ -1640,7 +1755,10 @@ mod tests {
         // a second stop while the worker unwinds must not fail
         assert_eq!(handle.close_active(), Ok(()));
 
-        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::NotReady));
+        assert_eq!(
+            handle.finish_open(Err(VoiceError::OpenPanicked)),
+            Err(VoiceError::NotReady)
+        );
         let cancelled = handle.status().unwrap();
         assert_eq!(cancelled.phase, VoicePhase::Ready);
         assert!(!cancelled.opening);
@@ -1666,7 +1784,10 @@ mod tests {
         assert_eq!(stopped.phase, VoicePhase::Stopped);
         assert!(stopped.opening);
 
-        assert_eq!(handle.finish_open(Err(VoiceError::OpenPanicked)), Err(VoiceError::OpenPanicked));
+        assert_eq!(
+            handle.finish_open(Err(VoiceError::OpenPanicked)),
+            Err(VoiceError::OpenPanicked)
+        );
         let settled = handle.status().unwrap();
         assert_eq!(settled.phase, VoicePhase::Stopped);
         assert!(!settled.opening);
@@ -1683,10 +1804,14 @@ mod tests {
             &serde_json::json!(0.9),
             &serde_json::json!("A:/voices/default.onnx"),
             &Value::Null,
-        ).expect("Kitten profile");
+        )
+        .expect("Kitten profile");
         assert_eq!(profile.engine, "kitten");
         assert_eq!(profile.model_id.as_deref(), Some("expr-voice-2-female"));
-        assert_eq!(profile.fallback_model_id.as_deref(), Some("A:/voices/default.onnx"));
+        assert_eq!(
+            profile.fallback_model_id.as_deref(),
+            Some("A:/voices/default.onnx")
+        );
         assert!(contains_arabic_script("سلام دنیا"));
         assert!(!contains_arabic_script("Hello there"));
     }
@@ -1703,11 +1828,11 @@ mod tests {
                 &serde_json::json!(0.9),
                 &Value::Null,
                 &serde_json::json!("gemini-2.5-flash-preview-tts"),
-            ).expect("cloud profile");
+            )
+            .expect("cloud profile");
             assert_eq!(profile.engine, "cloud_wav");
         }
     }
-
 
     #[test]
     fn voice_profile_uses_scoped_backend_and_clamps_global_audio_controls() {
@@ -1720,7 +1845,8 @@ mod tests {
             &serde_json::json!(3.0),
             &serde_json::json!(""),
             &Value::Null,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(profile.engine, "kitten");
         assert_eq!(profile.rate_milli, 1500);
@@ -1730,9 +1856,14 @@ mod tests {
     #[test]
     fn voice_profile_rejects_invalid_character_identity() {
         let result = ResolvedVoiceProfile::from_settings(
-            "../kira", &serde_json::json!({}), &serde_json::json!("piper"),
-            &serde_json::json!("piper"), &serde_json::json!(0),
-            &serde_json::json!(0.9), &serde_json::json!(""), &Value::Null,
+            "../kira",
+            &serde_json::json!({}),
+            &serde_json::json!("piper"),
+            &serde_json::json!("piper"),
+            &serde_json::json!(0),
+            &serde_json::json!(0.9),
+            &serde_json::json!(""),
+            &Value::Null,
         );
         assert_eq!(result, Err(VoiceError::InvalidConfiguration));
     }
@@ -1742,10 +1873,7 @@ mod tests {
     }
 
     impl crate::crash_evidence::CrashEvidenceSink for PiperExitEvidenceCollector {
-        fn record(
-            &self,
-            evidence: &crate::crash_evidence::CrashEvidence,
-        ) -> Result<(), ()> {
+        fn record(&self, evidence: &crate::crash_evidence::CrashEvidence) -> Result<(), ()> {
             self.records.lock().map_err(|_| ())?.push(evidence.clone());
             Ok(())
         }
@@ -1769,7 +1897,10 @@ mod tests {
             .register(crash_service)
             .build()
             .expect("Runtime dependency ordering");
-        assert_eq!(runtime.start_order().as_slice(), &["crash_evidence", "voice"][..]);
+        assert_eq!(
+            runtime.start_order().as_slice(),
+            &["crash_evidence", "voice"][..]
+        );
         runtime.start().expect("Runtime start");
 
         let observer = voice_handle.piper_process_exit_observer();
@@ -1783,19 +1914,39 @@ mod tests {
         // Normal poller shutdown is not crash evidence anymore (BUG-066).
         assert_eq!(records.len(), 3);
         assert_eq!(
-            records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::ChildProcessExit).count(),
+            records
+                .iter()
+                .filter(|record| record.kind
+                    == crate::crash_evidence::CrashEvidenceKind::ChildProcessExit)
+                .count(),
             2
         );
         assert_eq!(
-            records.iter().filter(|record| record.kind == crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit).count(),
+            records
+                .iter()
+                .filter(|record| record.kind
+                    == crate::crash_evidence::CrashEvidenceKind::NativeWorkerExit)
+                .count(),
             1
         );
-        assert!(records.iter().any(|record| record.process_name.as_deref() == Some("sherpa_asr_host") && record.exit_code == Some(17)));
-        assert!(records.iter().any(|record| record.worker_name.as_deref() == Some("sherpa_asr_worker")));
-        assert!(!records.iter().any(|record| record.worker_name.as_deref() == Some("voice_event_poller")));
-        assert_eq!(records[0].process_name.as_deref(), Some("piper_python_host"));
+        assert!(records.iter().any(|record| record.process_name.as_deref()
+            == Some("sherpa_asr_host")
+            && record.exit_code == Some(17)));
+        assert!(records
+            .iter()
+            .any(|record| record.worker_name.as_deref() == Some("sherpa_asr_worker")));
+        assert!(!records
+            .iter()
+            .any(|record| record.worker_name.as_deref() == Some("voice_event_poller")));
+        assert_eq!(
+            records[0].process_name.as_deref(),
+            Some("piper_python_host")
+        );
         assert_eq!(records[0].exit_code, Some(23));
-        assert_eq!(records[0].payload_kind, crate::crash_evidence::PanicPayloadKind::None);
+        assert_eq!(
+            records[0].payload_kind,
+            crate::crash_evidence::PanicPayloadKind::None
+        );
     }
 
     #[test]

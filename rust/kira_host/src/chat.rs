@@ -2,25 +2,30 @@
 //! registry → per-session FIFO → context → provider gateway → exactly-one terminal event.
 use crate::brain_reflection::{ModelReflector, ReflectionTurn};
 use crate::chat_tools::{Approver, ToolContext, ToolFactory};
+use base64::Engine as _;
 use kira_app::brain::{BrainSettings, PromptRouteInfo, PromptRouteKind, UserNameReader};
 use kira_app::brain_runtime::BrainHandle;
 use kira_app::cancel::{CancelToken, Outcome, RequestRegistry};
-use kira_app::character_profiles::{CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner};
+use kira_app::character_profiles::{
+    CharacterProfileHandle, CharacterProfileRepository, ProfileDataCleaner,
+};
 use kira_app::crash_evidence::CrashEvidenceHandle;
 use kira_app::events::EventHub;
 use kira_app::session::{SessionContext, SessionHandle};
+use kira_app::telemetry_runtime as telemetry;
 use kira_chat::context::{build, AttachedFile, ContextRequest, Message, PromptPort, TurnExtra};
 use kira_chat::gateway::{ModelGateway, ModelRequest, Outcome as Run};
-use kira_chat::retry::ReplayPolicy;
-use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
 use kira_chat::gateway::{ToolCall, ToolExchange};
 use kira_chat::queue::{
     ChatQueues, ChatRequest, Frame, ResponseTracker, Status, Submission,
-    MAX_STREAM_CHUNK_BYTES, MAX_STREAMED_RESPONSE_BYTES,
+    MAX_STREAMED_RESPONSE_BYTES, MAX_STREAM_CHUNK_BYTES,
 };
+use kira_chat::retry::ReplayPolicy;
 use kira_chat::route::{is_bounded_question, Route};
-use kira_core::kernel::{ConversationId, Deadline, MonotonicClock, RequestId, SessionId, SystemMonotonic};
-use kira_app::telemetry_runtime as telemetry;
+use kira_chat::tools::{run_tool_loop, LoopConfig, ToolObserver, ToolResult};
+use kira_core::kernel::{
+    ConversationId, Deadline, MonotonicClock, RequestId, SessionId, SystemMonotonic,
+};
 use kira_core::telemetry::RuntimeEvent;
 use kira_core::CharacterId;
 use kira_ipc::dispatch::Dispatcher;
@@ -29,9 +34,8 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::mpsc::{channel, Sender};
-use base64::Engine as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -59,8 +63,13 @@ where
     C: ProfileDataCleaner + 'static,
 {
     fn base_prompt(&self, request: &ContextRequest, _memory: &str, mood: &str) -> String {
-        let base = self.profiles
-            .with(|profiles| Ok(profiles.get(&request.character_id).map(|profile| profile.system_prompt)))
+        let base = self
+            .profiles
+            .with(|profiles| {
+                Ok(profiles
+                    .get(&request.character_id)
+                    .map(|profile| profile.system_prompt))
+            })
             .ok()
             .flatten()
             .unwrap_or_default();
@@ -280,7 +289,9 @@ struct ChatWorkerExitGuard(Option<CrashEvidenceHandle>);
 
 impl Drop for ChatWorkerExitGuard {
     fn drop(&mut self) {
-        if let Some(exit_code) = kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None) {
+        if let Some(exit_code) =
+            kira_app::crash_evidence::abnormal_worker_exit(std::thread::panicking(), None)
+        {
             if let Some(evidence) = &self.0 {
                 let _ = evidence.try_record_worker_exit("chat_request_worker", Some(exit_code));
             }
@@ -488,7 +499,8 @@ fn spawn_deadline_sweeper(
 impl Drop for ChatService {
     fn drop(&mut self) {
         self.deadline_sweeper_stop.store(true, Ordering::Release);
-        if let Some(handle) = self.deadline_sweeper
+        if let Some(handle) = self
+            .deadline_sweeper
             .get_mut()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take()
@@ -567,7 +579,9 @@ impl ChatService {
         ) {
             Ok(handle) => {
                 *lock(&service.deadline_sweeper) = Some(handle);
-                service.deadline_sweeper_ready.store(true, Ordering::Release);
+                service
+                    .deadline_sweeper_ready
+                    .store(true, Ordering::Release);
             }
             Err(error) => {
                 telemetry::record(RuntimeEvent {
@@ -633,9 +647,10 @@ impl ChatService {
 
     /// Wall time for Brain work in a turn: the Emotion clock when attached (SELF-09).
     fn turn_now(&self) -> f64 {
-        lock(&self.emotion)
-            .as_ref()
-            .map_or_else(unix_now, kira_app::memory_emotion::EmotionHandle::now_seconds)
+        lock(&self.emotion).as_ref().map_or_else(
+            unix_now,
+            kira_app::memory_emotion::EmotionHandle::now_seconds,
+        )
     }
 
     /// Record this turn's tool outcomes as Self-Model evidence. Best effort: a refused or
@@ -663,10 +678,11 @@ impl ChatService {
                 })
             })
             .collect();
-        let status = match handle.observe_tool_evidence(character, &Value::Array(tools).to_string(), None) {
-            Ok(_) => "recorded",
-            Err(_) => "rejected",
-        };
+        let status =
+            match handle.observe_tool_evidence(character, &Value::Array(tools).to_string(), None) {
+                Ok(_) => "recorded",
+                Err(_) => "rejected",
+            };
         telemetry::record(RuntimeEvent {
             component: "chat".to_owned(),
             operation: "self_model_tool_evidence".to_owned(),
@@ -774,7 +790,11 @@ impl ChatService {
     pub fn compact_session(self: &Arc<Self>, r: &CommandRequest) -> Result<Value, IpcError> {
         let _admission = lock(&self.admission_gate);
         if self.shutdown_started.load(Ordering::Acquire) {
-            return Err(IpcError::new("service_unavailable", "Chat service is shutting down.", false));
+            return Err(IpcError::new(
+                "service_unavailable",
+                "Chat service is shutting down.",
+                false,
+            ));
         }
         let get = |key: &str| r.payload.get(key).and_then(Value::as_str);
         let character = CharacterId::new(get("character_id").unwrap_or_default().to_owned())
@@ -795,8 +815,8 @@ impl ChatService {
         let conversation = get("conversation_id")
             .ok_or_else(|| bad("conversation_id is required"))?
             .to_owned();
-        let conversation_id = ConversationId::new(conversation.clone())
-            .map_err(|_| bad("Invalid conversation"))?;
+        let conversation_id =
+            ConversationId::new(conversation.clone()).map_err(|_| bad("Invalid conversation"))?;
         self.sessions
             .with(|manager| manager.owns_conversation(&scope, &conversation_id))
             .map_err(|_| bad("Unknown conversation"))?;
@@ -841,9 +861,11 @@ impl ChatService {
         });
         self.reap_finished_workers();
         let handle = spawn_or_run_tracked(
-            |worker| std::thread::Builder::new()
-                .name("kira-session-compaction".to_owned())
-                .spawn(worker),
+            |worker| {
+                std::thread::Builder::new()
+                    .name("kira-session-compaction".to_owned())
+                    .spawn(worker)
+            },
             task,
         );
         if let Some(handle) = handle {
@@ -862,7 +884,10 @@ impl ChatService {
     ) {
         let mut payload = payload;
         if let Some(object) = payload.as_object_mut() {
-            object.insert("conversation_id".to_owned(), Value::String(conversation.to_owned()));
+            object.insert(
+                "conversation_id".to_owned(),
+                Value::String(conversation.to_owned()),
+            );
         }
         self.hub.publish(HostEvent {
             event_type,
@@ -879,7 +904,9 @@ impl ChatService {
         character: &str,
         conversation: &str,
     ) -> Result<(u64, u64, u64), String> {
-        let history = self.store.recent(character, conversation, COMPACTION_HISTORY_LIMIT)?;
+        let history = self
+            .store
+            .recent(character, conversation, COMPACTION_HISTORY_LIMIT)?;
         self.compact_messages(character, conversation, history, &self.compaction_cancel)
     }
 
@@ -902,11 +929,18 @@ impl ChatService {
         let (outcome, _) = self.gateway.run(&plan, &request, cancel, &mut |_| {});
         let raw_summary = match outcome {
             Run::Completed { text, .. } if !text.trim().is_empty() => text.trim().to_owned(),
-            Run::Completed { .. } => return Err("The compaction model returned an empty summary.".to_owned()),
-            Run::Failed { error, .. } => return Err(format!("Compaction failed: {}", error.message)),
+            Run::Completed { .. } => {
+                return Err("The compaction model returned an empty summary.".to_owned())
+            }
+            Run::Failed { error, .. } => {
+                return Err(format!("Compaction failed: {}", error.message))
+            }
             Run::Cancelled { .. } => return Err("Compaction was cancelled.".to_owned()),
         };
-        let mut summary: String = raw_summary.chars().take(MAX_COMPACTION_SUMMARY_CHARS).collect();
+        let mut summary: String = raw_summary
+            .chars()
+            .take(MAX_COMPACTION_SUMMARY_CHARS)
+            .collect();
         if raw_summary.chars().count() > MAX_COMPACTION_SUMMARY_CHARS {
             summary.push_str("\n\n[Summary truncated to the configured compaction size limit.]");
         }
@@ -925,15 +959,25 @@ impl ChatService {
     /// Queued requests retain their FIFO slot and observe cancellation before execution;
     /// running providers/tools receive the shared cooperative cancellation flag.
     pub fn cancel(&self, r: &CommandRequest) -> Result<Value, IpcError> {
-        let raw = r.payload.get("request_id").and_then(Value::as_str)
+        let raw = r
+            .payload
+            .get("request_id")
+            .and_then(Value::as_str)
             .ok_or_else(|| bad("request_id is required"))?;
-        let request_id = RequestId::new(raw.to_owned())
-            .map_err(|_| bad("Invalid request id"))?;
-        let cancelled = self.registry.cancel(&request_id).map_err(|error| match error {
-            kira_app::cancel::RegistryError::Unknown =>
-                IpcError::new("request_not_found", "Request not found", false),
-            _ => IpcError::new("request_cancel_failed", "Request could not be cancelled", true),
-        })?;
+        let request_id = RequestId::new(raw.to_owned()).map_err(|_| bad("Invalid request id"))?;
+        let cancelled = self
+            .registry
+            .cancel(&request_id)
+            .map_err(|error| match error {
+                kira_app::cancel::RegistryError::Unknown => {
+                    IpcError::new("request_not_found", "Request not found", false)
+                }
+                _ => IpcError::new(
+                    "request_cancel_failed",
+                    "Request could not be cancelled",
+                    true,
+                ),
+            })?;
         Ok(json!({"request_id": request_id.as_str(), "cancelled": cancelled}))
     }
 
@@ -941,7 +985,11 @@ impl ChatService {
         // Serialize admission and worker registration with shutdown's cancel-and-join phase.
         let _admission = lock(&self.admission_gate);
         if self.shutdown_started.load(Ordering::Acquire) {
-            return Err(IpcError::new("service_unavailable", "Chat service is shutting down.", false));
+            return Err(IpcError::new(
+                "service_unavailable",
+                "Chat service is shutting down.",
+                false,
+            ));
         }
         if !self.deadline_sweeper_ready.load(Ordering::Acquire) {
             return Err(IpcError::new(
@@ -989,7 +1037,11 @@ impl ChatService {
         match (action, &replaces) {
             (None, None) => {}
             (Some("edit" | "regenerate"), Some(_)) => {}
-            _ => return Err(bad("action must be edit or regenerate with replaces_turn_id")),
+            _ => {
+                return Err(bad(
+                    "action must be edit or regenerate with replaces_turn_id",
+                ))
+            }
         }
         let regenerate = action == Some("regenerate");
         let mut raw: Vec<Value> = r
@@ -1020,24 +1072,41 @@ impl ChatService {
         let mut normalized_raw = Vec::with_capacity(raw.len());
         for attachment in &raw {
             let name = checked_attachment_name(
-                attachment.get("name").and_then(Value::as_str).unwrap_or_default(),
+                attachment
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
             )?;
-            let kind = attachment.get("kind").and_then(Value::as_str).unwrap_or_else(|| {
-                if attachment.get("b64").is_some() { "image" } else { "file" }
-            });
+            let kind = attachment
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| {
+                    if attachment.get("b64").is_some() {
+                        "image"
+                    } else {
+                        "file"
+                    }
+                });
             match kind {
                 "image" => {
-                    let extension = name.rsplit_once('.').map(|(_, ext)| format!(".{}", ext.to_ascii_lowercase()))
+                    let extension = name
+                        .rsplit_once('.')
+                        .map(|(_, ext)| format!(".{}", ext.to_ascii_lowercase()))
                         .ok_or_else(|| bad("Unsupported image attachment type"))?;
                     if !SUPPORTED_IMAGE_EXTENSIONS.contains(&extension.as_str()) {
                         return Err(bad("Unsupported image attachment type"));
                     }
-                    let b64 = attachment.get("b64").and_then(Value::as_str).filter(|value| !value.is_empty())
+                    let b64 = attachment
+                        .get("b64")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty())
                         .ok_or_else(|| bad("Image attachment data is missing"))?;
                     if image_data.len() >= MAX_IMAGES_PER_TURN {
                         return Err(bad("Too many images"));
                     }
-                    image_b64_total = image_b64_total.checked_add(b64.len()).ok_or_else(|| bad("Image size overflow"))?;
+                    image_b64_total = image_b64_total
+                        .checked_add(b64.len())
+                        .ok_or_else(|| bad("Image size overflow"))?;
                     if image_b64_total > MAX_TURN_IMAGE_B64 {
                         return Err(bad("Images are too large"));
                     }
@@ -1052,7 +1121,11 @@ impl ChatService {
                     if !data_uri.starts_with(&format!("data:{expected_mime};")) {
                         return Err(bad("Image filename does not match its content type"));
                     }
-                    if let Some(claimed) = attachment.get("mime").and_then(Value::as_str).filter(|mime| !mime.is_empty()) {
+                    if let Some(claimed) = attachment
+                        .get("mime")
+                        .and_then(Value::as_str)
+                        .filter(|mime| !mime.is_empty())
+                    {
                         if claimed.len() > 128 || claimed.chars().any(char::is_control) {
                             return Err(bad("Invalid image attachment MIME type"));
                         }
@@ -1063,21 +1136,29 @@ impl ChatService {
                     }
                     image_data.push(data_uri);
                     images.push(name.clone());
-                    normalized_raw.push(json!({"kind":"image","name":name,"mime":expected_mime,"b64":b64}));
+                    normalized_raw
+                        .push(json!({"kind":"image","name":name,"mime":expected_mime,"b64":b64}));
                 }
                 "file" | "text" => {
-                    if attachment.get("b64").and_then(Value::as_str).is_some_and(|value| !value.is_empty()) {
+                    if attachment
+                        .get("b64")
+                        .and_then(Value::as_str)
+                        .is_some_and(|value| !value.is_empty())
+                    {
                         return Err(bad("Text attachment must not contain binary image data"));
                     }
                     let mime = checked_text_mime(attachment)?;
                     let file = checked_file_text(attachment, &mut file_text_total)?;
-                    normalized_raw.push(json!({"kind":"file","name":file.name,"mime":mime,"text":file.text}));
+                    normalized_raw
+                        .push(json!({"kind":"file","name":file.name,"mime":mime,"text":file.text}));
                     files.push(file);
                 }
                 _ => return Err(bad("Unsupported attachment kind")),
             }
         }
-        let attachment_json_bytes = serde_json::to_vec(&normalized_raw).map_err(|_| bad("Attachment encoding failed"))?.len();
+        let attachment_json_bytes = serde_json::to_vec(&normalized_raw)
+            .map_err(|_| bad("Attachment encoding failed"))?
+            .len();
         if attachment_json_bytes > MAX_ATTACHMENT_JSON_BYTES {
             return Err(bad("Encoded attachments exceed the storage limit"));
         }
@@ -1170,9 +1251,11 @@ impl ChatService {
                 // than leaving the request permanently active with no terminal event.
                 self.reap_finished_workers();
                 let handle = spawn_or_run_tracked(
-                    |task| std::thread::Builder::new()
-                        .name(format!("kira-chat-{rid_text}"))
-                        .spawn(task),
+                    |task| {
+                        std::thread::Builder::new()
+                            .name(format!("kira-chat-{rid_text}"))
+                            .spawn(task)
+                    },
                     Box::new(move || {
                         let _exit_guard = ChatWorkerExitGuard(worker_evidence);
                         me.worker(job);
@@ -1208,8 +1291,6 @@ impl ChatService {
     }
 }
 
-
-
 fn estimate_text_tokens(text: &str) -> u64 {
     (text.chars().count() as u64).saturating_add(1) / 2
 }
@@ -1234,7 +1315,12 @@ mod worker_spawn_tests {
         let ran = Arc::new(AtomicBool::new(false));
         let task_ran = Arc::clone(&ran);
         let handle = spawn_or_run_tracked(
-            |_| Err(std::io::Error::new(std::io::ErrorKind::Other, "simulated spawn failure")),
+            |_| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "simulated spawn failure",
+                ))
+            },
             Box::new(move || task_ran.store(true, Ordering::SeqCst)),
         );
         assert!(handle.is_none());
@@ -1246,7 +1332,9 @@ mod worker_spawn_tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let handle = spawn_or_run_tracked(
             |task| std::thread::Builder::new().spawn(task),
-            Box::new(move || { let _ = tx.send(()); }),
+            Box::new(move || {
+                let _ = tx.send(());
+            }),
         );
         assert!(handle.is_some());
         rx.recv_timeout(std::time::Duration::from_secs(2))
@@ -1255,19 +1343,18 @@ mod worker_spawn_tests {
     }
 }
 
-
 #[cfg(test)]
 mod attachment_bound_tests {
     use super::{
-        checked_attachment_name, checked_file_text, MAX_FILE_TEXT_BYTES,
-        MAX_TURN_FILE_TEXT_BYTES,
+        checked_attachment_name, checked_file_text, MAX_FILE_TEXT_BYTES, MAX_TURN_FILE_TEXT_BYTES,
     };
     use serde_json::json;
 
     #[test]
     fn text_attachments_are_bounded_per_file_and_per_message() {
         let mut total = 0;
-        let file = checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).unwrap();
+        let file =
+            checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).unwrap();
         assert_eq!(file.name, "notes.txt");
         assert_eq!(file.text, "hello");
         assert_eq!(total, 5);
@@ -1278,24 +1365,47 @@ mod attachment_bound_tests {
 
         let mut total = 0;
         let chunk = "x".repeat(MAX_TURN_FILE_TEXT_BYTES / 2 + 1);
-        assert!(checked_file_text(&json!({"name":"first.txt","text":chunk.clone()}), &mut total).is_ok());
+        assert!(checked_file_text(
+            &json!({"name":"first.txt","text":chunk.clone()}),
+            &mut total
+        )
+        .is_ok());
         assert!(checked_file_text(&json!({"name":"second.txt","text":chunk}), &mut total).is_err());
     }
 
     #[test]
     fn rejects_unsupported_extensions_paths_and_binary_control_bytes() {
         let mut total = 0;
-        assert!(checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut total).is_err());
-        assert!(checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut total).is_err());
-        assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello\u{0000}world"}), &mut total).is_err());
+        assert!(
+            checked_file_text(&json!({"name":"payload.exe","text":"hello"}), &mut total).is_err()
+        );
+        assert!(
+            checked_file_text(&json!({"name":"../notes.txt","text":"hello"}), &mut total).is_err()
+        );
+        assert!(checked_file_text(
+            &json!({"name":"notes.txt","text":"hello\u{0000}world"}),
+            &mut total
+        )
+        .is_err());
         assert!(checked_attachment_name("C:\\temp\\notes.txt").is_err());
         assert!(checked_file_text(&json!({"name":"notes.txt","text":"hello"}), &mut total).is_ok());
-        assert!(checked_file_text(&json!({"name":"notes.txt","mime":"application/pdf","text":"not a PDF"}), &mut total).is_err());
-        assert!(checked_file_text(&json!({"name":"source.rs","mime":"application/octet-stream","text":"fn main() {}"}), &mut total).is_ok());
-        assert!(checked_file_text(&json!({"name":"source.ts","mime":"video/mp2t","text":"const x: number = 1;"}), &mut total).is_ok());
+        assert!(checked_file_text(
+            &json!({"name":"notes.txt","mime":"application/pdf","text":"not a PDF"}),
+            &mut total
+        )
+        .is_err());
+        assert!(checked_file_text(
+            &json!({"name":"source.rs","mime":"application/octet-stream","text":"fn main() {}"}),
+            &mut total
+        )
+        .is_ok());
+        assert!(checked_file_text(
+            &json!({"name":"source.ts","mime":"video/mp2t","text":"const x: number = 1;"}),
+            &mut total
+        )
+        .is_ok());
     }
 }
-
 
 #[cfg(test)]
 mod reply_emotion_tests {
@@ -1341,25 +1451,33 @@ mod deadline_sweeper_tests {
         let monotonic: Arc<dyn MonotonicClock> = clock.clone();
         let registry = Arc::new(RequestRegistry::new(4));
         let request_id = RequestId::new("sweeper-test").unwrap();
-        let token = registry.begin(
-            request_id.clone(),
-            Some(Deadline::after(clock.as_ref(), Duration::from_secs(5))),
-        ).unwrap();
+        let token = registry
+            .begin(
+                request_id.clone(),
+                Some(Deadline::after(clock.as_ref(), Duration::from_secs(5))),
+            )
+            .unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let worker = spawn_deadline_sweeper(
             Arc::clone(&registry),
             monotonic,
             Arc::clone(&stop),
             Duration::from_millis(1),
-        ).unwrap();
+        )
+        .unwrap();
 
         clock.advance(Duration::from_secs(6));
         for _ in 0..100 {
-            if token.is_cancelled() { break; }
+            if token.is_cancelled() {
+                break;
+            }
             thread::sleep(Duration::from_millis(1));
         }
         assert!(token.is_cancelled());
-        assert!(matches!(registry.finish(&request_id, Outcome::Cancelled), Ok(Outcome::Cancelled)));
+        assert!(matches!(
+            registry.finish(&request_id, Outcome::Cancelled),
+            Ok(Outcome::Cancelled)
+        ));
         stop.store(true, Ordering::Release);
         worker.join().unwrap();
     }
@@ -1428,7 +1546,9 @@ mod compaction_request_tests {
         assert!(!request.minimal_thinking);
         assert_eq!(request.replay_policy, ReplayPolicy::ReadOnly);
         assert_eq!(request.timeout, Duration::from_secs(90));
-        assert!(request.system_prompt.contains("conversation-compaction engine"));
+        assert!(request
+            .system_prompt
+            .contains("conversation-compaction engine"));
         assert_eq!(request.messages.len(), 2);
     }
 }
