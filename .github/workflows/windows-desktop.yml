@@ -236,10 +236,10 @@ jobs:
               throw "BUG-044 test filter executed zero or multiple tests: $TestFilter"
             }
           }
-          Invoke-RequiredBug044Test "chat_tools::runtime_diagnostics_tool_tests::preflight_reads_persian_log_request_through_the_capability_broker" "BUG-044 cancellation/cache replay regression failed."
-          Invoke-RequiredBug044Test "chat_tools::runtime_diagnostics_tool_tests::cancellation_after_diagnostic_execution_does_not_cache_success" "BUG-044 post-execution cancellation regression failed."
-          Invoke-RequiredBug044Test "chat_tools::runtime_diagnostics_tool_tests::cancellation_at_cache_insert_boundary_does_not_cache_success" "BUG-044 cache insertion cancellation regression failed."
-          Invoke-RequiredBug044Test "chat_tools::runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99" "BUG-044 Self-Observation overhead measurement failed."
+          Invoke-RequiredBug044Test "chat_tools::diagnostics::runtime_diagnostics_tool_tests::preflight_reads_persian_log_request_through_the_capability_broker" "BUG-044 cancellation/cache replay regression failed."
+          Invoke-RequiredBug044Test "chat_tools::diagnostics::runtime_diagnostics_tool_tests::cancellation_after_diagnostic_execution_does_not_cache_success" "BUG-044 post-execution cancellation regression failed."
+          Invoke-RequiredBug044Test "chat_tools::diagnostics::runtime_diagnostics_tool_tests::cancellation_at_cache_insert_boundary_does_not_cache_success" "BUG-044 cache insertion cancellation regression failed."
+          Invoke-RequiredBug044Test "chat_tools::diagnostics::runtime_diagnostics_tool_tests::observation_guidance_overhead_reports_p50_p95_p99" "BUG-044 Self-Observation overhead measurement failed."
 
       - name: Capture Windows Bootstrap crashes and isolate each test
         shell: pwsh
