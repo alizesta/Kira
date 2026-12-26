@@ -131,7 +131,7 @@ impl MemoryStore {
         drop(idle_readers);
 
         let connection = self.lock_writer()?;
-        kira_sqlite::checkpoint_truncate(&connection)?;
+        aone_sqlite::checkpoint_truncate(&connection)?;
         create_verified_backup(&connection, &self.directory, character_id)
     }
 
@@ -146,7 +146,7 @@ impl MemoryStore {
         let mut destination = self.lock_writer()?;
         create_verified_backup(&destination, &self.directory, character_id)?;
         let source = open_verified_backup(&backup_path, character_id)?;
-        kira_sqlite::restore_online_backup(&source, &mut destination)?;
+        aone_sqlite::restore_online_backup(&source, &mut destination)?;
         verify_identity(&destination, character_id)?;
         *self
             .vector_index
@@ -310,7 +310,7 @@ impl MemoryStore {
 
         // The user explicitly requested a full forget: compact deleted pages and
         // remove every recovery snapshot that could otherwise restore old memory.
-        kira_sqlite::checkpoint_truncate(&connection)?;
+        aone_sqlite::checkpoint_truncate(&connection)?;
         connection.execute_batch("VACUUM;")?;
         for entry in fs::read_dir(&self.directory)? {
             let entry = entry?;

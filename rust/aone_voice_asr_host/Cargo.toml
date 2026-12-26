@@ -1,0 +1,17 @@
+[package]
+name = "aone-voice-asr-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Process-isolated native Sherpa-ONNX Shenava CTC worker for AOne"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[[bin]]
+name = "aone_voice_asr_host"
+path = "src/main.rs"
+
+[dependencies]
+aone-voice-asr-protocol = { path = "../aone_voice_asr_protocol" }
+sherpa-onnx = "=2.0.3"
+serde_json = "1"

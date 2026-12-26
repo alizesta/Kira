@@ -4,34 +4,34 @@
   "cargo": {
     "layers": {
       "kernel": [
-        "kira-core",
-        "kira-harness-core",
-        "kira-ipc",
-        "kira-voice-asr-protocol",
-        "kira-voice-text"
+        "aone-core",
+        "aone-harness-core",
+        "aone-ipc",
+        "aone-voice-asr-protocol",
+        "aone-voice-text"
       ],
       "domain": [
-        "kira-chat",
-        "kira-emotional-engine",
-        "kira-memory-engine",
-        "kira-capability",
-        "kira-vision"
+        "aone-chat",
+        "aone-emotional-engine",
+        "aone-memory-engine",
+        "aone-capability",
+        "aone-vision"
       ],
       "application": [
-        "kira-app"
+        "aone-app"
       ],
       "adapter": [
-        "kira-providers",
-        "kira-sqlite",
-        "kira-voice-runtime",
-        "kira-voice-live-bridge",
-        "kira-voice-asr-host",
-        "kira-voice-ezafe-host",
-        "kira-dev-checks",
-        "kira-desktop"
+        "aone-providers",
+        "aone-sqlite",
+        "aone-voice-runtime",
+        "aone-voice-live-bridge",
+        "aone-voice-asr-host",
+        "aone-voice-ezafe-host",
+        "aone-dev-checks",
+        "aone-desktop"
       ],
       "composition": [
-        "kira-host"
+        "aone-host"
       ]
     },
     "allowed_dependency_layers": {
@@ -103,21 +103,21 @@
     },
     "edge_exceptions": [
       {
-        "from": "kira-memory-engine",
-        "to": "kira-sqlite",
+        "from": "aone-memory-engine",
+        "to": "aone-sqlite",
         "reason": "Memory persistence uses the shared SQLite primitives, now an infrastructure crate outside the kernel (BUG-029); to move behind a persistence port.",
         "task": "OPT-022"
       },
       {
-        "from": "kira-app",
-        "to": "kira-voice-runtime",
+        "from": "aone-app",
+        "to": "aone-voice-runtime",
         "reason": "Application voice service still links the concrete audio runtime; to be inverted behind a port.",
         "task": "OPT-023"
       }
     ],
     "external_exceptions": [
       {
-        "crate": "kira-memory-engine",
+        "crate": "aone-memory-engine",
         "dependency": "rusqlite",
         "reason": "Memory persistence uses SQLite directly; to move behind a persistence port.",
         "task": "OPT-022"
@@ -154,49 +154,49 @@
       },
       "exceptions": [
         {
-          "crate": "kira-emotional-engine",
+          "crate": "aone-emotional-engine",
           "file": "src/legacy_import.rs",
           "pattern": "std::fs",
           "reason": "Legacy emotion import reads pre-cutover files; to move behind an emotion repository port.",
           "task": "BUG-029"
         },
         {
-          "crate": "kira-emotional-engine",
+          "crate": "aone-emotional-engine",
           "file": "src/persistence.rs",
           "pattern": "std::fs",
           "reason": "Emotion recovery file store is still in the domain crate; to move to Host infrastructure.",
           "task": "BUG-029"
         },
         {
-          "crate": "kira-emotional-engine",
+          "crate": "aone-emotional-engine",
           "file": "src/persistence.rs",
           "pattern": "windows::",
           "reason": "Atomic replace Win32 FFI is still in emotion recovery; to move to Host infrastructure.",
           "task": "BUG-029"
         },
         {
-          "crate": "kira-memory-engine",
+          "crate": "aone-memory-engine",
           "file_prefix": "src/",
           "pattern": "rusqlite",
           "reason": "Memory SQLite persistence is covered by the existing OPT-022 persistence-port exception.",
           "task": "OPT-022"
         },
         {
-          "crate": "kira-memory-engine",
+          "crate": "aone-memory-engine",
           "file": "src/index.rs",
           "pattern": "std::fs",
           "reason": "Test-only temporary-directory cleanup inside memory index tests; production filesystem access remains Host-owned.",
           "task": "OPT-022"
         },
         {
-          "crate": "kira-memory-engine",
+          "crate": "aone-memory-engine",
           "file": "src/ingest/tests.rs",
           "pattern": "std::fs",
           "reason": "Test-only temporary-directory fixtures inside memory ingest tests.",
           "task": "OPT-022"
         },
         {
-          "crate": "kira-capability",
+          "crate": "aone-capability",
           "file": "src/broker.rs",
           "pattern": "std::thread",
           "reason": "Capability broker owns a bounded worker reaper thread; keep explicit until the broker worker port is split.",

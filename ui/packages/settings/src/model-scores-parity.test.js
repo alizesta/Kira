@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // OPT-092: the Keys page ranking and the Rust gateway must score models identically.
-const rust = readFileSync(new URL("../../../../rust/kira_chat/src/strategy.rs", import.meta.url), "utf8");
+const rust = readFileSync(new URL("../../../../rust/aone_chat/src/strategy.rs", import.meta.url), "utf8");
 const ui = readFileSync(new URL("./KeysPanel.tsx", import.meta.url), "utf8");
 
 function table(text, re) {

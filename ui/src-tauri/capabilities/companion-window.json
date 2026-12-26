@@ -6,9 +6,9 @@
     "companion"
   ],
   "permissions": [
-    "allow-kira-host-dispatch",
-    "allow-kira-companion-hide",
-    "allow-kira-main-focus",
+    "allow-aone-host-dispatch",
+    "allow-aone-companion-hide",
+    "allow-aone-main-focus",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-hide",

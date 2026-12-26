@@ -62,7 +62,7 @@ pub fn reply_memory_impact(emotions: &[String], intensity: f64, text: &str) -> O
 #[serde(rename_all = "snake_case")]
 pub enum MemoryKind {
     Interaction,
-    #[serde(rename = "kira_emotion")]
+    #[serde(rename = "aone_emotion")]
     CharacterEmotion,
 }
 

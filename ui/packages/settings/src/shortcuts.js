@@ -33,13 +33,13 @@ export function matchShortcut(event) {
 
 /** @type {Record<string, {selector: string, focus?: boolean}>} */
 const CHAT_TARGETS = {
-  "new-chat": { selector: ".kira-rail-heading .kira-icon-button" },
-  "search-chats": { selector: ".kira-conversation-rail .kira-search input", focus: true },
-  "focus-composer": { selector: ".kira-composer textarea", focus: true },
-  "stop": { selector: ".kira-send-button.is-stop" },
-  "edit-last": { selector: ".kira-message--user button[aria-label='ویرایش نوبت'], .kira-message--user button[aria-label='Edit turn']" },
-  "regenerate": { selector: ".kira-message--assistant button[aria-label='تولید دوباره'], .kira-message--assistant button[aria-label='Regenerate']" },
-  "copy-last": { selector: ".kira-message--assistant button[aria-label='کپی'], .kira-message--assistant button[aria-label='Copy']" }
+  "new-chat": { selector: ".aone-rail-heading .aone-icon-button" },
+  "search-chats": { selector: ".aone-conversation-rail .aone-search input", focus: true },
+  "focus-composer": { selector: ".aone-composer textarea", focus: true },
+  "stop": { selector: ".aone-send-button.is-stop" },
+  "edit-last": { selector: ".aone-message--user button[aria-label='ویرایش نوبت'], .aone-message--user button[aria-label='Edit turn']" },
+  "regenerate": { selector: ".aone-message--assistant button[aria-label='تولید دوباره'], .aone-message--assistant button[aria-label='Regenerate']" },
+  "copy-last": { selector: ".aone-message--assistant button[aria-label='کپی'], .aone-message--assistant button[aria-label='Copy']" }
 };
 
 /** @param {string} id @param {number} [attempt] */
@@ -59,7 +59,7 @@ function runChatAction(id, attempt = 0) {
 
 /** @param {string} pageId */
 function openPage(pageId) {
-  window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
+  window.dispatchEvent(new CustomEvent("aone-shell-navigate", { detail: { pageId } }));
 }
 
 export function installShortcuts() {

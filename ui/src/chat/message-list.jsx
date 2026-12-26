@@ -1,6 +1,6 @@
 // Transcript rendering and attachment helpers for ChatWorkspace.
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KiraMark } from "../components/KiraMark.jsx";
+import { AOneMark } from "../components/AOneMark.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { stripInternalEmotionPrefix } from "./display-text.js";
 import { mergeSupplementalMessages } from "./message-threading.js";
@@ -9,7 +9,7 @@ import { parseStoredTimestamp } from "./timestamps.js";
 export const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 export function neonEmoji(text) {
   if (typeof text !== "string" || !text) return text;
-  return text.split(EMOJI_RUN).map((part, i) => i % 2 ? <span className="kira-neon-emoji" key={i}>{part}</span> : part);
+  return text.split(EMOJI_RUN).map((part, i) => i % 2 ? <span className="aone-neon-emoji" key={i}>{part}</span> : part);
 }
 
 
@@ -83,7 +83,7 @@ export function normalizeMessage(item, index) {
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
   const rawText = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const contentText = typeof rawText === "string" ? rawText : String(rawText ?? "");
-  const compaction = /^\[KIRA_SESSION_COMPACTED input=(\d+) output=(\d+)\]\r?\n?/.exec(contentText);
+  const compaction = /^\[AONE_SESSION_COMPACTED input=(\d+) output=(\d+)\]\r?\n?/.exec(contentText);
   const role = compaction ? "system" : (roleValue.includes("user") || roleValue === "human" ? "user" : "assistant");
   const attachmentItems = Array.isArray(item?.attachments) ? item.attachments :
     Array.isArray(metadata.attachments) ? metadata.attachments : [];
@@ -239,8 +239,8 @@ export function VirtualMessageList({ messages, supplementalMessages = [], stream
   while (end < itemCount && offsets[end] < edge) end += 1;
   end = Math.min(itemCount, end + overscan);
 
-  return <div className="kira-message-viewport" ref={viewportRef} role="log" aria-live="polite" aria-relevant="additions text">
-    <div className="kira-message-spacer" style={{ height: offsets[start] || 0 }} />
+  return <div className="aone-message-viewport" ref={viewportRef} role="log" aria-live="polite" aria-relevant="additions text">
+    <div className="aone-message-spacer" style={{ height: offsets[start] || 0 }} />
     {Array.from({ length: Math.max(0, end - start) }, (_, localIndex) => {
       const index = start + localIndex;
       const message = index === rendered.length && hasStreaming
@@ -249,35 +249,35 @@ export function VirtualMessageList({ messages, supplementalMessages = [], stream
       if (!message) return null;
       if (message.kind === "compaction") {
         const formatCount = value => value >= 1000 ? (value / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(value);
-        return <article className="kira-compaction-event" key={message.id} data-virtual-index={index}>
-          <span className="kira-compaction-event__line" />
-          <span className="kira-compaction-event__label">
+        return <article className="aone-compaction-event" key={message.id} data-virtual-index={index}>
+          <span className="aone-compaction-event__line" />
+          <span className="aone-compaction-event__label">
             {locale === "fa" ? "نشست فشرده شد" : "Session compacted"}
             <span> · ~{formatCount(message.compactionInputTokens)} in · ~{formatCount(message.compactionOutputTokens)} out</span>
           </span>
-          <span className="kira-compaction-event__line" />
+          <span className="aone-compaction-event__line" />
         </article>;
       }
-      return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
+      return <article className={"aone-message aone-message--" + message.role + (message.streaming ? " is-streaming" : "")}
         key={message.id} data-virtual-index={index}>
-        {message.role === "assistant" && <KiraMark size="small" />}
-        <div className="kira-message__body">
-          <div className="kira-message__bubble">
-            {message.kind && message.kind !== "assistant" && <div className="kira-message__meta">
-              <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>
+        {message.role === "assistant" && <AOneMark size="small" />}
+        <div className="aone-message__body">
+          <div className="aone-message__bubble">
+            {message.kind && message.kind !== "assistant" && <div className="aone-message__meta">
+              <span className={"aone-message-kind aone-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>
             </div>}
             <p dir="auto">{neonEmoji(message.role === "assistant" ? stripInternalEmotionPrefix(message.text) : message.text)}</p>
-            {message.attachments?.length > 0 ? <div className="kira-message-attachments">
+            {message.attachments?.length > 0 ? <div className="aone-message-attachments">
               {message.attachments.map((attachment, attachmentIndex) =>
                 attachment.kind === "image" && attachment.mime === "image/png" && typeof attachment.b64 === "string" && attachment.b64.length > 0
-                  ? <img className="kira-message-screenshot" key={message.id + "-image-" + attachmentIndex}
+                  ? <img className="aone-message-screenshot" key={message.id + "-image-" + attachmentIndex}
                     src={"data:image/png;base64," + attachment.b64} alt={attachment.name || "Screen capture"} />
                   : <span key={attachment.name + attachmentIndex}><Icon name="clip" /> {attachment.name}</span>
               )}
-            </div> : message.attachmentCount > 0 ? <div className="kira-message-attachments"><span><Icon name="clip" /> {message.attachmentCount} {text.attachment}</span></div> : null}
-            <div className="kira-message__foot">
+            </div> : message.attachmentCount > 0 ? <div className="aone-message-attachments"><span><Icon name="clip" /> {message.attachmentCount} {text.attachment}</span></div> : null}
+            <div className="aone-message__foot">
               {message.createdAt && <time>{formatTime(message.createdAt, locale)}{message.role === "user" ? " ✓✓" : ""}</time>}
-              {!message.streaming && <div className="kira-message-actions">
+              {!message.streaming && <div className="aone-message-actions">
                 <button type="button" onClick={() => void onMessageAction?.("copy", message)} title={text.actionCopy} aria-label={text.actionCopy}><Icon name="copy" /></button>
                 {message.role === "user" && message.turnId &&
                   <button type="button" onClick={() => void onMessageAction?.("edit", message)} title={text.actionEdit} aria-label={text.actionEdit}><Icon name="edit" /></button>}
@@ -288,9 +288,9 @@ export function VirtualMessageList({ messages, supplementalMessages = [], stream
             </div>
           </div>
         </div>
-        {message.role === "user" && <span className="kira-user-avatar" aria-hidden="true">●</span>}
+        {message.role === "user" && <span className="aone-user-avatar" aria-hidden="true">●</span>}
       </article>;
     })}
-    <div className="kira-message-spacer" style={{ height: Math.max(0, offsets[itemCount] - offsets[end]) }} />
+    <div className="aone-message-spacer" style={{ height: Math.max(0, offsets[itemCount] - offsets[end]) }} />
   </div>;
 }

@@ -50,7 +50,7 @@ using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-public static class KiraLegacyMigrateNative
+public static class AOneLegacyMigrateNative
 {
     public const int CRED_TYPE_GENERIC = 1;
     public const int CRED_PERSIST_LOCAL_MACHINE = 2;
@@ -235,11 +235,11 @@ if ($env:OS -ne 'Windows_NT') {
     throw 'This migration script must be run on Windows.'
 }
 
-if (-not ('KiraLegacyMigrateNative' -as [type])) {
+if (-not ('AOneLegacyMigrateNative' -as [type])) {
     Add-Type -TypeDefinition $NativeSource -Language CSharp
 }
 
-function Resolve-KiraSettingsPath {
+function Resolve-AOneSettingsPath {
     param([string]$ExplicitPath)
 
     if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
@@ -272,11 +272,11 @@ function Resolve-KiraSettingsPath {
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        $candidates.Add((Join-Path $env:LOCALAPPDATA 'Kira\settings.json'))
+        $candidates.Add((Join-Path $env:LOCALAPPDATA 'AOne\settings.json'))
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
-        $candidates.Add((Join-Path $env:APPDATA 'Kira\settings.json'))
+        $candidates.Add((Join-Path $env:APPDATA 'AOne\settings.json'))
     }
 
     foreach ($candidate in $candidates) {
@@ -347,7 +347,7 @@ function ConvertFrom-LegacyDpapiToUtf8Bytes {
     $plainBytes = $null
     $trimmedBytes = $null
     try {
-        $plainBytes = [KiraLegacyMigrateNative]::UnprotectCurrentUserNoEntropy($cipherBytes)
+        $plainBytes = [AOneLegacyMigrateNative]::UnprotectCurrentUserNoEntropy($cipherBytes)
         $utf8Strict = New-Object System.Text.UTF8Encoding($false, $true)
         $decoded = $utf8Strict.GetString($plainBytes).Trim()
         if ([string]::IsNullOrEmpty($decoded)) {
@@ -355,7 +355,7 @@ function ConvertFrom-LegacyDpapiToUtf8Bytes {
         }
         $trimmedBytes = [System.Text.Encoding]::UTF8.GetBytes($decoded)
         $decoded = $null
-        if ($trimmedBytes.Length -gt [KiraLegacyMigrateNative]::MAX_CREDENTIAL_BLOB_BYTES) {
+        if ($trimmedBytes.Length -gt [AOneLegacyMigrateNative]::MAX_CREDENTIAL_BLOB_BYTES) {
             throw 'Decrypted secret exceeds Windows Credential Manager 2560-byte limit.'
         }
         return ,$trimmedBytes
@@ -385,7 +385,7 @@ function Add-ResultRow {
 }
 
 $results = New-Object System.Collections.Generic.List[object]
-$resolvedSettingsPath = Resolve-KiraSettingsPath -ExplicitPath $SettingsPath
+$resolvedSettingsPath = Resolve-AOneSettingsPath -ExplicitPath $SettingsPath
 $settings = $null
 $settingsChanged = $false
 $googleHandledByDpapi = $false
@@ -409,7 +409,7 @@ $migrateItem = {
 
     $exists = $false
     try {
-        $exists = [KiraLegacyMigrateNative]::CredentialExists($Target)
+        $exists = [AOneLegacyMigrateNative]::CredentialExists($Target)
     } catch {
         Add-ResultRow -Results $results -Key $Label -Target $Target -Source 'settings.json' -Status 'failed' -Note $_.Exception.Message
         return $false
@@ -427,7 +427,7 @@ $migrateItem = {
             Add-ResultRow -Results $results -Key $Label -Target $Target -Source 'settings.json' -Status 'would-migrate' -Note 'Dry run (no changes written)'
             return $true
         }
-        [KiraLegacyMigrateNative]::WriteGenericUtf8($Target, $utf8Bytes)
+        [AOneLegacyMigrateNative]::WriteGenericUtf8($Target, $utf8Bytes)
         & $ClearLegacyField
         Ensure-JournalEntryState -SettingsObject $settings -JournalId $JournalId -State 'migrated'
         $script:settingsChanged = $true
@@ -495,7 +495,7 @@ if (-not $googleHandledByDpapi) {
     if (-not [string]::IsNullOrWhiteSpace($envKey)) {
         $googleExists = $false
         try {
-            $googleExists = [KiraLegacyMigrateNative]::CredentialExists('kira:provider:google')
+            $googleExists = [AOneLegacyMigrateNative]::CredentialExists('kira:provider:google')
         } catch {
             Add-ResultRow -Results $results -Key 'GEMINI_API_KEY' -Target 'kira:provider:google' -Source 'env:GEMINI_API_KEY' -Status 'failed' -Note $_.Exception.Message
             $googleExists = $true
@@ -509,13 +509,13 @@ if (-not $googleHandledByDpapi) {
                 $trimmed = $envKey.Trim()
                 $envBytes = [System.Text.Encoding]::UTF8.GetBytes($trimmed)
                 $trimmed = $null
-                if ($envBytes.Length -gt [KiraLegacyMigrateNative]::MAX_CREDENTIAL_BLOB_BYTES) {
+                if ($envBytes.Length -gt [AOneLegacyMigrateNative]::MAX_CREDENTIAL_BLOB_BYTES) {
                     throw 'GEMINI_API_KEY exceeds Windows Credential Manager 2560-byte limit.'
                 }
                 if ($WhatIf) {
                     Add-ResultRow -Results $results -Key 'GEMINI_API_KEY' -Target 'kira:provider:google' -Source 'env:GEMINI_API_KEY' -Status 'would-migrate' -Note 'Dry run (no changes written)'
                 } else {
-                    [KiraLegacyMigrateNative]::WriteGenericUtf8('kira:provider:google', $envBytes)
+                    [AOneLegacyMigrateNative]::WriteGenericUtf8('kira:provider:google', $envBytes)
                     if ($null -ne $settings) {
                         Ensure-JournalEntryState -SettingsObject $settings -JournalId 'provider:google' -State 'migrated'
                         $settingsChanged = $true

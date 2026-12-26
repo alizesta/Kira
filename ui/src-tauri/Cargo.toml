@@ -1,14 +1,14 @@
 [package]
-# Distinct from the `kira-desktop` desktop-control library crate in rust/kira_desktop;
+# Distinct from the `aone-desktop` desktop-control library crate in rust/aone_desktop;
 # Cargo lockfiles cannot hold two packages with the same name and version.
-name = "kira-desktop-app"
+name = "aone-desktop-app"
 version = "0.1.0"
 description = "AOne desktop application host"
 edition = "2021"
 rust-version = "1.85"
 
 [[bin]]
-name = "kira-desktop"
+name = "aone-desktop"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -24,9 +24,9 @@ tauri-utils = "=2.7.0"
 tauri-runtime = "=2.8.0"
 tauri-runtime-wry = "=2.8.1"
 wry = "=0.53.5"
-kira-host = { path = "../../rust/kira_host" }
-kira-app = { path = "../../rust/kira_app" }
-kira-ipc = { path = "../../rust/kira_ipc" }
+aone-host = { path = "../../rust/aone_host" }
+aone-app = { path = "../../rust/aone_app" }
+aone-ipc = { path = "../../rust/aone_ipc" }
 tauri-plugin-clipboard-manager = "=2.2.3"
 tauri-plugin-dialog = "=2.2.2"
 tauri-plugin-fs = "=2.3.0"

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { GlassDialog } from "@kira/glass";
+import { GlassDialog } from "@aone/glass";
 import { Icon } from "../components/Icon.jsx";
 import { call as callCore, isTauriAvailable } from "../bridge/call.js";
 
@@ -68,8 +68,8 @@ export default function GalleryPage({ lang }) {
     }
   }
 
-  return <section className="kira-page kira-gallery-page" dir={fa ? "rtl" : "ltr"}>
-    <header className="kira-gallery-header">
+  return <section className="aone-page aone-gallery-page" dir={fa ? "rtl" : "ltr"}>
+    <header className="aone-gallery-header">
       <div>
         <h1><Icon name="gallery" /> {fa ? "کتابخانه" : "Library"}</h1>
         <p>{fa ? "اسکرین‌شات‌های ذخیره‌شده" : "Saved screenshots"}</p>
@@ -77,17 +77,17 @@ export default function GalleryPage({ lang }) {
       <span>{screenshots.length} {fa ? "تصویر ذخیره‌شده" : "saved screenshots"}</span>
     </header>
 
-    <section aria-labelledby="kira-screenshot-library-title">
-      <h2 id="kira-screenshot-library-title">{fa ? "اسکرین‌شات‌ها" : "Screenshots"}</h2>
+    <section aria-labelledby="aone-screenshot-library-title">
+      <h2 id="aone-screenshot-library-title">{fa ? "اسکرین‌شات‌ها" : "Screenshots"}</h2>
       {loading ? <p role="status">{fa ? "در حال بارگذاری…" : "Loading…"}</p> :
         screenshots.length === 0 ? <p>{fa ? "هنوز اسکرین‌شاتی ذخیره نشده." : "No screenshots saved yet."}</p> :
-        <div className="kira-gallery-grid">
+        <div className="aone-gallery-grid">
           {screenshots.map(item => <button key={item.id} type="button"
-            className="kira-gallery-card" onClick={() => void openScreenshot(item)}
+            className="aone-gallery-card" onClick={() => void openScreenshot(item)}
             title={formatCaptureDate(item.captured_at_ms, fa)}
             aria-label={(fa ? "نمایش اسکرین‌شات " : "View screenshot ") + formatCaptureDate(item.captured_at_ms, fa)}
             aria-haspopup="dialog">
-            <span className="kira-library-image-placeholder"><Icon name="image" size={30} /></span>
+            <span className="aone-library-image-placeholder"><Icon name="image" size={30} /></span>
             <span>{fa ? "اسکرین‌شات صفحه" : "Screen capture"}</span>
             <small>{formatCaptureDate(item.captured_at_ms, fa)}</small>
           </button>)}
@@ -97,7 +97,7 @@ export default function GalleryPage({ lang }) {
 
     <GlassDialog open={Boolean(selected)} title={selected ? selected.name : ""} onClose={() => setSelected(null)}
       closeLabel={fa ? "بستن تصویر" : "Close image"}>
-      {selected && <div className="kira-gallery-dialog-content">
+      {selected && <div className="aone-gallery-dialog-content">
         <img src={selected.src} alt={selected.description || selected.name} />
         {selected.description && <strong>{selected.description}</strong>}
       </div>}

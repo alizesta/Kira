@@ -9,7 +9,7 @@ test("reads an explicitly enabled minimize-to-tray preference through Host IPC",
     return { ok: true, payload: { values: { minimize_to_tray: true } } };
   }, "minimize_to_tray");
   assert.equal(enabled, true);
-  assert.equal(call[0], "kira_host_dispatch");
+  assert.equal(call[0], "aone_host_dispatch");
   const request = JSON.parse(call[1].rawJson);
   assert.equal(request.protocol_version, 1);
   assert.equal(request.command, "settings.get");

@@ -25,9 +25,9 @@
 - Regression tests updated for greeting phrases, explicit web search, Kode opt-in and empty cancellation output.
 - Validation: not run locally in this environment; GitHub Actions were not started. Run the focused tests on the Windows checkout before release.
 
-## Kira overlay refresh — handoff (2026-12-02 03:51 Iran)
+## AOne overlay refresh — handoff (2026-12-02 03:51 Iran)
 - Branch: `new-main`.
-- New profile picture at full resolution (1040x1040 lossless PNG, `assets/characters/kira_overlay_portrait.png`); ring glow now uses the same neon-tube bloom/halo/core as the Mood wave; profile smaller (96-170 px, default 128); pencil button centred under it; companion bubble skinned like the main UI (glass panel, violet border, main bubble colours, character-themed via `dash_theme`).
+- New profile picture at full resolution (1040x1040 lossless PNG, `assets/characters/aone_overlay_portrait.png`); ring glow now uses the same neon-tube bloom/halo/core as the Mood wave; profile smaller (96-170 px, default 128); pencil button centred under it; companion bubble skinned like the main UI (glass panel, violet border, main bubble colours, character-themed via `dash_theme`).
 - Tests/build: not run beyond `test_companion_tray_shutdown_contracts` + `test_release_package` (pass).
 
 ## Rust bridge cleanup — handoff (2026-12-01 00:24 Iran)
@@ -53,12 +53,12 @@
 
 ---
 
-## Self-fix staging (`kira_fix`) — handoff (2026-11-29 00:10 Iran)
-- Branch: `claude/self-fix-staging`, based on `new-main` 324a6fc (includes `kira_files`). Not merged, no PR, no Actions.
-- Verified here (Linux): `tests/test_selffix_staging.py` + `test_selfdiag_readonly.py` pass; related existing suites unchanged. Not verified: Windows, a real model producing good patches, how the release package treats a `kira_fixes/` folder (it is not in `scripts/release-allowlist.json`, so it should not ship).
-- Limit: Kira cannot apply her own fix; the user copies files by hand. She cannot run tests on the copy.
+## Self-fix staging (`aone_fix`) — handoff (2026-11-29 00:10 Iran)
+- Branch: `claude/self-fix-staging`, based on `new-main` 324a6fc (includes `aone_files`). Not merged, no PR, no Actions.
+- Verified here (Linux): `tests/test_selffix_staging.py` + `test_selfdiag_readonly.py` pass; related existing suites unchanged. Not verified: Windows, a real model producing good patches, how the release package treats a `aone_fixes/` folder (it is not in `scripts/release-allowlist.json`, so it should not ship).
+- Limit: AOne cannot apply her own fix; the user copies files by hand. She cannot run tests on the copy.
 
-## Read-only self-diagnosis (`kira_files`) — handoff (2026-11-28 23:55 Iran)
+## Read-only self-diagnosis (`aone_files`) — handoff (2026-11-28 23:55 Iran)
 - Branch: `claude/self-diagnosis-readonly`, based on `new-main` 402e203. Not merged, no PR, no Actions.
 - Verified here (Linux): `tests/test_selfdiag_readonly.py` passes; `test_tool_registry_validation`, `test_task_triage`, `test_fast_commands` have exactly the same failures as on the base. Not verified: Windows, a real model choosing the tool (the trigger words are in `GATES["selfdiag"]` and may need tuning), real program/log paths.
 - Limit: the program folder is whatever `program_root` is on the user's machine; logs are only `DATA_DIR/logs`. Chat history, memory and settings stay unreachable on purpose.
@@ -69,7 +69,7 @@
 - Limit: Google grounding returns redirect links and short supported sentences, no page text; the user's Gemini free quota is spent first on every web question.
 
 ## AIWU colours and Ren sentiment marks — handoff (2026-11-28 18:42 Iran)
-- Branch: `claude/aiwu-colors`, based on `new-main` 3c3a8ad. Rendered the real MainWindow offscreen for Ren (red cards, red/green marks), Mika (pink) and Kira (violet).
+- Branch: `claude/aiwu-colors`, based on `new-main` 3c3a8ad. Rendered the real MainWindow offscreen for Ren (red cards, red/green marks), Mika (pink) and AOne (violet).
 - Verified: news test files pass (51). Not verified: Windows; a real model returning `sentiment` (the prompt asks for it; until it does, and for old posts, the keyword guess is used, which can be wrong for mixed news).
 - Limit: the marks apply to Ren's feed only by design; `guess_sentiment` is a word count, not understanding.
 
@@ -81,10 +81,10 @@
 ## Missing character art in the update package — handoff (2026-11-28 18:24 Iran)
 - Branch: `claude/mika-art` (same branch as the Mika art commit). Not merged; no PR; no GitHub Actions run.
 - Verified here: `tests/test_release.py` + `tests/test_release_package.py` give the same 4 failures as before the change (`test_bat_files_keep_crlf_and_call_installer`, `test_install_deps_reports_failed_package_and_dns_hint`, `test_requirements_contain_no_unneeded_packages`, `test_version`); the rest pass. Not verified: a real package build, Windows.
-- Note: `kira-release.yml` only triggers on `assets/characters/**`, not on `assets/dashboard/**` or `assets/icons/**`; a change limited to those folders will not start the build.
+- Note: `aone-release.yml` only triggers on `assets/characters/**`, not on `assets/dashboard/**` or `assets/icons/**`; a change limited to those folders will not start the build.
 
 ## Mika art and snake emblem — handoff (2026-11-28 18:19 Iran)
-- Branch: `claude/mika-art`, based on `new-main` bf3e96d. Not merged and not pushed to `new-main` (a push there starts kira-release); no Pull Request, no GitHub Actions run.
+- Branch: `claude/mika-art`, based on `new-main` bf3e96d. Not merged and not pushed to `new-main` (a push there starts aone-release); no Pull Request, no GitHub Actions run.
 - Done: new Mika portrait (both `assets/characters/` and `assets/dashboard/`), new chat background, `assets/icons/snake.svg` as her badge, face crop and tagline in `chat_shell.py`; `tests/test_avatar_art.py` now expects 1024x1536 for Mika's portrait.
 - Verified here (Linux, PySide6 offscreen): the face crop and the snake icon were rendered to PNG and inspected; `test_avatar_art.py` and `test_characters.py` pass. Not verified: the full MainWindow, Windows, the real theme.
 - Pre-existing, unrelated: `tests/test_character_chat_background.py::test_theme_applies_background_only_when_a_path_is_supplied` fails on untouched `new-main` (TypeError in `kira/theme.py:529`).
@@ -108,8 +108,8 @@
 - Tests: `tests/test_repetition_guard.py` (5).
 
 ## Start with Windows + spontaneous game commentary (2026-11-26 01:41 Iran)
-- Autostart: new Qt-free `kira/autostart.py` writes `HKCU\...\Run\ProjectKira` = `wscript.exe "<root>\start_kira.vbs" autostart` (no admin). `start_kira.vbs` turns that argument into `KIRA_AUTOSTART=1`; `bootstrap.py` then hides the window to the tray (companion stays) and falls back to showing it if the tray is unavailable. Setting `start_with_windows` (default True, switch on the Characters page); `apply_runtime` keeps the Run entry in sync on every start/save.
-- Commentary: the existing Vision analysis prompt now asks for an optional last line `[HIGHLIGHT] <one friendly Persian sentence>` only for remarkable moments, so there is NO extra model request. `_on_game_vision_result` -> `_maybe_comment_on_highlight` shows + speaks it when `game_commentary` is on (default True), Eye/Game Mode is on, Kira is not busy or speaking. `HighlightGate`: min 60 s apart, max 10 per hour, never the same remark twice in a row. Not persisted to chat history. Does not touch the Gemini Live proactive audio path.
+- Autostart: new Qt-free `kira/autostart.py` writes `HKCU\...\Run\ProjectKira` = `wscript.exe "<root>\start_aone.vbs" autostart` (no admin). `start_aone.vbs` turns that argument into `AONE_AUTOSTART=1`; `bootstrap.py` then hides the window to the tray (companion stays) and falls back to showing it if the tray is unavailable. Setting `start_with_windows` (default True, switch on the Characters page); `apply_runtime` keeps the Run entry in sync on every start/save.
+- Commentary: the existing Vision analysis prompt now asks for an optional last line `[HIGHLIGHT] <one friendly Persian sentence>` only for remarkable moments, so there is NO extra model request. `_on_game_vision_result` -> `_maybe_comment_on_highlight` shows + speaks it when `game_commentary` is on (default True), Eye/Game Mode is on, AOne is not busy or speaking. `HighlightGate`: min 60 s apart, max 10 per hour, never the same remark twice in a row. Not persisted to chat history. Does not touch the Gemini Live proactive audio path.
 - Tests: `tests/test_autostart_and_commentary.py` (4, fake registry). Not verified: real registry write, real login start, hidden-tray start, a real model emitting the HIGHLIGHT line (prompt wording may need tuning), Windows.
 
 ## Automatic free-chain setup (2026-11-26 01:37 Iran)
@@ -143,7 +143,7 @@
 
 ## Progress checklist (replaces thinking line + activity card) — handoff (2026-11-24 22:46 Iran)
 - Branch: `claude/progress-checklist`, based on `new-main` 4183cdc. Not merged; no Pull Request opened (a PR would trigger `android-apk.yml`); no GitHub Actions run.
-- Verified here (Linux, PySide6 6.12 offscreen): the new panel renders correctly in RTL for running, done and failed states (rendered to PNG and inspected); all edited files compile. Not verified: Windows, the real Kira theme, the full MainWindow flow.
+- Verified here (Linux, PySide6 6.12 offscreen): the new panel renders correctly in RTL for running, done and failed states (rendered to PNG and inspected); all edited files compile. Not verified: Windows, the real AOne theme, the full MainWindow flow.
 - `tests/test_chat_code_gui.py` already fails on untouched `new-main` in this sandbox (`MainWindow` has no `code_chat`), so the updated/new tests in it were NOT executed here.
 - Design note: the progress bar is honest about unknown length: it never reaches 100% until the request completes (value = (done + 0.5) / (rows + 1)).
 
@@ -255,7 +255,7 @@
 
 ## Latest task: portrait, icon, tray menu (2026-11-21, 17:05 Iran)
 
-- Check on Windows: Kira's card shows the new portrait; taskbar/window/tray show her face icon; right-click tray shows show/hide Kira, show/hide character, model, web, mic, خروج. If items are still missing, the cause is in `refresh_tray_menu` (`kira/ui/main_window_lifecycle.py`). The `.exe`/shortcut icon (`assets/kira_icon.ico`) is not wired into any installer or `.bat`.
+- Check on Windows: AOne's card shows the new portrait; taskbar/window/tray show her face icon; right-click tray shows show/hide AOne, show/hide character, model, web, mic, خروج. If items are still missing, the cause is in `refresh_tray_menu` (`kira/ui/main_window_lifecycle.py`). The `.exe`/shortcut icon (`assets/aone_icon.ico`) is not wired into any installer or `.bat`.
 
 ## Latest task: Character tab merged into one page with per-character tabs (2026-11-21, 16:45 Iran)
 
@@ -269,7 +269,7 @@
 
 ## Latest task: desktop-pet behaviour (2026-11-21)
 
-- New: `kira/pet.py` (PetController owned by `CompanionWindow.pet`), `kira/perch.py`, `kira/music_dance.py`, JS `kiraHang` / `kiraMusic` in `assets/vrm/viewer.html`; the music watcher starts in `main_window_composition.py` (Windows only).
+- New: `kira/pet.py` (PetController owned by `CompanionWindow.pet`), `kira/perch.py`, `kira/music_dance.py`, JS `aoneHang` / `aoneMusic` in `assets/vrm/viewer.html`; the music watcher starts in `main_window_composition.py` (Windows only).
 - Ideas not done yet from Mate Engine: touch regions per body part with sounds, chibi mode, FPS limit, sleep/alarm, multi-avatar sync dance, screensaver, MMD/VMD import. Dance library (VRMA/Mixamo FBX in `assets/vrm/animations/`) is done but unverified with real files.
 - Needs a visual check on Windows: sit height, dance poses, hang swing.
 
@@ -302,7 +302,7 @@
 - Nine feature-specific MainWindow support modules remain scoped; Qt widgets, timers/workers, device adapters, dialogs and rendering remain UI responsibilities.
 - ToolAgent request caches, memos, cancellation, taint, confirmation grants, pending confirmations and task control are scoped to the character Session. WebIntel research files/cancellation and TaskStore history are also per-character; Session teardown releases ephemeral state while preserving resumable data.
 - Task history retention now keeps the five most recent completed plans plus all active plans per character, rather than applying one global history cap. The chat brain's active-task signal is likewise scoped to the current character.
-- Brain reply hints, turn counters and Reflection rate limits are now stored per character; clearing one character's chat resets only that character's Brain context. Kira's original state-file path is preserved and the optional Memory Writer cursor stays shared with the common history stream.
+- Brain reply hints, turn counters and Reflection rate limits are now stored per character; clearing one character's chat resets only that character's Brain context. AOne's original state-file path is preserved and the optional Memory Writer cursor stays shared with the common history stream.
 - Focused unit/wiring test modules and CI command/compile lists were added or extended. A static source audit found no missing names in the nine feature-support import sets or composition-to-root-support imports. Runtime route inspection/manual selection was also moved behind ProviderApplicationService; RuntimeMixin no longer imports the route policy module.
 - **Not runtime-verified:** GitHub Actions jobs inspected on this branch completed with `runner_id=0`, `steps=[]` and no retrievable logs (`BlobNotFound`). No test, Python import, compile or Windows GUI run is claimed.
 - Reviewer handoff and checklist: [docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md).
@@ -310,7 +310,7 @@
 
 Historical Windows/GUI and release validation items below remain historical and are not marked as completed by this architecture work.
 
-## Latest task: no button, Kira understands + better coding (2026-11-13)
+## Latest task: no button, AOne understands + better coding (2026-11-13)
 - `</>` removed; routing is automatic (see CHANGELOG 2026-11-13). Validate on Windows 11 with a real route: ordinary chat stays ordinary (greetings, 'what is a decorator?'); 'مدل دوبعدی رو حذف کن' starts a mission after the folder question and start confirmation; 'چرا آواتار دوبعدی قبل از VRM لود میشه؟' answers read-only with file names; an ambiguous 'این تابع رو درست کن' shows 'کیرا در حال فهمیدن…' then picks; speak a coding request by voice; check that code blocks look right in normal chat replies.
 - Watch for false positives (normal talk routed to the agent) and false negatives (a real request answered as chat): the word lists are in `kira/chat_code.py`.
 
@@ -318,21 +318,21 @@ Historical Windows/GUI and release validation items below remain historical and 
 - Agent mode is built (see CHANGELOG 'Ai1 Code became an autonomous agent', ARCHITECTURE 'Ai1 Code mode'). Validate on Windows 11 with a real route: turn `</>` on, write a mission in plain words (no @), watch plan / steps / test logs, approve a `shell` command once and deny one, press Stop mid-run, open the delivered zip (name + report + no secrets), ask a plain question (read-only). Quality of weak local models (Qwen 4B) on multi-file missions is untested; an API route is recommended.
 - Earlier same-day work follows.
 
-## Earlier task: Ai1 Code inside Kira's chat (2026-11-12)
-- Ai1 Code is now code mode of Kira's chat (`</>` button in her composer), not a menu item. See CHANGELOG 2026-11-12 (Ai1 Code moved into Kira's chat), ARCHITECTURE 'Ai1 Code mode', `kira/chat_code.py`, `kira/chat_code_ui.py`.
-- Validation still needed on Windows 11: turn `</>` on in Kira's tab and pick a small project; ask with `@file`; request a change and check the Diff bubble + approve / reject links; approve and look for the `.ai1code.bak`; edit the file by hand before approving to see the stale refusal; try `/run Get-ChildItem` (confirmation dialog, output bubble, exit code) and the Stop button during a run; switch to Ren / Mika (button hidden, normal chat) and back while an answer is being written.
+## Earlier task: Ai1 Code inside AOne's chat (2026-11-12)
+- Ai1 Code is now code mode of AOne's chat (`</>` button in her composer), not a menu item. See CHANGELOG 2026-11-12 (Ai1 Code moved into AOne's chat), ARCHITECTURE 'Ai1 Code mode', `kira/chat_code.py`, `kira/chat_code_ui.py`.
+- Validation still needed on Windows 11: turn `</>` on in AOne's tab and pick a small project; ask with `@file`; request a change and check the Diff bubble + approve / reject links; approve and look for the `.ai1code.bak`; edit the file by hand before approving to see the stale refusal; try `/run Get-ChildItem` (confirmation dialog, output bubble, exit code) and the Stop button during a run; switch to Ren / Mika (button hidden, normal chat) and back while an answer is being written.
 - Watch for: link clicks in the chat view (`setOpenLinks(False)` + `on_chat_link`), RTL look of the Diff bubble, the old `code_workspace_path` setting is reused as the project folder (`code_chat_on` is new).
 - Not done: multi-file patches, test runner, Debugger, Git controls.
 
 ## Latest task: chat -> 3D body control (2026-11-12)
-- Implemented `kira/body.py` + `window.kiraBody` in `assets/vrm/viewer.html` + wiring (`FaceAnimator.body` signal, `VrmView._body`, `ReplyMeta.body`, `MainWindow.body_active/run_body`, per-session `_body_done`). See CHANGELOG 2026-11-12 (chat controls Kira's 3D body).
-- Validation still needed on Windows 11 with the real model: say "دستتو بیار بالا", "دست چپتو ببر بالا", "پشتتو کن", "برگرد", "خم شو", "تعظیم کن", "بشین", "پاشو", "دست به کمر", "دستاتو باز کن", "حالت عادی" and look at each pose. Angles are first estimates (arms/legs signs derived from the VRM normalized rig); adjust numbers in the `POSE` table of `viewer.html`. `window.kiraBodyState()` in the page shows active poses.
+- Implemented `kira/body.py` + `window.aoneBody` in `assets/vrm/viewer.html` + wiring (`FaceAnimator.body` signal, `VrmView._body`, `ReplyMeta.body`, `MainWindow.body_active/run_body`, per-session `_body_done`). See CHANGELOG 2026-11-12 (chat controls AOne's 3D body).
+- Validation still needed on Windows 11 with the real model: say "دستتو بیار بالا", "دست چپتو ببر بالا", "پشتتو کن", "برگرد", "خم شو", "تعظیم کن", "بشین", "پاشو", "دست به کمر", "دستاتو باز کن", "حالت عادی" and look at each pose. Angles are first estimates (arms/legs signs derived from the VRM normalized rig); adjust numbers in the `POSE` table of `viewer.html`. `window.aoneBodyState()` in the page shows active poses.
 - Check the model really writes `[body:...]` tags (and the emotion tag first) with the routes you use; the rule-based reader of the user's message works without any model help.
 - Watch for: sit/crouch height with this model's leg lengths, turn_back pivot (scene origin), arms through the body on `hands_on_hips`, hair/bust springs while turning.
 
 ## Current release preparation
 - Ren and Mika portraits and full-body pictures were added (user-supplied). The chat page and floating companion now switch art with the active character (see 'Character art' below).
-- Kira's original `assets/characters/kira.svg` remains unchanged.
+- AOne's original `assets/characters/kira.svg` remains unchanged.
 
 ## Latest task: character chat tabs (2026-11-11)
 - Implemented per-character chat tabs/sessions, per-character SQLite history, character-themed chat styling, transparent Ren/Mika pictures. See PROJECT_CONTEXT 'Character chat tabs', ARCHITECTURE 'Character chat sessions'.
@@ -376,18 +376,18 @@ Character specialization and generated portraits. The implementation is complete
 
 
 ## Character specialization update
-- Kira has a coding/software-development specialty prompt and directs project-file workflows to Ai1 Code without claiming tests or edits that did not happen.
+- AOne has a coding/software-development specialty prompt and directs project-file workflows to Ai1 Code without claiming tests or edits that did not happen.
 - Mika specializes in medical information and health education with explicit no-diagnosis/no-prescribing boundaries, emergency escalation and privacy-aware handling. Chat history remains shared; profile-level medical-memory isolation is not implemented.
 - Ren specializes in current news and intelligence analysis with date checks, independent-source comparison and fact/claim/opinion separation.
 - Character specialties do not alter shared model routes, tools, permissions or safety policy.
-- Restored Kira's original profile portrait by selecting the existing `assets/characters/kira.svg` asset, unchanged from the earlier releases. Ren and Mika portrait files were removed for this build; their profiles render without portraits until replacement artwork is added.
+- Restored AOne's original profile portrait by selecting the existing `assets/characters/kira.svg` asset, unchanged from the earlier releases. Ren and Mika portrait files were removed for this build; their profiles render without portraits until replacement artwork is added.
 - Portable regression tests cover the specialty prompts. Windows GUI image rendering still needs a user-side check.
 
 
 ## Game detector self-identification fix
 - Root cause: the generic large-foreground-window heuristic did not exclude Ai1's own process. Its full-size window could therefore trigger the game suggestion.
 - Fix: `GameModeMonitor.poll()` now ignores `os.getpid()` before title/process hints and window-size heuristics.
-- Regression test covers the `Project Kira 1 stable` window title, current process ID and full-screen geometry; it must emit no `game_detected` signal.
+- Regression test covers the `Project AOne 1 stable` window title, current process ID and full-screen geometry; it must emit no `game_detected` signal.
 
 
 ## 2026-11-11 native function calling and Game Mode follow-up
@@ -395,15 +395,15 @@ Character specialization and generated portraits. The implementation is complete
 - ToolAgent prefers native structured calls when a selected route supports them; unsupported routes retain the text-protocol fallback. Tool execution still passes through the existing registry and permission boundaries.
 - Current native coverage: Groq, Mistral, OpenRouter and configured OpenAI-compatible endpoints. Current Ollama and Cloudflare adapters remain text-protocol only.
 - Native tool-call requests are non-streaming; final responses remain streamed. Verify provider-specific schema compatibility and real tool calls on Windows/API accounts.
-- Game detector now ignores the Ai1 process ID and known Ai1/Kira product window titles. Tests cover same-process title, mismatched-PID product title, and a positive large game window. Actual Windows 11 foreground-window/PID behavior still needs user-side validation.
+- Game detector now ignores the Ai1 process ID and known Ai1/AOne product window titles. Tests cover same-process title, mismatched-PID product title, and a positive large game window. Actual Windows 11 foreground-window/PID behavior still needs user-side validation.
 - CI must run tests.test_native_function_calling and Python compile checks before release packaging.
 
-- The Ai1/Kira window-identity predicate is isolated in kira/game_detection.py so its PID/title rules are exercised in portable CI independently of the Windows/PySide6 monitor integration.
+- The Ai1/AOne window-identity predicate is isolated in kira/game_detection.py so its PID/title rules are exercised in portable CI independently of the Windows/PySide6 monitor integration.
 
 
 ## Stage 1: Game Mode self-detection validation
-- Current source rejects Ai1's own PID and known Ai1/Kira window titles before game-name and large-window heuristics.
-- Portable tests cover the current PID, the `Project Kira 1 stable` title with a mismatched PID, the `Ai1` title, and a positive unrelated game-window case.
+- Current source rejects Ai1's own PID and known Ai1/AOne window titles before game-name and large-window heuristics.
+- Portable tests cover the current PID, the `Project AOne 1 stable` title with a mismatched PID, the `Ai1` title, and a positive unrelated game-window case.
 - Added a required Windows CI job running `tests.test_game_detection` and `tests.test_game_mode` with PySide6/Qt offscreen. Release packaging is gated on that job.
 - CI does not emulate the user's actual desktop session. A final interactive smoke test on the user's Windows 11 machine remains necessary to confirm its live title/PID behavior.
 
@@ -441,33 +441,33 @@ Character specialization and generated portraits. The implementation is complete
 
 
 ## Stage 5: Character-specific long-term memory
-- Implemented context-local memory scoping in `persona_memory.py`. Kira keeps the legacy JSON filename; Ren and Mika receive separate files.
+- Implemented context-local memory scoping in `persona_memory.py`. AOne keeps the legacy JSON filename; Ren and Mika receive separate files.
 - MainWindow now scopes prompt memory, observation, summary maintenance, Memory dialog operations and clear-chat memory handling to the active character.
-- Kira's evidence-backed SQLite index is not queried or mutated while Ren/Mika are active. They use only their own JSON persona memory.
+- AOne's evidence-backed SQLite index is not queried or mutated while Ren/Mika are active. They use only their own JSON persona memory.
 - Short-term chat history in `kira_memory.sqlite3` remains shared across profiles; the character prompts and Memory dialog must not claim otherwise.
 - Added regression tests for memory isolation and voice/joke state isolation. Run the full Windows-gated release workflow before publishing.
 
-- Stage 5 also extends Stage 4 storage handling to every character memory file. Kira's legacy path remains unchanged; Ren/Mika/custom profile files are included in migration and backups, with existing destination files preserved.
+- Stage 5 also extends Stage 4 storage handling to every character memory file. AOne's legacy path remains unchanged; Ren/Mika/custom profile files are included in migration and backups, with existing destination files preserved.
 - Character memory scope is context-local and restored after nested calls. Memory dialog text and prompt labels use the selected profile. Short-term chat history is still shared.
 
-- Follow-up hardening: Ren/Mika no longer receive a digest of Kira's shared historical chat and do not summarize the global chat database. Clearing shared chat resets voice/digest samples for all characters but leaves their facts/moments/habits intact. Kira alone resets the shared mood state.
-- The existing Kira evidence DB may contain unattributed facts backfilled from pre-isolation shared chat; this cannot be safely split because legacy chat rows lack character IDs. New Ren/Mika messages are not written to that index.
+- Follow-up hardening: Ren/Mika no longer receive a digest of AOne's shared historical chat and do not summarize the global chat database. Clearing shared chat resets voice/digest samples for all characters but leaves their facts/moments/habits intact. AOne alone resets the shared mood state.
+- The existing AOne evidence DB may contain unattributed facts backfilled from pre-isolation shared chat; this cannot be safely split because legacy chat rows lack character IDs. New Ren/Mika messages are not written to that index.
 
 
 ## Character art on the chat page (2026-11-11)
-- `characters.py`: every profile has `image` (portrait for the Character tab) and `avatar` (full-body picture for the chat page / floating companion). Kira's `avatar` is empty = her own animated PNG. `avatar_file()` resolves it safely (missing or escaping paths -> None -> Kira's art).
-- `face.py`: `FaceAnimator.set_character_art(path|None)` fits the picture into the 832x1248 reference canvas (`avatar_art.layout`), rebuilds the warp tiles, bumps `art_serial` (views rebuild their tile cache), turns the Kira-only face overlays off and lowers the rig gain to 0.55 for other characters. `AvatarView(view="card"|"full")` follows `card_rect`/`full_rect`; non-Kira art is clipped to a rounded frame inset by a 24 px bleed so sway never shows an edge.
-- `main.py`: `apply_character_art()` runs at start-up and on select / add / delete character. The portrait is cover-cropped instead of stretched (Kira's SVG already fits and is untouched).
+- `characters.py`: every profile has `image` (portrait for the Character tab) and `avatar` (full-body picture for the chat page / floating companion). AOne's `avatar` is empty = her own animated PNG. `avatar_file()` resolves it safely (missing or escaping paths -> None -> AOne's art).
+- `face.py`: `FaceAnimator.set_character_art(path|None)` fits the picture into the 832x1248 reference canvas (`avatar_art.layout`), rebuilds the warp tiles, bumps `art_serial` (views rebuild their tile cache), turns the AOne-only face overlays off and lowers the rig gain to 0.55 for other characters. `AvatarView(view="card"|"full")` follows `card_rect`/`full_rect`; non-AOne art is clipped to a rounded frame inset by a 24 px bleed so sway never shows an edge.
+- `main.py`: `apply_character_art()` runs at start-up and on select / add / delete character. The portrait is cover-cropped instead of stretched (AOne's SVG already fits and is untouched).
 - `companion.py`: the floating window adopts the new picture's proportions and keeps its height.
 - Not done: blinking / lip-sync for Ren and Mika (needs per-character eye and mouth landmarks or separate layers). Qt parts were NOT run in the build sandbox (PySide6 missing); `tests.test_gui_offscreen.test_19b_...` must be run on Windows/CI and the result checked by eye on the real desktop.
 
 
-## Kira coding-agent upgrades (2026-11-13)
+## AOne coding-agent upgrades (2026-11-13)
 - Added static AST module/import/symbol map, automatic Ruff/Pyflakes after Python edits, snapshot-based Diff and Git-style status/diff, independent review gate, and `.ai1/PROJECT_MEMORY.md` carried in project ZIPs.
 - Planner / executor / reviewer use configured `deep` / `surface` / `reflection` Route roles with normal fallback.
-- The prompt asks Kira to add focused tests for changed behavior where practical; arbitrary PowerShell still needs per-command approval, and project files are still edited on a copy.
+- The prompt asks AOne to add focused tests for changed behavior where practical; arbitrary PowerShell still needs per-command approval, and project files are still edited on a copy.
 - Automated tests and the interactive Windows UI were not run for this update.
-- Voice silent on Windows: added winsound path for wav (`voice._NativeWavPlayer`, setting `voice_native_wav`). Needs a real-device check; if still silent, ask for the error text Kira shows and check the Windows volume mixer for the app.
+- Voice silent on Windows: added winsound path for wav (`voice._NativeWavPlayer`, setting `voice_native_wav`). Needs a real-device check; if still silent, ask for the error text AOne shows and check the Windows volume mixer for the app.
 
 - 2026-11-21 23:49 Iran: UI icons live in `assets/icons/*.svg` (Lucide, ISC) rendered with glow by `kira/ui_icons.py`; `stop` and mood faces remain code-drawn.
 
@@ -547,7 +547,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 ## TASK-020 — per-character emotional decay profiles (2026-11-30)
 
 - Working branch: `new-main`; no new branch or PR created.
-- Added `emotion_library/reactions.json` top-level profiles: Kira 0.8, Ren 1.0, Mika 1.4. The native Rust `decay_rate` multiplies decay speed (equivalent to dividing both shared emotion/behavior half-lives by the rate).
+- Added `emotion_library/reactions.json` top-level profiles: AOne 0.8, Ren 1.0, Mika 1.4. The native Rust `decay_rate` multiplies decay speed (equivalent to dividing both shared emotion/behavior half-lives by the rate).
 - `Library._add_reactions` loads the profiles; `rust_policy.build_runtime_kwargs` projects the exact character's rate into the PyO3 `EmotionalEngine.with_config` call. Unknown IDs retain native default 1.0.
 - Normal sidecar restore and interrupted-authority recovery reapply the current profile over a previously persisted runtime config, preventing stale snapshots from silently discarding current character policy.
 - Added loader, registration-bridge, aggregate-restore and durable-sidecar-restore Python tests; added native Rust regression for distinct recovery rates and snapshot config preservation.
@@ -568,7 +568,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 - Current native config uses `RuntimeConfig.decay_rate` (validated 0.1–4.0, default 1.0); transitions divide emotion/behavior half-lives by this rate. Older serialized configs default the missing field to 1.0.
 - `reactions.json` top-level `character_decay_profiles` is loaded into `Library.character_decay_profiles`; `build_runtime_kwargs` passes the selected character's `decay_rate` into PyO3 `EmotionalEngine.with_config`. Unknown IDs omit the override and retain native default.
-- Python regression covers real emotion-library loading and the registration bridge for Kira/Mika. Rust regression covers different decay curves and config preservation through state/config snapshot restore.
+- Python regression covers real emotion-library loading and the registration bridge for AOne/Mika. Rust regression covers different decay curves and config preservation through state/config snapshot restore.
 - Updated 15 direct Rust test constructor invocations to include the neutral default for the new argument. Added the new native regression.
 - Prompt path remains Rust-authoritative: prompt build -> owner-scoped snapshot -> native view/advance -> prompt formatting.
 - Verification attempt: Git clone failed because github.com DNS is unavailable in this execution environment. No cargo or pytest tests were executed; GitHub Actions were not used. TASK-019 and TASK-020 remain in progress pending real test execution.
@@ -647,7 +647,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 ## TASK-024 — Disk-space guard and one-click rollback (2026-11-30)
 - Working branch: new-main; no branch created.
-- update_kira.bat now checks target-drive free space before Git fetch/stash/checkout and aborts below 1 GiB. After fetching, it extracts the backup helper from origin/new-main and creates a timestamped pre-update snapshot before applying any files.
+- update_aone.bat now checks target-drive free space before Git fetch/stash/checkout and aborts below 1 GiB. After fetching, it extracts the backup helper from origin/new-main and creates a timestamped pre-update snapshot before applying any files.
 - scripts/backup_update.ps1 snapshots tracked executable/configuration files, validates estimated snapshot capacity with a 512 MiB free-space margin, records the previous Git commit/branch and publishes the latest pointer only after the snapshot is complete.
 - Added rollback.bat and scripts/rollback_update.ps1. Rollback verifies snapshot integrity, refuses to reset when the branch differs or post-update working-tree/index changes exist, restores the previous commit and copies the saved executable/configuration files back.
 - Added backup_prev/ to .gitignore. Ignored user data, secrets, virtual environments and model caches are excluded from snapshots.
@@ -659,13 +659,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 - Live UI settings integration: `VoiceApplicationService` now refreshes routing from the mutable settings object before speaker discovery, direct speech and stream reset. Routing/model keys are synchronized into Speaker's isolated character snapshot without overwriting per-character rate/volume. The voice settings UI only overrides a plugin/cloud default when the user actually changes the local engine selection. Added a regression test; not executed.
 
-- TASK-023 stream lifecycle hardening tests added: canceling buffered cloud speech discards it without synthesis; switching a stream from a cloud-mapped character to local Kira discards the cloud buffer and finalizes the local stream. Corrected the test expectation against the Speaker fake's stream contract. Tests are not run.
+- TASK-023 stream lifecycle hardening tests added: canceling buffered cloud speech discards it without synthesis; switching a stream from a cloud-mapped character to local AOne discards the cloud buffer and finalizes the local stream. Corrected the test expectation against the Speaker fake's stream contract. Tests are not run.
 - Cloud provider boundary: this repository contains no concrete third-party cloud TTS SDK implementation. The bridge exposes `CallableTTSBackend` plus registration/injection so plugins can provide an SDK adapter without core coupling; do not claim a real cloud vendor integration exists.
 
 
 ## TASK-024 — completion handoff (2026-11-30)
 - Updated `scripts/backup_update.ps1` to snapshot tracked `.bat`/`.ps1` files and initialize `UPDATED_COMMIT.txt` / `PRE_UPDATE_STASH.txt` metadata.
-- Updated `update_kira.bat` to record the stash object created for local tracked edits and the exact post-update HEAD after fast-forward/checkout.
+- Updated `update_aone.bat` to record the stash object created for local tracked edits and the exact post-update HEAD after fast-forward/checkout.
 - Updated `scripts/rollback_update.ps1` to validate snapshot payload count excluding metadata, require the expected post-update HEAD before reset, refuse to discard any later commit, and report the preserved stash SHA without applying it automatically.
 - Updated `rust/PROJECT_TRACKER.md`: TASK-024 implementation marked complete. No dependency or bridge/schema changes.
 - Not run: Windows CMD/PowerShell acceptance tests, low-disk simulation, end-to-end update/rollback. Owner will perform these checks.
@@ -683,7 +683,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added: kira/gemini_tts.py, tests/test_gemini_tts.py.
 - Changed: kira/app/voice_application.py, kira/voice.py, kira/settings_schema.py, kira/ui/pages/voice_page.py, kira/ui/main_window_voice_settings.py, tests/test_voice_application.py, tests/test_voice_tts.py.
 - Added a real Google Gemini TTS adapter (gemini_cloud) using the existing google-genai dependency. It reuses the selected Google AI connection (gemini_live_provider) and reads its API key at synthesis time; credentials are not copied to character profiles.
-- Default model: gemini-2.5-flash-preview-tts (gemini_tts_model). Voice inventory is exposed through the TTS bridge. Default character voices: Kira/Kore, Ren/Charon, Mika/Aoede; an explicit per-character voice ID overrides the default.
+- Default model: gemini-2.5-flash-preview-tts (gemini_tts_model). Voice inventory is exposed through the TTS bridge. Default character voices: AOne/Kore, Ren/Charon, Mika/Aoede; an explicit per-character voice ID overrides the default.
 - Added a selectable global default backend in Voice settings. Existing per-character TTS profiles still take precedence over the global default.
 - Cloud synthesis runs on Speaker's background sentence worker, validates WAV output and sends it through the existing Qt playback/lip-sync queue. Generated temporary audio is owned and cleaned up by Speaker. Cloud stream replies are synthesized once after final text; cancellation clears pending text.
 - Emotion labels map to cloud delivery-style instructions. Added adapter, voice routing, selector and Speaker worker regression coverage.
@@ -712,10 +712,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Item 2: removed `activate.bat` dependence from `install.bat`. After venv creation, every install/setup command now invokes `.venv\Scripts\python.exe` explicitly and checks for Python 3.11/3.12 before proceeding. Added installer regression coverage.
 - Item 3: changed the Transformers constraint from yanked `4.57.0` to `4.57.6`, matching the exact requirement of `qwen-asr 0.0.6`. Added a narrowly scoped pip-check exception for only the known intentionally omitted PyTorch/vocoder dependencies declared by `kittenml 0.9.8`; all other dependency errors still fail installation. Integrated the check in both the transactional installer and local voice resolver. Added `kira/dependency_health.py` to the release allowlist.
 - Item 4: rollback now restores the active `Scripts` directory without deleting the currently running `sys.executable`; newly created scripts are removed and saved scripts restored. Added regression coverage.
-- Item 5: `scripts/build_rust_extension.bat` now locates Visual Studio Build Tools via `vswhere`, initializes `VsDevCmd.bat`, validates Rust 1.85+ and Python 3.11/3.12, and installs maturin into the selected Kira environment when missing. `update_kira.bat` now reports the actual MSVC/Windows SDK prerequisite.
+- Item 5: `scripts/build_rust_extension.bat` now locates Visual Studio Build Tools via `vswhere`, initializes `VsDevCmd.bat`, validates Rust 1.85+ and Python 3.11/3.12, and installs maturin into the selected AOne environment when missing. `update_aone.bat` now reports the actual MSVC/Windows SDK prerequisite.
 - Release packaging follow-up: the allowlist and required-file contract now include `kira/setup_manager.py`, `kira/ollama_setup_state.py`, `kira/vision_ocr.py`, `kira/vision_ocr_runtime.py`, and `kira/vision_ocr_tesseract.py`; the installer invokes these setup paths, so omitting them from the source ZIP would break OCR/Ollama setup even after the import fix.
 - Items 6–8: OCR engine/language installation remains consent-gated and was not forced. The Ollama setup import failure shares the fixed stale character-package import; interactive Ollama setup still needs to be rerun on the user's Windows machine. The Persian TTS smoke test was already successful in the supplied report.
-- Changed files: `kira/character/__init__.py`, `install.bat`, `tests/test_installer_scripts.py`, `constraints.txt`, `kira/dependency_health.py`, `install_deps.py`, `kira/local_voice.py`, `tests/test_dependency_installation.py`, `tests/test_relationship_engine.py`, `scripts/build_rust_extension.bat`, `tests/test_release_package.py`, `scripts/release-allowlist.json`, `scripts/release_manifest.py`, `update_kira.bat`.
+- Changed files: `kira/character/__init__.py`, `install.bat`, `tests/test_installer_scripts.py`, `constraints.txt`, `kira/dependency_health.py`, `install_deps.py`, `kira/local_voice.py`, `tests/test_dependency_installation.py`, `tests/test_relationship_engine.py`, `scripts/build_rust_extension.bat`, `tests/test_release_package.py`, `scripts/release-allowlist.json`, `scripts/release_manifest.py`, `update_aone.bat`.
 - Added regression tests for interpreter selection, dependency constraints, intentional KittenML omissions, rollback of the active interpreter, Rust build prerequisites, and release allowlist inventory.
 - Verification: six focused assertions passed in an isolated Python simulation of the dependency matcher and rollback behavior. The repository's Python test modules and Windows batch script were not executed in this remote-only environment. Rust/MSVC build and native OCR/Ollama setup remain pending on Windows.
 - GitHub Actions runs automatically triggered by pushes failed in unrelated existing areas: missing PySide6 in session tests, missing `kira.emotion.runtime` / `libEGL.so.1` and a Persian pronunciation expectation mismatch in voice tests, plus a news-feed test expecting one item but receiving twenty. These failures do not exercise the installer/dependency/rollback changes; they remain separate follow-up work.
@@ -773,7 +773,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 ## Gemini grounding quota backoff — handoff (2026-12-02)
 - Branch: `new-main`; no new branch and no GitHub Actions workflow.
 - `kira/websearch.py`: `gemini-2.5-flash` and `gemini-2.5-flash-lite` are removed from all Search grounding candidates. An HTTP 429 stops the current API key's model chain immediately and applies a 30-minute cooldown keyed by a SHA-256 fingerprint (the API key itself is never logged).
-- The Web Search application resolves every distinct configured Google Route key in manual/default/priority order. A second key is tested before Tavily; if all configured Google keys are rate-limited, Gemini grounding is skipped for 24 hours persisted across Kira restarts. Quota failures bypass the deferred Gemini query-rewrite call and go directly to Tavily using the prepared query.
+- The Web Search application resolves every distinct configured Google Route key in manual/default/priority order. A second key is tested before Tavily; if all configured Google keys are rate-limited, Gemini grounding is skipped for 24 hours persisted across AOne restarts. Quota failures bypass the deferred Gemini query-rewrite call and go directly to Tavily using the prepared query.
 - Image grounding uses the same Route-key ordering and cooldown rules. Trace events include Route ID, non-reversible key fingerprint, HTTP status and cooldown duration. `logs/gemini_search_quota.json` persists only hashed key fingerprints and expiry timestamps, so the daily pause survives restarts.
 - Regression coverage was added/updated in `tests/test_websearch.py`, `tests/test_web_search_application.py`, and `tests/test_web_search_worker.py`.
 - Local pytest execution remains pending; this environment has no mounted repository checkout and GitHub DNS access is unavailable. No tests are claimed as passed; no Actions were started.
@@ -783,18 +783,18 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Rust: `progression_reference` is reused by `SelfAwarenessRuntime.effective_timestamp()`. Single events and staged event batches normalize their own `occurred_at`; process-user-message/model-signal/reply/memory/typed-event and projection paths use the same max(now, latest engine/learning timestamp). PyO3 persistence helpers checkpoint with the effective timestamp, not the stale Python wall clock.
 - Snapshot recovery: `CharacterSnapshot::from_json` repairs future timestamps before validation. Aggregate v4/v5 decoders repair capture/engine time, learning, self-model, runtime config and memory timestamp fields; the engine `updated_at` is reset to the repaired capture time. Added Rust tests for backwards wall-clock inputs and future snapshot restoration.
 - Qt: `QtSpeakerAdapter.speak` and `LazySpeaker.speak` forward `character_id` and `emotion`; lifecycle access declares `game_mode_btn`; the removed `VoicePage.whisper` widget is no longer read by settings collection.
-- News: `NewsPostGenerator` now parses JSON with preamble/fence tolerance and retries once only after malformed output. `NewsFeedService` already records the full exception traceback, keeps source rows unprocessed on failure and never renders raw RSS as a character post. The exact provider/network exception behind the reported Kira/Mika runs was not included in the request, so it is not claimed fixed by a route change.
+- News: `NewsPostGenerator` now parses JSON with preamble/fence tolerance and retries once only after malformed output. `NewsFeedService` already records the full exception traceback, keeps source rows unprocessed on failure and never renders raw RSS as a character post. The exact provider/network exception behind the reported AOne/Mika runs was not included in the request, so it is not claimed fixed by a route change.
 - Crash capture: `kira/crash_diagnostics.py` installs faulthandler and chained system/thread exception hooks during startup. `SelfAwarenessRuntime.install_native_panic_log()` adds a process-wide Rust/PyO3 panic hook; `RustEmotionRuntime.create()` points it at `logs/crash_native.log`.
 - Regression tests added/updated: engine tests in `rust/emotional_engine/src/self_awareness/events.rs` and `rust/emotional_engine/src/aggregate_snapshot.rs`; `tests/test_lazy_speaker.py`; `tests/test_main_window_feature_dependencies.py`; `tests/test_voice_page_model_selection.py`; `tests/test_news_post_generator.py`; `tests/test_crash_diagnostics.py`.
 - Validation: local tests could not run. No checkout is mounted and `git clone --depth 1 --branch new-main` failed because this environment could not resolve `github.com`. No tests are reported as passed; no Actions were started. Rebuild/import the PyO3 extension and run the focused Python/Rust tests on the Windows owner machine.
 
 ## Gemini-invoked read-only log diagnosis — handoff (2026-12-02)
 - Branch: `new-main`; no branch creation and no GitHub Actions workflow.
-- Added `kira/tools/kira_log_reader.py` and registered `kira_read_logs` as a READ-only function in `kira/tools/builtin.py`. Gemini selects it through the existing native function-calling path; Auto mode remains model-decided, with no keyword trigger. Normal chat does not read logs.
+- Added `kira/tools/aone_log_reader.py` and registered `aone_read_logs` as a READ-only function in `kira/tools/builtin.py`. Gemini selects it through the existing native function-calling path; Auto mode remains model-decided, with no keyword trigger. Normal chat does not read logs.
 - Allowlist: Gemini/request/vision JSONL traces, `runtime-*.log`, `crash_native.log`, and direct issue files in `logs/issues/`. No path parameter; strict logs-root and symlink checks; read-only descriptor; bounded tail and N-line filters; exact request ID, model and text filters; 8,000-character cap.
-- The result includes a short per-request summary of final responder model/provider and failed attempts with recorded HTTP status or timeout. Existing secret redaction is reused. `kira_files` has been narrowed to code inspection only.
-- Tests added in `tests/test_kira_log_reader.py` and updated in `tests/test_selfdiag_readonly.py`; intended checks cover filtering, model/failover summary, timeouts, path escape, symlinks, output bounds, redaction and no filesystem mutation.
-- Validation: local tests could not run because this environment cannot resolve `github.com` for the local checkout. No tests are reported as passed; no Actions were started. Run `pytest tests/test_kira_log_reader.py tests/test_selfdiag_readonly.py` on the Windows checkout.
+- The result includes a short per-request summary of final responder model/provider and failed attempts with recorded HTTP status or timeout. Existing secret redaction is reused. `aone_files` has been narrowed to code inspection only.
+- Tests added in `tests/test_aone_log_reader.py` and updated in `tests/test_selfdiag_readonly.py`; intended checks cover filtering, model/failover summary, timeouts, path escape, symlinks, output bounds, redaction and no filesystem mutation.
+- Validation: local tests could not run because this environment cannot resolve `github.com` for the local checkout. No tests are reported as passed; no Actions were started. Run `pytest tests/test_aone_log_reader.py tests/test_selfdiag_readonly.py` on the Windows checkout.
 
 
 ## Gemini HTTP chunked-stream transport fix — 2026-12-02
@@ -808,14 +808,14 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Streaming latency correction: SSE iteration uses a single `iter_content(chunk_size=1)` reader so the first complete SSE event is not buffered waiting for 512 bytes; this preserves first-event delivery for short replies while keeping chunk framing and gzip decoding in one reader.
 
 
-## Kira log-reader discovery and denial fix — 2026-12-02
+## AOne log-reader discovery and denial fix — 2026-12-02
 - Branch: \`new-main\`; no new branch and no GitHub Actions workflow.
 - Root cause: Auto mode initially exposes only the compact capability index and requires the model to request escalation. The denial detector did not recognize the reported wording (\`هیچ مرحله یا ابزاری ... تعریف نشده\`), so it accepted the unsupported denial instead of retrying with the real catalog.
-- Explicit requests such as \`چک کن لاگ هاتو\`, \`لاگ‌های خودت رو بررسی کن\`, \`read your logs\` and \`check Kira logs\` now dispatch the registered read-only \`kira_read_logs\` tool through the deterministic, allow-listed ToolRegistry path.
-- Diagnostic questions about Kira errors, crashes, model changes and Route changes expose the \`selfdiag\` tool schemas in the first model round. Text and native tool prompts explicitly identify \`kira_read_logs\` as the runtime-log tool and prohibit claims that no log reader exists. \`kira_files\` remains source-code-only.
+- Explicit requests such as \`چک کن لاگ هاتو\`, \`لاگ‌های خودت رو بررسی کن\`, \`read your logs\` and \`check AOne logs\` now dispatch the registered read-only \`aone_read_logs\` tool through the deterministic, allow-listed ToolRegistry path.
+- Diagnostic questions about AOne errors, crashes, model changes and Route changes expose the \`selfdiag\` tool schemas in the first model round. Text and native tool prompts explicitly identify \`aone_read_logs\` as the runtime-log tool and prohibit claims that no log reader exists. \`aone_files\` remains source-code-only.
 - Expanded the unsupported-access detector to catch the exact denial wording from the reported chat, triggering the existing full-catalog retry for other requests.
 - Added regression coverage for Persian/English explicit log requests, direct read-only execution against a temporary log directory, first-round diagnostic schema exposure and the reported denial phrase.
-- Runtime log contents on the user's Windows machine were not accessible from this remote repository session. Tests have been added but not executed locally here; run \`pytest tests/test_fast_commands.py tests/test_kira_log_reader.py tests/test_selfdiag_readonly.py\` on the Windows checkout. No GitHub Actions workflow was run.
+- Runtime log contents on the user's Windows machine were not accessible from this remote repository session. Tests have been added but not executed locally here; run \`pytest tests/test_fast_commands.py tests/test_aone_log_reader.py tests/test_selfdiag_readonly.py\` on the Windows checkout. No GitHub Actions workflow was run.
 
 
 ## Log analysis and message edit action correction — 2026-12-02
@@ -823,28 +823,28 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Log reader enumerates every approved root log file and every approved direct file under \`logs/issues\`; previous newest-five runtime and first-eight issue sampling is removed. Each file contributes its bounded latest 4 MiB / 20,000 lines, and JSON objects are parsed even when prefixed by timestamp/thread metadata.
 - Tool output is a compact diagnostic brief: counts by file, error/warning classifications, short sanitized evidence and request-ID correlations. Raw log lines are not appended. The READ-only tool output cap is 14,000 characters.
 - Explicit \`چک کن لاگ هاتو\` requests now read logs internally, send the diagnostic brief to a separate model-only synthesis turn with tools disabled, and return an explanation instead of the tool payload. Prompt rules require root cause/evidence/impact/fix, distinguish warnings from successful operations, and forbid raw log dumps.
-- Message action links now use the unambiguous path form \`kira-action:/message/edit/<id>\` / \`.../copy/<id>\`; the handler reads the action from the path and retains compatibility with old authority-based links.
+- Message action links now use the unambiguous path form \`aone-action:/message/edit/<id>\` / \`.../copy/<id>\`; the handler reads the action from the path and retains compatibility with old authority-based links.
 - Added regressions for scanning beyond five runtime files and eight issue files, parsing prefixed JSON events, bounded non-raw findings, larger tool-result size and distinct edit/copy action URLs.
 - The user-provided excerpt confirms a timeout for request \`dde99d06\` on \`gemini-3.8-flash\`; repeated \`production_snapshot\` events shown there are successful ~0.25 ms operations, not evidence of a crash. The full on-device log set was not available to this remote code-edit session, so no broader live-machine diagnosis is claimed.
-- Tests were added but not run in this environment. Run \`pytest tests/test_kira_log_reader.py tests/test_dashboard_chat.py\` on the Windows checkout. No GitHub Actions workflow was run.
+- Tests were added but not run in this environment. Run \`pytest tests/test_aone_log_reader.py tests/test_dashboard_chat.py\` on the Windows checkout. No GitHub Actions workflow was run.
 
 
 - Follow-up coverage refinement: explicit log-read requests and the model schema now default to 100 diagnostic findings (maximum allowed). The reader reports how many files exceed its 4 MiB per-file scan bound, so it does not claim to have inspected a huge file's full history when only its tail was read.
 
 
-## Kira friendship and respect persona update — handoff (2026-12-02)
+## AOne friendship and respect persona update — handoff (2026-12-02)
 - Branch: `new-main`; no new branch and no GitHub Actions workflow.
 - `kira/characters/kira.py`: replaced the previous romantic/jealous/roasting baseline with a deep, steady friendship; a private, strictly unspoken devotion expressed only through respect, attentiveness, willingness to follow the user's lead and dependable follow-through; warm, enthusiastic welcomes when the user returns; and unconditional respect even during disagreement or frustration. The private framing is never named or hinted at in user-facing dialogue.
-- `kira/personas.py`: added matching Kira-specific everyday voice guidance and aligned the built-in Kira temperament (higher warmth/empathy/patience, much lower teasing) with the core profile.
-- `kira/characters/registry.py`: existing saved Kira profiles now refresh their code-owned system prompt at startup. Stock trait defaults and the stock description migrate to the new baseline; deliberately customized trait values, user-authored descriptions and user notes are preserved.
+- `kira/personas.py`: added matching AOne-specific everyday voice guidance and aligned the built-in AOne temperament (higher warmth/empathy/patience, much lower teasing) with the core profile.
+- `kira/characters/registry.py`: existing saved AOne profiles now refresh their code-owned system prompt at startup. Stock trait defaults and the stock description migrate to the new baseline; deliberately customized trait values, user-authored descriptions and user notes are preserved.
 - Regression tests added in `tests/test_characters.py` and `tests/test_character_profiles.py` for the new voice contract and persisted-profile migration.
 - Validation: repository files and branch commits were reviewed through GitHub; local pytest was not run in this environment. Run `pytest tests/test_characters.py tests/test_character_profiles.py` on the Windows checkout. No GitHub Actions workflow was started.
 
 
-## Kira bold, candid and devoted adult-companion persona — handoff (2026-12-02)
+## AOne bold, candid and devoted adult-companion persona — handoff (2026-12-02)
 - Branch: `new-main`; no new branch and no GitHub Actions workflow.
-- `kira/characters/kira.py`: deepened Kira's core identity into a bold, affectionate, emotionally nuanced adult companion. She is candid, playful and confident; her fictional adult roleplay can be voluntarily sexually submissive when clearly invited. Her default for clear, permissible requests is eager cooperation and decisive follow-through, with user satisfaction a central motivation.
-- Kira is explicitly not a mindless or shallow yes-machine: preserve a coherent voice, preferences, humour, emotional nuance and judgment. Truthfulness, consent, safety, privacy, legality and actual tool permissions remain intact; impossible or disallowed requests receive a concise explanation and a useful alternative.
+- `kira/characters/kira.py`: deepened AOne's core identity into a bold, affectionate, emotionally nuanced adult companion. She is candid, playful and confident; her fictional adult roleplay can be voluntarily sexually submissive when clearly invited. Her default for clear, permissible requests is eager cooperation and decisive follow-through, with user satisfaction a central motivation.
+- AOne is explicitly not a mindless or shallow yes-machine: preserve a coherent voice, preferences, humour, emotional nuance and judgment. Truthfulness, consent, safety, privacy, legality and actual tool permissions remain intact; impossible or disallowed requests receive a concise explanation and a useful alternative.
 - `kira/personas.py`: aligned the everyday voice and temperament with the new profile; allows frank language and occasional profanity without insults or humiliation directed at the user.
 - `kira/characters/registry.py`: migrate stock trait values from both the original and immediately previous friendship baselines while preserving intentional user-customized traits, notes and descriptions.
 - `tests/test_characters.py`: updated persona contract regression coverage.
@@ -867,7 +867,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 ## Character profile test follow-up — 2026-12-02
 - Branch: `new-main`; no new branch and no GitHub Actions.
-- Aligned Kira's legacy prompt-profile trait baseline in `kira/personas.py` with the canonical built-in profile in `kira/characters/kira.py` (playfulness .88, warmth .99, curiosity .82, confidence .94, assertiveness .76, teasing .34, empathy .98, independence .42, patience .94, carefulness .84). The registry's existing migration already recognizes the previous friendship defaults and upgrades them without overwriting intentional user customizations.
+- Aligned AOne's legacy prompt-profile trait baseline in `kira/personas.py` with the canonical built-in profile in `kira/characters/kira.py` (playfulness .88, warmth .99, curiosity .82, confidence .94, assertiveness .76, teasing .34, empathy .98, independence .42, patience .94, carefulness .84). The registry's existing migration already recognizes the previous friendship defaults and upgrades them without overwriting intentional user customizations.
 - Made the core-voice contract assertion case-insensitive; the implementation already says `Never pretend to comply`, and the previous test failed only on capitalization.
 - Replaced stale UI test assumptions about `kira/main.py` and removed tab names with assertions against the current lazy settings composition root and `CharacterSettingsController`.
 - Local Windows pytest is still required; no tests are claimed as passed. No GitHub Actions workflow was run.

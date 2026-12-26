@@ -1,5 +1,5 @@
 {
-  "name": "@kira/glass",
+  "name": "@aone/glass",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "react-dom": "19.3.0"
   },
   "dependencies": {
-    "@kira/tokens": "0.1.0",
+    "@aone/tokens": "0.1.0",
     "glisse": "1.0.1"
   },
   "exports": {

@@ -8,30 +8,30 @@ echo ============================================================
 echo.
 
 rem The install-state file survives application updates and ZIP replacement.
-set "KIRA_INSTALL_STATE=%LOCALAPPDATA%\ProjectKira"
-set "KIRA_INSTALL_PATH_FILE=%KIRA_INSTALL_STATE%\install_path.txt"
-if not exist "%KIRA_INSTALL_STATE%" mkdir "%KIRA_INSTALL_STATE%"
-if exist "%KIRA_INSTALL_PATH_FILE%" set /p "KIRA_DATA_DIR="<"%KIRA_INSTALL_PATH_FILE%"
+set "AONE_INSTALL_STATE=%LOCALAPPDATA%\ProjectKira"
+set "AONE_INSTALL_PATH_FILE=%AONE_INSTALL_STATE%\install_path.txt"
+if not exist "%AONE_INSTALL_STATE%" mkdir "%AONE_INSTALL_STATE%"
+if exist "%AONE_INSTALL_PATH_FILE%" set /p "KIRA_DATA_DIR="<"%AONE_INSTALL_PATH_FILE%"
 
 rem Recover the data location used by older releases before asking anything.
 if not defined KIRA_DATA_DIR if exist "A:\Project KIRA\Kira Attachments\settings.json" set "KIRA_DATA_DIR=A:\Project KIRA\Kira Attachments"
 if not defined KIRA_DATA_DIR if exist "A:\Project KIRA\Kira Attachments\huggingface" set "KIRA_DATA_DIR=A:\Project KIRA\Kira Attachments"
-if not defined KIRA_DATA_DIR if exist "%LOCALAPPDATA%\Kira\settings.json" set "KIRA_DATA_DIR=%LOCALAPPDATA%\Kira"
-if not defined KIRA_DATA_DIR if exist "%LOCALAPPDATA%\Kira\huggingface" set "KIRA_DATA_DIR=%LOCALAPPDATA%\Kira"
+if not defined KIRA_DATA_DIR if exist "%LOCALAPPDATA%\AOne\settings.json" set "KIRA_DATA_DIR=%LOCALAPPDATA%\AOne"
+if not defined KIRA_DATA_DIR if exist "%LOCALAPPDATA%\AOne\huggingface" set "KIRA_DATA_DIR=%LOCALAPPDATA%\AOne"
 if not defined KIRA_DATA_DIR if exist "%~dp0data\settings.json" set "KIRA_DATA_DIR=%~dp0data"
 
 if defined KIRA_DATA_DIR goto save_data_path
 if exist "A:\" (
-  set "KIRA_DEFAULT_DATA_DIR=A:\Project KIRA\Kira Attachments"
+  set "AONE_DEFAULT_DATA_DIR=A:\Project KIRA\Kira Attachments"
 ) else (
-  set "KIRA_DEFAULT_DATA_DIR=%LOCALAPPDATA%\ProjectKira\Data"
+  set "AONE_DEFAULT_DATA_DIR=%LOCALAPPDATA%\ProjectKira\Data"
 )
 echo First installation. Choose the permanent data folder:
-echo   [1] Default: %KIRA_DEFAULT_DATA_DIR%
+echo   [1] Default: %AONE_DEFAULT_DATA_DIR%
 echo   [2] Choose a custom folder
 choice /C 12 /N /M "Select [1/2]: "
 if errorlevel 2 goto choose_custom
-set "KIRA_DATA_DIR=%KIRA_DEFAULT_DATA_DIR%"
+set "KIRA_DATA_DIR=%AONE_DEFAULT_DATA_DIR%"
 goto save_data_path
 
 :choose_custom
@@ -42,7 +42,7 @@ if not defined KIRA_DATA_DIR goto fail
 :save_data_path
 if not exist "%KIRA_DATA_DIR%" mkdir "%KIRA_DATA_DIR%"
 if errorlevel 1 goto fail
-powershell -NoProfile -Command "[IO.File]::WriteAllText($env:KIRA_INSTALL_PATH_FILE, $env:KIRA_DATA_DIR)"
+powershell -NoProfile -Command "[IO.File]::WriteAllText($env:AONE_INSTALL_PATH_FILE, $env:KIRA_DATA_DIR)"
 if errorlevel 1 goto fail
 
 set "HF_HOME=%KIRA_DATA_DIR%\huggingface"
@@ -59,7 +59,7 @@ echo This location is remembered for future updates.
 echo.
 
 echo [1/2] Building AOne (Rust core + Web UI)...
-call build_kira.bat
+call build_aone.bat
 if errorlevel 1 goto fail
 
 echo.
@@ -74,12 +74,12 @@ echo ============================================================
 echo Data folder: %KIRA_DATA_DIR%
 echo Future updates will reuse this folder automatically.
 if defined VOICE_SETUP_FAILED echo WARNING: Local voice setup needs attention.
-echo Start AOne with start_kira.vbs (no CMD window).
-if not defined KIRA_NO_PAUSE pause
+echo Start AOne with start_aone.vbs (no CMD window).
+if not defined AONE_NO_PAUSE pause
 exit /b 0
 
 :fail
 echo.
 echo SETUP DID NOT COMPLETE. Copy the error text above for troubleshooting.
-if not defined KIRA_NO_PAUSE pause
+if not defined AONE_NO_PAUSE pause
 exit /b 1

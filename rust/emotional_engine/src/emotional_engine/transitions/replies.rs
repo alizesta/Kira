@@ -70,6 +70,6 @@ pub(in crate::emotional_engine) fn observe_reply(
         }
     }
     state.energy = clamp(state.energy - config.reply_energy_cost);
-    record_event(state, config, "kira_reply", now, valid.join("+"));
+    record_event(state, config, "aone_reply", now, valid.join("+"));
     Ok(())
 }

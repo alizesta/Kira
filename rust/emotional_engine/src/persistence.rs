@@ -1,6 +1,6 @@
 //! Durable, character-scoped persistence for Rust-owned emotional aggregates.
 use crate::identity::CharacterId;
-use kira_core::validate_finite_timestamp;
+use aone_core::validate_finite_timestamp;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -507,7 +507,7 @@ mod tests {
     fn directory() -> PathBuf {
         let sequence = TEST_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "kira-rust-persistence-{}-{sequence}",
+            "aone-rust-persistence-{}-{sequence}",
             std::process::id()
         ));
         fs::create_dir_all(&path).unwrap();

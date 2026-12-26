@@ -21,14 +21,14 @@ function weightOf(path) {
 export function fontFaces(files, id) {
   return Object.entries(files)
     .filter(([path]) => path.split("/").pop().toLowerCase().includes(id))
-    .map(([path, url]) => `@font-face{font-family:"kira-user-${id}";src:url("${url}");font-weight:${weightOf(path)}}`)
+    .map(([path, url]) => `@font-face{font-family:"aone-user-${id}";src:url("${url}");font-weight:${weightOf(path)}}`)
     .join("");
 }
 
 export function fontCss(files, id) {
   const faces = fontFaces(files, id);
   if (!faces) return "";
-  return `${faces}body,body :not(pre):not(code):not(kbd):not(pre *){font-family:"kira-user-${id}",var(--kira-font-body)!important}`;
+  return `${faces}body,body :not(pre):not(code):not(kbd):not(pre *){font-family:"aone-user-${id}",var(--aone-font-body)!important}`;
 }
 
 function stored() {
@@ -43,7 +43,7 @@ export function installFontPicker(files, doc = document) {
   const apply = () => { style.textContent = fontCss(files, inUse()); };
 
   const row = doc.createElement("label");
-  row.className = "kira-setting-row kira-font-row";
+  row.className = "aone-setting-row aone-font-row";
   const name = doc.createElement("span");
   const select = doc.createElement("select");
   row.append(name, select);
@@ -67,13 +67,13 @@ export function installFontPicker(files, doc = document) {
   });
 
   const attach = () => {
-    const panel = [...doc.querySelectorAll(".kira-settings__panel")].find((node) =>
+    const panel = [...doc.querySelectorAll(".aone-settings__panel")].find((node) =>
       ["Appearance", "ظاهر"].includes(node.querySelector("h2")?.textContent));
     if (!panel) { row.remove(); return; }
     // the panel wraps its content, so the row need not be a direct child
     if (panel.contains(row)) return;
     paint();
-    panel.querySelector(".kira-settings__list")?.before(row);
+    panel.querySelector(".aone-settings__list")?.before(row);
   };
   new MutationObserver(attach).observe(doc.body, { childList: true, subtree: true, characterData: true });
   // The companion window and the main window share this choice.

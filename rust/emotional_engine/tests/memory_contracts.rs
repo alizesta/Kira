@@ -1,4 +1,4 @@
-use kira_emotional_engine::{
+use aone_emotional_engine::{
     CharacterId, CharacterProfile, CharacterState, EmotionEvent, EmotionEventPayload,
     EmotionalMemory, EventApplyOutcome, EventProvenance, FeedbackCategory, MemoryCreateOutcome,
     MemoryError, MemoryKind, MemoryProvenance, UserSignal,
@@ -16,14 +16,14 @@ fn profile(id: &str, name: &str) -> CharacterProfile {
 
 #[test]
 fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
-    let mut restored_kira = CharacterState::new(profile("kira", "AOne")).unwrap();
+    let mut restored_aone = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     let memory = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "exam-stress-1",
         MemoryKind::Interaction,
         "The user was stressed about an exam",
@@ -39,37 +39,37 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
         }
     );
     assert_eq!(
-        kira.create_emotional_memory(&kira_id, memory.clone(), 1_000)
+        kira.create_emotional_memory(&aone_id, memory.clone(), 1_000)
             .unwrap(),
         MemoryCreateOutcome::Created
     );
 
-    kira.reinforce_emotional_memory(&kira_id, "exam-stress-1", 5.0, 1_001)
+    kira.reinforce_emotional_memory(&aone_id, "exam-stress-1", 5.0, 1_001)
         .unwrap();
-    let payload = kira.serialize_emotional_memories(&kira_id, 1_001).unwrap();
+    let payload = kira.serialize_emotional_memories(&aone_id, 1_001).unwrap();
     let saved: Vec<EmotionalMemory> = serde_json::from_str(&payload).unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].impact, 21.0);
     assert_eq!(saved[0].reinforcements, 1);
     assert_eq!(saved[0].reinforced_at, 1_001);
     let recalled = kira
-        .recall_emotional_memories(&kira_id, Some("exam"), 1_002, 4)
+        .recall_emotional_memories(&aone_id, Some("exam"), 1_002, 4)
         .unwrap();
     assert_eq!(recalled.len(), 1);
     assert_eq!(recalled[0].last_recalled_at, 0);
     assert_eq!(recalled[0].recall_count, 0);
-    let after_recall = kira.serialize_emotional_memories(&kira_id, 1_002).unwrap();
+    let after_recall = kira.serialize_emotional_memories(&aone_id, 1_002).unwrap();
     assert_eq!(after_recall, payload);
     let after_recall: Vec<EmotionalMemory> = serde_json::from_str(&after_recall).unwrap();
     assert_eq!(after_recall[0].last_recalled_at, 0);
     assert_eq!(after_recall[0].recall_count, 0);
 
-    restored_kira
-        .restore_emotional_memories(&kira_id, &payload, 1_002)
+    restored_aone
+        .restore_emotional_memories(&aone_id, &payload, 1_002)
         .unwrap();
     assert_eq!(
-        restored_kira
-            .emotional_memory_count(&kira_id, 1_002)
+        restored_aone
+            .emotional_memory_count(&aone_id, 1_002)
             .unwrap(),
         1
     );
@@ -101,18 +101,18 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
     assert_eq!(ren.emotional_memory_count(&ren_id, 1_002).unwrap(), 0);
 
     let expiry = 1_001 + 45 * 86_400 + 1;
-    assert_eq!(kira.prune_expired_memories(&kira_id, expiry).unwrap(), 1);
-    assert_eq!(kira.emotional_memory_count(&kira_id, expiry).unwrap(), 0);
+    assert_eq!(kira.prune_expired_memories(&aone_id, expiry).unwrap(), 1);
+    assert_eq!(kira.emotional_memory_count(&aone_id, expiry).unwrap(), 0);
 }
 
 #[test]
 fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut original = CharacterState::new(profile("kira", "AOne")).unwrap();
     let created_at = 1_000_i64;
     let expires_at = created_at + 45 * 86_400 + 1;
     let memory = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "expired-but-retained",
         MemoryKind::Interaction,
         "an old but still persisted interaction",
@@ -122,38 +122,38 @@ fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
     )
     .unwrap();
     original
-        .create_emotional_memory(&kira_id, memory, created_at)
+        .create_emotional_memory(&aone_id, memory, created_at)
         .unwrap();
 
-    let snapshot = original.snapshot_json(&kira_id, expires_at as f64).unwrap();
+    let snapshot = original.snapshot_json(&aone_id, expires_at as f64).unwrap();
     let mut restored = CharacterState::new(profile("kira", "AOne")).unwrap();
     restored
-        .restore_snapshot_json(&kira_id, &snapshot, (expires_at + 1) as f64)
+        .restore_snapshot_json(&aone_id, &snapshot, (expires_at + 1) as f64)
         .unwrap();
 
     assert_eq!(
         restored
-            .emotional_memory_count(&kira_id, expires_at + 1)
+            .emotional_memory_count(&aone_id, expires_at + 1)
             .unwrap(),
         1
     );
     assert!(restored
-        .recall_emotional_memories(&kira_id, None, expires_at + 1, 4)
+        .recall_emotional_memories(&aone_id, None, expires_at + 1, 4)
         .unwrap()
         .is_empty());
     assert!(restored
-        .serialize_emotional_memories(&kira_id, expires_at + 1)
+        .serialize_emotional_memories(&aone_id, expires_at + 1)
         .unwrap()
         .contains("expired-but-retained"));
     assert_eq!(
         restored
-            .prune_expired_memories(&kira_id, expires_at + 1)
+            .prune_expired_memories(&aone_id, expires_at + 1)
             .unwrap(),
         1
     );
     assert_eq!(
         restored
-            .emotional_memory_count(&kira_id, expires_at + 1)
+            .emotional_memory_count(&aone_id, expires_at + 1)
             .unwrap(),
         0
     );
@@ -161,7 +161,7 @@ fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
 
 #[test]
 fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     for (id, text) in [
         ("worry", "نگرانی"),
@@ -169,7 +169,7 @@ fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization(
         ("persian-digits", "۱۲۳"),
     ] {
         let memory = EmotionalMemory::new(
-            kira_id.clone(),
+            aone_id.clone(),
             id,
             MemoryKind::Interaction,
             text,
@@ -178,18 +178,18 @@ fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization(
             Some(UserSignal::Stressed),
         )
         .unwrap();
-        kira.create_emotional_memory(&kira_id, memory, 1_000)
+        kira.create_emotional_memory(&aone_id, memory, 1_000)
             .unwrap();
     }
 
     let synonym_recall = kira
-        .recall_emotional_memories(&kira_id, Some("اضطرابم"), 1_001, 4)
+        .recall_emotional_memories(&aone_id, Some("اضطرابم"), 1_001, 4)
         .unwrap();
     assert_eq!(synonym_recall.len(), 1);
     assert_eq!(synonym_recall[0].id, "worry");
 
     let digit_recall = kira
-        .recall_emotional_memories(&kira_id, Some("123"), 1_001, 4)
+        .recall_emotional_memories(&aone_id, Some("123"), 1_001, 4)
         .unwrap();
     assert_eq!(digit_recall.len(), 1);
     assert_eq!(digit_recall[0].id, "persian-digits");
@@ -197,10 +197,10 @@ fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization(
 
 #[test]
 fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let first = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "first-copy",
         MemoryKind::Interaction,
         "the same remembered experience",
@@ -210,7 +210,7 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
     )
     .unwrap();
     let latest = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "latest-copy",
         MemoryKind::Interaction,
         "the same remembered experience",
@@ -220,11 +220,11 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
     )
     .unwrap();
     let payload = serde_json::to_string(&vec![first, latest]).unwrap();
-    kira.restore_emotional_memories(&kira_id, &payload, 1_001)
+    kira.restore_emotional_memories(&aone_id, &payload, 1_001)
         .unwrap();
 
     let duplicate = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "new-observation",
         MemoryKind::Interaction,
         "the same remembered experience",
@@ -234,13 +234,13 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
     )
     .unwrap();
     assert_eq!(
-        kira.create_emotional_memory(&kira_id, duplicate, 1_002)
+        kira.create_emotional_memory(&aone_id, duplicate, 1_002)
             .unwrap(),
         MemoryCreateOutcome::Reinforced
     );
 
     let saved: Vec<EmotionalMemory> =
-        serde_json::from_str(&kira.serialize_emotional_memories(&kira_id, 1_002).unwrap()).unwrap();
+        serde_json::from_str(&kira.serialize_emotional_memories(&aone_id, 1_002).unwrap()).unwrap();
     assert_eq!(saved.len(), 2);
     let first = saved.iter().find(|item| item.id == "first-copy").unwrap();
     let latest = saved.iter().find(|item| item.id == "latest-copy").unwrap();
@@ -253,10 +253,10 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
 
 #[test]
 fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let later_timestamp_first = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "timestamp-newer",
         MemoryKind::Interaction,
         "same legacy experience",
@@ -266,7 +266,7 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
     )
     .unwrap();
     let last_in_python_list = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "last-in-list",
         MemoryKind::Interaction,
         "same legacy experience",
@@ -276,11 +276,11 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
     )
     .unwrap();
     let payload = serde_json::to_string(&vec![later_timestamp_first, last_in_python_list]).unwrap();
-    kira.restore_emotional_memories(&kira_id, &payload, 2_000)
+    kira.restore_emotional_memories(&aone_id, &payload, 2_000)
         .unwrap();
 
     let duplicate = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "new-observation",
         MemoryKind::Interaction,
         "same legacy experience",
@@ -290,13 +290,13 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
     )
     .unwrap();
     assert_eq!(
-        kira.create_emotional_memory(&kira_id, duplicate, 2_001)
+        kira.create_emotional_memory(&aone_id, duplicate, 2_001)
             .unwrap(),
         MemoryCreateOutcome::Reinforced
     );
 
     let saved: Vec<EmotionalMemory> =
-        serde_json::from_str(&kira.serialize_emotional_memories(&kira_id, 2_001).unwrap()).unwrap();
+        serde_json::from_str(&kira.serialize_emotional_memories(&aone_id, 2_001).unwrap()).unwrap();
     assert_eq!(saved.len(), 2);
     assert_eq!(saved[0].id, "timestamp-newer");
     assert_eq!(saved[0].impact, 10.0);
@@ -307,11 +307,11 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
 
 #[test]
 fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let memory = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "memory-event-1",
         MemoryKind::Interaction,
         "The user was anxious about an exam",
@@ -330,18 +330,18 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
     };
 
     assert_eq!(
-        kira.apply_event(&kira_id, event.clone()).unwrap(),
+        kira.apply_event(&aone_id, event.clone()).unwrap(),
         EventApplyOutcome::Applied
     );
-    assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
+    assert_eq!(kira.emotional_memory_count(&aone_id, 100).unwrap(), 1);
 
     let mut retry = event.clone();
     retry.occurred_at = 100.0;
     assert_eq!(
-        kira.apply_event(&kira_id, retry).unwrap(),
+        kira.apply_event(&aone_id, retry).unwrap(),
         EventApplyOutcome::Duplicate
     );
-    assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
+    assert_eq!(kira.emotional_memory_count(&aone_id, 100).unwrap(), 1);
 
     let reinforce = EmotionEvent {
         event_id: "memory-reinforce-1".into(),
@@ -355,11 +355,11 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
         },
     };
     assert_eq!(
-        kira.apply_event(&kira_id, reinforce).unwrap(),
+        kira.apply_event(&aone_id, reinforce).unwrap(),
         EventApplyOutcome::Applied
     );
     let saved: Vec<EmotionalMemory> =
-        serde_json::from_str(&kira.serialize_emotional_memories(&kira_id, 110).unwrap()).unwrap();
+        serde_json::from_str(&kira.serialize_emotional_memories(&aone_id, 110).unwrap()).unwrap();
     assert_eq!(saved[0].impact, 20.0);
     assert_eq!(saved[0].reinforcements, 1);
 
@@ -382,20 +382,20 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
             .unwrap(),
         },
     };
-    let before = kira.serialize_emotional_memories(&kira_id, 110).unwrap();
-    assert!(kira.apply_event(&kira_id, foreign).is_err());
+    let before = kira.serialize_emotional_memories(&aone_id, 110).unwrap();
+    assert!(kira.apply_event(&aone_id, foreign).is_err());
     assert_eq!(
-        kira.serialize_emotional_memories(&kira_id, 110).unwrap(),
+        kira.serialize_emotional_memories(&aone_id, 110).unwrap(),
         before
     );
 }
 
 #[test]
 fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let memory = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "expired-memory",
         MemoryKind::Interaction,
         "an expired emotional memory",
@@ -404,9 +404,9 @@ fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
         Some(UserSignal::Stressed),
     )
     .unwrap();
-    kira.create_emotional_memory(&kira_id, memory, 1_000)
+    kira.create_emotional_memory(&aone_id, memory, 1_000)
         .unwrap();
-    let prune_at = 1_000 + kira_emotional_engine::memory::INTERACTION_TTL_SECONDS + 1;
+    let prune_at = 1_000 + aone_emotional_engine::memory::INTERACTION_TTL_SECONDS + 1;
     let event = EmotionEvent {
         event_id: "prune-expired-memories".into(),
         character_id: "kira".into(),
@@ -416,19 +416,19 @@ fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
         payload: EmotionEventPayload::MemoriesPruned,
     };
     assert_eq!(
-        kira.apply_event(&kira_id, event.clone()).unwrap(),
+        kira.apply_event(&aone_id, event.clone()).unwrap(),
         EventApplyOutcome::Applied
     );
-    assert_eq!(kira.emotional_memory_count(&kira_id, prune_at).unwrap(), 0);
+    assert_eq!(kira.emotional_memory_count(&aone_id, prune_at).unwrap(), 0);
     assert_eq!(
-        kira.apply_event(&kira_id, event).unwrap(),
+        kira.apply_event(&aone_id, event).unwrap(),
         EventApplyOutcome::Duplicate
     );
 }
 
 #[test]
 fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let feedback = EmotionEvent {
         event_id: "feedback-before-reset".into(),
@@ -441,9 +441,9 @@ fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
             evidence_confidence: 1.0,
         },
     };
-    kira.apply_event(&kira_id, feedback).unwrap();
+    kira.apply_event(&aone_id, feedback).unwrap();
     assert!(kira
-        .learning(&kira_id)
+        .learning(&aone_id)
         .unwrap()
         .evidence(FeedbackCategory::LikedSupport)
         .is_some());
@@ -456,24 +456,24 @@ fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
         provenance: EventProvenance::System,
         payload: EmotionEventPayload::Reset,
     };
-    kira.apply_event(&kira_id, reset).unwrap();
+    kira.apply_event(&aone_id, reset).unwrap();
     assert!(kira
-        .learning(&kira_id)
+        .learning(&aone_id)
         .unwrap()
         .evidence(FeedbackCategory::LikedSupport)
         .is_none());
-    assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
+    assert_eq!(kira.emotional_memory_count(&aone_id, 110).unwrap(), 0);
 }
 
 #[test]
 fn reset_event_clears_only_the_owning_characters_emotional_memories() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
 
     for (state, id, memory_id) in [
-        (&mut kira, &kira_id, "kira-memory"),
+        (&mut kira, &aone_id, "aone-memory"),
         (&mut ren, &ren_id, "ren-memory"),
     ] {
         let memory = EmotionalMemory::new(
@@ -490,27 +490,27 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
     }
 
     let reset = EmotionEvent {
-        event_id: "kira-reset".into(),
+        event_id: "aone-reset".into(),
         character_id: "kira".into(),
         occurred_at: 110.0,
         confidence: 1.0,
         provenance: EventProvenance::System,
         payload: EmotionEventPayload::Reset,
     };
-    kira.apply_event(&kira_id, reset).unwrap();
-    assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
+    kira.apply_event(&aone_id, reset).unwrap();
+    assert_eq!(kira.emotional_memory_count(&aone_id, 110).unwrap(), 0);
     assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 1);
 }
 
 #[test]
 fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
     let fourteen_days = 14 * 86_400_i64;
     let now = 2_000_000_i64;
 
     let recent_signal = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "recent-stress",
         MemoryKind::Interaction,
         "exam stress before the interview",
@@ -520,7 +520,7 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     )
     .unwrap();
     let older_high_impact = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "older-exam",
         MemoryKind::Interaction,
         "exam revision plan",
@@ -530,7 +530,7 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     )
     .unwrap();
     let unrelated = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "unrelated",
         MemoryKind::Interaction,
         "weekend cooking plans",
@@ -541,11 +541,11 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     .unwrap();
 
     for memory in [recent_signal, older_high_impact, unrelated] {
-        kira.create_emotional_memory(&kira_id, memory, now).unwrap();
+        kira.create_emotional_memory(&aone_id, memory, now).unwrap();
     }
 
     let recalled = kira
-        .recall_emotional_memories(&kira_id, Some("exam"), now, 4)
+        .recall_emotional_memories(&aone_id, Some("exam"), now, 4)
         .unwrap();
     assert_eq!(
         recalled
@@ -556,13 +556,13 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         "Python score includes impact, 14-day recency decay, signal bonus and token overlap"
     );
     assert!(kira
-        .recall_emotional_memories(&kira_id, Some(""), now, 4)
+        .recall_emotional_memories(&aone_id, Some(""), now, 4)
         .unwrap()
         .is_empty());
 
     let interaction_expiry = now + 45 * 86_400;
     let interaction = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "interaction-expiry",
         MemoryKind::Interaction,
         "interaction at the retention boundary",
@@ -573,7 +573,7 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     .unwrap();
     let emotion_expiry = now + 90 * 86_400;
     let character_emotion = EmotionalMemory::new(
-        kira_id.clone(),
+        aone_id.clone(),
         "emotion-expiry",
         MemoryKind::CharacterEmotion,
         "character emotion at the retention boundary",
@@ -582,14 +582,14 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         None,
     )
     .unwrap();
-    kira.create_emotional_memory(&kira_id, interaction, interaction_expiry)
+    kira.create_emotional_memory(&aone_id, interaction, interaction_expiry)
         .unwrap();
-    kira.create_emotional_memory(&kira_id, character_emotion, emotion_expiry)
+    kira.create_emotional_memory(&aone_id, character_emotion, emotion_expiry)
         .unwrap();
 
     assert!(kira
         .recall_emotional_memories(
-            &kira_id,
+            &aone_id,
             Some("boundary"),
             interaction_expiry + 45 * 86_400,
             8
@@ -599,7 +599,7 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         .any(|item| item.id == "interaction-expiry"));
     assert!(!kira
         .recall_emotional_memories(
-            &kira_id,
+            &aone_id,
             Some("boundary"),
             interaction_expiry + 45 * 86_400 + 1,
             8
@@ -608,13 +608,13 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         .iter()
         .any(|item| item.id == "interaction-expiry"));
     assert!(kira
-        .recall_emotional_memories(&kira_id, Some("boundary"), emotion_expiry + 90 * 86_400, 8)
+        .recall_emotional_memories(&aone_id, Some("boundary"), emotion_expiry + 90 * 86_400, 8)
         .unwrap()
         .iter()
         .any(|item| item.id == "emotion-expiry"));
     assert!(!kira
         .recall_emotional_memories(
-            &kira_id,
+            &aone_id,
             Some("boundary"),
             emotion_expiry + 90 * 86_400 + 1,
             8

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const schemaPath = path.resolve(root, "../kira/ui_bridge/ui-bridge-v1.schema.json");
+const schemaPath = path.resolve(root, "../aone/ui_bridge/ui-bridge-v1.schema.json");
 const outputPath = path.join(root, "src/bridge/contracts.ts");
 
 function toType(schema) {
@@ -29,15 +29,15 @@ function toType(schema) {
 }
 
 function generate(schema) {
-  const commands = schema["x-kira-commands"];
-  const events = schema["x-kira-events"];
+  const commands = schema["x-aone-commands"];
+  const events = schema["x-aone-events"];
   if (!commands || !events || Object.keys(commands).length === 0) {
     throw new Error("The canonical IPC schema is missing command or event definitions.");
   }
   const names = Object.keys(commands);
   return `/* eslint-disable */
 // GENERATED FILE — DO NOT EDIT.
-// Source: kira/ui_bridge/ui-bridge-v1.schema.json
+// Source: aone/ui_bridge/ui-bridge-v1.schema.json
 // Regenerate: npm run contracts:generate (from ui/)
 
 export const BRIDGE_PROTOCOL_VERSION = 1 as const;

@@ -58,7 +58,7 @@ export async function pickModel(call, picked, level = "") {
 
 export function installEffortPicker(call, doc = document) {
   const row = doc.createElement("div");
-  row.className = "kira-effort";
+  row.className = "aone-effort";
   const modelName = doc.createElement("span");
   const models = doc.createElement("select");
   models.append(new Option("", ""));
@@ -114,7 +114,7 @@ export function installEffortPicker(call, doc = document) {
   models.addEventListener("focus", load);
 
   const attach = () => {
-    const composer = doc.querySelector(".kira-chat-main .kira-composer");
+    const composer = doc.querySelector(".aone-chat-main .aone-composer");
     if (!composer || composer.nextElementSibling === row) return;
     composer.after(row);
     paint();

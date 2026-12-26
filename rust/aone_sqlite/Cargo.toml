@@ -1,0 +1,11 @@
+[package]
+name = "aone-sqlite"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "SQLite persistence primitives (open, backup, integrity, recovery) moved out of aone-core (BUG-029)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+aone-core = { path = "../aone-core" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }

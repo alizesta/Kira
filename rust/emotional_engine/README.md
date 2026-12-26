@@ -1,4 +1,4 @@
-# Kira Emotional Engine (Rust)
+# AOne Emotional Engine (Rust)
 
 This crate is the first Rust implementation slice for the shared emotional runtime.
 
@@ -11,7 +11,7 @@ This crate is the first Rust implementation slice for the shared emotional runti
 - JSON state serialization for persistence adapters
 - Python extension boundary through PyO3
 
-The engine is intentionally character-agnostic. Kira, Ren, and Mika each receive a separate engine instance and separate persisted state. No global mutable emotional state is shared between characters.
+The engine is intentionally character-agnostic. AOne, Ren, and Mika each receive a separate engine instance and separate persisted state. No global mutable emotional state is shared between characters.
 
 ## Build and test
 
@@ -19,7 +19,7 @@ The engine is intentionally character-agnostic. Kira, Ren, and Mika each receive
 cargo test --manifest-path rust/emotional_engine/Cargo.toml
 ```
 
-The Python extension is built as a PyO3 extension module named `kira_emotional_engine`. Python integration and migration of the existing runtime are subsequent tasks; the current Python implementation remains authoritative until parity tests pass.
+The Python extension is built as a PyO3 extension module named `aone_emotional_engine`. Python integration and migration of the existing runtime are subsequent tasks; the current Python implementation remains authoritative until parity tests pass.
 
 ## Design constraints
 

@@ -1,5 +1,5 @@
 //! Public contracts for the KR-08 unified self-awareness facade.
-use kira_emotional_engine::{
+use aone_emotional_engine::{
     AggregateSnapshotError, CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId,
     CharacterProfile, EmotionEvent, EmotionEventPayload, EmotionalEngine, EmotionalMemory,
     EventProvenance, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
@@ -109,7 +109,7 @@ fn interleaved_characters_never_share_private_state() {
     runtime.record_uncertainty(&kira).unwrap();
     let memory = EmotionalMemory::new(
         kira.clone(),
-        "kira-memory-1",
+        "aone-memory-1",
         MemoryKind::Interaction,
         "Shared exam stress",
         16.0,
@@ -138,7 +138,7 @@ fn aggregate_memory_restore_recall_and_snapshot_are_character_scoped() {
     let kira = id("kira");
     let memory = EmotionalMemory::new(
         kira.clone(),
-        "kira-memory-aggregate",
+        "aone-memory-aggregate",
         MemoryKind::Interaction,
         "A difficult exam",
         22.0,
@@ -161,7 +161,7 @@ fn aggregate_memory_restore_recall_and_snapshot_are_character_scoped() {
         .unwrap()
         .contains("[]"));
     let aggregate = runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap();
-    assert!(aggregate.contains("kira-memory-aggregate"));
+    assert!(aggregate.contains("aone-memory-aggregate"));
 
     let mut restored = trio();
     restored
@@ -460,14 +460,14 @@ fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
         )
         .unwrap();
 
-    let kira_learning: serde_json::Value =
+    let aone_learning: serde_json::Value =
         serde_json::from_str(&runtime.learning_json(&kira).unwrap()).unwrap();
     let ren_learning: serde_json::Value =
         serde_json::from_str(&runtime.learning_json(&ren).unwrap()).unwrap();
-    assert_eq!(kira_learning["revision"]["version"], 1);
+    assert_eq!(aone_learning["revision"]["version"], 1);
     assert_eq!(ren_learning["revision"]["version"], 0);
     assert_ne!(
-        kira_learning["profile"]["traits"]["warmth"],
+        aone_learning["profile"]["traits"]["warmth"],
         ren_learning["profile"]["traits"]["warmth"]
     );
 

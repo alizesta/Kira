@@ -21,7 +21,7 @@ fn fact_draft(value: &str) -> FactDraft {
 #[test]
 fn memory_store_keeps_the_existing_character_allowlist() {
     let root = std::env::temp_dir().join(format!(
-        "kira-memory-character-allowlist-{}",
+        "aone-memory-character-allowlist-{}",
         std::process::id()
     ));
     let custom = CharacterId::new("custom-character").unwrap();
@@ -38,7 +38,7 @@ fn editing_fact_content_keeps_its_stable_character_scoped_id() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-fact-id-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-fact-id-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
@@ -63,7 +63,7 @@ fn supersession_tracks_multiple_ids_and_optional_evidence_message_ids() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-supersession-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-supersession-{nonce}"));
     let character = CharacterId::new("ren").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
@@ -102,7 +102,7 @@ fn opening_a_copied_database_for_another_character_is_refused_without_mutation()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-isolation-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-isolation-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
     let source = store.database_path(&character).unwrap().to_path_buf();
@@ -131,7 +131,7 @@ fn corrupt_primary_is_preserved_and_restored_from_verified_backup() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-recovery-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-recovery-{nonce}"));
     let character = CharacterId::new("mika").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
     let fact = store
@@ -171,7 +171,7 @@ fn integrity_check_rejects_retrieval_counter_mismatch() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-counter-integrity-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-counter-integrity-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
@@ -191,7 +191,7 @@ fn native_fact_and_content_upserts_are_idempotent() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-native-upsert-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-native-upsert-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
@@ -278,7 +278,7 @@ fn idempotent_operation_and_message_marker_share_one_transaction() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-idempotent-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-idempotent-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
@@ -333,7 +333,7 @@ fn startup_resumes_pending_forget_before_any_backup_can_be_restored() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-pending-forget-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-pending-forget-{nonce}"));
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
     let fact = store
@@ -363,7 +363,7 @@ fn rewinding_messages_removes_only_facts_learned_exclusively_from_them() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-invalidate-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-invalidate-{nonce}"));
     let character = CharacterId::new("ren").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 

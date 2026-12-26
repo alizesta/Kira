@@ -12,7 +12,7 @@ fn test_directory(label: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    std::env::temp_dir().join(format!("kira-memory-{label}-{nonce}"))
+    std::env::temp_dir().join(format!("aone-memory-{label}-{nonce}"))
 }
 
 fn draft(text: &str) -> FactDraft {
@@ -39,7 +39,7 @@ fn character_ids_are_closed_and_fact_ids_are_opaque() {
     assert!(CharacterId::new("mika").is_ok());
     // The shared CharacterId accepts any safe identifier; the memory store keeps the closed set.
     let other = CharacterId::new("other").unwrap();
-    let other_root = std::env::temp_dir().join(format!("kira-closed-set-{}", std::process::id()));
+    let other_root = std::env::temp_dir().join(format!("aone-closed-set-{}", std::process::id()));
     assert!(MemoryStore::open(&other_root, &other).is_err());
     let _ = std::fs::remove_dir_all(&other_root);
 
@@ -77,15 +77,15 @@ fn fact_identity_survives_edits_and_native_origin_is_idempotent() {
 #[test]
 fn each_character_has_an_independent_database() {
     let root = test_directory("isolation");
-    let kira_id = CharacterId::new("kira").unwrap();
+    let aone_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
-    let kira = MemoryStore::open(&root, &kira_id).unwrap();
+    let kira = MemoryStore::open(&root, &aone_id).unwrap();
     let ren = MemoryStore::open(&root, &ren_id).unwrap();
     let fact = kira
-        .create_fact(&kira_id, &draft("Kira-only fact."), 100)
+        .create_fact(&aone_id, &draft("AOne-only fact."), 100)
         .unwrap();
 
-    assert!(kira.get_fact(&kira_id, &fact.id).unwrap().is_some());
+    assert!(kira.get_fact(&aone_id, &fact.id).unwrap().is_some());
     assert!(ren.get_fact(&ren_id, &fact.id).unwrap().is_none());
 
     drop(kira);

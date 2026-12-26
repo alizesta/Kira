@@ -1,91 +1,91 @@
 /* Layout from the reference mock: sidebar · chat · AOne identity card. */
 html,body,#root{height:100%;margin:0;overflow:hidden}
-.kira-app.app{height:100vh;min-height:0;max-width:none;width:100%;margin:0;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:hidden;background:#fbfaf5}
-.kira-app .top{justify-content:flex-end;margin:0;padding:0;min-height:0;position:absolute;top:18px;right:390px;z-index:30;font-size:12px}
-.kira-app .layout.kira-ref-layout{flex:1;min-height:0;display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;margin:0;width:100%;max-width:none}
-.kira-app .layout.kira-ref-layout>*{min-height:0;min-width:0}
-.kira-app .layout.kira-ref-layout>:not(.nav):not(.kira-chat-workspace){overflow:auto;padding-top:48px}
-.kira-app .nav.kira-side{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;padding:16px 12px;overflow:auto;height:auto;position:static}
-.kira-side-brand{padding:4px 8px 14px}.kira-side-brand strong{display:block;font-size:30px;letter-spacing:3px;color:#765a13;text-shadow:0 0 18px #ca9a21}.kira-side-brand small{opacity:.7}
-.kira-app .nav.kira-side>button{display:flex;flex-direction:row;align-items:center;gap:14px;width:100%;min-height:44px;flex:none;padding:0 14px;border-radius:12px;text-align:start}
-.kira-app .nav.kira-side>button small{font-size:14px}.kira-app .nav.kira-side>button i{margin-left:auto;font-size:10px}
-.kira-app .nav.kira-side>button.selected{background:linear-gradient(90deg,rgba(202,154,33,.80),rgba(242,236,220,.67));box-shadow:0 0 18px rgba(202,154,33,.40)}
-.kira-app .kira-chat-workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr);gap:14px;height:100%;margin:0;width:100%}
-.kira-app .kira-conversation-rail{display:none}
-.kira-app .kira-chat-workspace.is-history-open{grid-template-columns:250px minmax(0,1fr) 360px}
-.kira-app .kira-chat-workspace.is-history-open .kira-conversation-rail{display:flex}
-.kira-app .kira-chat-workspace>aside,.kira-app .kira-chat-main{min-height:0;height:auto;max-height:100%;position:static}
-.kira-app .kira-conversation-rail,.kira-app .kira-chat-side-rail{overflow:auto}
-.kira-app .kira-chat-main{display:flex;flex-direction:column;gap:12px;overflow:hidden}
-.kira-app .kira-chat-header{padding-top:36px}.kira-app .kira-chat-header h1{font-size:26px;font-weight:500;margin:0}
-.kira-app .kira-chat-stats{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0}
-.kira-app .kira-chat-stats article{min-height:92px;border-radius:16px}
-.kira-app .kira-chat-stats strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15px}
-.kira-app .kira-chat-card,.kira-app .kira-chat-main>.kira-chat-empty{flex:1;min-height:0;display:flex;flex-direction:column}
-.kira-app .kira-chat-card>.kira-message-viewport,.kira-app .kira-chat-card>.kira-chat-empty{flex:1;min-height:0;height:auto}
-.kira-app .kira-composer,.kira-app .kira-composer-footer,.kira-app .kira-pending-attachments{flex:none}
-.kira-hero-card{flex:none;border:1px solid rgba(202,154,33,.33);border-radius:18px;overflow:hidden;background:#f8f5ed}
-.kira-identity-card{position:relative;height:min(56vh,540px)}
-.kira-identity-card div{position:absolute;inset:auto 0 0;padding:40px 22px 12px;background:linear-gradient(transparent,#faf8f3)}.kira-identity-card h2{margin:0;font-weight:500}.kira-identity-card p{margin:4px 0 0;opacity:.7}
-.kira-hero-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px}
-.kira-hero-actions button{min-height:46px;border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f5f1e5;color:inherit;cursor:pointer}.kira-hero-actions button:disabled{opacity:.45}
-@media(max-width:1100px){.kira-app .kira-chat-workspace{grid-template-columns:minmax(0,1fr) 280px}.kira-app .layout.kira-ref-layout{grid-template-columns:180px minmax(0,1fr)}.kira-app .top{right:310px}}
-.kira-app .kira-message-viewport{direction:ltr}
-.kira-app .kira-message__body p{unicode-bidi:plaintext}
-.kira-app .kira-side-brand span{font-size:26px}
-.kira-app .kira-chat-stats article{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border:1px solid rgba(202,154,33,.33);background:#f8f5ed}.kira-chat-stats article span,.kira-chat-stats article small{display:block;opacity:.75}
-.kira-ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:none;background:radial-gradient(#f8f5ed 58%,transparent 60%),conic-gradient(#ca9a21 var(--p),#ca9a21 0);font-style:normal;font-size:12px}
-.kira-header-native-action.has-dot{position:relative}.kira-header-native-action.has-dot:after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#ca9a21}
-body.kira-dim{filter:brightness(.78)}
-.kira-chat-toolbar{display:flex;gap:8px;align-items:center;padding:8px}.kira-today{margin-inline:auto;padding:3px 16px;border-radius:99px;background:#ca9a21;font-size:12px}.kira-chat-toolbar button,.kira-emoji button{background:none;border:0;color:inherit;cursor:pointer;font-size:17px}
-.kira-typing{padding:2px 16px;font-size:12px;opacity:.75}.kira-typing i{margin-inline-start:6px;color:#765a13}.kira-emoji{display:flex;gap:6px;padding:4px 12px}
-.kira-playlist>div:nth-of-type(1){display:flex;justify-content:space-between;align-items:center;gap:8px}.kira-track{background:none;border:0;color:inherit;font-size:15px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.kira-play{width:38px;height:38px;border-radius:50%;border:0;background:#ca9a21;color:#292519;cursor:pointer;flex:none}
-.kira-bars{display:flex;gap:3px;align-items:center;height:22px}.kira-bars i{width:3px;background:#ca9a21;border-radius:2px}.kira-bars.is-on i{animation:kbar .7s ease-in-out infinite alternate}@keyframes kbar{to{transform:scaleY(.3)}}
-.kira-app .kira-chat-side-rail>.kira-app .kira-identity-card{height:min(44vh,430px)}
-.kira-page h1{font-weight:500}.kira-page form{display:flex;gap:8px}.kira-page input{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f8f5ed;color:inherit}.kira-page button{border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f5f1e5;color:inherit;cursor:pointer;min-width:42px}
-.kira-page ul{list-style:none;padding:0}.kira-page li{display:flex;justify-content:space-between;gap:10px;padding:12px;margin-bottom:8px;border-radius:12px;background:#f8f5ed}
-.kira-gallery{display:flex;flex-wrap:wrap;gap:14px}.kira-gallery button{padding:8px;width:240px}.kira-gallery button.is-large{width:520px}.kira-gallery img{width:100%;border-radius:10px;display:block}
-.kira-app .kira-chat-header,.kira-app .kira-chat-stats,.kira-app .kira-composer{direction:ltr}.kira-app .kira-chat-header h1,.kira-app .kira-chat-header p,.kira-app .kira-chat-stats strong,.kira-app .kira-chat-stats small,.kira-app .kira-composer textarea{unicode-bidi:plaintext;text-align:left}
+.aone-app.app{height:100vh;min-height:0;max-width:none;width:100%;margin:0;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:hidden;background:#fbfaf5}
+.aone-app .top{justify-content:flex-end;margin:0;padding:0;min-height:0;position:absolute;top:18px;right:390px;z-index:30;font-size:12px}
+.aone-app .layout.aone-ref-layout{flex:1;min-height:0;display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;margin:0;width:100%;max-width:none}
+.aone-app .layout.aone-ref-layout>*{min-height:0;min-width:0}
+.aone-app .layout.aone-ref-layout>:not(.nav):not(.aone-chat-workspace){overflow:auto;padding-top:48px}
+.aone-app .nav.aone-side{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;padding:16px 12px;overflow:auto;height:auto;position:static}
+.aone-side-brand{padding:4px 8px 14px}.aone-side-brand strong{display:block;font-size:30px;letter-spacing:3px;color:#765a13;text-shadow:0 0 18px #ca9a21}.aone-side-brand small{opacity:.7}
+.aone-app .nav.aone-side>button{display:flex;flex-direction:row;align-items:center;gap:14px;width:100%;min-height:44px;flex:none;padding:0 14px;border-radius:12px;text-align:start}
+.aone-app .nav.aone-side>button small{font-size:14px}.aone-app .nav.aone-side>button i{margin-left:auto;font-size:10px}
+.aone-app .nav.aone-side>button.selected{background:linear-gradient(90deg,rgba(202,154,33,.80),rgba(242,236,220,.67));box-shadow:0 0 18px rgba(202,154,33,.40)}
+.aone-app .aone-chat-workspace{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr);gap:14px;height:100%;margin:0;width:100%}
+.aone-app .aone-conversation-rail{display:none}
+.aone-app .aone-chat-workspace.is-history-open{grid-template-columns:250px minmax(0,1fr) 360px}
+.aone-app .aone-chat-workspace.is-history-open .aone-conversation-rail{display:flex}
+.aone-app .aone-chat-workspace>aside,.aone-app .aone-chat-main{min-height:0;height:auto;max-height:100%;position:static}
+.aone-app .aone-conversation-rail,.aone-app .aone-chat-side-rail{overflow:auto}
+.aone-app .aone-chat-main{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.aone-app .aone-chat-header{padding-top:36px}.aone-app .aone-chat-header h1{font-size:26px;font-weight:500;margin:0}
+.aone-app .aone-chat-stats{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0}
+.aone-app .aone-chat-stats article{min-height:92px;border-radius:16px}
+.aone-app .aone-chat-stats strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:15px}
+.aone-app .aone-chat-card,.aone-app .aone-chat-main>.aone-chat-empty{flex:1;min-height:0;display:flex;flex-direction:column}
+.aone-app .aone-chat-card>.aone-message-viewport,.aone-app .aone-chat-card>.aone-chat-empty{flex:1;min-height:0;height:auto}
+.aone-app .aone-composer,.aone-app .aone-composer-footer,.aone-app .aone-pending-attachments{flex:none}
+.aone-hero-card{flex:none;border:1px solid rgba(202,154,33,.33);border-radius:18px;overflow:hidden;background:#f8f5ed}
+.aone-identity-card{position:relative;height:min(56vh,540px)}
+.aone-identity-card div{position:absolute;inset:auto 0 0;padding:40px 22px 12px;background:linear-gradient(transparent,#faf8f3)}.aone-identity-card h2{margin:0;font-weight:500}.aone-identity-card p{margin:4px 0 0;opacity:.7}
+.aone-hero-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px}
+.aone-hero-actions button{min-height:46px;border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f5f1e5;color:inherit;cursor:pointer}.aone-hero-actions button:disabled{opacity:.45}
+@media(max-width:1100px){.aone-app .aone-chat-workspace{grid-template-columns:minmax(0,1fr) 280px}.aone-app .layout.aone-ref-layout{grid-template-columns:180px minmax(0,1fr)}.aone-app .top{right:310px}}
+.aone-app .aone-message-viewport{direction:ltr}
+.aone-app .aone-message__body p{unicode-bidi:plaintext}
+.aone-app .aone-side-brand span{font-size:26px}
+.aone-app .aone-chat-stats article{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border:1px solid rgba(202,154,33,.33);background:#f8f5ed}.aone-chat-stats article span,.aone-chat-stats article small{display:block;opacity:.75}
+.aone-ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:none;background:radial-gradient(#f8f5ed 58%,transparent 60%),conic-gradient(#ca9a21 var(--p),#ca9a21 0);font-style:normal;font-size:12px}
+.aone-header-native-action.has-dot{position:relative}.aone-header-native-action.has-dot:after{content:"";position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#ca9a21}
+body.aone-dim{filter:brightness(.78)}
+.aone-chat-toolbar{display:flex;gap:8px;align-items:center;padding:8px}.aone-today{margin-inline:auto;padding:3px 16px;border-radius:99px;background:#ca9a21;font-size:12px}.aone-chat-toolbar button,.aone-emoji button{background:none;border:0;color:inherit;cursor:pointer;font-size:17px}
+.aone-typing{padding:2px 16px;font-size:12px;opacity:.75}.aone-typing i{margin-inline-start:6px;color:#765a13}.aone-emoji{display:flex;gap:6px;padding:4px 12px}
+.aone-playlist>div:nth-of-type(1){display:flex;justify-content:space-between;align-items:center;gap:8px}.aone-track{background:none;border:0;color:inherit;font-size:15px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.aone-play{width:38px;height:38px;border-radius:50%;border:0;background:#ca9a21;color:#292519;cursor:pointer;flex:none}
+.aone-bars{display:flex;gap:3px;align-items:center;height:22px}.aone-bars i{width:3px;background:#ca9a21;border-radius:2px}.aone-bars.is-on i{animation:kbar .7s ease-in-out infinite alternate}@keyframes kbar{to{transform:scaleY(.3)}}
+.aone-app .aone-chat-side-rail>.aone-app .aone-identity-card{height:min(44vh,430px)}
+.aone-page h1{font-weight:500}.aone-page form{display:flex;gap:8px}.aone-page input{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f8f5ed;color:inherit}.aone-page button{border-radius:12px;border:1px solid rgba(202,154,33,.33);background:#f5f1e5;color:inherit;cursor:pointer;min-width:42px}
+.aone-page ul{list-style:none;padding:0}.aone-page li{display:flex;justify-content:space-between;gap:10px;padding:12px;margin-bottom:8px;border-radius:12px;background:#f8f5ed}
+.aone-gallery{display:flex;flex-wrap:wrap;gap:14px}.aone-gallery button{padding:8px;width:240px}.aone-gallery button.is-large{width:520px}.aone-gallery img{width:100%;border-radius:10px;display:block}
+.aone-app .aone-chat-header,.aone-app .aone-chat-stats,.aone-app .aone-composer{direction:ltr}.aone-app .aone-chat-header h1,.aone-app .aone-chat-header p,.aone-app .aone-chat-stats strong,.aone-app .aone-chat-stats small,.aone-app .aone-composer textarea{unicode-bidi:plaintext;text-align:left}
 
 /* Legacy-matching layout */
-@font-face{font-family:KiraVazir;src:url(./fonts/Vazirmatn-Regular.ttf);font-weight:400}@font-face{font-family:KiraVazir;src:url(./fonts/Vazirmatn-Medium.ttf);font-weight:500}@font-face{font-family:KiraVazir;src:url(./fonts/Vazirmatn-SemiBold.ttf);font-weight:600}@font-face{font-family:KiraVazir;src:url(./fonts/Vazirmatn-Bold.ttf);font-weight:700 900}
-:root,body,.kira-app,.kira-app button,.kira-app input,.kira-app textarea{font-family:"Inter Variable",KiraVazir,"Segoe UI",Tahoma,sans-serif}
+@font-face{font-family:AOneVazir;src:url(./fonts/Vazirmatn-Regular.ttf);font-weight:400}@font-face{font-family:AOneVazir;src:url(./fonts/Vazirmatn-Medium.ttf);font-weight:500}@font-face{font-family:AOneVazir;src:url(./fonts/Vazirmatn-SemiBold.ttf);font-weight:600}@font-face{font-family:AOneVazir;src:url(./fonts/Vazirmatn-Bold.ttf);font-weight:700 900}
+:root,body,.aone-app,.aone-app button,.aone-app input,.aone-app textarea{font-family:"Inter Variable",AOneVazir,"Segoe UI",Tahoma,sans-serif}
 body{-webkit-font-smoothing:antialiased;line-height:1.6}
-.kira-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.kira-side-brand strong{font-size:26px}
-.kira-app .nav.kira-side{direction:ltr}.kira-app .nav.kira-side>button{min-height:40px}
-#kira-side-conversations{flex:1;min-height:110px;display:flex;flex-direction:column;overflow:hidden}
-.kira-app #kira-side-conversations .kira-conversation-rail{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;background:none;border:0;box-shadow:none;padding:6px 0}
-#kira-side-conversations .kira-search,#kira-side-conversations .kira-eyebrow,#kira-side-conversations .kira-conversation-glyph{display:none}
-#kira-side-conversations h2{font-size:13px;margin:0}#kira-side-conversations .kira-rail-heading{display:flex;justify-content:space-between;align-items:center}
-.kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{grid-template-columns:minmax(0,1fr) 250px}
-.kira-app .kira-chat-header{padding:0}.kira-app .kira-chat-side-rail{display:flex;flex-direction:column;gap:8px;padding:0}
-.kira-app .kira-hero-card{flex:1;display:flex;flex-direction:column;min-height:300px}.kira-app .kira-identity-card{flex:1;height:auto;min-height:0}
-.kira-hero-actions{padding:8px;gap:6px}.kira-hero-actions button{min-height:38px;font-size:12px;border-radius:99px}
-.kira-chat-toolbar{justify-content:flex-end}.kira-chat-toolbar .kira-today{margin-inline:auto}.kira-ready{font-size:12px;border:1px solid rgba(202,154,33,.53);border-radius:99px;padding:2px 14px}
-.kira-settings-wrap{display:flex;flex-direction:column;gap:12px}.kira-ui-prefs{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-.kira-app .layout.kira-ref-layout>:not(.nav):not(.kira-chat-workspace){padding-top:8px}
-@media(max-width:1100px){.kira-app .kira-chat-workspace{grid-template-columns:minmax(0,1fr) 220px}}
-.kira-app .nav.kira-side>button{flex:0 0 40px;height:40px;max-height:40px}
-.kira-app .nav.kira-side{gap:4px}
-#kira-side-conversations .kira-rail-heading{padding:0 6px}#kira-side-conversations .kira-icon-button{width:28px;height:28px;flex:none}
-#kira-side-conversations .kira-conversation-list{flex:1;min-height:0;overflow:auto}#kira-side-conversations .kira-conversation-row{color:inherit;min-height:36px;flex:none}#kira-side-conversations .kira-conversation-copy{display:block;min-width:0}#kira-side-conversations .kira-conversation-copy small{display:none}
+.aone-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.aone-side-brand strong{font-size:26px}
+.aone-app .nav.aone-side{direction:ltr}.aone-app .nav.aone-side>button{min-height:40px}
+#aone-side-conversations{flex:1;min-height:110px;display:flex;flex-direction:column;overflow:hidden}
+.aone-app #aone-side-conversations .aone-conversation-rail{display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;background:none;border:0;box-shadow:none;padding:6px 0}
+#aone-side-conversations .aone-search,#aone-side-conversations .aone-eyebrow,#aone-side-conversations .aone-conversation-glyph{display:none}
+#aone-side-conversations h2{font-size:13px;margin:0}#aone-side-conversations .aone-rail-heading{display:flex;justify-content:space-between;align-items:center}
+.aone-app .aone-chat-workspace,.aone-app .aone-chat-workspace.is-history-open{grid-template-columns:minmax(0,1fr) 250px}
+.aone-app .aone-chat-header{padding:0}.aone-app .aone-chat-side-rail{display:flex;flex-direction:column;gap:8px;padding:0}
+.aone-app .aone-hero-card{flex:1;display:flex;flex-direction:column;min-height:300px}.aone-app .aone-identity-card{flex:1;height:auto;min-height:0}
+.aone-hero-actions{padding:8px;gap:6px}.aone-hero-actions button{min-height:38px;font-size:12px;border-radius:99px}
+.aone-chat-toolbar{justify-content:flex-end}.aone-chat-toolbar .aone-today{margin-inline:auto}.aone-ready{font-size:12px;border:1px solid rgba(202,154,33,.53);border-radius:99px;padding:2px 14px}
+.aone-settings-wrap{display:flex;flex-direction:column;gap:12px}.aone-ui-prefs{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.aone-app .layout.aone-ref-layout>:not(.nav):not(.aone-chat-workspace){padding-top:8px}
+@media(max-width:1100px){.aone-app .aone-chat-workspace{grid-template-columns:minmax(0,1fr) 220px}}
+.aone-app .nav.aone-side>button{flex:0 0 40px;height:40px;max-height:40px}
+.aone-app .nav.aone-side{gap:4px}
+#aone-side-conversations .aone-rail-heading{padding:0 6px}#aone-side-conversations .aone-icon-button{width:28px;height:28px;flex:none}
+#aone-side-conversations .aone-conversation-list{flex:1;min-height:0;overflow:auto}#aone-side-conversations .aone-conversation-row{color:inherit;min-height:36px;flex:none}#aone-side-conversations .aone-conversation-copy{display:block;min-width:0}#aone-side-conversations .aone-conversation-copy small{display:none}
 /* Windowed (non-maximised) sizes: the character rail would crowd the chat out, so the chat takes the full width and the rail hides. */
-@media(max-width:980px){.kira-app .kira-chat-workspace,.kira-app .kira-chat-workspace.is-history-open{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.kira-app .kira-chat-workspace>.kira-chat-side-rail{display:none!important}.kira-app .kira-chat-workspace .kira-chat-main{height:100%!important;max-height:100%!important}}
+@media(max-width:980px){.aone-app .aone-chat-workspace,.aone-app .aone-chat-workspace.is-history-open{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.aone-app .aone-chat-workspace>.aone-chat-side-rail{display:none!important}.aone-app .aone-chat-workspace .aone-chat-main{height:100%!important;max-height:100%!important}}
 /* Pages taller than the window (settings, memories, gallery) scroll inside their own cell instead of growing the grid. */
-.kira-app .layout.kira-ref-layout{grid-template-rows:minmax(0,1fr)!important;min-height:0}
-.kira-app .layout.kira-ref-layout>:not(.nav){min-height:0;min-width:0}
-.kira-app .kira-settings-wrap{min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;padding-bottom:24px;overscroll-behavior:contain}
-.kira-app .nav.kira-side{overflow-y:auto;min-height:0}
+.aone-app .layout.aone-ref-layout{grid-template-rows:minmax(0,1fr)!important;min-height:0}
+.aone-app .layout.aone-ref-layout>:not(.nav){min-height:0;min-width:0}
+.aone-app .aone-settings-wrap{min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;padding-bottom:24px;overscroll-behavior:contain}
+.aone-app .nav.aone-side{overflow-y:auto;min-height:0}
 /* Neon emoji: the picker and any emoji in messages glow like the rest of the icons. */
-.kira-app .kira-emoji button{font-size:22px;filter:drop-shadow(0 0 3px #ca9a21) drop-shadow(0 0 8px rgba(202,154,33,.67));transition:transform .12s,filter .12s}
-.kira-app .kira-emoji button:hover{transform:scale(1.2);filter:drop-shadow(0 0 4px #292519) drop-shadow(0 0 12px #ca9a21)}
-.kira-app .kira-message__body p{font-family:inherit}
-.kira-app .kira-neon-emoji{filter:drop-shadow(0 0 3px #ca9a21) drop-shadow(0 0 7px rgba(202,154,33,.67))}
+.aone-app .aone-emoji button{font-size:22px;filter:drop-shadow(0 0 3px #ca9a21) drop-shadow(0 0 8px rgba(202,154,33,.67));transition:transform .12s,filter .12s}
+.aone-app .aone-emoji button:hover{transform:scale(1.2);filter:drop-shadow(0 0 4px #292519) drop-shadow(0 0 12px #ca9a21)}
+.aone-app .aone-message__body p{font-family:inherit}
+.aone-app .aone-neon-emoji{filter:drop-shadow(0 0 3px #ca9a21) drop-shadow(0 0 7px rgba(202,154,33,.67))}
 
 
 /* Live chat typing status: violet energy sweep + independently pulsing dots. */
-.kira-typing {
+.aone-typing {
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -104,7 +104,7 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
   font-size: 12px;
   opacity: 1;
 }
-.kira-typing::before {
+.aone-typing::before {
   position: absolute;
   z-index: -1;
   top: -60%;
@@ -115,16 +115,16 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
   box-shadow: 0 0 18px rgba(202,154,33,.85);
   content: "";
   transform: skewX(-22deg);
-  animation: kira-typing-electric-sweep 1.8s ease-in-out infinite;
+  animation: aone-typing-electric-sweep 1.8s ease-in-out infinite;
   pointer-events: none;
 }
-.kira-typing__label,
-.kira-typing__dots {
+.aone-typing__label,
+.aone-typing__dots {
   position: relative;
   z-index: 1;
 }
-.kira-typing__label { text-shadow: 0 0 9px rgba(202,154,33,.42); }
-.kira-typing__dots {
+.aone-typing__label { text-shadow: 0 0 9px rgba(202,154,33,.42); }
+.aone-typing__dots {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -132,29 +132,29 @@ body{-webkit-font-smoothing:antialiased;line-height:1.6}
   color: #765a13;
   font-style: normal;
 }
-.kira-typing__dots b {
+.aone-typing__dots b {
   display: block;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 7px rgba(202,154,33,.90);
-  animation: kira-typing-dot 900ms ease-in-out infinite;
+  animation: aone-typing-dot 900ms ease-in-out infinite;
 }
-.kira-typing__dots b:nth-child(2) { animation-delay: 140ms; }
-.kira-typing__dots b:nth-child(3) { animation-delay: 280ms; }
-@keyframes kira-typing-electric-sweep {
+.aone-typing__dots b:nth-child(2) { animation-delay: 140ms; }
+.aone-typing__dots b:nth-child(3) { animation-delay: 280ms; }
+@keyframes aone-typing-electric-sweep {
   0% { transform: translateX(0) skewX(-22deg); opacity: 0; }
   12% { opacity: 1; }
   78% { opacity: .9; }
   100% { transform: translateX(520%) skewX(-22deg); opacity: 0; }
 }
-@keyframes kira-typing-dot {
+@keyframes aone-typing-dot {
   0%, 60%, 100% { transform: translateY(0) scale(.72); opacity: .48; }
   30% { transform: translateY(-3px) scale(1); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .kira-typing::before,
-  .kira-typing__dots b { animation: none; }
-  .kira-typing::before { display: none; }
+  .aone-typing::before,
+  .aone-typing__dots b { animation: none; }
+  .aone-typing::before { display: none; }
 }

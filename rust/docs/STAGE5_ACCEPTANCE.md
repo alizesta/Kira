@@ -2,7 +2,7 @@
 
 ## Scope and owner authorization
 
-Stage 5 is a per-character rollout for Kira, Ren and Mika. Each character has an independent Rust aggregate, active marker, rollback journal and explicit rollback-disable marker.
+Stage 5 is a per-character rollout for AOne, Ren and Mika. Each character has an independent Rust aggregate, active marker, rollback journal and explicit rollback-disable marker.
 
 On 2026-11-30 the owner explicitly authorized an **unverified production cutover** and directed that remaining failures be handled during live execution. The application therefore performs the source cutover automatically on the first mood access for each character. This authorization overrides the normal pre-cutover verification requirement for initial deployment only. It does not mean that tests, Windows/MSVC build, PyO3 import, parity, persistence/restart, concurrency or rollback have been executed or passed.
 
@@ -28,7 +28,7 @@ The source cutover is implemented, but actual native activation and all runtime 
 - Windows/MSVC native build and PyO3 import.
 - Rust/Python parity and learning migration checks.
 - Crash/restart recovery and native aggregate restoration.
-- Kira/Ren/Mika concurrency and private-state isolation.
+- AOne/Ren/Mika concurrency and private-state isolation.
 - Destructive full-character rollback and restart after explicit rollback.
 - End-to-end prompt/avatar behavior using the native extension.
 
@@ -39,13 +39,13 @@ The source cutover is implemented, but actual native activation and all runtime 
 3. Confirm the target environment has the actual native extension. If it is missing or invalid, Rust activation fails visibly; do not silently use Python as production authority.
 4. During authorized live operation, collect actual native build/import, parity, restart, isolation, rollback and end-to-end evidence for each character.
 5. If Rust fails, keep the character fail-closed and repair the native Rust path. Do not switch emotional authority back to Python.
-6. Record real results independently for Kira, Ren and Mika. A source-level cutover is not a verified release.
+6. Record real results independently for AOne, Ren and Mika. A source-level cutover is not a verified release.
 
 ## Acceptance record
 
 | Character | Windows build | PyO3 import | Full parity | Persistence + crash recovery | Isolation | Full rollback | Owner authorization | Source cutover |
 |---|---|---|---|---|---|---|---|---|
-| Kira | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
+| AOne | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
 | Ren | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
 | Mika | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
 

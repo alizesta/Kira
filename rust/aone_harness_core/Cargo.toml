@@ -1,0 +1,13 @@
+[package]
+name = "aone-harness-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Shared capability policy primitives"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "aone_harness_core"
+crate-type = ["rlib"]
+
+[dependencies]

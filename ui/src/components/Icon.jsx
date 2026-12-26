@@ -1,1 +1,1 @@
-export { Icon, EMBLEM } from "@kira/neon-icons";
+export { Icon, EMBLEM } from "@aone/neon-icons";

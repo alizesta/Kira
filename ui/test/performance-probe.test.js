@@ -11,7 +11,7 @@ test("the main UI mounts the opt-in performance recorder", () => {
 });
 
 test("the performance recorder captures bounded timing metadata without stream text", () => {
-  assert.match(probe, /kira-performance-stream-chunk/);
+  assert.match(probe, /aone-performance-stream-chunk/);
   assert.match(probe, /boundedPush\(active\.latencies\[kind\]/);
   assert.match(probe, /kira\.ui\.performance\.v1/);
   assert.doesNotMatch(probe, /detail:\s*\{[^}]*\bchunk\s*:/s);

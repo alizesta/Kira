@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { GlassButton, GlassField } from "@kira/glass";
+import { GlassButton, GlassField } from "@aone/glass";
 import type { SettingsDomainClient } from "./domain-client";
 
 type Dict = Record<string, unknown>;
@@ -84,10 +84,10 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     const write = tauri?.fs?.writeTextFile;
     if (!save || !write) throw new Error(fa ? "خروجی فایل در این میزبان در دسترس نیست." : "File export is unavailable in this Host.");
     const [diagnostics, telemetry] = await Promise.all([client.call("diagnostics.snapshot"), client.call("telemetry.status")]);
-    const path = await save({ defaultPath: "kira-diagnostics.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+    const path = await save({ defaultPath: "aone-diagnostics.json", filters: [{ name: "JSON", extensions: ["json"] }] });
     if (!path) return;
     await write(path, JSON.stringify({
-      format: "kira-redacted-diagnostics-v1",
+      format: "aone-redacted-diagnostics-v1",
       exported_at: new Date().toISOString(),
       diagnostics: record(diagnostics).snapshot ?? diagnostics,
       telemetry
@@ -95,15 +95,15 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
     setStatus(fa ? "گزارش ذخیره شد." : "Report saved.");
   });
 
-  return <div className="kira-help">
-    <div className="kira-help__switch" role="tablist">
+  return <div className="aone-help">
+    <div className="aone-help__switch" role="tablist">
       {([["log", fa ? "لاگ خطاها" : "Error log"], ["updates", fa ? "به‌روزرسانی‌ها" : "Updates"]] as const).map(([id, label]) =>
         <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}>{label}</button>)}
     </div>
 
     {view === "log" ? <>
-      <form className="kira-help__bar" onSubmit={event => { event.preventDefault(); void run(() => load(level, query)); }}>
-        <div className="kira-help__levels">
+      <form className="aone-help__bar" onSubmit={event => { event.preventDefault(); void run(() => load(level, query)); }}>
+        <div className="aone-help__levels">
           {LEVELS.map(item => <button key={item.value} type="button" aria-pressed={level === item.value}
             onClick={() => { setLevel(item.value); void run(() => load(item.value, query)); }}>{fa ? item.fa : item.en}</button>)}
         </div>
@@ -112,18 +112,18 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         <GlassButton type="button" disabled={busy || rows.length === 0} onClick={() => void clear()}>{fa ? "پاک‌کردن" : "Clear"}</GlassButton>
       </form>
       {rows.length === 0
-        ? <p className="kira-help__empty">{fa ? "موردی برای نمایش نیست." : "Nothing to show."}</p>
-        : <ul className="kira-help__log">
+        ? <p className="aone-help__empty">{fa ? "موردی برای نمایش نیست." : "Nothing to show."}</p>
+        : <ul className="aone-help__log">
           {rows.map((row, index) => <li key={index} data-level={row.level}>
-            <span className="kira-help__dot" />
+            <span className="aone-help__dot" />
             <code dir="auto">{row.text}</code>
             {row.time && <time dir="ltr">{row.time}</time>}
           </li>)}
         </ul>}
-      <details className="kira-help__details" onToggle={event => { if (event.currentTarget.open && !details) void loadDetails(); }}>
+      <details className="aone-help__details" onToggle={event => { if (event.currentTarget.open && !details) void loadDetails(); }}>
         <summary>{fa ? "جزئیات فنی" : "Technical details"}</summary>
         {details && <pre dir="ltr">{JSON.stringify(details, null, 2)}</pre>}
-        <div className="kira-help__levels">
+        <div className="aone-help__levels">
           <GlassButton type="button" disabled={busy} onClick={() => void exportReport()}>{fa ? "خروجی گزارش" : "Export report"}</GlassButton>
           <GlassButton type="button" disabled={busy} onClick={() => void run(async () => { await client.call("telemetry.flush"); await loadDetails(); })}>
             {fa ? "تخلیه صف تله‌متری" : "Flush telemetry"}
@@ -131,12 +131,12 @@ export function HelpPanel({ client, fa }: { client: SettingsDomainClient; fa: bo
         </div>
       </details>
     </> : <>
-      <p className="kira-help__version">{fa ? "نسخه‌ی ای‌وان" : "AOne version"} <bdi>{VERSION}</bdi></p>
-      {UPDATES.map(update => <section key={update.date} className="kira-help__update">
+      <p className="aone-help__version">{fa ? "نسخه‌ی ای‌وان" : "AOne version"} <bdi>{VERSION}</bdi></p>
+      {UPDATES.map(update => <section key={update.date} className="aone-help__update">
         <h3><bdi>{update.date}</bdi></h3>
         <ul>{(fa ? update.fa : update.en).map(line => <li key={line}>{line}</li>)}</ul>
       </section>)}
     </>}
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
+    {status && <p className="aone-domain-status" role="status">{status}</p>}
   </div>;
 }

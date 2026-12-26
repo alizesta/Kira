@@ -1,0 +1,11 @@
+[package]
+name = "aone-chat"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "AOne Chat: context assembly, route policy, provider gateway and request queue (KRP-018)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+aone-core = { path = "../aone-core" }
+serde_json = "1"

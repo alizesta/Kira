@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   GlassButton, GlassField, GlassPanel, GlassSelect, GlassSwitch
-} from "@kira/glass";
+} from "@aone/glass";
 import type { SettingGroup } from "./index";
 import type { DomainCommand, SettingsDomainClient } from "./domain-client";
 import { normalizeVisionState } from "./vision-state.js";
@@ -92,8 +92,8 @@ function SkillsPanel({
     finally { setBusy(false); }
   };
 
-  return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
+  return <GlassPanel className="aone-domain-panel">
+    <div className="aone-domain-heading">
       <div>
         <h3>{fa ? "کتابخانه مهارت‌ها" : "Skills library"}</h3>
         <p>{fa ? "فعال‌سازی هر مهارت برای شخصیت انتخاب‌شده مستقل است. حذف، مهارت را از کتابخانه مشترک پاک می‌کند." : "Enablement is per character. Uninstall removes the skill from the shared library."}</p>
@@ -103,10 +103,10 @@ function SkillsPanel({
     {skills.map(item => {
       const id = text(item.skill_id, text(item.id));
       const name = text(item.name, id);
-      return <article className="kira-domain-skill" key={id}>
+      return <article className="aone-domain-skill" key={id}>
         <div><strong>{name}</strong><small>{id}{text(item.version) ? " · v" + text(item.version) : ""}</small>
           {text(item.description) && <p>{text(item.description)}</p>}</div>
-        <div className="kira-domain-skill__actions">
+        <div className="aone-domain-skill__actions">
           <GlassSwitch checked={Boolean(enabled[id])} disabled={busy}
             label={fa ? "فعال برای این شخصیت" : "Enabled for this character"}
             onChange={value => void toggle(id, value)} />
@@ -118,7 +118,7 @@ function SkillsPanel({
       </article>;
     })}
     {skills.length === 0 && <p>{fa ? "مهارتی در کتابخانه پیدا نشد." : "No installed skills were found."}</p>}
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
+    {status && <p className="aone-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
 
@@ -304,23 +304,23 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       fa ? "اشتراک تصویر متوقف شد." : "Screen sharing stopped.");
   };
 
-  if (!state) return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
+  if (!state) return <GlassPanel className="aone-domain-panel">
+    <div className="aone-domain-heading">
       <h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بارگذاری" : "Load"}</GlassButton>
     </div>
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
+    {status && <p className="aone-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 
-  return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
+  return <GlassPanel className="aone-domain-panel">
+    <div className="aone-domain-heading">
       <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
         <p>{fa ? "این بخش تنظیمات Eye Mode و حریم خصوصی را ذخیره می‌کند. تصویربرداری تک‌فریم فقط با فعال‌بودن Eye Mode و سرویس Host انجام می‌شود؛ Game Mode تا تعیین مالک و سیاست مجوز غیرفعال می‌ماند." : "This panel saves Eye Mode and privacy preferences. One-shot capture requires Eye Mode and the Host capture service; Game Mode stays disabled until an owner permission policy exists."}</p>
       </div>
     </div>
-    <div className="kira-domain-form">
+    <div className="aone-domain-form">
       <h4>{fa ? "اشتراک زندهٔ صفحه با Gemini Live" : "Live screen sharing to Gemini Live"}</h4>
-      <p className="kira-domain-hint">{fa
+      <p className="aone-domain-hint">{fa
         ? "فقط پنجرهٔ فعال و تأییدشده با نرخ محدود ارسال می‌شود. رمزها و پنجره‌های مسدودشده وارد جریان نمی‌شوند. با توقف Voice یا خاموش‌شدن Eye Mode ارسال خودکار قطع می‌شود."
         : "Only the verified foreground window is sent at a bounded rate. Blocked/private windows are excluded. Sharing stops automatically when Gemini Live or Eye Mode stops."}</p>
       <GlassSwitch checked={liveConsent} disabled={busy || state.eye_mode_enabled !== true || state.capture_available !== true}
@@ -328,40 +328,40 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
            ? "تأیید می‌کنم میکروفن و فریم‌های صفحه در نشست Gemini Live به Google ارسال شوند."
            : "I consent to sending microphone audio and screen frames to Google through Gemini Live."}
         onChange={setLiveConsent} />
-      <div className="kira-domain-actions">
+      <div className="aone-domain-actions">
         <GlassButton disabled={busy || !liveConsent || state.live_streaming === true || state.eye_mode_enabled !== true || state.capture_available !== true}
           onClick={startLiveVision}>{fa ? "شروع اشتراک صفحه" : "Start screen sharing"}</GlassButton>
         <GlassButton disabled={busy || state.live_streaming !== true}
           onClick={stopLiveVision}>{fa ? "توقف اشتراک" : "Stop sharing"}</GlassButton>
       </div>
       {typeof state.live_error === "string" && state.live_error.length > 0 &&
-        <p className="kira-domain-hint" role="status">{state.live_error}</p>}
+        <p className="aone-domain-hint" role="status">{state.live_error}</p>}
     </div>
-    <div className="kira-domain-two-col">
-      <label className="kira-domain-field">
+    <div className="aone-domain-two-col">
+      <label className="aone-domain-field">
         <span>{fa ? "مانیتور" : "Monitor"}</span>
         <GlassSelect label={fa ? "مانیتور" : "Monitor"} value={String(state.monitor_id || "")} options={monitorOptions} disabled={busy}
           onChange={monitor_id => void apply("vision.set_monitor", { monitor_id }, fa ? "مانیتور انتخاب شد." : "Monitor selected.")} />
       </label>
     </div>
-    <div className="kira-domain-two-col">
-      <label className="kira-domain-field">
+    <div className="aone-domain-two-col">
+      <label className="aone-domain-field">
         <span>{fa ? "نوع قانون مجازسازی" : "Allow rule type"}</span>
         <GlassSelect label={fa ? "نوع قانون مجازسازی" : "Allow rule type"} value={allowKind} options={[
           { value: "exe", label: "Executable" }, { value: "title", label: fa ? "عنوان پنجره" : "Window title" },
           { value: "path", label: fa ? "مسیر" : "Path" }
         ]} disabled={busy} onChange={setAllowKind} />
       </label>
-      <label className="kira-domain-field">
+      <label className="aone-domain-field">
         <span>{fa ? "مقدار قانون" : "Allow rule value"}</span>
         <GlassField value={allowValue} disabled={busy} dir={allowKind === "path" || allowKind === "exe" ? "ltr" : "auto"} onChange={event => setAllowValue(event.target.value)}
           placeholder={fa ? "نام برنامه، عنوان یا مسیر دقیق" : "Executable, title or exact path"} />
       </label>
     </div>
-    <div className="kira-domain-actions">
+    <div className="aone-domain-actions">
       <GlassButton disabled={busy || !allowValue.trim()} onClick={addAllowRule}>{fa ? "افزودن قانون" : "Add allow rule"}</GlassButton>
     </div>
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
+    {status && <p className="aone-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
 
@@ -425,8 +425,8 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
     }
   };
 
-  return <GlassPanel className="kira-domain-panel">
-    <div className="kira-domain-heading">
+  return <GlassPanel className="aone-domain-panel">
+    <div className="aone-domain-heading">
       <div>
         <h3>{fa ? "اتصال‌های MCP" : "MCP connections"}</h3>
         <p>{fa
@@ -438,7 +438,7 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
       </GlassButton>
     </div>
     {!snapshot ? <p role="status">{fa ? "در حال خواندن وضعیت MCP..." : "Loading MCP status..."}</p> : <>
-      <div className="kira-domain-two-col">
+      <div className="aone-domain-two-col">
         <div><strong>{fa ? "وضعیت اجرا" : "Runtime"}</strong><p>{mcpRuntimeDescription(snapshot.runtime_state, fa).label}</p></div>
         <div><strong>{fa ? "اعتبار پیکربندی" : "Configuration"}</strong><p>{snapshot.configuration_valid
           ? (fa ? "معتبر" : "Valid")
@@ -446,7 +446,7 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
         <div><strong>{fa ? "سرورها" : "Servers"}</strong><p>{snapshot.configured_server_count}</p></div>
         <div><strong>{fa ? "عامل‌ها" : "Agents"}</strong><p>{snapshot.configured_agent_count}</p></div>
       </div>
-      <p className="kira-domain-status" role="note">{mcpRuntimeDescription(snapshot.runtime_state, fa).help}</p>
+      <p className="aone-domain-status" role="note">{mcpRuntimeDescription(snapshot.runtime_state, fa).help}</p>
       {snapshot.servers.length > 0 && <div>
         <strong>{fa ? "سرورهای پیکربندی‌شده" : "Configured servers"}</strong>
         <ul>{snapshot.servers.map(server => <li key={server.name}>
@@ -461,11 +461,11 @@ function McpStatusPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">)
           {agent.name} · {fa ? "کلیدواژه" : "keywords"}: {agent.keyword_count}
         </li>)}</ul>
       </div>}
-      {!snapshot.configured_server_count && !snapshot.configured_agent_count && <p className="kira-domain-empty">
+      {!snapshot.configured_server_count && !snapshot.configured_agent_count && <p className="aone-domain-empty">
         {fa ? "هیچ سرور یا عاملی پیکربندی نشده است." : "No MCP servers or agents are configured."}
       </p>}
     </>}
-    {status && <p className="kira-domain-status" role="status">{status}</p>}
+    {status && <p className="aone-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
 

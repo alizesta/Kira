@@ -78,23 +78,23 @@ export async function sendNativeNotification(title, body) {
 export async function toggleCompanionWindow() {
   const invoke = tauriApi()?.core?.invoke;
   if (typeof invoke !== "function") throw new Error("Native companion control is unavailable.");
-  return await invoke("kira_companion_toggle");
+  return await invoke("aone_companion_toggle");
 }
 
 export async function hideCompanionWindow() {
   const invoke = tauriApi()?.core?.invoke;
   if (typeof invoke !== "function") throw new Error("Native companion control is unavailable.");
-  return await invoke("kira_companion_hide");
+  return await invoke("aone_companion_hide");
 }
 
 export async function focusMainWindow() {
   const invoke = tauriApi()?.core?.invoke;
   if (typeof invoke !== "function") throw new Error("Native main-window control is unavailable.");
-  return await invoke("kira_main_focus");
+  return await invoke("aone_main_focus");
 }
 
 function dispatchPageShortcut(pageId) {
-  window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId } }));
+  window.dispatchEvent(new CustomEvent("aone-shell-navigate", { detail: { pageId } }));
 }
 
 
@@ -103,7 +103,7 @@ function fileNameFromPath(path) {
 }
 
 function isSupportedAttachment(name) {
-  const input = /** @type {HTMLInputElement | null} */ (document.querySelector("input.kira-file-input"));
+  const input = /** @type {HTMLInputElement | null} */ (document.querySelector("input.aone-file-input"));
   const accepted = String(input?.accept || "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
   if (!accepted.length) return true;
   const dot = name.lastIndexOf(".");
@@ -123,7 +123,7 @@ async function filesFromNativePaths(paths) {
     if (metadata?.isFile !== true) continue;
     const name = fileNameFromPath(path);
     if (!isSupportedAttachment(name)) {
-      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+      window.dispatchEvent(new CustomEvent("aone-native-file-error", {
         detail: { name, reason: "unsupported_type" }
       }));
       continue;
@@ -133,14 +133,14 @@ async function filesFromNativePaths(paths) {
     const size = Number(metadata.size);
     const maxBytes = IMAGE_EXTENSIONS.has(extension) ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
     if (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes || totalBytes + size > MAX_ATTACHMENT_TOTAL_BYTES) {
-      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+      window.dispatchEvent(new CustomEvent("aone-native-file-error", {
         detail: { name, reason: "size_or_total_limit" }
       }));
       continue;
     }
     const bytes = await fs.readFile(path);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength !== size) {
-      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+      window.dispatchEvent(new CustomEvent("aone-native-file-error", {
         detail: { name, reason: "read_failed" }
       }));
       continue;
@@ -153,9 +153,9 @@ async function filesFromNativePaths(paths) {
 
 function dispatchFilesToComposer(files) {
   if (!files.length) return false;
-  const composer = document.querySelector(".kira-composer");
+  const composer = document.querySelector(".aone-composer");
   if (!composer || typeof DataTransfer !== "function" || typeof DragEvent !== "function") {
-    window.dispatchEvent(new CustomEvent("kira-native-files-ready", { detail: { files } }));
+    window.dispatchEvent(new CustomEvent("aone-native-files-ready", { detail: { files } }));
     return false;
   }
   const transfer = new DataTransfer();
@@ -168,9 +168,9 @@ function dispatchFilesToComposer(files) {
 }
 
 async function attachNativePaths(paths) {
-  if (!Array.isArray(paths) || !paths.length || !document.querySelector(".kira-composer")) return [];
+  if (!Array.isArray(paths) || !paths.length || !document.querySelector(".aone-composer")) return [];
   if (paths.length > MAX_ATTACHMENT_COUNT) {
-    window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+    window.dispatchEvent(new CustomEvent("aone-native-file-error", {
       detail: { reason: "file_count_limit" }
     }));
     return [];
@@ -214,7 +214,7 @@ export function installNativePlatform() {
   const applyScale = factor => {
     const value = Number(factor);
     if (!Number.isFinite(value) || value <= 0 || value > 8) return;
-    document.documentElement.style.setProperty("--kira-dpi-scale", String(value));
+    document.documentElement.style.setProperty("--aone-dpi-scale", String(value));
   };
   Promise.resolve(win.scaleFactor()).then(applyScale).catch(() => {});
   if (typeof win.onScaleChanged === "function") {
@@ -226,13 +226,13 @@ export function installNativePlatform() {
     trackUnlisten(webview.onDragDropEvent(event => {
       const payload = event?.payload;
       if (payload?.type === "enter" || payload?.type === "over") {
-        document.documentElement.dataset.kiraNativeDrag = "true";
+        document.documentElement.dataset.aoneNativeDrag = "true";
       } else if (payload?.type === "leave" || payload?.type === "cancel") {
-        delete document.documentElement.dataset.kiraNativeDrag;
+        delete document.documentElement.dataset.aoneNativeDrag;
       } else if (payload?.type === "drop") {
-        delete document.documentElement.dataset.kiraNativeDrag;
+        delete document.documentElement.dataset.aoneNativeDrag;
         void attachNativePaths(Array.isArray(payload.paths) ? payload.paths : []).catch(() => {
-          window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+          window.dispatchEvent(new CustomEvent("aone-native-file-error", {
             detail: { reason: "drop_read_failed" }
           }));
         });
@@ -242,10 +242,10 @@ export function installNativePlatform() {
 
   const onFileInputClick = event => {
     const target = event.target;
-    if (!(target instanceof HTMLInputElement) || target.type !== "file" || !target.classList.contains("kira-file-input")) return;
+    if (!(target instanceof HTMLInputElement) || target.type !== "file" || !target.classList.contains("aone-file-input")) return;
     event.preventDefault();
     void openNativeFiles().catch(() => {
-      window.dispatchEvent(new CustomEvent("kira-native-file-error", {
+      window.dispatchEvent(new CustomEvent("aone-native-file-error", {
         detail: { reason: "dialog_failed" }
       }));
     });
@@ -273,7 +273,7 @@ export function installNativePlatform() {
       return;
     }
     if (event.key === "Escape" && !blockingEdit && !document.querySelector('[role="dialog"],[aria-modal="true"]')) {
-      const stop = document.querySelector(".kira-send-button.is-stop");
+      const stop = document.querySelector(".aone-send-button.is-stop");
       if (stop) {
         event.preventDefault();
         /** @type {HTMLElement} */ (stop).click();
@@ -306,8 +306,8 @@ export function installNativePlatform() {
     })).catch(() => {});
   }
 
-  const existingShell = window.kiraShell && typeof window.kiraShell === "object" ? window.kiraShell : {};
-  window.kiraShell = {
+  const existingShell = window.aoneShell && typeof window.aoneShell === "object" ? window.aoneShell : {};
+  window.aoneShell = {
     ...existingShell,
     hasSystemTray: async () => true,
     minimizeToTray: async () => {

@@ -15,7 +15,7 @@ export function NeonIcon({ name, size = 22, ...props }: SVGProps<SVGSVGElement> 
 }
 
 
-/** Neon line icons (24x24). The glow itself comes from CSS (.kira-icon), so every icon follows currentColor. */
+/** Neon line icons (24x24). The glow itself comes from CSS (.aone-icon), so every icon follows currentColor. */
 const P = {
   home: "M3 11 12 3l9 8v10h-6v-6H9v6H3z",
   chat: "M21 12a9 9 0 0 1-13 8l-5 1 1-5A9 9 0 1 1 21 12z",
@@ -53,5 +53,5 @@ const P = {
 /** Character emblems shown next to the "Online" label (cat / bull / medical snake). */
 export const EMBLEM = { kira: "cat", ren: "bull", mika: "snake" };
 
-export const Icon = ({ name, size }: { name: string; size?: number }) => <svg className={"kira-icon kira-icon--" + name} viewBox="0 0 24 24"
+export const Icon = ({ name, size }: { name: string; size?: number }) => <svg className={"aone-icon aone-icon--" + name} viewBox="0 0 24 24"
   width={size} height={size} aria-hidden="true" focusable="false"><path d={P[name as keyof typeof P] || P.sparkle} /></svg>;

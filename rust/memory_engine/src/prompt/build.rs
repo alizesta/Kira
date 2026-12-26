@@ -175,7 +175,7 @@ pub fn build_block_hybrid(
 
     if parts.is_empty() { return Ok(String::new()); }
     let header = if character_id.as_str() == "kira" {
-        if query.is_some() { KIRA_RELEVANT_HEADER.to_owned() } else { KIRA_HEADER.to_owned() }
+        if query.is_some() { AONE_RELEVANT_HEADER.to_owned() } else { AONE_HEADER.to_owned() }
     } else {
         let name = match character_id.as_str() { "ren" => "Ren", "mika" => "Mika", _ => "Character" };
         format!("{name}'s own memory (real, stored on this computer and isolated from other characters). Use it naturally and sparingly; never recite it or mention that it is a list. It contains only what this character knows about the user; anything not listed here is not remembered and must not be guessed.")

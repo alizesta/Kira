@@ -1,4 +1,4 @@
-use kira_emotional_engine::{EmotionalEngine, FeedbackCategory, UserSignal};
+use aone_emotional_engine::{EmotionalEngine, FeedbackCategory, UserSignal};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -300,7 +300,7 @@ fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
         assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
         assert_eq!(
             state["recent_events"][0]["name"].as_str(),
-            Some("kira_reply")
+            Some("aone_reply")
         );
         assert_eq!(
             state["recent_events"][0]["detail"].as_str(),

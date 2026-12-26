@@ -9,7 +9,7 @@ export async function readBooleanSetting(invoke, key) {
     payload: { keys: [key] }
   });
   try {
-    const raw = await invoke("kira_host_dispatch", { rawJson: request });
+    const raw = await invoke("aone_host_dispatch", { rawJson: request });
     const response = typeof raw === "string" ? JSON.parse(raw) : raw;
     return response?.ok === true && response.payload?.values?.[key] === true;
   } catch {

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uiRoot = path.join(repoRoot, "ui");
 const nodeModules = path.join(uiRoot, "node_modules");
-const stampFile = path.join(nodeModules, ".kira-install-state");
+const stampFile = path.join(nodeModules, ".aone-install-state");
 const lockInputs = ["package-lock.json", ".npmrc", ".nvmrc"];
 const windows = process.platform === "win32";
 const requiredBins = windows

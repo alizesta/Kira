@@ -54,11 +54,11 @@
   "bundle": {
     "active": true,
     "icon": [
-      "../../assets/kira_icon.png",
-      "../../assets/kira_icon.ico"
+      "../../assets/aone_icon.png",
+      "../../assets/aone_icon.ico"
     ],
     "resources": {
-      "../../rust/target/release/kira_voice_asr_host.exe": "kira_voice_asr_host.exe"
+      "../../rust/target/release/aone_voice_asr_host.exe": "aone_voice_asr_host.exe"
     },
     "targets": [
       "nsis"

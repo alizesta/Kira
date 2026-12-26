@@ -3,15 +3,15 @@ import { Glass } from "glisse";
 
 /** Spike-only adapter. Refraction is enabled only for the selected owner measurement tier. */
 export function GlassSurface({ className = "", children, ...props }) {
-  const [tier, setTier] = useState(() => document.documentElement.dataset.kiraGlassTier || "refraction");
+  const [tier, setTier] = useState(() => document.documentElement.dataset.aoneGlassTier || "refraction");
 
   useEffect(() => {
     const updateTier = event => {
       const next = event.detail?.tier;
       if (next === "flat" || next === "frost" || next === "refraction") setTier(next);
     };
-    window.addEventListener("kira-glass-tier-change", updateTier);
-    return () => window.removeEventListener("kira-glass-tier-change", updateTier);
+    window.addEventListener("aone-glass-tier-change", updateTier);
+    return () => window.removeEventListener("aone-glass-tier-change", updateTier);
   }, []);
 
   const classes = ("glass-surface " + className).trim();

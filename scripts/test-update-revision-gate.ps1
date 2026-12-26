@@ -1,4 +1,4 @@
-# Integration test for the BUG-063 build-revision gate in update_kira.bat.
+# Integration test for the BUG-063 build-revision gate in update_aone.bat.
 # Runs the real updater against a real local Git repository and a fake build script:
 #   1. Source HEAD is already updated, artifacts exist, but built_revision.txt is stale.
 #   2. First build deliberately fails -> exit 1, manifest unchanged, explicit pending message.
@@ -7,16 +7,16 @@
 param([string]$RepoRoot = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = "Stop"
 
-$sourceScript = Join-Path $RepoRoot "update_kira.bat"
-if (-not (Test-Path $sourceScript)) { throw "update_kira.bat not found at $sourceScript" }
+$sourceScript = Join-Path $RepoRoot "update_aone.bat"
+if (-not (Test-Path $sourceScript)) { throw "update_aone.bat not found at $sourceScript" }
 
-$work = Join-Path $env:TEMP ("kira-updater-gate-" + [guid]::NewGuid().ToString("N"))
+$work = Join-Path $env:TEMP ("aone-updater-gate-" + [guid]::NewGuid().ToString("N"))
 $repo = Join-Path $work "repo"
 $remote = Join-Path $work "remote.git"
 $state = Join-Path $work "build-state"
 try {
     New-Item -ItemType Directory -Path $repo, $state -Force | Out-Null
-    Copy-Item $sourceScript (Join-Path $repo "update_kira.bat")
+    Copy-Item $sourceScript (Join-Path $repo "update_aone.bat")
 
     & git -C $repo init -q
     if ($LASTEXITCODE -ne 0) { throw "git init failed." }
@@ -26,7 +26,7 @@ try {
     & git -C $repo config user.name "Updater Gate Test"
     # The fixture scripts are untracked in this synthetic checkout; ignore them so the
     # worktree is clean like it is in the real repository where they are tracked files.
-    Set-Content -Path (Join-Path $repo ".gitignore") -Value "rust/target/`nui/dist/`nupdate_kira.bat`nbuild_kira.bat`n" -Encoding ASCII
+    Set-Content -Path (Join-Path $repo ".gitignore") -Value "rust/target/`nui/dist/`nupdate_aone.bat`nbuild_aone.bat`n" -Encoding ASCII
     Set-Content -Path (Join-Path $repo "tracked.txt") -Value "source" -Encoding ASCII
     & git -C $repo add .gitignore tracked.txt
     & git -C $repo commit -q -m "test fixture"
@@ -56,17 +56,17 @@ if not exist "%STATE%\fail_once_done.txt" (
   echo FAKE BUILD FAILURE
   exit /b 1
 )
-> "rust\target\release\kira-desktop.exe" echo stub
-> "rust\target\release\kira_voice_asr_host.exe" echo stub
+> "rust\target\release\aone-desktop.exe" echo stub
+> "rust\target\release\aone_voice_asr_host.exe" echo stub
 > "ui\dist\index.html" echo stub
 echo FAKE BUILD SUCCESS
 exit /b 0
 '@
-    Set-Content -Path (Join-Path $repo "build_kira.bat") -Value $buildBat -Encoding ASCII
+    Set-Content -Path (Join-Path $repo "build_aone.bat") -Value $buildBat -Encoding ASCII
 
     $artifactPaths = @(
-        "rust\target\release\kira-desktop.exe",
-        "rust\target\release\kira_voice_asr_host.exe",
+        "rust\target\release\aone-desktop.exe",
+        "rust\target\release\aone_voice_asr_host.exe",
         "ui\dist\index.html"
     )
     foreach ($artifact in $artifactPaths) {
@@ -82,7 +82,7 @@ exit /b 0
         if (Test-Path $outFile) { Remove-Item -Force $outFile }
         Push-Location $repo
         try {
-            & cmd.exe /c "update_kira.bat < nul > `"$outFile`" 2>&1"
+            & cmd.exe /c "update_aone.bat < nul > `"$outFile`" 2>&1"
             $code = $LASTEXITCODE
             $output = if (Test-Path $outFile) { Get-Content -Raw -Path $outFile } else { "" }
             return [pscustomobject]@{ ExitCode = $code; Output = $output }

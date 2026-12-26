@@ -96,7 +96,7 @@ fn writable_directory(path: &Path) -> bool {
     }
     for attempt in 0..16_u8 {
         let probe = path.join(format!(
-            ".kira-write-probe-{}-{attempt}.tmp",
+            ".aone-write-probe-{}-{attempt}.tmp",
             std::process::id()
         ));
         let Ok(mut file) = OpenOptions::new().write(true).create_new(true).open(&probe) else {

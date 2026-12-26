@@ -96,20 +96,20 @@ export function Dialog({
   if (!open) return null;
 
   const resolvedCloseLabel = closeLabel || (dir === "rtl" ? "بستن پنجره" : "Close dialog");
-  return <div className="kira-overlay" dir={dir} onMouseDown={event => {
+  return <div className="aone-overlay" dir={dir} onMouseDown={event => {
     if (event.target === event.currentTarget) onClose?.();
   }}>
-    <section ref={panelRef} className={"kira-dialog " + className} role="dialog" aria-modal="true"
+    <section ref={panelRef} className={"aone-dialog " + className} role="dialog" aria-modal="true"
       aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} tabIndex={-1}>
-      <header className="kira-dialog__header">
+      <header className="aone-dialog__header">
         <div>
           <h2 id={titleId}>{title}</h2>
           {description && <p id={descriptionId}>{description}</p>}
         </div>
-        <button type="button" className="kira-dialog__close" onClick={onClose} aria-label={resolvedCloseLabel}>×</button>
+        <button type="button" className="aone-dialog__close" onClick={onClose} aria-label={resolvedCloseLabel}>×</button>
       </header>
-      <div className="kira-dialog__body">{children}</div>
-      {actions && <footer className="kira-dialog__actions">{actions}</footer>}
+      <div className="aone-dialog__body">{children}</div>
+      {actions && <footer className="aone-dialog__actions">{actions}</footer>}
     </section>
   </div>;
 }
@@ -123,17 +123,17 @@ export function Sheet({
   if (!open) return null;
 
   const resolvedCloseLabel = closeLabel || (dir === "rtl" ? "بستن پنل" : "Close panel");
-  return <div className="kira-overlay kira-overlay--sheet" dir={dir} onMouseDown={event => {
+  return <div className="aone-overlay aone-overlay--sheet" dir={dir} onMouseDown={event => {
     if (event.target === event.currentTarget) onClose?.();
   }}>
-    <aside ref={panelRef} className={"kira-sheet kira-sheet--" + side} role="dialog" aria-modal="true"
+    <aside ref={panelRef} className={"aone-sheet aone-sheet--" + side} role="dialog" aria-modal="true"
       aria-labelledby={titleId} tabIndex={-1}>
-      <header className="kira-sheet__header">
+      <header className="aone-sheet__header">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="kira-dialog__close" onClick={onClose} aria-label={resolvedCloseLabel}>×</button>
+        <button type="button" className="aone-dialog__close" onClick={onClose} aria-label={resolvedCloseLabel}>×</button>
       </header>
-      <div className="kira-sheet__body">{children}</div>
-      {actions && <footer className="kira-dialog__actions">{actions}</footer>}
+      <div className="aone-sheet__body">{children}</div>
+      {actions && <footer className="aone-dialog__actions">{actions}</footer>}
     </aside>
   </div>;
 }

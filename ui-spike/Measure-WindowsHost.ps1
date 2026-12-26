@@ -44,16 +44,16 @@ $gpuDevices = @(Get-CimInstance Win32_VideoController | ForEach-Object {
 
 $systemDpi = $null
 try {
-    if (-not ("KiraUiDpi" -as [type])) {
+    if (-not ("AOneUiDpi" -as [type])) {
         Add-Type -TypeDefinition @"
 using System.Runtime.InteropServices;
-public static class KiraUiDpi {
+public static class AOneUiDpi {
     [DllImport("user32.dll")]
     public static extern uint GetDpiForSystem();
 }
 "@
     }
-    $systemDpi = [int][KiraUiDpi]::GetDpiForSystem()
+    $systemDpi = [int][AOneUiDpi]::GetDpiForSystem()
 } catch {
     $systemDpi = $null
 }
@@ -86,9 +86,9 @@ $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $phaseSafe = ($Phase -replace "[^A-Za-z0-9_-]", "_")
 $root = [System.IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
-$csvPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.csv"
-$metadataPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.environment.json"
-$summaryPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.summary.json"
+$csvPath = Join-Path $root "aone-ui-$phaseSafe-$stamp.csv"
+$metadataPath = Join-Path $root "aone-ui-$phaseSafe-$stamp.environment.json"
+$summaryPath = Join-Path $root "aone-ui-$phaseSafe-$stamp.summary.json"
 
 function Get-TargetProcessGroup {
     param([int]$RootProcessId)

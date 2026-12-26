@@ -1,5 +1,5 @@
 //! Canonical default values and bounds for the versioned emotion policy.
-use kira_core::PolicyVersion;
+use aone_core::PolicyVersion;
 
 pub const POLICY_VERSION: PolicyVersion = PolicyVersion::INITIAL;
 
@@ -9,7 +9,7 @@ pub const EMOTION_HALF_LIFE_SECONDS: f64 = 22.0 * 60.0;
 pub const BEHAVIOR_HALF_LIFE_SECONDS: f64 = 55.0 * 60.0;
 pub const ENERGY_RECOVERY_PER_SECOND: f64 = 0.0032;
 pub const ACTIVE_EMOTION_HYSTERESIS: f64 = 8.0;
-pub const KIRA_DECAY_RATE: f64 = 0.8;
+pub const AONE_DECAY_RATE: f64 = 0.8;
 pub const REN_DECAY_RATE: f64 = 1.0;
 pub const MIKA_DECAY_RATE: f64 = 1.4;
 pub const MIN_DECAY_RATE: f64 = 0.1;

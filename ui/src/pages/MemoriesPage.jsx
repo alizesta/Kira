@@ -3,7 +3,7 @@ import { call } from "../bridge/call.js";
 import { createRequestGuard } from "./request-guard.js";
 import { createMemoryClient } from "../memory/memory-client.js";
 import { Icon } from "../components/Icon.jsx";
-import { GlassButton, GlassDialog, GlassField, GlassPanel, GlassSelect } from "@kira/glass";
+import { GlassButton, GlassDialog, GlassField, GlassPanel, GlassSelect } from "@aone/glass";
 
 const memoryClient = createMemoryClient(call);
 
@@ -237,34 +237,34 @@ export default function MemoriesPage({ lang }) {
   };
 
   const options = characters.map(character => ({ value: character.id, label: character.name }));
-  return <section className="kira-page kira-memories-page" dir={fa ? "rtl" : "ltr"}>
-    <header className="kira-memories-header">
+  return <section className="aone-page aone-memories-page" dir={fa ? "rtl" : "ltr"}>
+    <header className="aone-memories-header">
       <div><h1><Icon name="memories" /> {fa ? "حافظه‌ها" : "Memories"}</h1>
         <p>{fa ? "حافظه‌ها برای هر شخصیت جداگانه از Core خوانده و ذخیره می‌شوند." : "Memories are loaded and stored independently for each character by Core."}</p></div>
       <GlassSelect label={fa ? "شخصیت" : "Character"} value={characterId} options={options} disabled={busy || loading || !options.length} onChange={setCharacterId} />
     </header>
-    <form className="kira-memories-add" onSubmit={event => void addNote(event)}>
+    <form className="aone-memories-add" onSubmit={event => void addNote(event)}>
       <GlassField aria-label={fa ? "یادداشت تازه" : "New memory note"} value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} placeholder={fa ? "یادداشت تازه…" : "New note…"} />
       <GlassButton tone="accent" type="submit" disabled={busy || !draft.trim()}><Icon name="plus" size={16} /> {fa ? "افزودن" : "Add note"}</GlassButton>
     </form>
-    <div className="kira-memories-toolbar">
+    <div className="aone-memories-toolbar">
       <GlassField aria-label={fa ? "جست‌وجو در حافظه‌ها" : "Search memories"} value={search} disabled={loading} onChange={event => setSearch(event.target.value)} placeholder={fa ? "جست‌وجو در حافظه‌ها…" : "Search memories…"} />
       <label><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {fa ? "نمایش بایگانی‌شده‌ها" : "Show archived"}</label>
       <GlassButton tone="neutral" disabled={loading || busy || !characterId} onClick={() => void backfillHistory()}><Icon name="memories" size={16} /> {fa ? "واردکردن تاریخچه گفتگو" : "Import chat history"}</GlassButton>
       <GlassButton tone="neutral" disabled={loading || busy} onClick={() => void loadItems()}><Icon name="refresh" size={16} /> {fa ? "بازخوانی" : "Reload"}</GlassButton>
       <GlassButton tone="neutral" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetConversation(true)}>{fa ? "فراموش‌کردن حافظه گفتگو" : "Forget conversation"}</GlassButton>
-      <GlassButton tone="neutral" className="kira-button-danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
+      <GlassButton tone="neutral" className="aone-button-danger" disabled={busy || loading || items.length === 0} onClick={() => setConfirmForgetAll(true)}>{fa ? "فراموش‌کردن همه" : "Forget all"}</GlassButton>
     </div>
-    {error && <p className="kira-home-error" role="alert">{error}</p>}
-    {status && <p className="kira-home-status" role="status">{status}</p>}
+    {error && <p className="aone-home-error" role="alert">{error}</p>}
+    {status && <p className="aone-home-status" role="status">{status}</p>}
     {loading && <p role="status">{fa ? "در حال دریافت حافظه‌ها…" : "Loading memories…"}</p>}
-    {!loading && visibleItems.length === 0 && <p className="kira-home-empty">{fa ? "حافظه‌ای مطابق این فیلتر پیدا نشد." : "No memories match this filter."}</p>}
-    <div className="kira-memories-list">
+    {!loading && visibleItems.length === 0 && <p className="aone-home-empty">{fa ? "حافظه‌ای مطابق این فیلتر پیدا نشد." : "No memories match this filter."}</p>}
+    <div className="aone-memories-list">
       {visibleItems.map(item => {
         const id = String(item.id || "");
         const text = String(item.text || item.content || item.summary || "");
-        return <GlassPanel key={id} tier="flat" className="kira-memory-item">
-          <div className="kira-memory-item__meta">
+        return <GlassPanel key={id} tier="flat" className="aone-memory-item">
+          <div className="aone-memory-item__meta">
             <span>{[item.group, item.kind].filter(Boolean).map(String).join(" · ") || (fa ? "یادداشت" : "Note")}</span>
             <time>{formatTime(item.ts, fa)}</time>
             {item.archived === true && <small>{fa ? "بایگانی‌شده" : "Archived"}</small>}
@@ -273,21 +273,21 @@ export default function MemoriesPage({ lang }) {
             ? <textarea aria-label={fa ? "متن یادداشت" : "Memory text"} value={editDraft} disabled={busy} onChange={event => setEditDraft(event.target.value)} />
             : <p dir="auto">{text}</p>}
           {pendingDeleteId === id
-            ? <div className="kira-domain-actions">
-                <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void deleteItem(id)}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
+            ? <div className="aone-domain-actions">
+                <GlassButton tone="neutral" className="aone-button-danger" disabled={busy} onClick={() => void deleteItem(id)}>{fa ? "تأیید حذف" : "Confirm delete"}</GlassButton>
                 <GlassButton tone="neutral" disabled={busy} onClick={() => setPendingDeleteId("")}>{fa ? "انصراف" : "Cancel"}</GlassButton>
               </div>
-            : <div className="kira-domain-actions">
+            : <div className="aone-domain-actions">
                 {editingId === id
                   ? <><GlassButton tone="accent" disabled={busy || !editDraft.trim()} onClick={() => void saveEdit(id)}>{fa ? "ذخیره" : "Save"}</GlassButton>
                       <GlassButton tone="neutral" disabled={busy} onClick={() => setEditingId("")}>{fa ? "انصراف" : "Cancel"}</GlassButton></>
                   : <><GlassButton tone="neutral" disabled={busy} onClick={() => { setEditingId(id); setEditDraft(text); }}>{fa ? "ویرایش" : "Edit"}</GlassButton>
-                      <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => setPendingDeleteId(id)}>{fa ? "حذف" : "Delete"}</GlassButton></>}
+                      <GlassButton tone="neutral" className="aone-button-danger" disabled={busy} onClick={() => setPendingDeleteId(id)}>{fa ? "حذف" : "Delete"}</GlassButton></>}
               </div>}
         </GlassPanel>;
       })}
     </div>
-    {filteredItems.length > visibleItems.length && <div className="kira-memories-load-more">
+    {filteredItems.length > visibleItems.length && <div className="aone-memories-load-more">
       <small>{fa ? "نمایش " + visibleItems.length + " از " + filteredItems.length : "Showing " + visibleItems.length + " of " + filteredItems.length}</small>
       <GlassButton tone="neutral" onClick={() => setDisplayLimit(limit => Math.min(limit + 100, filteredItems.length))}>
         {fa ? "بارگذاری موارد بیشتر" : "Load more"}
@@ -296,16 +296,16 @@ export default function MemoriesPage({ lang }) {
     <GlassDialog open={confirmForgetConversation} title={fa ? "فراموش‌کردن حافظه‌های گفتگو؟" : "Forget conversation memories?"}
       onClose={() => setConfirmForgetConversation(false)} closeLabel={fa ? "بستن" : "Close"}>
       <p>{fa ? "حافظه‌های حاصل از گفتگو برای این شخصیت پاک می‌شوند." : "Conversation-derived memories for this character will be cleared."}</p>
-      <div className="kira-domain-actions">
-        <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
+      <div className="aone-domain-actions">
+        <GlassButton tone="neutral" className="aone-button-danger" disabled={busy} onClick={() => void forgetConversation()}>{fa ? "تأیید" : "Confirm"}</GlassButton>
         <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetConversation(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
       </div>
     </GlassDialog>
     <GlassDialog open={confirmForgetAll} title={fa ? "پاک‌سازی همه حافظه‌ها؟" : "Forget all memories?"}
       onClose={() => setConfirmForgetAll(false)} closeLabel={fa ? "بستن" : "Close"}>
       <p>{fa ? "این کار حافظه‌های ذخیره‌شده این شخصیت را پاک می‌کند و قابل بازگشت نیست." : "This permanently clears the selected character's stored memories and cannot be undone."}</p>
-      <div className="kira-domain-actions">
-        <GlassButton tone="neutral" className="kira-button-danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
+      <div className="aone-domain-actions">
+        <GlassButton tone="neutral" className="aone-button-danger" disabled={busy} onClick={() => void forgetAll()}>{fa ? "تأیید پاک‌سازی" : "Confirm purge"}</GlassButton>
         <GlassButton tone="neutral" disabled={busy} onClick={() => setConfirmForgetAll(false)}>{fa ? "انصراف" : "Cancel"}</GlassButton>
       </div>
     </GlassDialog>

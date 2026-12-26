@@ -17,9 +17,9 @@ test("page-number shortcuts are blocked while typing in editable controls", () =
 test("native folder picker returns only a selected directory path", async () => {
   const previous = globalThis.window;
   let options;
-  globalThis.window = { __TAURI__: { dialog: { open: async value => { options = value; return "C:\\\\Projects\\\\Kira"; } } } };
+  globalThis.window = { __TAURI__: { dialog: { open: async value => { options = value; return "C:\\\\Projects\\\\AOne"; } } } };
   try {
-    assert.equal(await chooseNativeDirectory(), "C:\\\\Projects\\\\Kira");
+    assert.equal(await chooseNativeDirectory(), "C:\\\\Projects\\\\AOne");
     assert.deepEqual(options, { directory: true, multiple: false });
   } finally {
     if (previous === undefined) delete globalThis.window;

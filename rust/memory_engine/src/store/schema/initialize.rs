@@ -4,7 +4,7 @@ pub(in crate::store) fn open_writer(
     path: &Path,
     character_id: &CharacterId,
 ) -> Result<Connection, MemoryError> {
-    let mut connection = kira_sqlite::open_read_write_create(path)?;
+    let mut connection = aone_sqlite::open_read_write_create(path)?;
 
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > SCHEMA_VERSION {
@@ -31,7 +31,7 @@ pub(in crate::store) fn open_writer(
         }
     }
 
-    kira_sqlite::configure_wal(&connection)?;
+    aone_sqlite::configure_wal(&connection)?;
     initialize_or_verify_schema(&mut connection, character_id)?;
     if version == 0 {
         verify_integrity(&connection)?;

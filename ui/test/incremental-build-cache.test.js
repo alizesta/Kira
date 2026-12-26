@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 const scriptSource = new URL("../scripts/build-if-changed.mjs", import.meta.url);
 
 async function createFixture(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "kira-vite-cache-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "aone-vite-cache-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const ui = path.join(root, "ui");
@@ -107,8 +107,8 @@ test("Vite cache detects output corruption and unexpected stale files", async t 
 
 test("VITE environment changes invalidate the frontend cache", async t => {
   const { ui } = await createFixture(t);
-  runBuild(ui, { VITE_KIRA_MODE: "one" });
-  runBuild(ui, { VITE_KIRA_MODE: "two" });
+  runBuild(ui, { VITE_AONE_MODE: "one" });
+  runBuild(ui, { VITE_AONE_MODE: "two" });
   assert.equal(await buildCount(ui), 2);
 });
 

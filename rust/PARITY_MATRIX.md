@@ -13,10 +13,10 @@
 | Relationship, energy, decay and continuity | Rust aggregate | Relationship is owned by `CharacterState`; explicit time and policy-versioned runtime configuration are persisted | Timing/decay boundaries and restart continuity |
 | Emotional memory, learning and self-model | Rust aggregate | Character-scoped stores, evidence validation, bounded learning history and rollback | Retention, provenance, confidence, deduplication and recovery |
 | Emotion parsing and semantic normalization | Rust bridge/domain API | Python extracts transport wrappers; Rust validates supported emotion metadata | Supported syntax, malformed/partial tags and output compatibility |
-| Emotion library/configuration | Rust library API | Python supplies source documents; Rust validates and resolves library entries | Kira/Ren/Mika profile parity and malformed-config rejection |
+| Emotion library/configuration | Rust library API | Python supplies source documents; Rust validates and resolves library entries | AOne/Ren/Mika profile parity and malformed-config rejection |
 | Prompt-state composition | Rust prompt builder and projection | Native builder returns typed/structured projection data to the adapter | Chat/strict-mode projection parity |
 | Aggregate persistence | Rust aggregate + journaled SQLite store | Canonical schema v5 is one aggregate document; SQLite checkpoint and bounded journal store the same payload transactionally | Build/import, save/restart, journal recovery, corruption preservation and backup restore |
-| Legacy migration | Native Rust readers/importer | Schema v3/v4 and sidecar schema 1/2 readers remain temporarily; current writes emit schema v5 | Repeatable migration on copied real Kira/Ren/Mika data; source hashes unchanged before retiring readers |
+| Legacy migration | Native Rust readers/importer | Schema v3/v4 and sidecar schema 1/2 readers remain temporarily; current writes emit schema v5 | Repeatable migration on copied real AOne/Ren/Mika data; source hashes unchanged before retiring readers |
 | Python application boundary | Python | Qt/UI, avatar rendering, LLM/audio/TTS providers, chat database and external tool execution remain application-owned | Confirm no retired Python emotion authority or silent fallback remains |
 
 ## Canonical emotion schema
@@ -25,17 +25,17 @@ Schema v5 is the only aggregate format emitted by the current serializer. It con
 
 Legacy readers remain until the owner confirms migration against copied real data. Their continued presence is intentional and is not a claim that the compatibility-removal acceptance criterion has passed.
 
-The existing source-controlled decay multipliers in `emotion_library/reactions.json` are Kira `0.8`, Ren `1.0`, and Mika `1.4`; `1.0` is the shared half-life, lower values slow recovery and higher values accelerate it. These existing values do not define the still-unapproved expanded profile dimensions (reaction tempo, absence/return sensitivity, ambiguity, momentum/recovery and hysteresis).
+The existing source-controlled decay multipliers in `emotion_library/reactions.json` are AOne `0.8`, Ren `1.0`, and Mika `1.4`; `1.0` is the shared half-life, lower values slow recovery and higher values accelerate it. These existing values do not define the still-unapproved expanded profile dimensions (reaction tempo, absence/return sensitivity, ambiguity, momentum/recovery and hysteresis).
 
 ## Owner-run emotion acceptance gates
 
 | Gate | Required result | Status |
 |---|---|---|
 | Windows Rust release build | Supported MSVC release build succeeds | OWNER TEST PENDING |
-| PyO3 extension | Import and native API smoke test in Kira's target environment | OWNER TEST PENDING |
+| PyO3 extension | Import and native API smoke test in AOne's target environment | OWNER TEST PENDING |
 | Rust workspace | Format, check, Clippy and Rust tests pass | OWNER TEST PENDING |
 | Python integration | Relevant emotion integration and persistence suites pass | OWNER TEST PENDING |
-| Character isolation | Interleaved Kira/Ren/Mika operations show no cross-character state/file leakage | OWNER TEST PENDING |
+| Character isolation | Interleaved AOne/Ren/Mika operations show no cross-character state/file leakage | OWNER TEST PENDING |
 | Persistence/restart | Save, close, relaunch and restore the latest acknowledged generation | OWNER TEST PENDING |
 | Fault recovery | Invalid/corrupt primary is preserved; verified backup recovery succeeds | OWNER TEST PENDING |
 | Legacy migration | v3/v4 and sidecar formats migrate repeatably from copied real data with unchanged source files | OWNER TEST PENDING |
@@ -79,7 +79,7 @@ The model writer prompt and LLM call remain Python-owned. Rust accepts the resul
 | Capability | Rust owner | Source status | Owner verification still required |
 |---|---|---|---|
 | Prompt memory block | `memory_engine::prompt` | Character-specific headers; fact/moment/summary/digest/voice/habit/interest sections; query relevance; complete-line budget fitting | Frozen fixed-store Python output fixtures, exact section ordering and budget-boundary parity |
-| Older-topic digest and follow-up query | `memory_engine::prompt` | User-only Kira digest, excerpt-around-match compaction, short anaphoric join with small-talk gate | Persian/English/mixed follow-up and excerpt parity |
+| Older-topic digest and follow-up query | `memory_engine::prompt` | User-only AOne digest, excerpt-around-match compaction, short anaphoric join with small-talk gate | Persian/English/mixed follow-up and excerpt parity |
 | Extractive summaries | `memory_engine::prompt` + `lifecycle` | User-message extraction, caller-supplied state labels, deterministic cursor and source-id persistence | Summary selection, state-count and chat-replacement parity |
 | Summary consolidation | `memory_engine::lifecycle` | Old summaries merge without losing source message IDs | Repeated consolidation and restart/idempotency checks |
 | TTL and archive lifecycle | `memory_engine::lifecycle` | Expired and long-superseded facts move to archive; explicit restore; no automatic deletion | TTL boundary, archive index removal/restore and retention statistics |
@@ -88,12 +88,12 @@ The model writer prompt and LLM call remain Python-owned. Rust accepts the resul
 Intentional Task 4 safety/retention decisions:
 - No fixed storage caps: display limits are applied only while building the prompt; stored facts and moments are not silently discarded.
 - Editing a fact invalidates its old evidence rows atomically rather than preserving citations that may no longer support the edited text.
-- Legacy chat rows without character identity are included in the older-topic digest only for Kira; they are never attributed to Ren or Mika.
+- Legacy chat rows without character identity are included in the older-topic digest only for AOne; they are never attributed to Ren or Mika.
 - Archive is reversible and does not delete data. No archive-size pruning policy is enabled.
 
 - Prompt date labels and summary-written dates currently use UTC conversion for deterministic Rust rendering. The legacy Python code uses host-local time; this is a documented deviation until the Python bridge supplies an explicit local-calendar projection.
 - Query recall never falls back to ranking the entire fact corpus when the retrieval engine returns no non-pinned match; this prevents unrelated memories from entering the prompt.
-- Ren and Mika prompt annotations use user-relative wording rather than Kira-specific third-person pronouns. Moment entries receive the same date, uncertainty, change and expiry annotations as ordinary facts.
+- Ren and Mika prompt annotations use user-relative wording rather than AOne-specific third-person pronouns. Moment entries receive the same date, uncertainty, change and expiry annotations as ordinary facts.
 - Expired moment/event rows remain visible when the memory window explicitly requests archived items; active-window listing continues to omit expired moments until the archive sweep runs.
 - Frozen fixed-store Python prompt fixtures are not yet present. The current Rust regression tests are implementation checks, not a substitute for Python/Rust output parity.
 
@@ -103,7 +103,7 @@ Intentional Task 4 safety/retention decisions:
 | Integration surface | Source review result | Owner acceptance still required |
 |---|---|---|
 | Production registration | `memory` is a required ModuleManager service, registered by `feature_modules.py` and injected through Bootstrap; it is created before consumers and stopped after them in reverse creation order | Windows startup with the native wheel; verify required-module failure behavior |
-| Startup and migration | Per-character native engines open on demand; store identity/integrity checks and repeatable read-only legacy migration run before the engine is cached | Migrate a copy of real Kira/Ren/Mika legacy files twice; verify counts and unchanged source files |
+| Startup and migration | Per-character native engines open on demand; store identity/integrity checks and repeatable read-only legacy migration run before the engine is cached | Migrate a copy of real AOne/Ren/Mika legacy files twice; verify counts and unchanged source files |
 | Graceful shutdown | MemoryServiceAdapter blocks new worker scheduling, drains active workers with a 15-second deadline, then invokes PyO3 `checkpoint_and_backup()` for every opened character; Rust truncates WAL and writes a verified rotating backup | Graceful exit/relaunch for all characters; inspect backup generations and verify recovery after interrupted writes |
 | Failure propagation | Prompt reads degrade to an empty block with a diagnostic; management errors and shutdown checkpoint failures remain explicit; no Python long-term-memory fallback | Inject native open/read/write/backup failures and verify chat continuity plus management error visibility |
 | Windows packaging | The updater treats every `rust/` change and the memory adapter/migration/provider files as Rust rebuild triggers; the build script installs and import-checks both independent native wheels | Run the updater on a supported Windows installation and verify both native imports and smoke API |
@@ -111,9 +111,9 @@ Intentional Task 4 safety/retention decisions:
 
 ### Required owner-run acceptance record
 
-- [ ] Windows release build and import of `kira_memory_engine.MemoryEngine` and `kira_emotional_engine`.
+- [ ] Windows release build and import of `kira_memory_engine.MemoryEngine` and `aone_emotional_engine`.
 - [ ] Frozen Persian/English/mixed normalization, extraction, ingestion, retrieval and fixed-store prompt-block parity; document each intentional deviation.
-- [ ] Concurrent Kira/Ren/Mika isolation for reads, writes, vectors, prompt construction, management, migration and restart.
+- [ ] Concurrent AOne/Ren/Mika isolation for reads, writes, vectors, prompt construction, management, migration and restart.
 - [ ] Crash injection during transactional writes, damaged-primary preservation, verified backup restore and shutdown checkpoint recovery.
 - [ ] Repeatable migration against copies of real legacy JSON/SQLite data, with per-category/evidence/quarantine count verification and source-file hashes unchanged.
 - [ ] 1k/10k/100k synthetic retrieval benchmark with measured p50/p95 compared to the architecture targets.
@@ -122,13 +122,13 @@ No item above is marked as passed by source inspection. Build, test, migration, 
 
 ### Memory Finalization Task 2 — Extended recovered parity contract
 
-The recovered fixture now includes Persian, English and mixed-language lexical ranking; synonym expansion; small-talk gating; uncertain/superseded/expired fact cases; fixed-store prompt projection for Kira/Ren/Mika at multiple budgets; Kira-only older-history digest; extractive summary text and source-id retention; summary cursor/maintenance; expiry/archive/restore; and legacy editable identifier examples. `rust/memory_engine/tests/parity_task2.rs` consumes the fixture and exercises the corresponding Rust APIs. These are authored tests only; owner execution remains pending.
+The recovered fixture now includes Persian, English and mixed-language lexical ranking; synonym expansion; small-talk gating; uncertain/superseded/expired fact cases; fixed-store prompt projection for AOne/Ren/Mika at multiple budgets; AOne-only older-history digest; extractive summary text and source-id retention; summary cursor/maintenance; expiry/archive/restore; and legacy editable identifier examples. `rust/memory_engine/tests/parity_task2.rs` consumes the fixture and exercises the corresponding Rust APIs. These are authored tests only; owner execution remains pending.
 
 | Area | Recovered Python reference | Rust contract / recorded deviation |
 |---|---|---|
 | Multilingual retrieval | Persian-aware normalization, Persian/English stop words, trigrams, synonym expansion, BM25 with 0.35 relative threshold | Preserved by `text`/`index` and tested against the extended query matrix. The Rust persistent index also applies a per-feature DF cap of 2,000; terms above the cap are skipped to bound work, unlike the unbounded Python corpus scan. |
 | Uncertain / superseded / expired facts | Certain single-valued facts suppress uncertain alternatives; superseded and expired facts are not recalled | Preserved at retrieval; fixture checks all three states. Expiry is represented by explicit `valid_to`, and archival is a separate lifecycle sweep. |
-| Prompt budgets and character headers | Python builds character-specific blocks and fits complete sections/items to a character budget | Rust tests Kira/Ren/Mika headers, whitespace-only query handling, and 4,200/900/300/1-character budgets. Kira's older chat-history digest is included only for Kira because legacy chat rows have no character identity. |
+| Prompt budgets and character headers | Python builds character-specific blocks and fits complete sections/items to a character budget | Rust tests AOne/Ren/Mika headers, whitespace-only query handling, and 4,200/900/300/1-character budgets. AOne's older chat-history digest is included only for AOne because legacy chat rows have no character identity. |
 | `None` versus empty query | Python distinguishes `query is None` from `query == ""` when selecting the relevant-header path, although an empty query does not produce relevant ranked results | Rust trims a whitespace-only query to `None`; therefore `None` and `""` produce the same unfiltered projection/header. This is an intentional output-contract deviation captured in the fixture. |
 | Summary selection | Python extracts user messages, deduplicates overlapping lines, keeps up to five informative excerpts, and asks the mood service to classify state labels | Rust keeps deterministic extraction/deduplication and consumes caller-supplied `state_labels`; state classification remains outside the memory crate. The fixture freezes the expected summary for supplied labels. |
 | Summary maintenance after history replacement | Python resets the cursor and clears its summaries when `summarized > len(rows)` | Rust resets only the cursor and preserves imported summaries, avoiding destructive deletion of independent memory. This intentional retention deviation remains documented. |

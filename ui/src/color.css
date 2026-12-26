@@ -1,36 +1,36 @@
 /* Deep ink violet surfaces with one warm blue neon for where you are and
    what you press. No gradients. */
-.kira-app{--kira-neon-blue:#ca9a21;--kira-neon-pink:#765a13;--kira-neon-ink:#292519;
-  --kira-glow-blue:0 0 16px rgba(202,154,33,.60);--kira-glow-pink:0 0 16px rgba(202,154,33,.55)}
+.aone-app{--aone-neon-blue:#ca9a21;--aone-neon-pink:#765a13;--aone-neon-ink:#292519;
+  --aone-glow-blue:0 0 16px rgba(202,154,33,.60);--aone-glow-pink:0 0 16px rgba(202,154,33,.55)}
 
 /* Current choice: blue */
-:root:not([data-kira-contrast="high"]) .kira-app :is(
-  .nav.kira-side>button.selected,
-  .kira-settings>.kira-glass-tabs button[aria-selected="true"],
-  .kira-help button[role="tab"][aria-selected="true"],
-  .kira-help__levels>button[aria-pressed="true"],
-  .kira-glass-segmented button[aria-pressed="true"],
+:root:not([data-aone-contrast="high"]) .aone-app :is(
+  .nav.aone-side>button.selected,
+  .aone-settings>.aone-glass-tabs button[aria-selected="true"],
+  .aone-help button[role="tab"][aria-selected="true"],
+  .aone-help__levels>button[aria-pressed="true"],
+  .aone-glass-segmented button[aria-pressed="true"],
   .kkeys .kk-segments button[aria-selected="true"]){
-  color:#292519;background:var(--kira-neon-blue);border-color:var(--kira-neon-blue);box-shadow:var(--kira-glow-blue)}
+  color:#292519;background:var(--aone-neon-blue);border-color:var(--aone-neon-blue);box-shadow:var(--aone-glow-blue)}
 
 /* Primary actions and switches that are on: warm blue */
-:root:not([data-kira-contrast="high"]) .kira-app :is(
-  .kira-glass-button--accent,
-  .kira-send-button:not(.is-stop),
-  .kira-glass-switch input:checked+.kira-glass-switch__track){
-  color:var(--kira-neon-ink);background:var(--kira-neon-pink);border-color:var(--kira-neon-pink);box-shadow:var(--kira-glow-pink)}
+:root:not([data-aone-contrast="high"]) .aone-app :is(
+  .aone-glass-button--accent,
+  .aone-send-button:not(.is-stop),
+  .aone-glass-switch input:checked+.aone-glass-switch__track){
+  color:var(--aone-neon-ink);background:var(--aone-neon-pink);border-color:var(--aone-neon-pink);box-shadow:var(--aone-glow-pink)}
 
 /* Secondary buttons: dark, with a thin blue outline that brightens on hover */
-:root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger){
+:root:not([data-aone-contrast="high"]) .aone-app .aone-glass-button:not(.aone-glass-button--accent,.aone-glass-button--quiet,.aone-button-danger){
   background:#f6f3e8;border-color:rgba(202,154,33,.65)}
-:root:not([data-kira-contrast="high"]) .kira-app .kira-glass-button:not(.kira-glass-button--accent,.kira-glass-button--quiet,.kira-button-danger):not(:disabled):hover{
-  border-color:var(--kira-neon-pink);box-shadow:var(--kira-glow-pink)}
+:root:not([data-aone-contrast="high"]) .aone-app .aone-glass-button:not(.aone-glass-button--accent,.aone-glass-button--quiet,.aone-button-danger):not(:disabled):hover{
+  border-color:var(--aone-neon-pink);box-shadow:var(--aone-glow-pink)}
 
 /* Focus, sliders and checkboxes */
-.kira-app :focus-visible{outline-color:var(--kira-neon-blue)}
-.kira-app input:is([type="checkbox"],[type="radio"],[type="range"]){accent-color:var(--kira-neon-pink)}
-.kira-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):focus{border-color:var(--kira-neon-blue);box-shadow:var(--kira-glow-blue)}
+.aone-app :focus-visible{outline-color:var(--aone-neon-blue)}
+.aone-app input:is([type="checkbox"],[type="radio"],[type="range"]){accent-color:var(--aone-neon-pink)}
+.aone-app :is(select,textarea,input:not([type="checkbox"],[type="radio"],[type="range"],[type="file"],[type="color"])):focus{border-color:var(--aone-neon-blue);box-shadow:var(--aone-glow-blue)}
 
 /* Hover help */
-.kira-tooltip{position:fixed;z-index:2000;max-width:17rem;padding:.4rem .7rem;border:1px solid #ca9a21;border-radius:.55rem;background:#f8f5ed;color:#342e1f;font:500 .75rem/1.6 var(--kira-font-body);box-shadow:0 8px 22px rgba(90,70,20,.18);pointer-events:none;animation:kira-tip .16s ease-out}
-@keyframes kira-tip{from{opacity:0;translate:0 3px}}
+.aone-tooltip{position:fixed;z-index:2000;max-width:17rem;padding:.4rem .7rem;border:1px solid #ca9a21;border-radius:.55rem;background:#f8f5ed;color:#342e1f;font:500 .75rem/1.6 var(--aone-font-body);box-shadow:0 8px 22px rgba(90,70,20,.18);pointer-events:none;animation:aone-tip .16s ease-out}
+@keyframes aone-tip{from{opacity:0;translate:0 3px}}

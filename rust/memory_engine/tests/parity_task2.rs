@@ -14,7 +14,7 @@ fn root(label: &str) -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |v| v.as_nanos());
-    std::env::temp_dir().join(format!("kira-memory-task2-{label}-{nonce}"))
+    std::env::temp_dir().join(format!("aone-memory-task2-{label}-{nonce}"))
 }
 
 fn character(value: &str) -> CharacterId {
@@ -172,7 +172,7 @@ fn retrieval_filters_uncertain_superseded_and_expired_facts() {
 }
 
 #[test]
-fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
+fn prompt_fixture_covers_aone_ren_mika_and_budget_boundaries() {
     let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
     let fixed = &fixture["prompt_blocks"]["fixed_store"];
     let now = fixed["now"].as_i64().expect("fixed-store timestamp");

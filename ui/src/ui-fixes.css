@@ -1,25 +1,25 @@
 /* Targeted UI fixes loaded last. */
 
 /* 1. Titlebar: brand on the left, window controls (minimize/maximize/close) on the right. */
-.kira-titlebar {
+.aone-titlebar {
   direction: ltr;
 }
 
 /* 2. Conversation list: fixed height that scrolls vertically only, never sideways. */
-.kira-conversation-list {
+.aone-conversation-list {
   max-height: 260px;
   overflow-x: hidden;
   overflow-y: auto;
   flex: 0 0 auto;
 }
-.kira-conversation-row,
-.kira-conversation-select {
+.aone-conversation-row,
+.aone-conversation-select {
   min-width: 0;
   width: 100%;
 }
-.kira-conversation-copy,
-.kira-conversation-copy strong,
-.kira-conversation-copy small {
+.aone-conversation-copy,
+.aone-conversation-copy strong,
+.aone-conversation-copy small {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -29,7 +29,7 @@
 
 /* 3. Selection: replace the solid blue box with a neon outline. */
 .nav button.selected,
-.kira-conversation-row.is-active {
+.aone-conversation-row.is-active {
   background: transparent;
   border-color: #ca9a21;
   box-shadow: 0 0 6px rgba(202,154,33,.55), inset 0 0 8px rgba(202,154,33,.18);
@@ -39,17 +39,17 @@
 }
 
 /* 4. Smaller type in the chat workspace and sidebar. */
-.kira-chat-workspace,
+.aone-chat-workspace,
 .layout--chat .nav {
   font-size: 0.92em;
 }
-.kira-conversation-copy strong {
+.aone-conversation-copy strong {
   font-size: 0.56rem;
 }
-.kira-conversation-copy small {
+.aone-conversation-copy small {
   font-size: 0.46rem;
 }
-.kira-rail-heading h2 {
+.aone-rail-heading h2 {
   font-size: 0.82rem;
 }
 
@@ -57,16 +57,16 @@
 .orb {
   filter: none;
 }
-.kira-conversation-rail,
-.kira-profile-card,
-.kira-info-card {
+.aone-conversation-rail,
+.aone-profile-card,
+.aone-info-card {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: rgba(249,246,240,.90);
 }
 
 /* 6. Long chats: skip layout and paint for offscreen messages. */
-.kira-message {
+.aone-message {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
 }
@@ -74,17 +74,17 @@
 /* 7. Scroll ownership: keep one scroll container per visible column.
    The sidebar and conversation rail wrap the conversation list; they must not
    become additional nested scroll containers. */
-.kira-app .nav.kira-side {
+.aone-app .nav.aone-side {
   min-height: 0;
   overflow: hidden;
 }
 
-.kira-app #kira-side-conversations .kira-conversation-rail {
+.aone-app #aone-side-conversations .aone-conversation-rail {
   min-height: 0;
   overflow: hidden;
 }
 
-.kira-app #kira-side-conversations .kira-conversation-list {
+.aone-app #aone-side-conversations .aone-conversation-list {
   flex: 1 1 auto;
   min-height: 0;
   max-height: 260px;
@@ -94,7 +94,7 @@
   scrollbar-width: thin;
 }
 
-.kira-app .kira-chat-side-rail {
+.aone-app .aone-chat-side-rail {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -108,23 +108,23 @@
 html,
 body,
 #root,
-.kira-app,
-.kira-app .layout,
-.kira-app .layout > *,
-.kira-app .kira-chat-workspace,
-.kira-app .kira-chat-main,
-.kira-app .kira-chat-card,
-.kira-app .kira-message-viewport,
-.kira-app .kira-conversation-rail,
-.kira-app .kira-conversation-list,
-.kira-app .kira-chat-side-rail,
-.kira-app .kira-settings-wrap,
-.kira-app .kira-voice-page,
-.kira-app .kira-voice-transcript,
-.kira-app .kira-memories-page,
-.kira-app .kira-dialog,
-.kira-app .kira-sheet,
-.kira-app .kira-sheet__body {
+.aone-app,
+.aone-app .layout,
+.aone-app .layout > *,
+.aone-app .aone-chat-workspace,
+.aone-app .aone-chat-main,
+.aone-app .aone-chat-card,
+.aone-app .aone-message-viewport,
+.aone-app .aone-conversation-rail,
+.aone-app .aone-conversation-list,
+.aone-app .aone-chat-side-rail,
+.aone-app .aone-settings-wrap,
+.aone-app .aone-voice-page,
+.aone-app .aone-voice-transcript,
+.aone-app .aone-memories-page,
+.aone-app .aone-dialog,
+.aone-app .aone-sheet,
+.aone-app .aone-sheet__body {
   min-width: 0;
   overflow-x: clip !important;
 }
@@ -134,7 +134,7 @@ body,
 html,
 body,
 #root,
-.kira-app {
+.aone-app {
   width: 100%;
   max-width: 100%;
   min-width: 0 !important;

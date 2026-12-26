@@ -1,159 +1,159 @@
 /* Neon page headings + calmer, tidier settings. Imported after neon.css. */
 /* --- pages: neon icons in headings --- */
-.kira-page h1{display:flex;align-items:center;gap:.6rem}
-.kira-page h1 .kira-icon{width:26px;height:26px;color:#765a13}
-.kira-page form button,.kira-page li button{display:inline-grid;place-items:center;color:#765a13}
-.kira-page form button .kira-icon,.kira-page li button .kira-icon{width:18px;height:18px}
+.aone-page h1{display:flex;align-items:center;gap:.6rem}
+.aone-page h1 .aone-icon{width:26px;height:26px;color:#765a13}
+.aone-page form button,.aone-page li button{display:inline-grid;place-items:center;color:#765a13}
+.aone-page form button .aone-icon,.aone-page li button .aone-icon{width:18px;height:18px}
 
 /* --- settings: calmer and tidier (2 columns, no helper noise) --- */
-.kira-app .kira-settings{gap:.8rem}
-.kira-app .kira-settings__eyebrow,.kira-app .kira-settings__toolbar{display:none}
-.kira-app .kira-settings__header h1{margin:0;font-size:1.5rem}
-.kira-app .kira-settings__list{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:stretch}
-.kira-app .kira-setting-row{padding:.65rem .8rem;border-radius:.8rem;border-color:#ca9a21;background:rgba(249,247,240,.72)}
-.kira-app .kira-setting-row--stacked{grid-column:1/-1}
-.kira-app .kira-setting-row>small,.kira-app .kira-setting-row__actions>small,.kira-app .kira-setting-row__heading>span{display:none}
-.kira-app .kira-setting-row__actions{justify-content:flex-end}
-.kira-app .kira-domain-panel{border-color:#ca9a21;background:rgba(249,247,240,.72)}
-.kira-app .kira-domain-heading p,.kira-app .kira-domain-hint,.kira-app .kira-settings__panel>p{display:none}
-.kira-app .kira-domain-two-col:has(.kira-domain-stat){display:none}
-@media(max-width:760px){.kira-app .kira-settings__list{grid-template-columns:minmax(0,1fr)}}
+.aone-app .aone-settings{gap:.8rem}
+.aone-app .aone-settings__eyebrow,.aone-app .aone-settings__toolbar{display:none}
+.aone-app .aone-settings__header h1{margin:0;font-size:1.5rem}
+.aone-app .aone-settings__list{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;align-items:stretch}
+.aone-app .aone-setting-row{padding:.65rem .8rem;border-radius:.8rem;border-color:#ca9a21;background:rgba(249,247,240,.72)}
+.aone-app .aone-setting-row--stacked{grid-column:1/-1}
+.aone-app .aone-setting-row>small,.aone-app .aone-setting-row__actions>small,.aone-app .aone-setting-row__heading>span{display:none}
+.aone-app .aone-setting-row__actions{justify-content:flex-end}
+.aone-app .aone-domain-panel{border-color:#ca9a21;background:rgba(249,247,240,.72)}
+.aone-app .aone-domain-heading p,.aone-app .aone-domain-hint,.aone-app .aone-settings__panel>p{display:none}
+.aone-app .aone-domain-two-col:has(.aone-domain-stat){display:none}
+@media(max-width:760px){.aone-app .aone-settings__list{grid-template-columns:minmax(0,1fr)}}
 
 /* --- settings polish: side navigation + one grouped list (the familiar system-settings pattern) --- */
-.kira-app .kira-settings{display:grid;grid-template-columns:12.5rem minmax(0,1fr);grid-auto-rows:max-content;align-items:start;gap:1rem 1.25rem;width:100%;max-width:62rem;margin-inline:auto}
-.kira-app .kira-settings>*{grid-column:2;min-width:0}
-.kira-app .kira-settings>.kira-settings__header{grid-column:1/-1}
-.kira-app .kira-settings>.kira-glass-tabs{grid-column:1;grid-row:2/span 20;position:sticky;top:0;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:0;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
-.kira-app .kira-settings>.kira-glass-tabs button{width:100%;padding:.6rem .85rem;border-radius:.6rem;text-align:start;justify-content:flex-start;font-size:.88rem}
-.kira-app .kira-settings>.kira-glass-tabs button:hover{background:color-mix(in srgb,var(--kira-accent) 12%,transparent);color:var(--kira-text)}
-.kira-app .kira-settings>.kira-glass-tabs button[aria-selected="true"]{background:color-mix(in srgb,var(--kira-accent) 20%,transparent);color:var(--kira-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--kira-accent) 55%,transparent),0 0 18px var(--kira-glow)}
+.aone-app .aone-settings{display:grid;grid-template-columns:12.5rem minmax(0,1fr);grid-auto-rows:max-content;align-items:start;gap:1rem 1.25rem;width:100%;max-width:62rem;margin-inline:auto}
+.aone-app .aone-settings>*{grid-column:2;min-width:0}
+.aone-app .aone-settings>.aone-settings__header{grid-column:1/-1}
+.aone-app .aone-settings>.aone-glass-tabs{grid-column:1;grid-row:2/span 20;position:sticky;top:0;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:0;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
+.aone-app .aone-settings>.aone-glass-tabs button{width:100%;padding:.6rem .85rem;border-radius:.6rem;text-align:start;justify-content:flex-start;font-size:.88rem}
+.aone-app .aone-settings>.aone-glass-tabs button:hover{background:color-mix(in srgb,var(--aone-accent) 12%,transparent);color:var(--aone-text)}
+.aone-app .aone-settings>.aone-glass-tabs button[aria-selected="true"]{background:color-mix(in srgb,var(--aone-accent) 20%,transparent);color:var(--aone-text);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--aone-accent) 55%,transparent),0 0 18px var(--aone-glow)}
 
-.kira-app .kira-settings .kira-settings__panel{padding:1rem 1.1rem}
-.kira-app .kira-settings .kira-settings__section-heading{margin-bottom:.75rem}
-.kira-app .kira-settings .kira-settings__section-heading h2{font-size:1.15rem}
-.kira-app .kira-settings .kira-settings__list{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--kira-border);border-radius:.85rem;background:rgba(251,249,245,.55);overflow:hidden}
-.kira-app .kira-settings__list:empty{display:none}
-.kira-app .kira-settings .kira-setting-row{grid-column:auto;grid-template-columns:minmax(0,1fr) auto;min-height:3.4rem;padding:.7rem 1rem;border:0;border-radius:0;background:none}
-.kira-app .kira-settings .kira-setting-row+.kira-setting-row{border-top:1px solid var(--kira-border)}
-.kira-app .kira-settings .kira-setting-row:hover{background:color-mix(in srgb,var(--kira-accent) 6%,transparent)}
-.kira-app .kira-settings .kira-setting-row>:only-child,.kira-app .kira-settings .kira-setting-row>:has(+small:last-child):first-child,.kira-app .kira-settings .kira-setting-row--stacked>*{grid-column:1/-1}
+.aone-app .aone-settings .aone-settings__panel{padding:1rem 1.1rem}
+.aone-app .aone-settings .aone-settings__section-heading{margin-bottom:.75rem}
+.aone-app .aone-settings .aone-settings__section-heading h2{font-size:1.15rem}
+.aone-app .aone-settings .aone-settings__list{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--aone-border);border-radius:.85rem;background:rgba(251,249,245,.55);overflow:hidden}
+.aone-app .aone-settings__list:empty{display:none}
+.aone-app .aone-settings .aone-setting-row{grid-column:auto;grid-template-columns:minmax(0,1fr) auto;min-height:3.4rem;padding:.7rem 1rem;border:0;border-radius:0;background:none}
+.aone-app .aone-settings .aone-setting-row+.aone-setting-row{border-top:1px solid var(--aone-border)}
+.aone-app .aone-settings .aone-setting-row:hover{background:color-mix(in srgb,var(--aone-accent) 6%,transparent)}
+.aone-app .aone-settings .aone-setting-row>:only-child,.aone-app .aone-settings .aone-setting-row>:has(+small:last-child):first-child,.aone-app .aone-settings .aone-setting-row--stacked>*{grid-column:1/-1}
 /* label on one side, control on the other */
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label){display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%}
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field){width:min(18rem,55%);flex:none}
-.kira-app .kira-settings .kira-setting-row .kira-glass-slider input{width:min(18rem,55%);accent-color:var(--kira-accent)}
-.kira-app .kira-settings .kira-setting-row__label>strong,.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider)>span{font-size:.88rem;font-weight:500}
-.kira-app .kira-settings .kira-setting-row__heading>strong{font-size:.88rem;font-weight:500}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-switch,.aone-glass-select,.aone-glass-slider,label.aone-setting-row__label){display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-select select,label.aone-setting-row__label>.aone-glass-field){width:min(18rem,55%);flex:none}
+.aone-app .aone-settings .aone-setting-row .aone-glass-slider input{width:min(18rem,55%);accent-color:var(--aone-accent)}
+.aone-app .aone-settings .aone-setting-row__label>strong,.aone-app .aone-settings .aone-setting-row :is(.aone-glass-switch,.aone-glass-select,.aone-glass-slider)>span{font-size:.88rem;font-weight:500}
+.aone-app .aone-settings .aone-setting-row__heading>strong{font-size:.88rem;font-weight:500}
 
 @media(max-width:860px){
-.kira-app .kira-settings{grid-template-columns:minmax(0,1fr)}
-.kira-app .kira-settings>*{grid-column:1}
-.kira-app .kira-settings>.kira-glass-tabs{grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap}
-.kira-app .kira-settings>.kira-glass-tabs button{width:auto}
+.aone-app .aone-settings{grid-template-columns:minmax(0,1fr)}
+.aone-app .aone-settings>*{grid-column:1}
+.aone-app .aone-settings>.aone-glass-tabs{grid-row:auto;position:static;flex-direction:row;flex-wrap:wrap}
+.aone-app .aone-settings>.aone-glass-tabs button{width:auto}
 }
 
 /* --- settings: compact, narrow, flat on the app's night-blue --- */
-.kira-app .kira-settings-wrap{background:#fcfaf6}
-.kira-app .kira-settings-memory{display:none}
-.kira-app .kira-settings{max-width:46rem;grid-template-columns:10.5rem minmax(0,1fr);gap:.75rem 1rem}
-.kira-app .kira-settings .kira-settings__header h1{font-size:1.15rem}
-.kira-app .kira-settings>.kira-glass-tabs button{font-size:.78rem;padding:.45rem .7rem}
-.kira-app .kira-settings .kira-settings__panel{padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none}
-.kira-app .kira-settings .kira-settings__section-heading h2{font-size:.95rem}
-.kira-app .kira-settings .kira-settings__list{background:#faf8f2}
-.kira-app .kira-settings .kira-setting-row{min-height:2.7rem;padding:.45rem .8rem}
-.kira-app .kira-settings .kira-setting-row__label>strong,.kira-app .kira-settings .kira-setting-row__label>span,.kira-app .kira-settings .kira-setting-row__heading>strong,.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider)>span{font-size:.78rem}
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field,.kira-glass-slider input){width:min(12rem,45%);font-size:.76rem}
-.kira-app .kira-settings .kira-setting-row__secret .kira-glass-field,.kira-app .kira-settings .kira-setting-array__add .kira-glass-field{max-width:14rem}
-.kira-app .kira-settings .kira-settings__panel{border-radius:0;overflow:visible}
-.kira-app .kira-settings .kira-settings__panel::before,.kira-app .kira-settings .kira-settings__panel::after{display:none}
-.kira-app .kira-settings :is(.kira-setting-array,.kira-setting-array__item){font-size:.78rem}
-.kira-app .kira-settings .kira-setting-row__secret .kira-glass-field{max-width:17rem}
+.aone-app .aone-settings-wrap{background:#fcfaf6}
+.aone-app .aone-settings-memory{display:none}
+.aone-app .aone-settings{max-width:46rem;grid-template-columns:10.5rem minmax(0,1fr);gap:.75rem 1rem}
+.aone-app .aone-settings .aone-settings__header h1{font-size:1.15rem}
+.aone-app .aone-settings>.aone-glass-tabs button{font-size:.78rem;padding:.45rem .7rem}
+.aone-app .aone-settings .aone-settings__panel{padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none}
+.aone-app .aone-settings .aone-settings__section-heading h2{font-size:.95rem}
+.aone-app .aone-settings .aone-settings__list{background:#faf8f2}
+.aone-app .aone-settings .aone-setting-row{min-height:2.7rem;padding:.45rem .8rem}
+.aone-app .aone-settings .aone-setting-row__label>strong,.aone-app .aone-settings .aone-setting-row__label>span,.aone-app .aone-settings .aone-setting-row__heading>strong,.aone-app .aone-settings .aone-setting-row :is(.aone-glass-switch,.aone-glass-select,.aone-glass-slider)>span{font-size:.78rem}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-select select,label.aone-setting-row__label>.aone-glass-field,.aone-glass-slider input){width:min(12rem,45%);font-size:.76rem}
+.aone-app .aone-settings .aone-setting-row__secret .aone-glass-field,.aone-app .aone-settings .aone-setting-array__add .aone-glass-field{max-width:14rem}
+.aone-app .aone-settings .aone-settings__panel{border-radius:0;overflow:visible}
+.aone-app .aone-settings .aone-settings__panel::before,.aone-app .aone-settings .aone-settings__panel::after{display:none}
+.aone-app .aone-settings :is(.aone-setting-array,.aone-setting-array__item){font-size:.78rem}
+.aone-app .aone-settings .aone-setting-row__secret .aone-glass-field{max-width:17rem}
 
 /* --- settings: warm violet glass, Vazirmatn everywhere, full-width frame with small fields --- */
-.kira-app .kira-settings,.kira-app .kira-settings :is(button,input,select,option,textarea,strong,span,small,h1,h2,h3,label,code){font-family:KiraVazir,"Inter Variable","Segoe UI",sans-serif;letter-spacing:0}
-.kira-app .kira-settings input::placeholder{font-family:KiraVazir,"Segoe UI",sans-serif}
-.kira-app .kira-settings-wrap{background:radial-gradient(60rem 32rem at 85% -5%,rgba(202,154,33,.22),transparent 70%),radial-gradient(45rem 30rem at 0% 105%,rgba(202,154,33,.14),transparent 70%),#fbfaf5}
-.kira-app .kira-settings{max-width:none;color:#383121}
-.kira-app .kira-settings .kira-settings__header h1{color:#403927;text-shadow:0 0 18px rgba(202,154,33,.65)}
-.kira-app .kira-settings>.kira-glass-tabs button{color:#6a5e40}
-.kira-app .kira-settings>.kira-glass-tabs button[aria-selected="true"]{color:#292519;background:linear-gradient(270deg,#ca9a21,#ca9a21);box-shadow:inset 0 0 0 1px rgba(202,154,33,.60),0 0 22px rgba(202,154,33,.55)}
-.kira-app .kira-settings .kira-settings__section-heading h2{color:#765a13}
-.kira-app .kira-settings .kira-settings__list{border-color:rgba(202,154,33,.34);background:linear-gradient(145deg,rgba(202,154,33,.60),rgba(248,244,235,.72) 55%,rgba(243,238,224,.55));box-shadow:0 0 34px rgba(202,154,33,.18),inset 0 1px 0 rgba(202,154,33,.10)}
-.kira-app .kira-settings .kira-setting-row+.kira-setting-row{border-top-color:rgba(202,154,33,.16)}
-.kira-app .kira-settings :is(.kira-glass-field,.kira-glass-select select){background-color:rgba(250,248,242,.85);border:1px solid rgba(202,154,33,.38);border-radius:.65rem;color:#342e1f;font-size:.8rem;font-weight:500}
-.kira-app .kira-settings :is(.kira-glass-field,.kira-glass-select select):focus{outline:0;border-color:#ca9a21;box-shadow:0 0 0 3px rgba(202,154,33,.28)}
-.kira-app .kira-settings .kira-glass-button:not(:disabled){border-color:rgba(202,154,33,.50);background:linear-gradient(180deg,rgba(202,154,33,.50),rgba(202,154,33,.55));color:#292519}
-.kira-app .kira-settings .kira-glass-switch input:checked+.kira-glass-switch__track{background:linear-gradient(90deg,#ca9a21,#ca9a21);box-shadow:0 0 14px rgba(202,154,33,.70)}
+.aone-app .aone-settings,.aone-app .aone-settings :is(button,input,select,option,textarea,strong,span,small,h1,h2,h3,label,code){font-family:AOneVazir,"Inter Variable","Segoe UI",sans-serif;letter-spacing:0}
+.aone-app .aone-settings input::placeholder{font-family:AOneVazir,"Segoe UI",sans-serif}
+.aone-app .aone-settings-wrap{background:radial-gradient(60rem 32rem at 85% -5%,rgba(202,154,33,.22),transparent 70%),radial-gradient(45rem 30rem at 0% 105%,rgba(202,154,33,.14),transparent 70%),#fbfaf5}
+.aone-app .aone-settings{max-width:none;color:#383121}
+.aone-app .aone-settings .aone-settings__header h1{color:#403927;text-shadow:0 0 18px rgba(202,154,33,.65)}
+.aone-app .aone-settings>.aone-glass-tabs button{color:#6a5e40}
+.aone-app .aone-settings>.aone-glass-tabs button[aria-selected="true"]{color:#292519;background:linear-gradient(270deg,#ca9a21,#ca9a21);box-shadow:inset 0 0 0 1px rgba(202,154,33,.60),0 0 22px rgba(202,154,33,.55)}
+.aone-app .aone-settings .aone-settings__section-heading h2{color:#765a13}
+.aone-app .aone-settings .aone-settings__list{border-color:rgba(202,154,33,.34);background:linear-gradient(145deg,rgba(202,154,33,.60),rgba(248,244,235,.72) 55%,rgba(243,238,224,.55));box-shadow:0 0 34px rgba(202,154,33,.18),inset 0 1px 0 rgba(202,154,33,.10)}
+.aone-app .aone-settings .aone-setting-row+.aone-setting-row{border-top-color:rgba(202,154,33,.16)}
+.aone-app .aone-settings :is(.aone-glass-field,.aone-glass-select select){background-color:rgba(250,248,242,.85);border:1px solid rgba(202,154,33,.38);border-radius:.65rem;color:#342e1f;font-size:.8rem;font-weight:500}
+.aone-app .aone-settings :is(.aone-glass-field,.aone-glass-select select):focus{outline:0;border-color:#ca9a21;box-shadow:0 0 0 3px rgba(202,154,33,.28)}
+.aone-app .aone-settings .aone-glass-button:not(:disabled){border-color:rgba(202,154,33,.50);background:linear-gradient(180deg,rgba(202,154,33,.50),rgba(202,154,33,.55));color:#292519}
+.aone-app .aone-settings .aone-glass-switch input:checked+.aone-glass-switch__track{background:linear-gradient(90deg,#ca9a21,#ca9a21);box-shadow:0 0 14px rgba(202,154,33,.70)}
 /* control sits next to its label instead of at the far edge */
 @media(min-width:761px){
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label){justify-content:flex-start}
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-switch,.kira-glass-select,.kira-glass-slider,label.kira-setting-row__label)>:first-child{flex:0 0 14rem}
-.kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select,label.kira-setting-row__label>.kira-glass-field,.kira-glass-slider input){width:13rem}
-.kira-app .kira-settings .kira-setting-row__actions{justify-content:flex-start}
-.kira-app .kira-settings .kira-setting-row{grid-template-columns:auto minmax(0,1fr)}
-.kira-app .kira-settings .kira-setting-array{max-width:30rem}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-switch,.aone-glass-select,.aone-glass-slider,label.aone-setting-row__label){justify-content:flex-start}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-switch,.aone-glass-select,.aone-glass-slider,label.aone-setting-row__label)>:first-child{flex:0 0 14rem}
+.aone-app .aone-settings .aone-setting-row :is(.aone-glass-select select,label.aone-setting-row__label>.aone-glass-field,.aone-glass-slider input){width:13rem}
+.aone-app .aone-settings .aone-setting-row__actions{justify-content:flex-start}
+.aone-app .aone-settings .aone-setting-row{grid-template-columns:auto minmax(0,1fr)}
+.aone-app .aone-settings .aone-setting-array{max-width:30rem}
 }
 /* stacked editors (voice, resources): label above field, so half-width columns don't overlap */
-.kira-app .kira-settings .kira-setting-row .kira-domain-two-col label.kira-setting-row__label{flex-direction:column;align-items:stretch;gap:.3rem}
-.kira-app .kira-settings .kira-setting-row .kira-domain-two-col label.kira-setting-row__label>:first-child{flex:none}
-.kira-app .kira-settings .kira-setting-row .kira-domain-two-col label.kira-setting-row__label>.kira-glass-field{width:100%;max-width:13rem}
-.kira-app .kira-settings textarea{background:rgba(250,248,242,.85);border:1px solid rgba(202,154,33,.38);border-radius:.65rem;color:#342e1f;font-size:.8rem}
+.aone-app .aone-settings .aone-setting-row .aone-domain-two-col label.aone-setting-row__label{flex-direction:column;align-items:stretch;gap:.3rem}
+.aone-app .aone-settings .aone-setting-row .aone-domain-two-col label.aone-setting-row__label>:first-child{flex:none}
+.aone-app .aone-settings .aone-setting-row .aone-domain-two-col label.aone-setting-row__label>.aone-glass-field{width:100%;max-width:13rem}
+.aone-app .aone-settings textarea{background:rgba(250,248,242,.85);border:1px solid rgba(202,154,33,.38);border-radius:.65rem;color:#342e1f;font-size:.8rem}
 /* Keys tab: its header is hidden, so the side tabs start on the first row; same violet palette as the rest */
-.kira-app .kira-settings:has(>.kira-settings__header[hidden])>.kira-glass-tabs{grid-row:1/span 20}
-.kira-app .kira-settings .kkeys{--kk-bg:transparent;--kk-card:rgba(244,238,225,.66);--kk-fg:#383121;--kk-muted:#746745;--kk-line:rgba(202,154,33,.30);--kk-primary:#ca9a21;--kk-on-primary:#292519;min-height:0;font-family:KiraVazir,"Geist Variable",sans-serif}
-.kira-app .kira-settings .kkeys .kk-page{max-width:none;padding:0}
+.aone-app .aone-settings:has(>.aone-settings__header[hidden])>.aone-glass-tabs{grid-row:1/span 20}
+.aone-app .aone-settings .kkeys{--kk-bg:transparent;--kk-card:rgba(244,238,225,.66);--kk-fg:#383121;--kk-muted:#746745;--kk-line:rgba(202,154,33,.30);--kk-primary:#ca9a21;--kk-on-primary:#292519;min-height:0;font-family:AOneVazir,"Geist Variable",sans-serif}
+.aone-app .aone-settings .kkeys .kk-page{max-width:none;padding:0}
 /* Keys tab order: keys and "Add key" first, then models, routing, usage, catalogue. Nothing is hidden. */
-.kira-app .kira-settings .kkeys .kk-page{display:flex;flex-direction:column;gap:.75rem}
-.kira-app .kira-settings .kkeys .kk-page>*{margin:0;order:5}
-.kira-app .kira-settings .kkeys .kk-page>.kk-head{order:1;align-items:center;gap:.75rem;padding:0;border:0}
-.kira-app .kira-settings .kkeys .kk-page>.kk-head+div{order:2;padding:.8rem 1rem .1rem;border:1px solid var(--kk-line);border-radius:1rem;background:var(--kk-card)}
-.kira-app .kira-settings .kkeys .kk-page>[aria-label="مدل‌های رایگان گوگل"],.kira-app .kira-settings .kkeys .kk-page>[aria-label*="Google"]{order:3}
-.kira-app .kira-settings .kkeys .kk-page>.kk-routing{order:4}
-.kira-app .kira-settings .kkeys .kk-title h1{font-size:1.15rem}
+.aone-app .aone-settings .kkeys .kk-page{display:flex;flex-direction:column;gap:.75rem}
+.aone-app .aone-settings .kkeys .kk-page>*{margin:0;order:5}
+.aone-app .aone-settings .kkeys .kk-page>.kk-head{order:1;align-items:center;gap:.75rem;padding:0;border:0}
+.aone-app .aone-settings .kkeys .kk-page>.kk-head+div{order:2;padding:.8rem 1rem .1rem;border:1px solid var(--kk-line);border-radius:1rem;background:var(--kk-card)}
+.aone-app .aone-settings .kkeys .kk-page>[aria-label="مدل‌های رایگان گوگل"],.aone-app .aone-settings .kkeys .kk-page>[aria-label*="Google"]{order:3}
+.aone-app .aone-settings .kkeys .kk-page>.kk-routing{order:4}
+.aone-app .aone-settings .kkeys .kk-title h1{font-size:1.15rem}
 /* catalogue table: fit the card so the Enabled / Priority / Owner columns are visible */
-.kira-app .kira-settings .kkeys table :is(th,td){white-space:normal!important;min-width:0!important;padding:6px 4px!important;overflow-wrap:anywhere}
-.kira-app .kira-settings .kkeys table input[type="number"]{width:44px!important}
+.aone-app .aone-settings .kkeys table :is(th,td){white-space:normal!important;min-width:0!important;padding:6px 4px!important;overflow-wrap:anywhere}
+.aone-app .aone-settings .kkeys table input[type="number"]{width:44px!important}
 /* Keys tab order (owner's choice): keys, monthly usage, routing, free models, catalogue */
-.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="مصرف توکن ماهانه"],[aria-label="Monthly token usage"]){order:3}
-.kira-app .kira-settings .kkeys .kk-page>.kk-routing{order:4}
-.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="مدل‌های رایگان گوگل"],[aria-label="Free Google models"]){order:5}
-.kira-app .kira-settings .kkeys .kk-page>:is([aria-label="کاتالوگ مدل‌ها"],[aria-label="Model catalogue"]){order:6}
+.aone-app .aone-settings .kkeys .kk-page>:is([aria-label="مصرف توکن ماهانه"],[aria-label="Monthly token usage"]){order:3}
+.aone-app .aone-settings .kkeys .kk-page>.kk-routing{order:4}
+.aone-app .aone-settings .kkeys .kk-page>:is([aria-label="مدل‌های رایگان گوگل"],[aria-label="Free Google models"]){order:5}
+.aone-app .aone-settings .kkeys .kk-page>:is([aria-label="کاتالوگ مدل‌ها"],[aria-label="Model catalogue"]){order:6}
 /* Help tab: error log and updates */
-.kira-app .kira-settings>.kira-settings__panel:has(+.kira-help){display:none}
-.kira-app .kira-help{display:flex;flex-direction:column;gap:.75rem;font-size:.78rem}
-.kira-app .kira-help button[role="tab"],.kira-app .kira-help__levels>button[aria-pressed]{border:1px solid rgba(202,154,33,.34);background:rgba(248,244,235,.70);color:#6a5e40;border-radius:.65rem;padding:.4rem .85rem;cursor:pointer}
-.kira-app .kira-help button[role="tab"][aria-selected="true"],.kira-app .kira-help__levels>button[aria-pressed="true"]{color:#292519;background:linear-gradient(270deg,#ca9a21,#ca9a21);box-shadow:0 0 16px rgba(202,154,33,.45)}
-.kira-app .kira-help__switch,.kira-app .kira-help__levels{display:flex;gap:.4rem;flex-wrap:wrap}
-.kira-app .kira-help__bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
-.kira-app .kira-help__bar .kira-glass-field{width:14rem;margin-inline-start:auto}
-.kira-app .kira-help__log,.kira-app .kira-help__update,.kira-app .kira-help__details,.kira-app .kira-help__empty{margin:0;border:1px solid rgba(202,154,33,.34);border-radius:.85rem;background:linear-gradient(145deg,rgba(202,154,33,.60),rgba(248,244,235,.72))}
-.kira-app .kira-help__log{list-style:none;padding:0;max-height:26rem;overflow:auto}
-.kira-app .kira-help__log li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:baseline;padding:.5rem .8rem;border-bottom:1px solid rgba(202,154,33,.16)}
-.kira-app .kira-help__dot{width:.5rem;height:.5rem;border-radius:50%;background:#ca9a21}
-.kira-app .kira-help__log li:is([data-level="error"],[data-level="critical"],[data-level="fatal"]) .kira-help__dot{background:#ca9a21;box-shadow:0 0 8px #ca9a21}
-.kira-app .kira-help__log li:is([data-level="warning"],[data-level="warn"]) .kira-help__dot{background:#ffc24b}
-.kira-app .kira-help__log code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.74rem}
-.kira-app .kira-help__log time,.kira-app .kira-help__version{color:#7c6e4a;font-size:.7rem}
-.kira-app .kira-help__empty,.kira-app .kira-help__details{padding:.8rem 1rem}
-.kira-app .kira-help__details pre{max-height:18rem;overflow:auto;font-size:.7rem}
-.kira-app .kira-help__update{padding:.8rem 1.1rem}
-.kira-app .kira-help__update h3{margin:0 0 .4rem;font-size:.85rem;color:#765a13}
-.kira-app .kira-help__update ul{margin:0;padding-inline-start:1.1rem;line-height:2}
+.aone-app .aone-settings>.aone-settings__panel:has(+.aone-help){display:none}
+.aone-app .aone-help{display:flex;flex-direction:column;gap:.75rem;font-size:.78rem}
+.aone-app .aone-help button[role="tab"],.aone-app .aone-help__levels>button[aria-pressed]{border:1px solid rgba(202,154,33,.34);background:rgba(248,244,235,.70);color:#6a5e40;border-radius:.65rem;padding:.4rem .85rem;cursor:pointer}
+.aone-app .aone-help button[role="tab"][aria-selected="true"],.aone-app .aone-help__levels>button[aria-pressed="true"]{color:#292519;background:linear-gradient(270deg,#ca9a21,#ca9a21);box-shadow:0 0 16px rgba(202,154,33,.45)}
+.aone-app .aone-help__switch,.aone-app .aone-help__levels{display:flex;gap:.4rem;flex-wrap:wrap}
+.aone-app .aone-help__bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.aone-app .aone-help__bar .aone-glass-field{width:14rem;margin-inline-start:auto}
+.aone-app .aone-help__log,.aone-app .aone-help__update,.aone-app .aone-help__details,.aone-app .aone-help__empty{margin:0;border:1px solid rgba(202,154,33,.34);border-radius:.85rem;background:linear-gradient(145deg,rgba(202,154,33,.60),rgba(248,244,235,.72))}
+.aone-app .aone-help__log{list-style:none;padding:0;max-height:26rem;overflow:auto}
+.aone-app .aone-help__log li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:baseline;padding:.5rem .8rem;border-bottom:1px solid rgba(202,154,33,.16)}
+.aone-app .aone-help__dot{width:.5rem;height:.5rem;border-radius:50%;background:#ca9a21}
+.aone-app .aone-help__log li:is([data-level="error"],[data-level="critical"],[data-level="fatal"]) .aone-help__dot{background:#ca9a21;box-shadow:0 0 8px #ca9a21}
+.aone-app .aone-help__log li:is([data-level="warning"],[data-level="warn"]) .aone-help__dot{background:#ffc24b}
+.aone-app .aone-help__log code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.74rem}
+.aone-app .aone-help__log time,.aone-app .aone-help__version{color:#7c6e4a;font-size:.7rem}
+.aone-app .aone-help__empty,.aone-app .aone-help__details{padding:.8rem 1rem}
+.aone-app .aone-help__details pre{max-height:18rem;overflow:auto;font-size:.7rem}
+.aone-app .aone-help__update{padding:.8rem 1.1rem}
+.aone-app .aone-help__update h3{margin:0 0 .4rem;font-size:.85rem;color:#765a13}
+.aone-app .aone-help__update ul{margin:0;padding-inline-start:1.1rem;line-height:2}
 @media(min-width:861px){
-[dir="rtl"] .kira-app .kira-settings{grid-template-columns:minmax(0,1fr) 10.5rem}
-[dir="rtl"] .kira-app .kira-settings>*{grid-column:1}
-[dir="rtl"] .kira-app .kira-settings>.kira-settings__header{grid-column:1/-1}
-[dir="rtl"] .kira-app .kira-settings>.kira-glass-tabs{grid-column:2}
+[dir="rtl"] .aone-app .aone-settings{grid-template-columns:minmax(0,1fr) 10.5rem}
+[dir="rtl"] .aone-app .aone-settings>*{grid-column:1}
+[dir="rtl"] .aone-app .aone-settings>.aone-settings__header{grid-column:1/-1}
+[dir="rtl"] .aone-app .aone-settings>.aone-glass-tabs{grid-column:2}
 }
 
 /* The title stays on every tab, so the tab list never jumps */
-.kira-app .kira-settings>.kira-settings__header[hidden]{display:block!important}
-.kira-app .kira-settings>.kira-settings__header{grid-row:1}
-.kira-app .kira-settings.kira-settings>.kira-glass-tabs{grid-row-start:2;align-self:start}
+.aone-app .aone-settings>.aone-settings__header[hidden]{display:block!important}
+.aone-app .aone-settings>.aone-settings__header{grid-row:1}
+.aone-app .aone-settings.aone-settings>.aone-glass-tabs{grid-row-start:2;align-self:start}
 /* The content frame reaches the bottom of the page */
-.kira-app .kira-settings-wrap{height:100%}
-.kira-app .kira-settings-wrap>.settings-page{flex:1 0 auto;display:flex;flex-direction:column}
-.kira-app .kira-settings{flex:1 0 auto;align-content:start}
-.kira-app .kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help)){grid-template-rows:max-content 1fr;align-content:stretch}
-.kira-app .kira-settings.kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help))>.kira-glass-tabs{grid-row:2}
-.kira-app .kira-settings:is(:not(:has(>.kira-glass-tabs~*+*)),:has(>.kira-help))>.kira-glass-tabs~:last-child{grid-row:2;align-self:stretch;align-content:start;padding:.9rem;border:1px solid rgba(202,154,33,.34);border-radius:.85rem;background:rgba(248,244,235,.55)}
+.aone-app .aone-settings-wrap{height:100%}
+.aone-app .aone-settings-wrap>.settings-page{flex:1 0 auto;display:flex;flex-direction:column}
+.aone-app .aone-settings{flex:1 0 auto;align-content:start}
+.aone-app .aone-settings:is(:not(:has(>.aone-glass-tabs~*+*)),:has(>.aone-help)){grid-template-rows:max-content 1fr;align-content:stretch}
+.aone-app .aone-settings.aone-settings:is(:not(:has(>.aone-glass-tabs~*+*)),:has(>.aone-help))>.aone-glass-tabs{grid-row:2}
+.aone-app .aone-settings:is(:not(:has(>.aone-glass-tabs~*+*)),:has(>.aone-help))>.aone-glass-tabs~:last-child{grid-row:2;align-self:stretch;align-content:start;padding:.9rem;border:1px solid rgba(202,154,33,.34);border-radius:.85rem;background:rgba(248,244,235,.55)}

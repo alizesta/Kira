@@ -8,7 +8,7 @@ use crate::policy::{
     MIN_DECAY_RATE, MIN_EVENT_HISTORY, POLICY_VERSION,
 };
 use crate::relationship::RelationshipDeltas;
-use kira_core::PolicyVersion;
+use aone_core::PolicyVersion;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

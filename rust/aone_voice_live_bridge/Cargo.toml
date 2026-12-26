@@ -1,0 +1,22 @@
+[package]
+name = "aone-voice-live-bridge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Native Gemini Live PCM transport on AOne's shared Rust device owner"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "aone_voice_live_bridge"
+crate-type = ["rlib"]
+
+[dependencies]
+aone-voice-runtime = { path = "../aone_voice_runtime" }
+aone-core = { path = "../aone-core" }
+serde_json = "1.0"
+base64 = "0.22"
+futures-util = { version = "0.3", features = ["sink"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
+url = "2.5"
+zeroize = "1.9.2"

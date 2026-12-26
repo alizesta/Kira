@@ -1,7 +1,7 @@
 //! Lifecycle, extractive summary maintenance, retention and memory-window operations.
 use crate::store::{FactDraft, FactRecord, SummaryRecord};
 use crate::{CharacterId, FactId, MemoryError, MemoryStore};
-use kira_core::MemoryCandidate;
+use aone_core::MemoryCandidate;
 
 pub const SUMMARY_CHUNK: usize = 30;
 pub const SUMMARY_KEEP: usize = 40;
@@ -302,7 +302,7 @@ pub fn initiative_candidates(
         .filter(|item| item.group == "moment" && matches!(item.kind.as_str(), "event" | "promise"))
     {
         let candidate = MemoryCandidate {
-            contract_version: kira_core::CROSS_DOMAIN_CONTRACT_VERSION,
+            contract_version: aone_core::CROSS_DOMAIN_CONTRACT_VERSION,
             character_id: character_id.clone(),
             candidate_id: item.id,
             kind: item.kind,
@@ -522,7 +522,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let root =
-            std::env::temp_dir().join(format!("kira-memory-task4-{}-{stamp}", std::process::id()));
+            std::env::temp_dir().join(format!("aone-memory-task4-{}-{stamp}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let character = CharacterId::new("kira").unwrap();
         let store = MemoryStore::open(&root, &character).unwrap();
@@ -806,7 +806,7 @@ mod summary_cursor_tests {
 
     #[test]
     fn chunk_advances_the_id_cursor_and_forget_all_raises_the_floor() {
-        let dir = std::env::temp_dir().join(format!("kira-summary-cursor-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aone-summary-cursor-{}", std::process::id()));
         let id = CharacterId::new("kira").unwrap();
         let store = MemoryStore::open(&dir, &id).unwrap();
         let chunk: Vec<_> = (1..=30)

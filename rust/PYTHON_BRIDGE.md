@@ -27,7 +27,7 @@ The complete aggregate API (`snapshot_json` / `restore_snapshot_json`) uses cano
 
 Domain members are JSON objects/arrays, not JSON-encoded strings. The learning member contains its revision/profile/history fields without a second schema-version or character wrapper. There is no nested snapshot envelope. The SQLite checkpoint and journal store the same complete schema-v5 document.
 
-The decoder currently retains bounded compatibility readers for bare schema v3 and aggregate schema v4. The sidecar reader retains schema-1/2 wrappers and the native importer retains the former Python runtime format. These are migration-only paths; they must not be removed until the owner verifies migration against copied real Kira/Ren/Mika data. Current writes emit schema v5 only. Opening a pre-v5 SQLite checkpoint upgrades it to v5; a changed library runtime configuration is also persisted so a restart does not silently revert the configured decay profile.
+The decoder currently retains bounded compatibility readers for bare schema v3 and aggregate schema v4. The sidecar reader retains schema-1/2 wrappers and the native importer retains the former Python runtime format. These are migration-only paths; they must not be removed until the owner verifies migration against copied real AOne/Ren/Mika data. Current writes emit schema v5 only. Opening a pre-v5 SQLite checkpoint upgrades it to v5; a changed library runtime configuration is also persisted so a restart does not silently revert the configured decay profile.
 
 High-frequency application calls use typed PyO3 arguments/results where defined. JSON remains at explicit document boundaries such as aggregate snapshots, library documents and collection payloads.
 
@@ -41,9 +41,9 @@ High-frequency application calls use typed PyO3 arguments/results where defined.
 
 ## Owner verification checklist
 
-- Build the supported Windows PyO3 extension and import it in Kira's target Python environment.
+- Build the supported Windows PyO3 extension and import it in AOne's target Python environment.
 - Verify every production adapter method against the installed extension.
-- Exercise open/restore/save/close/restart for Kira, Ren and Mika, including corrupt-primary preservation and verified-backup recovery.
+- Exercise open/restore/save/close/restart for AOne, Ren and Mika, including corrupt-primary preservation and verified-backup recovery.
 - Run Rust and Python regression/parity suites and interleaved-character concurrency checks.
 - Verify schema-v3/v4 and legacy sidecar migration against copies of real data; compare identities/counts and confirm source-file hashes remain unchanged.
 - Run behavioral-naturalness scenarios and approve the character profile table.

@@ -55,17 +55,17 @@ mod tests {
         registry
             .insert(CharacterState::new(profile("mika", "Mika")).unwrap())
             .unwrap();
-        let kira_id = CharacterId::new("kira").unwrap();
+        let aone_id = CharacterId::new("kira").unwrap();
         let mika_id = CharacterId::new("mika").unwrap();
         registry
-            .get_mut(&kira_id)
+            .get_mut(&aone_id)
             .unwrap()
-            .observe_typed_user_message(&kira_id, &[UserSignal::Praise], 100.0)
+            .observe_typed_user_message(&aone_id, &[UserSignal::Praise], 100.0)
             .unwrap();
         registry
-            .get_mut(&kira_id)
+            .get_mut(&aone_id)
             .unwrap()
-            .observe_relationship_signals(&kira_id, vec!["thanks".into()], true)
+            .observe_relationship_signals(&aone_id, vec!["thanks".into()], true)
             .unwrap();
 
         let mika = registry.get(&mika_id).unwrap();
@@ -77,13 +77,13 @@ mod tests {
 
     #[test]
     fn emotional_memory_operations_are_character_scoped() {
-        let kira_id = CharacterId::new("kira").unwrap();
+        let aone_id = CharacterId::new("kira").unwrap();
         let ren_id = CharacterId::new("ren").unwrap();
         let mut kira = CharacterState::new(profile("kira", "AOne")).unwrap();
         let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
         let item = EmotionalMemory::new(
-            kira_id.clone(),
-            "kira-memory-1",
+            aone_id.clone(),
+            "aone-memory-1",
             MemoryKind::Interaction,
             "The user shared exam stress",
             16.0,
@@ -93,13 +93,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            kira.create_emotional_memory(&kira_id, item.clone(), 100)
+            kira.create_emotional_memory(&aone_id, item.clone(), 100)
                 .unwrap(),
             MemoryCreateOutcome::Created
         );
-        assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
+        assert_eq!(kira.emotional_memory_count(&aone_id, 100).unwrap(), 1);
         assert_eq!(
-            kira.recall_emotional_memories(&kira_id, None, 100, 4)
+            kira.recall_emotional_memories(&aone_id, None, 100, 4)
                 .unwrap()
                 .len(),
             1
@@ -115,9 +115,9 @@ mod tests {
         );
         assert_eq!(ren.emotional_memory_count(&ren_id, 100).unwrap(), 0);
 
-        let kira_json = kira.serialize_emotional_memories(&kira_id, 100).unwrap();
+        let aone_json = kira.serialize_emotional_memories(&aone_id, 100).unwrap();
         assert_eq!(
-            ren.restore_emotional_memories(&ren_id, &kira_json, 100),
+            ren.restore_emotional_memories(&ren_id, &aone_json, 100),
             Err(MemoryError::ScopeMismatch)
         );
         assert_eq!(ren.emotional_memory_count(&ren_id, 100).unwrap(), 0);
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn reset_clears_every_private_domain_for_only_the_target_character() {
-        let kira_id = CharacterId::new("kira").unwrap();
+        let aone_id = CharacterId::new("kira").unwrap();
         let ren_id = CharacterId::new("ren").unwrap();
         let mut registry = CharacterRegistry::default();
         registry
@@ -136,8 +136,8 @@ mod tests {
             .unwrap();
 
         let kira_memory = EmotionalMemory::new(
-            kira_id.clone(),
-            "kira-reset-memory",
+            aone_id.clone(),
+            "aone-reset-memory",
             MemoryKind::Interaction,
             "AOne private memory",
             12.0,
@@ -156,17 +156,17 @@ mod tests {
         )
         .unwrap();
 
-        let kira = registry.get_mut(&kira_id).unwrap();
-        kira.record_uncertainty(&kira_id).unwrap();
+        let kira = registry.get_mut(&aone_id).unwrap();
+        kira.record_uncertainty(&aone_id).unwrap();
         kira.observe_feedback_and_learn(
-            &kira_id,
+            &aone_id,
             crate::events::FeedbackCategory::LikedSupport,
             100.0,
         )
         .unwrap();
-        kira.create_emotional_memory(&kira_id, kira_memory, 100)
+        kira.create_emotional_memory(&aone_id, kira_memory, 100)
             .unwrap();
-        kira.observe_typed_user_message(&kira_id, &[UserSignal::Praise], 100.0)
+        kira.observe_typed_user_message(&aone_id, &[UserSignal::Praise], 100.0)
             .unwrap();
 
         let ren = registry.get_mut(&ren_id).unwrap();
@@ -185,7 +185,7 @@ mod tests {
             .unwrap();
 
         let reset = EmotionEvent {
-            event_id: "kira-reset-only".into(),
+            event_id: "aone-reset-only".into(),
             character_id: "kira".into(),
             occurred_at: 101.0,
             confidence: 1.0,
@@ -193,23 +193,23 @@ mod tests {
             payload: EmotionEventPayload::Reset,
         };
         registry
-            .get_mut(&kira_id)
+            .get_mut(&aone_id)
             .unwrap()
-            .apply_event(&kira_id, reset)
+            .apply_event(&aone_id, reset)
             .unwrap();
 
-        let kira_after = registry.get(&kira_id).unwrap();
+        let aone_after = registry.get(&aone_id).unwrap();
         assert_eq!(
-            kira_after.self_model(&kira_id).unwrap().uncertainty_count,
+            aone_after.self_model(&aone_id).unwrap().uncertainty_count,
             0
         );
-        assert_eq!(kira_after.emotional_memory_count(&kira_id, 101).unwrap(), 0);
-        assert!(kira_after
-            .learning(&kira_id)
+        assert_eq!(aone_after.emotional_memory_count(&aone_id, 101).unwrap(), 0);
+        assert!(aone_after
+            .learning(&aone_id)
             .unwrap()
             .evidence(crate::events::FeedbackCategory::LikedSupport)
             .is_none());
-        assert_eq!(kira_after.profile().display_name, "AOne");
+        assert_eq!(aone_after.profile().display_name, "AOne");
 
         let ren_after = registry.get(&ren_id).unwrap();
         assert_eq!(ren_after.self_model(&ren_id).unwrap().uncertainty_count, 3);

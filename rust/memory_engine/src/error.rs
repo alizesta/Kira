@@ -76,19 +76,19 @@ impl From<serde_json::Error> for MemoryError {
     }
 }
 
-impl From<kira_core::CoreError> for MemoryError {
-    fn from(value: kira_core::CoreError) -> Self {
+impl From<aone_core::CoreError> for MemoryError {
+    fn from(value: aone_core::CoreError) -> Self {
         match value {
-            kira_core::CoreError::InvalidCharacterId(id) => Self::InvalidCharacterId(id),
-            kira_core::CoreError::InvalidTimestamp(message) => Self::InvalidInput(message),
-            kira_core::CoreError::InvalidContract(message) => Self::InvalidInput(message),
+            aone_core::CoreError::InvalidCharacterId(id) => Self::InvalidCharacterId(id),
+            aone_core::CoreError::InvalidTimestamp(message) => Self::InvalidInput(message),
+            aone_core::CoreError::InvalidContract(message) => Self::InvalidInput(message),
         }
     }
 }
 
-impl From<kira_sqlite::SqliteError> for MemoryError {
-    fn from(value: kira_sqlite::SqliteError) -> Self {
-        use kira_sqlite::SqliteError as E;
+impl From<aone_sqlite::SqliteError> for MemoryError {
+    fn from(value: aone_sqlite::SqliteError) -> Self {
+        use aone_sqlite::SqliteError as E;
         match value {
             E::Sqlite(error) => Self::Sqlite(error),
             E::Io(error) => Self::Io(error),

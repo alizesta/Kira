@@ -1,7 +1,7 @@
 // State of the island cat: Gemini Live plus real frame delivery, read from the Host runtime.
 import { isGeminiLiveReady } from "../chat/live-status.js";
 
-const CHANNEL = "kira.vision";
+const CHANNEL = "aone.vision";
 const SILENCE_MS = 8000;
 const OFF = { on: false, eyes: "closed", error: "" };
 const ERRORS = {

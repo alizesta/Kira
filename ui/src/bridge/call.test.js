@@ -13,7 +13,7 @@ function withTauri(api, run) {
 
 test("dispatches a correlated v1 envelope through the narrow Tauri command", async () => {
   await withTauri({ core: { invoke: async (command, args) => {
-    assert.equal(command, "kira_host_dispatch");
+    assert.equal(command, "aone_host_dispatch");
     const request = JSON.parse(args.rawJson);
     assert.equal(request.protocol_version, 1);
     assert.equal(request.command, "chat.cancel_request");
@@ -38,7 +38,7 @@ test("subscribes to the scoped Host event channel and releases the native listen
   let receive;
   let released = false;
   await withTauri({ event: { listen: async (name, handler) => {
-    assert.equal(name, "kira-ipc-event");
+    assert.equal(name, "aone-ipc-event");
     receive = handler;
     return () => { released = true; };
   } } }, async () => {

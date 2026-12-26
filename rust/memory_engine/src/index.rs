@@ -444,13 +444,13 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("kira-index-test-{nonce}"));
+        let root = std::env::temp_dir().join(format!("aone-index-test-{nonce}"));
         let kira = CharacterId::new("kira").unwrap();
         let ren = CharacterId::new("ren").unwrap();
-        let kira_store = MemoryStore::open(&root, &kira).unwrap();
+        let aone_store = MemoryStore::open(&root, &kira).unwrap();
         let ren_store = MemoryStore::open(&root, &ren).unwrap();
 
-        let created = kira_store
+        let created = aone_store
             .create_fact(
                 &kira,
                 &draft("کاربر درباره سفر و اضطراب صحبت کرد", "سفر و اضطراب"),
@@ -459,12 +459,12 @@ mod tests {
             .unwrap();
         let mut future_lexical = draft("کاربر درباره سفر آینده صحبت کرد", "سفر آینده");
         future_lexical.valid_from = 100;
-        let future_lexical = kira_store.create_fact(&kira, &future_lexical, 2).unwrap();
+        let future_lexical = aone_store.create_fact(&kira, &future_lexical, 2).unwrap();
         let mut future_pinned = draft("نام کاربر Future Name است", "Future Name");
         future_pinned.predicate = "name".to_owned();
         future_pinned.valid_from = 100;
-        let future_pinned = kira_store.create_fact(&kira, &future_pinned, 2).unwrap();
-        let first = kira_store
+        let future_pinned = aone_store.create_fact(&kira, &future_pinned, 2).unwrap();
+        let first = aone_store
             .retrieve(
                 &kira,
                 "سفر اضطراب",
@@ -474,7 +474,7 @@ mod tests {
             )
             .unwrap();
         assert!(first.iter().any(|item| item.id == created.id.as_str()));
-        let before_start = kira_store
+        let before_start = aone_store
             .retrieve(
                 &kira,
                 "سفر آینده",
@@ -486,16 +486,16 @@ mod tests {
         assert!(before_start
             .iter()
             .all(|item| item.id != future_lexical.id.as_str()));
-        let pinned_before_start = kira_store
+        let pinned_before_start = aone_store
             .retrieve(&kira, "", 6, 50, crate::retrieve::DEFAULT_TERM_DF_CAP)
             .unwrap();
         assert!(pinned_before_start
             .iter()
             .all(|item| item.id != future_pinned.id.as_str()));
-        kira_store
+        aone_store
             .save_vector(&kira, &created.id, "test-embedding", 1, &[1.0, 0.0, 0.0], 2)
             .unwrap();
-        kira_store
+        aone_store
             .save_vector(
                 &kira,
                 &future_lexical.id,
@@ -505,8 +505,8 @@ mod tests {
                 2,
             )
             .unwrap();
-        assert_eq!(kira_store.rebuild_index(&kira).unwrap(), 3);
-        let semantic = kira_store
+        assert_eq!(aone_store.rebuild_index(&kira).unwrap(), 3);
+        let semantic = aone_store
             .semantic_search(
                 &kira,
                 "test-embedding",
@@ -518,7 +518,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(semantic.len(), 1);
-        let hybrid = kira_store
+        let hybrid = aone_store
             .retrieve_hybrid(
                 &kira,
                 "an unrelated semantic query",
@@ -535,7 +535,7 @@ mod tests {
             hybrid.iter().any(|item| item.id == created.id.as_str()),
             "semantic-only candidates must be hydrated into hybrid results"
         );
-        let before_start_hybrid = kira_store
+        let before_start_hybrid = aone_store
             .retrieve_hybrid(
                 &kira,
                 "an unrelated semantic query",
@@ -566,10 +566,10 @@ mod tests {
             .is_empty());
 
         let changed = draft("کاربر درباره موسیقی و فیلم صحبت کرد", "موسیقی و فیلم");
-        kira_store
+        aone_store
             .update_fact(&kira, &created.id, &changed, 3)
             .unwrap();
-        assert!(kira_store
+        assert!(aone_store
             .retrieve(
                 &kira,
                 "سفر اضطراب",
@@ -579,7 +579,7 @@ mod tests {
             )
             .unwrap()
             .is_empty());
-        assert!(kira_store
+        assert!(aone_store
             .retrieve(
                 &kira,
                 "موسیقی فیلم",
@@ -592,25 +592,25 @@ mod tests {
             .any(|item| item.id == created.id.as_str()));
 
         // Exercise the delete path that removes a persisted vector and updates its counter.
-        kira_store
+        aone_store
             .save_vector(&kira, &created.id, "test-embedding", 1, &[1.0, 0.0, 0.0], 5)
             .unwrap();
         assert_eq!(
-            kira_store
+            aone_store
                 .get_meta(&kira, "vector_count")
                 .unwrap()
                 .as_deref(),
             Some("2")
         );
-        assert!(kira_store.delete_fact(&kira, &created.id).unwrap());
+        assert!(aone_store.delete_fact(&kira, &created.id).unwrap());
         assert_eq!(
-            kira_store
+            aone_store
                 .get_meta(&kira, "vector_count")
                 .unwrap()
                 .as_deref(),
             Some("1")
         );
-        assert!(kira_store
+        assert!(aone_store
             .retrieve(
                 &kira,
                 "موسیقی فیلم",
@@ -620,7 +620,7 @@ mod tests {
             )
             .unwrap()
             .is_empty());
-        let after_delete = kira_store
+        let after_delete = aone_store
             .retrieve_hybrid(
                 &kira,
                 "an unrelated semantic query",
@@ -640,7 +640,7 @@ mod tests {
             "deleted facts must not survive in the cached semantic index"
         );
 
-        drop(kira_store);
+        drop(aone_store);
         drop(ren_store);
         std::fs::remove_dir_all(root).unwrap();
     }

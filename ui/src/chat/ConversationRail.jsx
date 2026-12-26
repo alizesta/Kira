@@ -63,25 +63,25 @@ export default function ConversationRail({
     gap: 6
   };
 
-  return <aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
-    <div className="kira-rail-heading">
+  return <aside className="aone-conversation-rail" dir={fa ? "rtl" : "ltr"}>
+    <div className="aone-rail-heading">
       <h2>{labels.conversations}</h2>
-      <button className="kira-icon-button" type="button" disabled={busy || loading}
+      <button className="aone-icon-button" type="button" disabled={busy || loading}
         onClick={() => onCreate?.()} title={labels.newChat} aria-label={labels.newChat}><Icon name="plus" /></button>
     </div>
-    <label className="kira-search">
+    <label className="aone-search">
       <Icon name="search" />
       <input aria-label={labels.search} value={query} placeholder={labels.search}
         onChange={event => onQueryChange?.(event.target.value)} />
     </label>
-    <div className="kira-conversation-list" role="list" aria-label={labels.conversations}>
+    <div className="aone-conversation-list" role="list" aria-label={labels.conversations}>
       {conversations.map((item, index) => {
         const id = idOf(item);
         const active = id === activeConversationId;
         const title = conversationTitleOf(item, index, fa);
         const menuOpen = openId === id;
         return <div key={id || index} role="listitem" ref={menuOpen ? menuRef : null}
-          className={"kira-conversation-row" + (active ? " is-active" : "")} style={rowStyle}>
+          className={"aone-conversation-row" + (active ? " is-active" : "")} style={rowStyle}>
           {renameId === id ? <input autoFocus aria-label={labels.renamePlaceholder} maxLength={120}
             value={renameValue} style={{ flex: 1, minWidth: 0 }}
             onChange={event => setRenameValue(event.target.value)}
@@ -90,20 +90,20 @@ export default function ConversationRail({
               if (event.key === "Escape") { setRenameId(""); setRenameValue(""); }
             }}
             onBlur={() => commitRename(id)} />
-          : <button type="button" className="kira-conversation-select" disabled={busy}
+          : <button type="button" className="aone-conversation-select" disabled={busy}
             aria-current={active ? "true" : undefined} onClick={() => onSelect?.(item)}
             style={{ flex: 1, minWidth: 0, textAlign: fa ? "right" : "left", background: "none", border: 0, padding: 0 }}>
-            <span className="kira-conversation-title" style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 }}>
+            <span className="aone-conversation-title" style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 }}>
               {isPinned(item) ? "◆ " : ""}{title}
             </span>
           </button>}
           <span style={{ position: "relative", flex: "0 0 auto" }}>
-            <button type="button" className="kira-conversation-archive" disabled={busy}
+            <button type="button" className="aone-conversation-archive" disabled={busy}
               title={labels.conversationOptions} aria-label={labels.conversationOptions} aria-haspopup="menu"
               aria-expanded={menuOpen} onClick={event => { event.stopPropagation(); setOpenId(menuOpen ? "" : id); }}>
               <Icon name="dots" />
             </button>
-            {menuOpen && <div role="menu" className="kira-conversation-menu" style={{
+            {menuOpen && <div role="menu" className="aone-conversation-menu" style={{
               position: "absolute", top: "100%", [fa ? "left" : "right"]: 0, zIndex: 20,
               display: "flex", flexDirection: "column", minWidth: 160, padding: 4, borderRadius: 8,
               background: "rgba(20,16,40,0.98)", border: "1px solid rgba(255,255,255,0.12)"
@@ -120,7 +120,7 @@ export default function ConversationRail({
           </span>
         </div>;
       })}
-      {!loading && conversations.length === 0 && <p className="kira-empty-hint">{labels.emptyConversations}</p>}
+      {!loading && conversations.length === 0 && <p className="aone-empty-hint">{labels.emptyConversations}</p>}
     </div>
   </aside>;
 }

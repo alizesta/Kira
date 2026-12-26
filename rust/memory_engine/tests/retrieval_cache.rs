@@ -10,7 +10,7 @@ fn root() -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |value| value.as_nanos());
-    std::env::temp_dir().join(format!("kira-memory-vector-cache-{nonce}"))
+    std::env::temp_dir().join(format!("aone-memory-vector-cache-{nonce}"))
 }
 
 fn draft(text: &str) -> FactDraft {

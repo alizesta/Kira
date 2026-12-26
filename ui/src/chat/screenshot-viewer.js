@@ -1,15 +1,15 @@
 // Chat screenshots are listed by name only; activating the name shows the picture.
-const SELECTOR = ".kira-message-attachments";
+const SELECTOR = ".aone-message-attachments";
 
 export function installScreenshotViewer(doc = document) {
   let viewer = null;
   const close = () => { viewer?.remove(); viewer = null; };
   const open = row => {
-    const image = row?.querySelector("img.kira-message-screenshot");
+    const image = row?.querySelector("img.aone-message-screenshot");
     if (!image) return false;
     close();
     viewer = doc.createElement("div");
-    viewer.className = "kira-shot-viewer";
+    viewer.className = "aone-shot-viewer";
     viewer.setAttribute("role", "dialog");
     viewer.setAttribute("aria-label", image.alt);
     const full = doc.createElement("img");
@@ -22,7 +22,7 @@ export function installScreenshotViewer(doc = document) {
   };
   // Make the name reachable by keyboard as rows are mounted.
   const prepare = () => {
-    for (const image of doc.querySelectorAll(`${SELECTOR}:not([tabindex]) img.kira-message-screenshot`)) {
+    for (const image of doc.querySelectorAll(`${SELECTOR}:not([tabindex]) img.aone-message-screenshot`)) {
       const row = image.closest(SELECTOR);
       if (!(row instanceof HTMLElement)) continue;
       row.tabIndex = 0;

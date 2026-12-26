@@ -1,0 +1,13 @@
+[package]
+name = "aone-capability"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "AOne capability catalogue, authorization pipeline and execution broker (KRP-019)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+aone-core = { path = "../aone-core" }
+aone-harness-core = { path = "../aone_harness_core", default-features = false }
+serde_json = "1"
+sha2 = "0.10"

@@ -9,9 +9,9 @@ const read = relative => readFile(path.join(root, relative), "utf8");
 
 test("Web Shell loads the canonical AOne tokens before dependent styles", async () => {
   const entry = await read("src/main.jsx");
-  assert.match(entry, /import\s+["']@kira\/tokens\/styles\.css["'];/);
+  assert.match(entry, /import\s+["']@aone\/tokens\/styles\.css["'];/);
   assert.match(entry, /import\s+["']\.\/character-theme\.css["'];/);
-  assert.ok(entry.indexOf("@kira/tokens/styles.css") < entry.indexOf("@kira/glass/styles.css"));
+  assert.ok(entry.indexOf("@aone/tokens/styles.css") < entry.indexOf("@aone/glass/styles.css"));
 });
 
 test("the app shell has one fixed AOne identity and no character selector", async () => {
@@ -19,20 +19,20 @@ test("the app shell has one fixed AOne identity and no character selector", asyn
   const chat = await read("src/chat/ChatWorkspace.jsx");
   const companion = await read("src/components/CompanionWindow.jsx");
   const registry = await read("src/navigation/pageRegistry.js");
-  assert.match(app, /className="app kira-app"[^>]*data-kira-character="kira"/);
-  assert.doesNotMatch(app, /activeCharacterId|kira-side-people|HomePage|ProjectsPage/);
+  assert.match(app, /className="app aone-app"[^>]*data-aone-character="kira"/);
+  assert.doesNotMatch(app, /activeCharacterId|aone-side-people|HomePage|ProjectsPage/);
   assert.match(chat, /const characterId = "kira";/);
-  assert.doesNotMatch(chat, /character\.list|kira-select-character|kira-character-picker|changeCharacter/);
-  assert.match(companion, /className="kira-companion-window"[^>]*data-kira-character="kira"/);
+  assert.doesNotMatch(chat, /character\.list|aone-select-character|aone-character-picker|changeCharacter/);
+  assert.match(companion, /className="aone-companion-window"[^>]*data-aone-character="kira"/);
   assert.doesNotMatch(companion, /character\.list|emotion\.current/);
   assert.doesNotMatch(registry, /home:|projects:/);
 });
 
 test("AOne product mark and animated emotion presentation are absent from the UI", async () => {
   const theme = await read("src/character-theme.css");
-  const mark = await read("src/components/KiraMark.jsx");
+  const mark = await read("src/components/AOneMark.jsx");
   const chat = await read("src/chat/ChatWorkspace.jsx");
-  assert.doesNotMatch(theme, /data-kira-character="(?:ren|mika)"|kira-character-tabs|kira-side-people|kira-mood-card/);
+  assert.doesNotMatch(theme, /data-aone-character="(?:ren|mika)"|aone-character-tabs|aone-side-people|aone-mood-card/);
   assert.doesNotMatch(mark, /portraitFor|avatars\/|\.jpg|\.png/);
   assert.doesNotMatch(chat, /MoodCard|MoodString|mood\.current|emotionKeyOf/);
   assert.match(mark, /aria-label="AOne"/);
@@ -41,10 +41,10 @@ test("AOne product mark and animated emotion presentation are absent from the UI
 test("the shared AOne accent theme still reaches the desktop shell and chat", async () => {
   const theme = await read("src/character-theme.css");
   for (const selector of [
-    ".kira-app .kira-side-brand strong",
-    ".kira-app .kira-conversation-row.is-active",
-    ".kira-app .kira-chat-card.glass-surface",
-    ".kira-companion-window[data-kira-character]"
+    ".aone-app .aone-side-brand strong",
+    ".aone-app .aone-conversation-row.is-active",
+    ".aone-app .aone-chat-card.glass-surface",
+    ".aone-companion-window[data-aone-character]"
   ]) assert.ok(theme.includes(selector), `missing AOne theme selector: ${selector}`);
-  assert.match(theme, /--kira-character-accent:\s*var\(--kira-accent\)/);
+  assert.match(theme, /--aone-character-accent:\s*var\(--aone-accent\)/);
 });

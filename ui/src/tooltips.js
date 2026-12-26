@@ -153,17 +153,17 @@ export function buildHelpIndex(source = HELP) {
   return index;
 }
 
-const CONTROLS = "button,summary,label,input,select,textarea,[role=tab],.kira-setting-row,.kira-glass-switch,.kira-glass-select,.kira-glass-slider";
+const CONTROLS = "button,summary,label,input,select,textarea,[role=tab],.aone-setting-row,.aone-glass-switch,.aone-glass-select,.aone-glass-slider";
 
 function namesOf(element) {
   const own = element.matches("input,select,textarea") ? element.closest("label") : element;
   return [
     element.dataset.character,
     element.getAttribute("aria-label"),
-    element.getAttribute("title") ?? element.dataset.kiraTitle,
-    own?.querySelector(":scope > span, :scope > small, .kira-setting-row__label")?.textContent,
+    element.getAttribute("title") ?? element.dataset.aoneTitle,
+    own?.querySelector(":scope > span, :scope > small, .aone-setting-row__label")?.textContent,
     own?.textContent,
-    element.closest(".kira-setting-row")?.querySelector(".kira-setting-row__label")?.textContent
+    element.closest(".aone-setting-row")?.querySelector(".aone-setting-row__label")?.textContent
   ];
 }
 
@@ -180,16 +180,16 @@ export function findHelp(start, index) {
 export function installTooltips(doc = document) {
   const index = buildHelpIndex();
   const tip = doc.createElement("div");
-  tip.className = "kira-tooltip";
+  tip.className = "aone-tooltip";
   tip.setAttribute("role", "tooltip");
   let current = null;
   let timer = 0;
 
   const hide = () => {
     clearTimeout(timer);
-    if (current?.dataset.kiraTitle !== undefined) {
-      current.title = current.dataset.kiraTitle;
-      delete current.dataset.kiraTitle;
+    if (current?.dataset.aoneTitle !== undefined) {
+      current.title = current.dataset.aoneTitle;
+      delete current.dataset.aoneTitle;
     }
     current = null;
     tip.remove();
@@ -202,7 +202,7 @@ export function installTooltips(doc = document) {
     current = found.element;
     // The browser's own title bubble would sit on top of ours.
     if (current.title) {
-      current.dataset.kiraTitle = current.title;
+      current.dataset.aoneTitle = current.title;
       current.removeAttribute("title");
     }
     timer = window.setTimeout(() => {

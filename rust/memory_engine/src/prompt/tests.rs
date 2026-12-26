@@ -10,7 +10,7 @@ fn test_store(character_id: &str) -> (std::path::PathBuf, MemoryStore, Character
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let root =
-        std::env::temp_dir().join(format!("kira-memory-prompt-{}-{stamp}", std::process::id()));
+        std::env::temp_dir().join(format!("aone-memory-prompt-{}-{stamp}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let character = CharacterId::new(character_id).unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
@@ -35,7 +35,7 @@ fn draft(predicate: &str, text: &str, now: i64) -> FactDraft {
 }
 
 #[test]
-fn ren_rendering_uses_user_perspective_not_kira_pronouns() {
+fn ren_rendering_uses_user_perspective_not_aone_pronouns() {
     let (root, store, character) = test_store("ren");
     let mut fact = draft("note", "The user prefers concise answers", 1);
     fact.status = "uncertain".to_owned();
@@ -80,16 +80,16 @@ fn query_followup_only_joins_anaphoric_short_turns() {
 #[test]
 fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     let now = 1_800_000_000;
-    let (root, kira_store, kira) = test_store("kira");
+    let (root, aone_store, kira) = test_store("kira");
     let (ren_root, ren_store, ren) = test_store("ren");
-    kira_store
+    aone_store
         .create_fact(
             &kira,
             &draft("name", "His name is Arman", now - 100),
             now - 100,
         )
         .unwrap();
-    kira_store
+    aone_store
         .create_fact(
             &kira,
             &draft("note", "He has an exam tomorrow", now - 90),
@@ -104,8 +104,8 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
         )
         .unwrap();
 
-    let kira_block = build_block(
-        &kira_store,
+    let aone_block = build_block(
+        &aone_store,
         &kira,
         &[],
         false,
@@ -124,15 +124,15 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
         DEFAULT_BLOCK_BUDGET,
     )
     .unwrap();
-    assert!(kira_block.contains("His name is Arman"));
-    assert!(!kira_block.contains("robotics engineer"));
+    assert!(aone_block.contains("His name is Arman"));
+    assert!(!aone_block.contains("robotics engineer"));
     assert!(ren_block.contains("robotics engineer"));
     assert!(!ren_block.contains("Arman"));
     // OPT-085: a query-less block (Gemini Live) still dates each fact so staleness is visible.
     assert!(ren_block.contains("robotics engineer ["), "{ren_block}");
 
     let relevant = build_block(
-        &kira_store,
+        &aone_store,
         &kira,
         &[],
         false,
@@ -144,7 +144,7 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     assert!(relevant.contains("He has an exam tomorrow"));
     assert!(relevant.contains("["));
     let small_talk = build_block(
-        &kira_store,
+        &aone_store,
         &kira,
         &[],
         false,
@@ -159,7 +159,7 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     // A new conversation has no older transcript, but must still see identity from
     // the same character-scoped persistent store.
     let new_conversation = build_block(
-        &kira_store,
+        &aone_store,
         &kira,
         &[],
         false,
@@ -170,7 +170,7 @@ fn prompt_is_character_isolated_and_query_relevance_is_applied() {
     .unwrap();
     assert!(new_conversation.contains("His name is Arman"));
 
-    drop(kira_store);
+    drop(aone_store);
     drop(ren_store);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(ren_root);

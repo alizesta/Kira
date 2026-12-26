@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { SettingsWorkspace } from "@kira/settings";
-import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
+import { SettingsWorkspace } from "@aone/settings";
+import { createSettingsBridgeClient } from "@aone/settings/bridge-client";
 import { call as callCore, subscribeEvents } from "../bridge/call.js";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
-import { useI18n } from "@kira/i18n";
+import { useI18n } from "@aone/i18n";
 
 const copy = {
   fa: {
@@ -68,7 +68,7 @@ export default function SettingsPage({ lang = "en" }) {
         const normalized = JSON.parse(rawEvent);
         const event = normalized?.kind === "event" ? normalized.event : normalized;
         if (event?.event_type !== "settings_changed") return;
-        window.dispatchEvent(new CustomEvent("kira-settings-changed", { detail: event }));
+        window.dispatchEvent(new CustomEvent("aone-settings-changed", { detail: event }));
       } catch { /* Ignore malformed or unrelated Host events. */ }
     }).then(stop => {
       if (active) unlisten = stop;

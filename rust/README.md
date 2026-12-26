@@ -1,4 +1,4 @@
-# Kira Rust workspace
+# AOne Rust workspace
 
 **Active branch:** `new-main`  
 **Production path:** React/TypeScript UI → Tauri 2 → Rust Host → Rust Application Runtime → domain crates.
@@ -7,17 +7,17 @@ This workspace contains the production Rust application and its domain/adaptor c
 
 ## Main crate responsibilities
 
-- `kira-core/`: shared identity, typed contracts, policy/version primitives and boundary abstractions.
-- `kira-ipc/`: canonical IPC schema, validation, dispatch metadata and safe envelopes.
-- `kira-chat/`: provider-neutral context, route/gateway contracts, queueing, cancellation and tool orchestration.
-- `kira-memory-engine/`: Kira-scoped Memory state, retrieval and typed operations.
-- `kira_emotional_engine/`: Kira-scoped internal Emotion state and persistence contract.
-- `kira_vision/` and `kira_capability/`: consent/frame policy and capability authorization/execution contracts.
-- `kira_app/`: use cases, Settings, lifecycle and typed ports.
-- `kira_providers/`: provider-specific protocol and streaming adapters, including Gemini Live and Computer Use.
-- `kira_voice_runtime/` and `kira_voice_live_bridge/`: audio runtime and Live transport mechanics.
-- `kira_desktop/`: desktop backend and shared input lease.
-- `kira_host/`: production composition root, concrete adapters, IPC registration and event delivery.
+- `aone-core/`: shared identity, typed contracts, policy/version primitives and boundary abstractions.
+- `aone-ipc/`: canonical IPC schema, validation, dispatch metadata and safe envelopes.
+- `aone-chat/`: provider-neutral context, route/gateway contracts, queueing, cancellation and tool orchestration.
+- `aone-memory-engine/`: AOne-scoped Memory state, retrieval and typed operations.
+- `aone_emotional_engine/`: AOne-scoped internal Emotion state and persistence contract.
+- `aone_vision/` and `aone_capability/`: consent/frame policy and capability authorization/execution contracts.
+- `aone_app/`: use cases, Settings, lifecycle and typed ports.
+- `aone_providers/`: provider-specific protocol and streaming adapters, including Gemini Live and Computer Use.
+- `aone_voice_runtime/` and `aone_voice_live_bridge/`: audio runtime and Live transport mechanics.
+- `aone_desktop/`: desktop backend and shared input lease.
+- `aone_host/`: production composition root, concrete adapters, IPC registration and event delivery.
 
 The PyO3 bridge remains an integration edge for the Memory and Emotion crates where used; it is not a character/avatar runtime and does not own desktop lifecycle, provider routing or tool authorization.
 

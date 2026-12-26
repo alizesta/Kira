@@ -91,6 +91,228 @@ dependencies = [
 ]
 
 [[package]]
+name = "aone-app"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "aone-core",
+ "aone-emotional-engine",
+ "aone-memory-engine",
+ "aone-voice-runtime",
+ "argon2",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "url",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "aone-capability"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "aone-harness-core",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "aone-chat"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "aone-desktop"
+version = "0.1.0"
+dependencies = [
+ "aone-capability",
+ "vigem-client",
+ "windows",
+]
+
+[[package]]
+name = "aone-dev-checks"
+version = "0.1.0"
+dependencies = [
+ "aone-chat",
+ "aone-core",
+ "aone-host",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-emotional-engine"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-harness-core"
+version = "0.1.0"
+
+[[package]]
+name = "aone-host"
+version = "0.1.0"
+dependencies = [
+ "aone-app",
+ "aone-capability",
+ "aone-chat",
+ "aone-core",
+ "aone-desktop",
+ "aone-emotional-engine",
+ "aone-ipc",
+ "aone-memory-engine",
+ "aone-providers",
+ "aone-sqlite",
+ "aone-vision",
+ "aone-voice-live-bridge",
+ "aone-voice-runtime",
+ "base64 0.22.1",
+ "cpal",
+ "crc32fast",
+ "flate2",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ureq 2.12.1",
+ "url",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "aone-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "aone-memory-engine"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "aone-sqlite",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-providers"
+version = "0.1.0"
+dependencies = [
+ "aone-chat",
+ "aone-core",
+ "serde_json",
+ "ureq 2.12.1",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "aone-sqlite"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "rusqlite",
+]
+
+[[package]]
+name = "aone-vision"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+]
+
+[[package]]
+name = "aone-voice-asr-host"
+version = "0.1.0"
+dependencies = [
+ "aone-voice-asr-protocol",
+ "serde_json",
+ "sherpa-onnx",
+]
+
+[[package]]
+name = "aone-voice-asr-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-voice-ezafe-host"
+version = "0.1.0"
+dependencies = [
+ "ort",
+ "serde",
+ "serde_json",
+ "tokenizers",
+]
+
+[[package]]
+name = "aone-voice-live-bridge"
+version = "0.1.0"
+dependencies = [
+ "aone-core",
+ "aone-voice-runtime",
+ "base64 0.22.1",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "aone-voice-runtime"
+version = "0.1.0"
+dependencies = [
+ "aone-voice-asr-protocol",
+ "aone-voice-text",
+ "cpal",
+ "serde_json",
+]
+
+[[package]]
+name = "aone-voice-text"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "argon2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1109,228 +1331,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "kira-app"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "base64 0.22.1",
- "getrandom 0.3.4",
- "kira-core",
- "kira-emotional-engine",
- "kira-memory-engine",
- "kira-voice-runtime",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "url",
- "zeroize",
- "zip",
-]
-
-[[package]]
-name = "kira-capability"
-version = "0.1.0"
-dependencies = [
- "kira-core",
- "kira-harness-core",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "kira-chat"
-version = "0.1.0"
-dependencies = [
- "kira-core",
- "serde_json",
-]
-
-[[package]]
-name = "kira-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "zeroize",
-]
-
-[[package]]
-name = "kira-desktop"
-version = "0.1.0"
-dependencies = [
- "kira-capability",
- "vigem-client",
- "windows",
-]
-
-[[package]]
-name = "kira-dev-checks"
-version = "0.1.0"
-dependencies = [
- "kira-chat",
- "kira-core",
- "kira-host",
- "regex",
- "serde_json",
-]
-
-[[package]]
-name = "kira-emotional-engine"
-version = "0.1.0"
-dependencies = [
- "kira-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "kira-harness-core"
-version = "0.1.0"
-
-[[package]]
-name = "kira-host"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "cpal",
- "crc32fast",
- "flate2",
- "kira-app",
- "kira-capability",
- "kira-chat",
- "kira-core",
- "kira-desktop",
- "kira-emotional-engine",
- "kira-ipc",
- "kira-memory-engine",
- "kira-providers",
- "kira-sqlite",
- "kira-vision",
- "kira-voice-live-bridge",
- "kira-voice-runtime",
- "libc",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "ureq 2.12.1",
- "url",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "kira-ipc"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "kira-memory-engine"
-version = "0.1.0"
-dependencies = [
- "kira-core",
- "kira-sqlite",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "kira-providers"
-version = "0.1.0"
-dependencies = [
- "kira-chat",
- "kira-core",
- "serde_json",
- "ureq 2.12.1",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "kira-sqlite"
-version = "0.1.0"
-dependencies = [
- "kira-core",
- "rusqlite",
-]
-
-[[package]]
-name = "kira-vision"
-version = "0.1.0"
-dependencies = [
- "kira-core",
-]
-
-[[package]]
-name = "kira-voice-asr-host"
-version = "0.1.0"
-dependencies = [
- "kira-voice-asr-protocol",
- "serde_json",
- "sherpa-onnx",
-]
-
-[[package]]
-name = "kira-voice-asr-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "kira-voice-ezafe-host"
-version = "0.1.0"
-dependencies = [
- "ort",
- "serde",
- "serde_json",
- "tokenizers",
-]
-
-[[package]]
-name = "kira-voice-live-bridge"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "kira-core",
- "kira-voice-runtime",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "kira-voice-runtime"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "kira-voice-asr-protocol",
- "kira-voice-text",
- "serde_json",
-]
-
-[[package]]
-name = "kira-voice-text"
-version = "0.1.0"
-dependencies = [
- "regex",
- "serde",
- "serde_json",
- "unicode-normalization",
 ]
 
 [[package]]

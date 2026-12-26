@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub use kira_core::CharacterId;
+pub use aone_core::CharacterId;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CharacterProfile {
@@ -90,10 +90,10 @@ mod tests {
     fn serde_rejects_invalid_character_profiles() {
         let invalid_profiles = [
             r#"{"id":"kira","display_name":" ","identity_version":1,"baseline_traits":{}}"#,
-            r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
-            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.1}}"#,
-            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{" ":0.5}}"#,
-            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{},"unexpected":"ignored-before"}"#,
+            r#"{"id":"kira","display_name":"AOne","identity_version":0,"baseline_traits":{}}"#,
+            r#"{"id":"kira","display_name":"AOne","identity_version":1,"baseline_traits":{"warmth":1.1}}"#,
+            r#"{"id":"kira","display_name":"AOne","identity_version":1,"baseline_traits":{" ":0.5}}"#,
+            r#"{"id":"kira","display_name":"AOne","identity_version":1,"baseline_traits":{},"unexpected":"ignored-before"}"#,
         ];
 
         for payload in invalid_profiles {

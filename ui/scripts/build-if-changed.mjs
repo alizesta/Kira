@@ -16,7 +16,7 @@ const uiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distRoot = path.join(uiRoot, "dist");
 const cacheRoot = path.join(uiRoot, ".cache");
 const cacheFile = path.join(cacheRoot, "vite-build.json");
-const force = process.argv.includes("--force") || process.env.KIRA_FORCE_UI_BUILD === "1";
+const force = process.argv.includes("--force") || process.env.AONE_FORCE_UI_BUILD === "1";
 
 const fixedInputs = [
   "index.html",

@@ -1,6 +1,6 @@
 //! Owner-run synthetic Persian retrieval benchmark (1k / 10k / 100k facts).
 //! Reports lexical-only and hybrid (cached-vector) p50/p95.
-//! Run with: cargo run --release -p kira-memory-engine --example memory_retrieval_bench
+//! Run with: cargo run --release -p aone-memory-engine --example memory_retrieval_bench
 use kira_memory_engine::{vectors::QuantizedVector, CharacterId, MemoryStore};
 use rusqlite::{params, Connection, TransactionBehavior};
 use std::{
@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const MODEL_TAG: &str = "kira-memory-bench-v1";
+const MODEL_TAG: &str = "aone-memory-bench-v1";
 const DIMENSIONS: usize = 16;
 const NOW: i64 = i64::MAX - 1;
 
@@ -149,7 +149,7 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     for size in [1_000_usize, 10_000, 100_000] {
-        let root = std::env::temp_dir().join(format!("kira-memory-bench-{nonce}-{size}"));
+        let root = std::env::temp_dir().join(format!("aone-memory-bench-{nonce}-{size}"));
         run(size, &root)?;
         std::fs::remove_dir_all(root)?;
     }

@@ -1,4 +1,4 @@
-use kira_emotional_engine::{
+use aone_emotional_engine::{
     EmotionEvent, EmotionEventPayload, EmotionalEngine, EventProvenance, RuntimeEventEffects,
     UserSignal,
 };

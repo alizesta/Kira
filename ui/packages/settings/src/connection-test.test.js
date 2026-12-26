@@ -58,8 +58,8 @@ test("HTTP status is shown only for failures that the status explains", () => {
 });
 
 test("messages stay in step with the Rust state codes", async () => {
-  const credential = await readFile(new URL("../../../../rust/kira_providers/src/credential.rs", import.meta.url), "utf8");
-  const host = await readFile(new URL("../../../../rust/kira_host/src/provider_test.rs", import.meta.url), "utf8");
+  const credential = await readFile(new URL("../../../../rust/aone_providers/src/credential.rs", import.meta.url), "utf8");
+  const host = await readFile(new URL("../../../../rust/aone_host/src/provider_test.rs", import.meta.url), "utf8");
   // availability codes come from credential.rs; the reply's `state` field is mapped in provider_test.rs
   for (const state of ["available", "not_configured", "needs_reentry", "unreadable_for_this_user", "vault_unavailable"]) {
     assert.ok(credential.includes(`"${state}"`), state);

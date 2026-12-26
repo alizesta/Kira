@@ -1,6 +1,6 @@
 //! Public Task 4 contracts: schema-v4 aggregate snapshots (learning included), explicit v3
 //! migration, strict scope/schema validation, atomic restore and non-backwards time.
-use kira_emotional_engine::{
+use aone_emotional_engine::{
     AggregateSnapshot, AggregateSnapshotError, CharacterId, CharacterProfile, CharacterRegistry,
     CharacterState, EmotionalMemory, FeedbackCategory, FeedbackEvidence, LearningError,
     LearningPolicy, LearningState, MemoryKind, UserSignal,
@@ -155,7 +155,7 @@ fn aggregate_restore_preserves_current_profile_metadata_but_rejects_identity_ver
     assert!(matches!(
         strict_target.restore_aggregate_json(&kira, &payload, T0 + 20.0),
         Err(AggregateSnapshotError::Snapshot(
-            kira_emotional_engine::SnapshotError::IdentityChanged
+            aone_emotional_engine::SnapshotError::IdentityChanged
         ))
     ));
 }
@@ -277,21 +277,21 @@ fn restore_of_another_characters_aggregate_is_rejected_and_isolated() {
     feed(&mut registry, &ren, FeedbackCategory::LikedTeasing, T0);
     let ren_payload = registry.aggregate_snapshot_json(&ren, T0 + 10.0).unwrap();
 
-    let kira_before = learning_of(&registry, &kira);
-    let kira_engine = engine_json(&registry, &kira);
+    let aone_before = learning_of(&registry, &kira);
+    let aone_engine = engine_json(&registry, &kira);
     assert_eq!(
         registry.restore_aggregate_json(&kira, &ren_payload, T0 + 20.0),
         Err(AggregateSnapshotError::ScopeMismatch)
     );
-    assert_eq!(learning_of(&registry, &kira), kira_before);
-    assert_eq!(engine_json(&registry, &kira), kira_engine);
+    assert_eq!(learning_of(&registry, &kira), aone_before);
+    assert_eq!(engine_json(&registry, &kira), aone_engine);
 
     // A valid AOne restore leaves Ren's private learning and emotion untouched.
-    let kira_payload = registry.aggregate_snapshot_json(&kira, T0 + 30.0).unwrap();
+    let aone_payload = registry.aggregate_snapshot_json(&kira, T0 + 30.0).unwrap();
     let ren_before = learning_of(&registry, &ren);
     let ren_engine = engine_json(&registry, &ren);
     registry
-        .restore_aggregate_json(&kira, &kira_payload, T0 + 40.0)
+        .restore_aggregate_json(&kira, &aone_payload, T0 + 40.0)
         .unwrap();
     assert_eq!(learning_of(&registry, &ren), ren_before);
     assert_eq!(engine_json(&registry, &ren), ren_engine);
@@ -484,7 +484,7 @@ fn corrupt_self_model_is_reset_without_discarding_healthy_aggregate_state() {
     source_state
         .observe_typed_user_message(
             &kira,
-            &[kira_emotional_engine::events::UserSignal::Praise],
+            &[aone_emotional_engine::events::UserSignal::Praise],
             T0 + 1.0,
         )
         .unwrap();
@@ -561,7 +561,7 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
     source_state
         .observe_typed_user_message(
             &kira,
-            &[kira_emotional_engine::events::UserSignal::Praise],
+            &[aone_emotional_engine::events::UserSignal::Praise],
             T0 + 1.0,
         )
         .unwrap();

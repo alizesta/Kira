@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KiraMark } from "../components/KiraMark.jsx";
+import { AOneMark } from "../components/AOneMark.jsx";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon.jsx";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
@@ -80,8 +80,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     const onNativeFileError = event => {
       setError(formatNativeFileError(event?.detail, locale));
     };
-    window.addEventListener("kira-native-file-error", onNativeFileError);
-    return () => window.removeEventListener("kira-native-file-error", onNativeFileError);
+    window.addEventListener("aone-native-file-error", onNativeFileError);
+    return () => window.removeEventListener("aone-native-file-error", onNativeFileError);
   }, [locale]);
   const activeCharacterId = "kira";
   const [sessionId, setSessionId] = useState("");
@@ -95,7 +95,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [roleFilter, setRoleFilter] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [sideSlot, setSideSlot] = useState(null);
-  useEffect(() => { setSideSlot(document.getElementById("kira-side-conversations")); }, []);
+  useEffect(() => { setSideSlot(document.getElementById("aone-side-conversations")); }, []);
   useEffect(() => {
     const keys = event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); setFindOpen(true); }
@@ -220,7 +220,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     callCore(command, payload, characterId), []);
 
   const callShell = useCallback(async (method, ...args) => {
-    const nativeMethod = window.kiraShell?.[method];
+    const nativeMethod = window.aoneShell?.[method];
     if (typeof nativeMethod !== "function") return false;
     return await nativeMethod(...args);
   }, []);
@@ -459,7 +459,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (stream.truncated === true) streamTruncatedRef.current = true;
         if (stream.chunk) {
           appendStreamChunk(String(stream.chunk));
-          window.dispatchEvent(new CustomEvent("kira-performance-stream-chunk", {
+          window.dispatchEvent(new CustomEvent("aone-performance-stream-chunk", {
             detail: { sequence: Number(stream.sequence || 0), chunkLength: String(stream.chunk).length }
           }));
         }
@@ -1502,35 +1502,35 @@ export default function ChatWorkspace({ locale = "fa" }) {
     : (hour < 12 ? "Good morning, darling" : hour < 18 ? "Good afternoon, darling" : "Good evening, darling");
 
 
-  return <section className={"kira-chat-workspace" + (historyOpen ? " is-history-open" : "")} dir="ltr">
-    {sideSlot && createPortal(<aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
-      <div className="kira-rail-heading">
-        <div><span className="kira-eyebrow">AONE · CHAT</span><h2>{text.conversations}</h2></div>
-        <button className="kira-icon-button" type="button" disabled={loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}><Icon name="plus" /></button>
+  return <section className={"aone-chat-workspace" + (historyOpen ? " is-history-open" : "")} dir="ltr">
+    {sideSlot && createPortal(<aside className="aone-conversation-rail" dir={fa ? "rtl" : "ltr"}>
+      <div className="aone-rail-heading">
+        <div><span className="aone-eyebrow">AONE · CHAT</span><h2>{text.conversations}</h2></div>
+        <button className="aone-icon-button" type="button" disabled={loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}><Icon name="plus" /></button>
       </div>
-      <label className="kira-search">
+      <label className="aone-search">
         <Icon name="search" />
         <input aria-label={text.search} value={query} onChange={event => setQuery(event.target.value)} placeholder={text.search} />
       </label>
-      <div className="kira-conversation-list" role="list" aria-label={text.conversations}>
+      <div className="aone-conversation-list" role="list" aria-label={text.conversations}>
         {filteredConversations.map((item, index) => {
           const id = conversationIdOf(item);
           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
-          return <React.Fragment key={id || index}><div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} role="listitem">
-            <button type="button" className="kira-conversation-select" aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
-              <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
-              <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
+          return <React.Fragment key={id || index}><div className={"aone-conversation-row" + (id === activeConversationId ? " is-active" : "")} role="listitem">
+            <button type="button" className="aone-conversation-select" aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
+              <span className="aone-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
+              <span className="aone-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); setConversationMenuPos({ top: r.top, left: r.right + 6 }); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
+            <button className="aone-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} aria-expanded={conversationMenuTarget === id} onClick={event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); setConversationMenuPos({ top: r.top, left: r.right + 6 }); setConversationMenuTarget(current => current === id ? "" : id); }}><Icon name="dots" /></button>
           </div>
           </React.Fragment>;
         })}
-        {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
+        {!loading && filteredConversations.length === 0 && <p className="aone-empty-hint">{text.emptyConversations}</p>}
       </div>
     </aside>, sideSlot)}
 
     {conversationMenuTarget && conversationMenuPos && (() => { const id = conversationMenuTarget; const menuItem = conversations.find(row => conversationIdOf(row) === id); return menuItem ? createPortal(
-          <div className="kira-conversation-popover" role="menu" style={{ top: Math.min(conversationMenuPos.top, window.innerHeight - 220), left: Math.min(conversationMenuPos.left, window.innerWidth - 170) }} onClick={event => event.stopPropagation()}>
+          <div className="aone-conversation-popover" role="menu" style={{ top: Math.min(conversationMenuPos.top, window.innerHeight - 220), left: Math.min(conversationMenuPos.left, window.innerWidth - 170) }} onClick={event => event.stopPropagation()}>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { setRenameDraft(String(menuItem?.title || "")); setRenameTarget(id); closeConversationMenu(); }}><Icon name="edit" /><span>{fa ? "نام" : "Rename"}</span></button>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void shareConversation(id); closeConversationMenu(); }}><Icon name="copy" /><span>{fa ? "کپی" : "Copy"}</span></button>
             <button type="button" role="menuitem" disabled={isBusy} onClick={() => { void toggleConversationPin(id); closeConversationMenu(); }}><Icon name="star" /><span>{menuItem?.metadata?._ui_pinned === true ? (fa ? "برداشتن" : "Unpin") : (fa ? "سنجاق" : "Pin")}</span></button>
@@ -1539,42 +1539,42 @@ export default function ChatWorkspace({ locale = "fa" }) {
           </div>
     , document.body) : null; })()}
 
-    <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
-      {(!bridgeReady || loading) && error && <div className="kira-chat-error" role="alert"><span>{error}</span></div>}
-      {!bridgeReady ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
-        loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
-        <GlassSurface className="kira-chat-card" onScrollCapture={event => {
+    <main className="aone-chat-main" dir={fa ? "rtl" : "ltr"}>
+      {(!bridgeReady || loading) && error && <div className="aone-chat-error" role="alert"><span>{error}</span></div>}
+      {!bridgeReady ? <div className="aone-chat-empty"><AOneMark size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
+        loading ? <div className="aone-chat-empty"><span className="aone-loading-orb" /><p>{text.loading}</p></div> :
+        <GlassSurface className="aone-chat-card" onScrollCapture={event => {
           // Reaching the top of the message list loads the older page automatically.
           if (event.target.scrollTop < 60 && hasMoreMessages && !loadingOlderMessages) void loadOlderMessages();
         }}>
-          <header className="kira-chat-header">
+          <header className="aone-chat-header">
             <div><h1>{greetingTitle} <Icon name="heart" /></h1><p>{text.greeting}</p></div>
-            <div className="kira-chat-header-actions">
-              <button className="kira-chat-companion-button" type="button"
-                disabled={typeof window.kiraShell?.toggleCompanion !== "function"}
+            <div className="aone-chat-header-actions">
+              <button className="aone-chat-companion-button" type="button"
+                disabled={typeof window.aoneShell?.toggleCompanion !== "function"}
                 title={fa ? "نمایش همراه شناور" : "Show floating companion"}
                 aria-label={fa ? "نمایش همراه شناور" : "Show floating companion"}
                 onClick={async () => {
-                  try { await window.kiraShell?.toggleCompanion?.(); }
+                  try { await window.aoneShell?.toggleCompanion?.(); }
                   catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
                 }}>
                 <Icon name="user-round" /><span>{fa ? "همراه شناور" : "Companion"}</span>
               </button>
             </div>
           </header>
-          <div className="kira-chat-toolbar">
-            <span className="kira-today">{fa ? "امروز" : "Today"}</span>
+          <div className="aone-chat-toolbar">
+            <span className="aone-today">{fa ? "امروز" : "Today"}</span>
             {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { setFindOpen(false); setFind(""); } }} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
             <button type="button" title={text.companion} aria-label={text.companion} onClick={() => void callShell("toggleCompanion").catch(() => setError(text.companionFailed))}><Icon name="person" /></button>
-            <span className="kira-ready"><Icon name="sparkle" /> {isBusy && viewingRun ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</span>
+            <span className="aone-ready"><Icon name="sparkle" /> {isBusy && viewingRun ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</span>
             <button type="button" title={(fa ? "جستجو" : "Search") + " (Ctrl+F)"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}><Icon name="search" /></button>
             <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}><Icon name="filter" />{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "AOne"}</small>}</button>
           </div>
-          {messages.length === 0 && supplementalMessages.length === 0 && !shownStreamingText ? <div className="kira-chat-empty"><KiraMark size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
+          {messages.length === 0 && supplementalMessages.length === 0 && !shownStreamingText ? <div className="aone-chat-empty"><AOneMark size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={visibleMessages} supplementalMessages={supplementalMessages} streamingText={shownStreamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
-          {isBusy && viewingRun && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="kira-chat-tool-progress" role="status" aria-live="polite">
+          {isBusy && viewingRun && toolProgressRequestId && toolProgressRequestId === activeRequestId && toolProgress.length > 0 && <div className="aone-chat-tool-progress" role="status" aria-live="polite">
             <strong>{fa ? "فعالیت ابزارهای ای‌وان" : "AOne tool activity"}</strong>
-            <div className="kira-chat-tool-progress__items">
+            <div className="aone-chat-tool-progress__items">
               {toolProgress.slice(-5).map(item => {
                 const labels = {
                   running: fa ? "در حال اجرا" : "Running",
@@ -1584,42 +1584,42 @@ export default function ChatWorkspace({ locale = "fa" }) {
                   failed: fa ? "درخواست ناموفق" : "Request failed",
                   cancelled: fa ? "لغو شد" : "Cancelled"
                 };
-                return <div className={`kira-chat-tool-progress__item is-${item.status}`} key={item.id}>
-                  <span className="kira-chat-tool-progress__dot" aria-hidden="true" />
-                  <span className="kira-chat-tool-progress__name">{item.name}</span>
+                return <div className={`aone-chat-tool-progress__item is-${item.status}`} key={item.id}>
+                  <span className="aone-chat-tool-progress__dot" aria-hidden="true" />
+                  <span className="aone-chat-tool-progress__name">{item.name}</span>
                   <small>{labels[item.status] || item.status}</small>
                 </div>;
               })}
             </div>
           </div>}
-          {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><small>{fa ? "در تنظیمات ← خطاها ثبت شد" : "Saved in Settings → Errors"}</small><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
-          {isBusy && viewingRun && <p className="kira-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
-          {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
-          {attachments.length > 0 && <div className="kira-pending-attachments">
-            {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
-              {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon"><Icon name="clip" /></span>}
-              <button type="button" className="kira-pending-attachment__preview" title={text.previewAttachment}
+          {error && <div className="aone-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><small>{fa ? "در تنظیمات ← خطاها ثبت شد" : "Saved in Settings → Errors"}</small><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
+          {isBusy && viewingRun && <p className="aone-typing-text" role="status" aria-live="polite">{characterName} {fa ? "در حال نوشتن" : "is typing"}</p>}
+          {emojiOpen && <div className="aone-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
+          {attachments.length > 0 && <div className="aone-pending-attachments">
+            {attachments.map(item => <div className="aone-pending-attachment" key={item.id}>
+              {item.kind === "image" ? <span className="aone-pending-attachment-icon">▧</span> : <span className="aone-pending-attachment-icon"><Icon name="clip" /></span>}
+              <button type="button" className="aone-pending-attachment__preview" title={text.previewAttachment}
                 onClick={() => setAttachmentPreview(item)}>{item.name}</button>
               <button type="button" onClick={() => removeAttachment(item.id)} title={text.removeAttachment} aria-label={text.removeAttachment}>×</button>
             </div>)}
             <small>{text.attachmentLimit}</small>
           </div>}
-          {queue.some(item => item.conversationId === activeConversationId) && <div className="kira-queue" aria-label={fa ? "صف پیام" : "Message queue"}>
-            {queue.filter(item => item.conversationId === activeConversationId).map((item, index) => <div className="kira-queue__item" key={item.id}>
+          {queue.some(item => item.conversationId === activeConversationId) && <div className="aone-queue" aria-label={fa ? "صف پیام" : "Message queue"}>
+            {queue.filter(item => item.conversationId === activeConversationId).map((item, index) => <div className="aone-queue__item" key={item.id}>
               <b>{index + 1}</b><span dir="auto">{item.text}</span>
               <button type="button" title={fa ? "حذف از صف" : "Remove from queue"} aria-label={fa ? "حذف از صف" : "Remove from queue"}
                 onClick={() => setQueue(current => current.filter(row => row.id !== item.id))}>×</button>
             </div>)}
           </div>}
-          <form className="kira-composer" onSubmit={submit}
+          <form className="aone-composer" onSubmit={submit}
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
-            <input ref={fileInputRef} className="kira-file-input" type="file" tabIndex={-1} aria-hidden="true" multiple accept={ATTACHMENT_ACCEPT}
+            <input ref={fileInputRef} className="aone-file-input" type="file" tabIndex={-1} aria-hidden="true" multiple accept={ATTACHMENT_ACCEPT}
               disabled={!bridgeReady || loading || isBusy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
-            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
+            <button className="aone-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}><Icon name="plus" /></button>
-            <button className={eyeEnabled ? "kira-composer-tool is-on" : "kira-composer-tool"} type="button" aria-pressed={eyeEnabled} disabled={!bridgeReady || loading || liveBusy}
+            <button className={eyeEnabled ? "aone-composer-tool is-on" : "aone-composer-tool"} type="button" aria-pressed={eyeEnabled} disabled={!bridgeReady || loading || liveBusy}
               title="Eye Vision" aria-label="Eye Vision" onClick={() => void toggleEye()}><Icon name="eye" /></button>
             <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
@@ -1636,28 +1636,28 @@ export default function ChatWorkspace({ locale = "fa" }) {
                   void addFiles(pastedFiles);
                 }
               }} />
-            {isBusy && viewingRun && <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button>}
-            {(!isBusy || !viewingRun || draft.trim()) && <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
+            {isBusy && viewingRun && <button className="aone-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}><Icon name="stop" /></button>}
+            {(!isBusy || !viewingRun || draft.trim()) && <button className="aone-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading || attachmentBusy} title={text.send} aria-label={text.send}><Icon name="send" /></button>}
           </form>
-          {(statusMessage || pendingEditTurn || restorableId) && <div className="kira-composer-footer">
+          {(statusMessage || pendingEditTurn || restorableId) && <div className="aone-composer-footer">
             <span>{statusMessage}</span>
-            {pendingEditTurn && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => {
+            {pendingEditTurn && <button type="button" className="aone-dialog-action" disabled={isBusy} onClick={() => {
               setPendingEditTurn(null);
               setStatusMessage(fa ? "ویرایش لغو شد؛ متن به‌عنوان پیام تازه ارسال می‌شود." : "Edit cancelled; the draft will be sent as a new message.");
             }}>{fa ? "لغو ویرایش" : "Cancel edit"}</button>}
-            {restorableId && <button type="button" className="kira-dialog-action" disabled={isBusy} onClick={() => void restoreConversation(restorableId)}>{fa ? "واگرد" : "Undo"}</button>}
+            {restorableId && <button type="button" className="aone-dialog-action" disabled={isBusy} onClick={() => void restoreConversation(restorableId)}>{fa ? "واگرد" : "Undo"}</button>}
           </div>}
         </GlassSurface>
       }
     </main>
 
-    <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
-      <GlassSurface className="kira-hero-card">
-        <div className="kira-identity-card">
-          <img className="kira-identity-portrait" src="/avatars/kira.jpg" alt={fa ? "تصویر ای‌وان" : "AOne"} />
+    <aside className="aone-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
+      <GlassSurface className="aone-hero-card">
+        <div className="aone-identity-card">
+          <img className="aone-identity-portrait" src="/avatars/kira.jpg" alt={fa ? "تصویر ای‌وان" : "AOne"} />
           <div><h2>{characterName} <Icon name="sparkle" /></h2><p>{fa ? "دستیار دسکتاپ" : "Desktop assistant"}</p></div>
         </div>
-        <div className="kira-hero-actions">
+        <div className="aone-hero-actions">
           <button type="button" className={liveActive ? "is-on" : ""} aria-pressed={liveActive} disabled={!bridgeReady || loading || liveBusy}
             title={liveActive ? (fa ? "پایان مکالمه‌ی زنده" : "End live conversation") : (fa ? "شروع مکالمه‌ی زنده (Gemini Live)" : "Start live conversation (Gemini Live)")}
             onClick={() => void toggleLive()}><Icon name="voice" /><span>{fa ? "مکالمه" : "Live"}</span></button>
@@ -1673,21 +1673,21 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}
       onClose={closeRenameDialog}
       actions={<>
-        <button type="button" className="kira-dialog-action" onClick={closeRenameDialog}>{text.cancel}</button>
-        <button type="button" className="kira-dialog-action is-primary" disabled={!renameDraft.trim() || isBusy}
+        <button type="button" className="aone-dialog-action" onClick={closeRenameDialog}>{text.cancel}</button>
+        <button type="button" className="aone-dialog-action is-primary" disabled={!renameDraft.trim() || isBusy}
           onClick={() => void updateConversationTitle()}>{text.renameConfirm}</button>
       </>}>
-      <label className="kira-conversation-rename-field">
+      <label className="aone-conversation-rename-field">
         <span>{text.renamePlaceholder}</span>
-        <input className="kira-conversation-rename-input" maxLength={120} value={renameDraft}
+        <input className="aone-conversation-rename-input" maxLength={120} value={renameDraft}
           disabled={isBusy} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void updateConversationTitle(); }} />
       </label>
     </Dialog>
     <Dialog open={Boolean(deleteTarget)} title={text.deleteConfirmTitle} description={text.deleteConfirmBody}
       dir={fa ? "rtl" : "ltr"} onClose={closeDeleteDialog}
       actions={<>
-        <button type="button" className="kira-dialog-action" onClick={closeDeleteDialog}>{text.cancel}</button>
-        <button type="button" className="kira-dialog-action is-danger" disabled={isBusy}
+        <button type="button" className="aone-dialog-action" onClick={closeDeleteDialog}>{text.cancel}</button>
+        <button type="button" className="aone-dialog-action is-danger" disabled={isBusy}
           onClick={() => void trashConversation(deleteTarget)}>{text.deleteConfirm}</button>
       </>}>
       <p>{selectedConversation(deleteTarget)?.title || text.conversations}</p>
@@ -1695,20 +1695,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <Dialog open={Boolean(archiveTarget)} title={text.archiveConfirmTitle} description={text.archiveConfirmBody}
       dir={fa ? "rtl" : "ltr"} onClose={closeArchiveDialog}
       actions={<>
-        <button type="button" className="kira-dialog-action" onClick={closeArchiveDialog}>{text.cancel}</button>
-        <button type="button" className="kira-dialog-action is-primary" onClick={() => void archiveConversation(archiveTarget)}>{text.confirmArchive}</button>
+        <button type="button" className="aone-dialog-action" onClick={closeArchiveDialog}>{text.cancel}</button>
+        <button type="button" className="aone-dialog-action is-primary" onClick={() => void archiveConversation(archiveTarget)}>{text.confirmArchive}</button>
       </>}>
       <p>{conversations.find(item => conversationIdOf(item) === archiveTarget)?.title || text.conversation}</p>
     </Dialog>
     <Sheet open={Boolean(attachmentPreview)} title={attachmentPreview?.name || text.previewAttachment}
       dir={fa ? "rtl" : "ltr"} onClose={closeAttachmentSheet}
       actions={attachmentPreview ? <>
-        <button type="button" className="kira-dialog-action" onClick={closeAttachmentSheet}>{text.cancel}</button>
-        <button type="button" className="kira-dialog-action is-danger" onClick={() => {
+        <button type="button" className="aone-dialog-action" onClick={closeAttachmentSheet}>{text.cancel}</button>
+        <button type="button" className="aone-dialog-action is-danger" onClick={() => {
           removeAttachment(attachmentPreview.id); closeAttachmentSheet();
         }}>{text.removeAttachment}</button>
       </> : null}>
-      {attachmentPreview && <div className="kira-attachment-preview">
+      {attachmentPreview && <div className="aone-attachment-preview">
         {attachmentPreview.kind === "image" && attachmentPreview.b64
           ? <img src={"data:" + (attachmentPreview.mime || "image/jpeg") + ";base64," + attachmentPreview.b64} alt={attachmentPreview.name} />
           : <p>{attachmentPreview.name}</p>}

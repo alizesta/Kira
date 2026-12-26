@@ -41,15 +41,15 @@ export default function NativeTitlebar({ locale = "fa" }) {
   };
 
   return <>
-    <header className="kira-titlebar" onDoubleClick={event => {
+    <header className="aone-titlebar" onDoubleClick={event => {
       if (/** @type {Element} */ (event.target).closest("button")) return;
       invoke(() => win?.toggleMaximize());
     }}>
-      <div className="kira-titlebar-brand" data-tauri-drag-region>
+      <div className="aone-titlebar-brand" data-tauri-drag-region>
         <span aria-hidden="true">◈</span> AONE
       </div>
-      <div className="kira-titlebar-drag" data-tauri-drag-region />
-      <div className="kira-titlebar-actions">
+      <div className="aone-titlebar-drag" data-tauri-drag-region />
+      <div className="aone-titlebar-actions">
         <button type="button" onClick={() => invoke(() => win.minimize())}
           title={fa ? "کمینه" : "Minimize"} aria-label={fa ? "کمینه" : "Minimize"}>—</button>
         <button type="button" onClick={() => invoke(() => win?.toggleMaximize())}
@@ -61,9 +61,9 @@ export default function NativeTitlebar({ locale = "fa" }) {
           title={fa ? "بستن" : "Close"} aria-label={fa ? "بستن" : "Close"}>×</button>
       </div>
     </header>
-    <div className="kira-resize-handles" aria-hidden="true">
+    <div className="aone-resize-handles" aria-hidden="true">
       {RESIZE_HANDLES.map(([edge, direction]) => <div key={edge}
-        className={"kira-resize-handle " + edge}
+        className={"aone-resize-handle " + edge}
         onMouseDown={event => {
           if (event.button !== 0 || !win) return;
           event.preventDefault();

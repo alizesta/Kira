@@ -2,10 +2,10 @@ import { useState } from "react";
 import {
   GlassButton, GlassCard, GlassDialog, GlassField, GlassMenu, GlassPanel, GlassProgress,
   GlassSegmented, GlassSelect, GlassSheet, GlassSlider, GlassSwitch, GlassTabs
-} from "@kira/glass";
-import { useI18n, type FontScale } from "@kira/i18n";
-import { NeonIcon } from "@kira/neon-icons";
-import type { CharacterId, GlassTier } from "@kira/tokens";
+} from "@aone/glass";
+import { useI18n, type FontScale } from "@aone/i18n";
+import { NeonIcon } from "@aone/neon-icons";
+import type { CharacterId, GlassTier } from "@aone/tokens";
 
 const tiers: GlassTier[] = ["flat", "frost", "refraction", "dispersion"];
 const chars: CharacterId[] = ["kira", "ren", "mika"];
@@ -23,10 +23,10 @@ export function Catalogue() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [progress, setProgress] = useState(64);
-  const tabPanelId = "kira-catalogue-tab-panel";
-  const tabIdPrefix = "kira-catalogue-tabs";
+  const tabPanelId = "aone-catalogue-tab-panel";
+  const tabIdPrefix = "aone-catalogue-tabs";
 
-  return <main className="catalogue" data-kira-character={character} dir={direction}>
+  return <main className="catalogue" data-aone-character={character} dir={direction}>
     <header className="catalogue__header">
       <div><span className="eyebrow">AONE · UI FOUNDATION</span><h1>{fa ? "کتابخانه اجزای ای‌وان" : "AOne component catalogue"}</h1><p>{fa ? "مرجع دیداری توکن‌ها، شیشه و اجزای پایه" : "Visual reference for tokens, glass and primitives"}</p></div>
       <div className="catalogue__actions"><GlassButton onClick={() => setLocale(fa ? "en" : "fa")}>{fa ? "English" : "فارسی"}</GlassButton></div>

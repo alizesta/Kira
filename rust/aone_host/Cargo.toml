@@ -1,0 +1,51 @@
+[package]
+name = "aone-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "AOne host composition: binds IPC v1 commands to Rust use cases (KRP-030/031)"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+aone-core = { path = "../aone-core" }
+zeroize = "1.9.2"
+aone-app = { path = "../aone_app" }
+aone-voice-runtime = { path = "../aone_voice_runtime" }
+aone-voice-live-bridge = { path = "../aone_voice_live_bridge" }
+aone-vision = { path = "../aone_vision" }
+base64 = "0.22.1"
+cpal = { version = "0.16.0", default-features = true }
+crc32fast = "1.5.6"
+libc = "0.2"
+flate2 = "1.1.11"
+aone-emotional-engine = { path = "../emotional_engine" }
+aone-sqlite = { path = "../aone_sqlite" }
+aone-memory-engine = { path = "../memory_engine" }
+aone-ipc = { path = "../aone_ipc" }
+aone-chat = { path = "../aone_chat" }
+aone-providers = { path = "../aone_providers" }
+aone-capability = { path = "../aone_capability" }
+aone-desktop = { path = "../aone_desktop" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+ureq = { version = "2.10", default-features = false, features = ["tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10.9"
+
+[[bin]]
+name = "aone-hostd"
+path = "src/main.rs"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,5 +1,5 @@
-## Kira edits her own code on GitHub (2026-12-04)
-- New `kira_github_read` / `kira_github_commit` replace the local `kira_fix` tool. One confirmed commit to `new-main` with `[skip ci]`; CI files and write guards are protected. Needs env var `KIRA_GITHUB_TOKEN`.
+## AOne edits her own code on GitHub (2026-12-04)
+- New `aone_github_read` / `aone_github_commit` replace the local `aone_fix` tool. One confirmed commit to `new-main` with `[skip ci]`; CI files and write guards are protected. Needs env var `AONE_GITHUB_TOKEN`.
 
 ## 2026-12-02 — Gemini chat failover responsiveness
 - Gemini chat now has a configurable 12-second first-response-byte deadline (5–30 seconds); after the first byte, the normal per-Route read timeout applies to the rest of the response, for both SSE and JSON.
@@ -26,8 +26,8 @@
 - Added a user-facing fallback for empty cancelled tool/chat turns and made Kode Stop return immediately with a cancellation acknowledgement while suppressing late output.
 - Added regression coverage for «سلام چه خبر», explicit web commands, Kode opt-in routing and empty cancellation replies.
 
-## 2026-12-02 03:51 Iran — Kira overlay: new full-quality picture, neon-wave glow, smaller, pencil below, themed bubble
-- `kira/companion.py`: ring glow = the Mood wave's bloom/halo/core; profile 96-170 px (default 128); pencil centred under it; `CompanionBubble` uses the main UI glass/violet look via `dash_theme`. `chat_render.message_html` got an optional `colours` override. Picture is now lossless `kira_overlay_portrait.png` (1040x1040); allowlist, manifest and tests updated.
+## 2026-12-02 03:51 Iran — AOne overlay: new full-quality picture, neon-wave glow, smaller, pencil below, themed bubble
+- `kira/companion.py`: ring glow = the Mood wave's bloom/halo/core; profile 96-170 px (default 128); pencil centred under it; `CompanionBubble` uses the main UI glass/violet look via `dash_theme`. `chat_render.message_html` got an optional `colours` override. Picture is now lossless `aone_overlay_portrait.png` (1040x1040); allowlist, manifest and tests updated.
 
 ## 2026-12-01 06:30 Iran — Mood wave: faded ends, tangled lines when confused, a wave form per behaviour
 - `kira/ui/chat_shell.py` `_Sparkline`: both ends of the line fade out (gradient alpha); `confused` draws 3 interleaved lines and `thinking` 2; each behaviour family has its own wave form (`wave_kind`/`_wave_value`): calm sine, sad drooping, angry pointed, excited bouncing arcs, fearful trembling, affectionate/flirty/protective ECG beat, arrogant smooth square, bored near-flat.
@@ -43,26 +43,26 @@
 
 ## 2026-12-01 05:25 Iran — Thinner emblem lines with more detail; thinner neon mood wave
 - `assets/icons/cat.svg`, `bull.svg`, `snake.svg`: new `<!--finer-->` marker (hairline strokes, `k=0.4` in `kira/ui_icons.py`) plus extra detail (fur ticks, horn ridges, nostril rings, snake scales/brows/eye rims).
-- `kira/ui/chat_shell.py` `_Sparkline`: Kira's mood wave has a 1 px bright core with a soft coloured bloom (narrower, lower-alpha passes and a lighter drop-shadow) instead of the thick opaque line.
+- `kira/ui/chat_shell.py` `_Sparkline`: AOne's mood wave has a 1 px bright core with a soft coloured bloom (narrower, lower-alpha passes and a lighter drop-shadow) instead of the thick opaque line.
 
 ## 2026-12-01 00:40 Iran — Mika's snake is a front-facing head; character emblem moved next to "Online"
-- `assets/icons/snake.svg`: Mika's emblem is now the head of a snake seen from the front (like Kira's cat and Ren's bull), not the whole serpent.
+- `assets/icons/snake.svg`: Mika's emblem is now the head of a snake seen from the front (like AOne's cat and Ren's bull), not the whole serpent.
 - `kira/ui/chat_shell.py` `_picture_tabs`: the neon emblem no longer sits on the character picture; it takes the place of the green dot before "Online / آنلاین" in each character tab (`_place_status_badge`, kept in place by `_BadgePlacer` on resize/show).
 
 ## 2026-12-01 00:24 Iran — Rust bridge cleanup (legacy import, signal parsing, config defaults)
-- `import_legacy_runtime_files` no longer replaces the whole `SelfAwarenessRuntime`; it installs only the imported character through the atomic aggregate restore, so other registered characters (Kira/Ren/Mika) stay untouched.
+- `import_legacy_runtime_files` no longer replaces the whole `SelfAwarenessRuntime`; it installs only the imported character through the atomic aggregate restore, so other registered characters (AOne/Ren/Mika) stay untouched.
 - `python_bridge.rs`: signal parsing is explicit: `parse_signals_strict` (unknown name = error) for user/model turns and memory candidates, `parse_supported_model_signals` (unsupported model tags skipped, Python parity) only for `unseen_model_signals_json`. Imports moved to the top, file is rustfmt-clean.
 - `emotional_engine.rs`/`config.rs`: policy defaults live only in `RuntimeConfig::default()`; the Python-facing `with_config` / `from_json_with_config` take optional values (`ConfigOverrides::resolve`) and Python call signatures are unchanged. The native Rust `with_config` / `from_json_with_config` keep their old signatures.
 - Not changed: `tests/aggregate_snapshot.rs` already fails to compile on HEAD (`serialize_emotional_memories` expects `i64`, test passes `f64`), and `cargo clippy -- -D warnings` already reports issues in `behavior.rs` and `classifier.rs`. No tests run, no Actions.
 
-## 2026-11-29 00:10 Iran — Kira can prepare fixes for her own code (separate folder, never the live files)
-- New tool `kira_fix` (`kira/tools/selffix.py`, level ACTION, topic `selfdiag`): `copy` a program file, `edit` (one exact text, must occur once), `write` (whole content, also new files), `diff`, `list`. Everything lands in `<program folder>/kira_fixes/<name>/` (name default `latest`) with the SAME relative layout as the program, so the install step is: close Kira, copy the folder's files over the program folder.
-- Each save rewrites `kira_fixes/<name>/CHANGES.txt` (file by file: changed / new / unchanged, with the copy instructions), checks Python syntax of the copy and returns a short diff.
-- Safety: the original is only read; the target is always inside `kira_fixes/` (checked after resolving, name is slugged); same blocked paths as `kira_files` (settings/keys/chat/memory, `.git`, caches, secret-looking names, `logs/`, `kira_fixes/` itself); text files only, 2 MB cap; the key-hiding marker can never be written into code. `kira_fixes/` is in `.gitignore`.
+## 2026-11-29 00:10 Iran — AOne can prepare fixes for her own code (separate folder, never the live files)
+- New tool `aone_fix` (`kira/tools/selffix.py`, level ACTION, topic `selfdiag`): `copy` a program file, `edit` (one exact text, must occur once), `write` (whole content, also new files), `diff`, `list`. Everything lands in `<program folder>/aone_fixes/<name>/` (name default `latest`) with the SAME relative layout as the program, so the install step is: close AOne, copy the folder's files over the program folder.
+- Each save rewrites `aone_fixes/<name>/CHANGES.txt` (file by file: changed / new / unchanged, with the copy instructions), checks Python syntax of the copy and returns a short diff.
+- Safety: the original is only read; the target is always inside `aone_fixes/` (checked after resolving, name is slugged); same blocked paths as `aone_files` (settings/keys/chat/memory, `.git`, caches, secret-looking names, `logs/`, `aone_fixes/` itself); text files only, 2 MB cap; the key-hiding marker can never be written into code. `aone_fixes/` is in `.gitignore`.
 - Tests: `tests/test_selffix_staging.py` (7): originals and settings byte-identical after every action, traversal/name tricks, syntax error reported, exactly-one-match edit, new file, manifest. Existing registry/triage/fast-command tests: same failures as before. No Actions, no Windows run.
 
-## 2026-11-28 23:55 Iran — Kira can read her own files (read-only self-diagnosis)
-- New tool `kira_files` (`kira/tools/selfdiag.py`, level READ, topic `selfdiag`): `tree` (list a folder), `read` (numbered lines), `search` (text/regex in code), `logs` (tail of `DATA_DIR/logs/*`, optional filter word). One tool with an `action` argument, so the catalog grows by one short line; the topic is only offered when the message mentions logs / errors / her own code (`GATES["selfdiag"]` in `protocol.py`).
+## 2026-11-28 23:55 Iran — AOne can read her own files (read-only self-diagnosis)
+- New tool `aone_files` (`kira/tools/selfdiag.py`, level READ, topic `selfdiag`): `tree` (list a folder), `read` (numbered lines), `search` (text/regex in code), `logs` (tail of `DATA_DIR/logs/*`, optional filter word). One tool with an `action` argument, so the catalog grows by one short line; the topic is only offered when the message mentions logs / errors / her own code (`GATES["selfdiag"]` in `protocol.py`).
 - Allowed: the program folder and `DATA_DIR/logs`. Blocked: settings, keys, chat history and memory (data folder outside `logs`), `.git`, caches/venv, secret-looking names (`SENSITIVE_NAME_RX`), paths and symlinks that resolve outside the root. Output is scrubbed of key-like strings (AIza, tvly-, sk-, gsk_, Bearer, `api_key=...`) and capped (12k chars).
 - Read-only by construction: files are opened only with `rb`; no write/delete path exists. A test asserts the module has none and that files are unchanged after every action.
 - Tests: `tests/test_selfdiag_readonly.py` (8). Existing registry/triage/fast-command tests: same failures as before the change. No Actions, no Windows run.
@@ -73,8 +73,8 @@
 - Tests: `tests/test_websearch.py` (new order, phrase-first, Google success skips Tavily, no-fallback, ddgs then HTML backup). No GitHub Actions run, no Windows run.
 
 ## 2026-11-28 18:42 Iran — AIWU: card colours per character, Ren's red/green news marks
-- `kira/ui/pages/news_feed_panel.py`: card, cover, button, caption chip, scrollbar and empty-state colours come from `_THEMES` (Kira violet, Ren red, Mika pink) through `_card_style(cid)`; the panel restyles itself in `set_character`.
-- Ren only: each card gets a pill under the picture, red `▼ خبر منفی` for bad news and green `▲ خبر مثبت` for good news (positive cards also get a green border); neutral news has no mark. Kira and Mika cards have no marks.
+- `kira/ui/pages/news_feed_panel.py`: card, cover, button, caption chip, scrollbar and empty-state colours come from `_THEMES` (AOne violet, Ren red, Mika pink) through `_card_style(cid)`; the panel restyles itself in `set_character`.
+- Ren only: each card gets a pill under the picture, red `▼ خبر منفی` for bad news and green `▲ خبر مثبت` for good news (positive cards also get a green border); neutral news has no mark. AOne and Mika cards have no marks.
 - Where the direction comes from: `kira/news_post_generator.py` asks the model for `sentiment` (positive|negative|neutral); `news_feed._prepare_character_posts` stores it as a last line `حس خبر: مثبت|منفی|خنثی` inside the summary (no schema change; the panel removes that line before showing the text). Posts written before this change have no line, so the panel guesses from keywords (`guess_sentiment`, Persian + English word lists).
 - Tests: `tests/test_news_feed_panel.py` (marks, per-character colours, helpers), `tests/test_news_feed.py` (sentiment kept in summary).
 
@@ -84,7 +84,7 @@
 - Tests: `tests/test_news_feed_panel.py` (3x2 grid, vertical drag, short caption).
 
 ## 2026-11-28 18:24 Iran — Release package now ships the character pictures, backgrounds, icons and font
-- Cause: `scripts/release-allowlist.json` (the exact inventory of the update package) did not list `assets/dashboard/*_portrait.jpg`, `assets/characters/*_chat_background.jpg`, most of `assets/icons/` (incl. `snake.svg`, `bull.svg`, `cat.svg`, `star.svg`) or `assets/fonts/`, so an installed/updated Kira had no Kira portrait and no chat backgrounds.
+- Cause: `scripts/release-allowlist.json` (the exact inventory of the update package) did not list `assets/dashboard/*_portrait.jpg`, `assets/characters/*_chat_background.jpg`, most of `assets/icons/` (incl. `snake.svg`, `bull.svg`, `cat.svg`, `star.svg`) or `assets/fonts/`, so an installed/updated AOne had no AOne portrait and no chat backgrounds.
 - Fix: 40 runtime asset files added to the allowlist (portraits, backgrounds, icons, Vazirmatn). `assets/reference/` and `assets/sounds/` stay out.
 
 ## 2026-11-28 18:19 Iran — Mika: new portrait, neon-clinic chat background and snake emblem
@@ -158,7 +158,7 @@
 ## 2026-11-23 — Startup measurement report utility
 - Added a stdlib-only CLI to summarize the latest five complete Windows startup records, including medians/ranges for window display and first event-loop timings plus Working Set, Private Bytes and Peak Working Set.
 - Incomplete or malformed log records are reported and excluded; the utility refuses to claim a five-run result without five complete samples.
-- Actual target-Windows measurements are still pending a real Kira launch on the target PC.
+- Actual target-Windows measurements are still pending a real AOne launch on the target PC.
 
 ## 2026-11-23 — Lazy voice settings toggle guard (PR #253)
 - Keep the main voice-reply control synchronized even before the lazy Voice settings page is built.
@@ -239,7 +239,7 @@
 - Validation in this environment: source-level review only; the repository unittest module and live model behavior were not executed. GitHub Actions were not run.
 
 ## 2026-11-22 (explicit user-led slang learning)
-- Kira now extracts only explicit Persian definitions in the form «expression یعنی meaning» from user messages and stores them as evidence-backed `language_rule` memories.
+- AOne now extracts only explicit Persian definitions in the form «expression یعنی meaning» from user messages and stores them as evidence-backed `language_rule` memories.
 - The stored rule is retrieved by topic into later prompts; vague slang without an explicit definition is not guessed or persisted.
 - Added regression coverage for persistence, evidence provenance, retrieval, and the no-guess boundary.
 - Validation: the exact definition matcher was exercised independently against the supplied correction and a no-definition control. Full repository tests and live-model learning behavior were not run; GitHub Actions were not run.
@@ -250,7 +250,7 @@
 - Expanded the request-intent gates with English patterns for common Windows, file, desktop, app and web workflows: drive/free-space checks, backups/archives/duplicates, Notepad and Settings interaction, official sources, supplied article links, retailer comparisons, latest-version/download lookups and wallpaper search/application.
 - Added a 20-case English regression matrix to `tests/test_task_triage.py`. It checks expected category coverage and whether each request skips the cheap triage round when a task signal exists. The email-draft-only request deliberately remains in triage because drafting text alone does not require PC access.
 - Added a negative regression so a generic source-code explanation is not mistaken for web research.
-- Independent regex harness: 20/20 scenarios contained their expected categories; 19/20 produced a known task signal and the email-only case correctly remained triage. This is a focused pattern check, not a repository unittest run or a live Kira/Windows test.
+- Independent regex harness: 20/20 scenarios contained their expected categories; 19/20 produced a known task signal and the email-only case correctly remained triage. This is a focused pattern check, not a repository unittest run or a live AOne/Windows test.
 - Not run: repository unittest suite, real model/provider, Windows actions, GitHub Actions.
 
 
@@ -287,9 +287,9 @@
 - Added parser coverage and ToolAgent no-model integration regressions. An isolated parser harness passed 47 positive (25 new and 22 existing) and 6 negative examples; the repository unittest module and Windows runtime have not been executed in this environment.
 
 ## 2026-11-22 03:37 Iran (Voice settings simplified)
-- Voice tab: a new top card "مکالمه" with one switch, "نوع مکالمه": ریل‌تایم (Gemini Live) or محلی (آفلاین). Realtime shows the Google AI key and the Kira voice; local shows the input (STT = Shenava, automatic, one option) and output (TTS = Piper فارسی / KittenTTS). Mic and output-device cards stay visible; STT, TTS and Gemini detail boxes moved into a collapsed "تنظیمات پیشرفته" area. All old widgets still exist (controllers unchanged); the redundant "Shenava · Sherpa-ONNX" label row was removed.
+- Voice tab: a new top card "مکالمه" with one switch, "نوع مکالمه": ریل‌تایم (Gemini Live) or محلی (آفلاین). Realtime shows the Google AI key and the AOne voice; local shows the input (STT = Shenava, automatic, one option) and output (TTS = Piper فارسی / KittenTTS). Mic and output-device cards stay visible; STT, TTS and Gemini detail boxes moved into a collapsed "تنظیمات پیشرفته" area. All old widgets still exist (controllers unchanged); the redundant "Shenava · Sherpa-ONNX" label row was removed.
 - New setting `gemini_voice` (Zephyr default; Kore, Leda, Aoede = female, Puck, Charon, Fenrir, Orus = male), read by `gemini_live.py` instead of the hard-coded "Zephyr". Local voices (Piper Mana, Kitten) have no voice choice.
-- In realtime mode what the user says and Kira's reply are written to the chat after each turn (already the behaviour via the Gemini input transcription).
+- In realtime mode what the user says and AOne's reply are written to the chat after each turn (already the behaviour via the Gemini input transcription).
 - Offscreen only; not seen on Windows.
 
 ## 2026-11-22 03:26 Iran (TTS engine switch: Piper / KittenTTS)
@@ -337,14 +337,14 @@
 ## 2026-11-21 17:20 Iran (tray menu root cause)
 - Real cause of the truncated tray menu (from the user's log): `RuntimeController.MENU_ROUTES` did not exist, so `refresh_tray_menu` raised `AttributeError` after the first items. Added `MENU_ROUTES = 8`; the earlier per-section guards stay as a safety net.
 
-## 2026-11-21 17:05 Iran (Kira portrait, app icon, tray menu)
-- Kira's profile picture is now her 2D portrait (`assets/characters/kira_portrait.png`, cropped from `kira_character.png`, replaces `kira.svg` at the user's request; `personas.py` and `test_characters.py` updated).
-- App icon from her face: `assets/kira_icon.png` / `.ico`; set as the application/window icon in `ui/bootstrap.py` and as the tray icon.
+## 2026-11-21 17:05 Iran (AOne portrait, app icon, tray menu)
+- AOne's profile picture is now her 2D portrait (`assets/characters/aone_portrait.png`, cropped from `aone_character.png`, replaces `kira.svg` at the user's request; `personas.py` and `test_characters.py` updated).
+- App icon from her face: `assets/aone_icon.png` / `.ico`; set as the application/window icon in `ui/bootstrap.py` and as the tray icon.
 - Tray menu: every section is now guarded, and the web/mic buttons are looked up safely (a failing section used to cut the menu short and drop "خروج"). Exit is always the last item. Not run on Windows.
 
 ## 2026-11-21 16:45 Iran (Character tab: one page, one tab per character)
 - The two sub-tabs of the Character tab (list + personality) are merged into one scrolling page: character card, identity/persona, voice, resources, desktop options, baseline traits.
-- A tab bar on top has one tab per character (Kira, Ren, Mika, custom) and a "＋" button (new character) beside it. `character_combo` is kept hidden as the source of truth; `CharactersPage.sync_character_tabs()` mirrors it (called from `refresh_character_choices`).
+- A tab bar on top has one tab per character (AOne, Ren, Mika, custom) and a "＋" button (new character) beside it. `character_combo` is kept hidden as the source of truth; `CharactersPage.sync_character_tabs()` mirrors it (called from `refresh_character_choices`).
 - Removed the "active character" label/combo row and three hint texts (voice note, `char_note`, `personality_hint`); removed `tab_characters` / `tab_personality` strings.
 - Not run on Windows (full window needs Qt Multimedia). Tab <-> combo sync was checked offscreen with the real page class. Pre-existing failures in `test_character_profiles` (2) are unchanged.
 
@@ -359,16 +359,16 @@
 
 ## 2026-11-21 (dance library)
 - New: `kira/dance_library.py` + folder `assets/vrm/animations/` (README inside). `.vrma` and Mixamo `.fbx` files are auto-detected; on music start the viewer plays a random clip (75%) or a built-in style, cross-faded, speed follows BPM. Rotations only, so she stays in place.
-- `viewer.html`: `kiraDances`, VRMA/Mixamo retargeting, AnimationMixer evaluated after the procedural body. `vrm_vendor.OPTIONAL` fetches FBXLoader files best-effort (not required by `ready()`).
+- `viewer.html`: `aoneDances`, VRMA/Mixamo retargeting, AnimationMixer evaluated after the procedural body. `vrm_vendor.OPTIONAL` fetches FBXLoader files best-effort (not required by `ready()`).
 - Character tab: buttons "باز کردن پوشه‌ی رقص‌ها" and "دریافت رقص از Mixamo". Untested visually (needs Windows + real files).
 
 ## 2026-11-21 (desktop-pet behaviour, ideas from Mate Engine)
 
-Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence, so no code or assets were copied; only the behaviours were re-implemented for Kira's PySide6 + three.js VRM stack.
+Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence, so no code or assets were copied; only the behaviours were re-implemented for AOne's PySide6 + three.js VRM stack.
 
-- **Hang from the cursor** (`kira/pet.py`, `viewer.html` `kiraHang`): while dragged she is held by the head, arms loose, knees bent, body swinging like a damped pendulum with the drag speed.
+- **Hang from the cursor** (`kira/pet.py`, `viewer.html` `aoneHang`): while dragged she is held by the head, arms loose, knees bent, body swinging like a damped pendulum with the drag speed.
 - **Fall and sit on windows / taskbar** (`kira/perch.py`, `kira/pet.py`): on release she falls with gravity and throw momentum, lands on the highest visible window title bar (or the taskbar / screen floor) under her feet, sits with her legs hanging, follows that window when it moves, and falls again when it is minimised, closed or covered.
-- **Auto dance to music** (`kira/music_dance.py`, `viewer.html` `kiraMusic`): a Windows loopback listener (PyAudioWPatch, nothing recorded) detects loud + rhythmic audio, estimates BPM and beats; she stands up on her perch and dances in time (one beat = one phase turn), amplitude follows loudness, a harder bounce on each beat, five styles rotating every 14-22 s, and sits again after the song.
+- **Auto dance to music** (`kira/music_dance.py`, `viewer.html` `aoneMusic`): a Windows loopback listener (PyAudioWPatch, nothing recorded) detects loud + rhythmic audio, estimates BPM and beats; she stands up on her perch and dances in time (one beat = one phase turn), amplitude follows loudness, a harder bounce on each beat, five styles rotating every 14-22 s, and sits again after the song.
 - Three switches in the Character tab: `companion_perch`, `companion_hang`, `auto_dance` (all default on). Settings are read live.
 - Tests: `test_perch.py`, `test_music_dance.py`, `test_pet_controller.py`.
 - Not verified on a real Windows desktop (sandbox): sit/hip height fractions in `perch.py` (`FEET_FRACTION`, `SIT_HIP_FRACTION`), multi-monitor with different DPI, and the look of the new dance poses need a visual pass.
@@ -439,7 +439,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Added a non-destructive Ollama model-storage setup script that copies existing model blobs to the shared A: data folder and sets the user-level `OLLAMA_MODELS` location.
 - Chat attachments now accept files up to 50 MB and ZIP archives. ZIP files are read in place without extraction, with limits on archive size, entry count, per-file size and total uncompressed size; only bounded text content is sent to the model.
 - The file picker now lists ZIP archives. Attachment loading can be cancelled from its tile, including while a file is still being read.
-- Kira directly reports the currently selected Ai1 Code project folder when asked where it is.
+- AOne directly reports the currently selected Ai1 Code project folder when asked where it is.
 - Toolbar vector icons use the active character's neon accent palette instead of the old grey defaults.
 - Added regression coverage for ZIP parsing, large files, cancellation and project-folder questions.
 
@@ -451,14 +451,14 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 ## 2026-11-13 (mandatory version metadata and developer attribution)
 
 - The Settings → General page now has an About section showing Version, Build date (Gregorian `YYYY-MM-DD`), Build time (`HH:MM`, 24-hour) and Developer. The build stamp is generated, not hand-edited.
-- New `kira/build_rules.py`, `kira/about.py`, `kira/build_info.py` and `scripts/build_metadata.py`: the developer tool is auto-detected (explicit `KIRA_DEVELOPER` override → build-host markers → recorded stamp → git author) and must be one of the four approved tools.
+- New `kira/build_rules.py`, `kira/about.py`, `kira/build_info.py` and `scripts/build_metadata.py`: the developer tool is auto-detected (explicit `AONE_DEVELOPER` override → build-host markers → recorded stamp → git author) and must be one of the four approved tools.
 - Release gate: the workflow runs `python scripts/build_metadata.py --check`, and `scripts/build_release.py` re-stamps then validates version, date, time, developer and the CHANGELOG entry, so an incomplete metadata set stops the release.
 - Tests: `tests/test_build_metadata.py` (portable) plus an About assertion in the Windows GUI suite.
 
-## 2026-11-13 (no `</>` button: Kira understands coding requests by herself)
+## 2026-11-13 (no `</>` button: AOne understands coding requests by herself)
 
-- The `</>` button and the on/off mode are gone. Kira's tab decides from the wording (text or voice) whether the person wants a coding mission, a question about the project, or ordinary talk (`chat_code.classify_intent`, project vocabulary, and a one-word model check for ambiguous messages; any doubt = normal chat). The project folder is asked once, the first time it is needed; "change the project folder" works in words. `/off` was removed; the other slash commands stay as optional shortcuts.
-- Better programming: Kira's specialty prompt rewritten (root causes, edge cases, runnable code, honesty); the agent now gets the conversation so far and a project brief, follows explicit engineering rules, sees syntax / JSON errors right after each edit, and cannot finish after edits without a passing check (one nudge).
+- The `</>` button and the on/off mode are gone. AOne's tab decides from the wording (text or voice) whether the person wants a coding mission, a question about the project, or ordinary talk (`chat_code.classify_intent`, project vocabulary, and a one-word model check for ambiguous messages; any doubt = normal chat). The project folder is asked once, the first time it is needed; "change the project folder" works in words. `/off` was removed; the other slash commands stay as optional shortcuts.
+- Better programming: AOne's specialty prompt rewritten (root causes, edge cases, runnable code, honesty); the agent now gets the conversation so far and a project brief, follows explicit engineering rules, sees syntax / JSON errors right after each edit, and cannot finish after edits without a passing check (one nudge).
 - Chat rendering: ``` fenced code and `inline code` are now drawn as code in every reply (also while streaming) via `chat_render.rich_body_html`.
 - Tests: intent / classifier / vocabulary tests, 6 agent-quality tests, GUI tests for no-button, folder asked once, classifier routes (30 GUI tests total).
 
@@ -466,15 +466,15 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 - New `kira/auto_agent.py`: Agent loop (INSPECT -> PLAN -> EDIT -> TEST -> FIX -> RETEST -> PACKAGE) + tools (`plan list read search write replace delete run shell finish`) + runner (Popen, timeouts, Stop kills processes, env stripped of secrets, test logs in the chat) + zip builder (`<Project>_YYYY-MM-DD_HH-MM_IRST.zip`, `testzip` check, `AI1CODE_REPORT.md`). The agent edits a copy; the original is the restore point, and external edits to it while the agent runs are reported.
 - In code mode no `@file` or command is needed: task wording starts a mission (one start confirmation), other messages start a read-only investigation that finds the relevant files itself. `shell` commands and folder deletes ask for approval every time. `/auto`, `/patch`, `/run` remain as explicit overrides; `/patch @file` is the previous one-file Diff flow.
-- Chat: the agent's plan, steps and test output stream into the chat; the final bubble lists changed files, runs, warnings and a "open the zip folder" link (`kira-code://open/<id>`).
+- Chat: the agent's plan, steps and test output stream into the chat; the final bubble lists changed files, runs, warnings and a "open the zip folder" link (`aone-code://open/<id>`).
 - Tests: `tests/test_auto_agent.py` (14, portable, in CI) and 5 new agent cases in `tests/test_chat_code_gui.py` (26 total). Not verified here: real Windows 11 PowerShell, real model quality (tests use a scripted model), long missions with the Route Manager routes.
 
-## 2026-11-12 (Ai1 Code moved into Kira's chat)
+## 2026-11-12 (Ai1 Code moved into AOne's chat)
 
-- Ai1 Code is no longer a menu item / separate window. A `</>` button in Kira's composer (only on her tab) switches her chat into code mode for a chosen project folder. `kira/code_workspace.py` was removed; new `kira/chat_code.py` (Qt-free logic) and `kira/chat_code_ui.py` (`CodeChat`).
+- Ai1 Code is no longer a menu item / separate window. A `</>` button in AOne's composer (only on her tab) switches her chat into code mode for a chosen project folder. `kira/code_workspace.py` was removed; new `kira/chat_code.py` (Qt-free logic) and `kira/chat_code_ui.py` (`CodeChat`).
 - Ask about code with `@file` mentions (up to 3 files); edit requests come back as a coloured Diff inside the chat with ✅ apply / ❌ reject links (also `/apply`, `/reject`). Apply asks once more, refuses stale files, keeps one `.ai1code.bak` and writes atomically. Commands: `/files`, `/project`, `/run` (PowerShell, per-command confirmation, 120 s timeout), `/off`, `/help`.
 - Safety: files too large for the context budget, non-UTF-8 files and files containing secrets are analysis-only (a truncated context would otherwise delete the tail of the file); secret files / runtime folders stay invisible; CRLF and the final line break of the original file are preserved in proposals.
-- Chat view: links are now handled by `MainWindow.on_chat_link` (http / https / mailto open in the browser, `kira-code://` runs approve / reject, anything else is ignored). Code answers render ``` blocks and `inline code` and are never spoken.
+- Chat view: links are now handled by `MainWindow.on_chat_link` (http / https / mailto open in the browser, `aone-code://` runs approve / reject, anything else is ignored). Code answers render ``` blocks and `inline code` and are never spoken.
 - Tests: `tests/test_chat_code.py` (portable, added to CI) and `tests/test_chat_code_gui.py` (Qt offscreen, 21 cases). `tests/test_gui_offscreen.py` now asserts the menu has no Ai1 Code entry.
 - Not verified here: the real Windows 11 desktop (PowerShell `/run`, dialogs), and `tests.test_gui_offscreen.test_15_...` fails in this sandbox before and after this change (it also fails on the unmodified ZIP).
 
@@ -484,29 +484,29 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - NEW poses `dance` (lively: arms up and pumping, hips and chest swaying, knees bouncing) and `dance_sway` (slow, gentle). Phrases: «برقص», «آروم برقص», "dance"; stop with «بس کن», «دیگه نرقص», «وایسا», `stand_up` or `reset`; a dance also ends by itself after 40 s. Any arm / torso / leg / head pose replaces a running dance.
 - Not seen on the real model (no WebGL in the sandbox): tuned numbers live in the `POSE` table and the turn block of `applyBody` in `assets/vrm/viewer.html`.
 
-## 2026-11-12 (chat controls Kira's 3D body: raise hand, turn back, bend, sit ...)
+## 2026-11-12 (chat controls AOne's 3D body: raise hand, turn back, bend, sit ...)
 
 - NEW `kira/body.py` (pure Python): two ways to move the VRM body from the chat. (1) The user's own message is read at once (`parse_user_command`, Persian + a little English: "دستتو بیار بالا", "پشتتو کن", "خم شو", "بشین", "تعظیم کن", "دست تکون بده", ...). Ordinary chat, first-person statements ("دستمو بردم بالا") and negations ("بالا نبر") do nothing. (2) The model can write `[body:raise_right_hand]` / `[body:turn_back+bow]` after its emotion tag; the tags are removed from text, speech and history (`ReplyMeta.body`).
-- The system prompt tells the model it has a body and the pose names while Kira's VRM is on screen, and which movements the app already performed for this message (no repeats, no "I can't").
-- `assets/vrm/viewer.html`: `window.kiraBody([...])` + 26 held poses (raise right/left hand, arms up/out/forward, wave, hands on hips, bow, bend forward/back, lean, turn back/left/right, head up/down/left/right/tilt, sit, crouch, leg lifts) blended smoothly on top of idle + gestures; releases: `reset`, `lower_hands`, `stand_up`, `face_front`, `head_front`; existing gestures (nod, shake, hop, spin, tilt, wave) also reachable. A held pose lets go by itself after 150 s (`HOLD_S`); bow and waves after a few seconds.
-- Left/right = the character's own sides. Only Kira's VRM body moves (Ren / Mika use the PNG art and get no body prompt). Setting `body_control` (default true) turns it off.
+- The system prompt tells the model it has a body and the pose names while AOne's VRM is on screen, and which movements the app already performed for this message (no repeats, no "I can't").
+- `assets/vrm/viewer.html`: `window.aoneBody([...])` + 26 held poses (raise right/left hand, arms up/out/forward, wave, hands on hips, bow, bend forward/back, lean, turn back/left/right, head up/down/left/right/tilt, sit, crouch, leg lifts) blended smoothly on top of idle + gestures; releases: `reset`, `lower_hands`, `stand_up`, `face_front`, `head_front`; existing gestures (nod, shake, hop, spin, tilt, wave) also reachable. A held pose lets go by itself after 150 s (`HOLD_S`); bow and waves after a few seconds.
+- Left/right = the character's own sides. Only AOne's VRM body moves (Ren / Mika use the PNG art and get no body prompt). Setting `body_control` (default true) turns it off.
 - Tests: `tests/test_body.py` (phrases, tags, parser, page table in step with Python). The pose angles could NOT be viewed here (no WebGL in the sandbox); only the pose engine was run against mock bones. Fine-tune angles in the `POSE` table of `viewer.html`.
 
 ## 2026-11-12 (fix: relay `event` error, Game Mode self-detection)
 
 - BUG fixed: `SessionRelay` had a slot called `event`, which overrode `QObject.event(QEvent)`. Every Qt event delivered to the relay (timers, child/deferred-delete events) ran `on_stream_event` with a QEvent -> endless `AttributeError: 'QEvent' object has no attribute 'get'` in the console. Slot renamed to `stream_event` (connection updated). This was an old latent bug, not caused by the VRM avatar.
-- Game Mode no longer suggests itself for Kira: foreground windows whose process is Kira's own tree (parent/children via psutil when installed), runs from the project folder, is a console / terminal / python launcher / `QtWebEngineProcess.exe`, or has `Kira` / `Ai1` as a word in its title are never treated as games.
+- Game Mode no longer suggests itself for AOne: foreground windows whose process is AOne's own tree (parent/children via psutil when installed), runs from the project folder, is a console / terminal / python launcher / `QtWebEngineProcess.exe`, or has `AOne` / `Ai1` as a word in its title are never treated as games.
 
 ## 2026-11-12 (VRM: animation bug fixes, breathing, bust physics)
 
 - BUG fixed: legs, feet, hands and toes were never reset between frames, so a gesture (leg/foot/hand reactions) added its rotation again on every frame: legs spun upright, the pose fell apart and never returned to idle. Every humanoid bone now starts each frame from the rest pose; gestures only add on top, so the idle pose always comes back.
 - Breathing is now visible: chest/upper-chest rotation, shoulder lift, small hip bob and weight shift, plus chest expansion on the in-breath (raw chest bone scaled, head and arms counter-scaled).
-- Bust physics: the model's `Bust` spring bones were too stiff for idle motion; they are loosened at load (stiffness 0.75 -> 0.25, drag 0.18) and are excited by breathing, weight shift and a chest bounce while Kira talks.
+- Bust physics: the model's `Bust` spring bones were too stiff for idle motion; they are loosened at load (stiffness 0.75 -> 0.25, drag 0.18) and are excited by breathing, weight shift and a chest bounce while AOne talks.
 - Not verified here (no Windows / WebGL in the sandbox).
 
 ## 2026-11-12 (VRM: moods, framing, click reactions)
 
-- VRM expressions follow Kira's mood more strongly: emotion weights x1.5 on the VRM presets, bigger head tilt per emotion; works for replies, the mood system (`apply_mood_to_avatar`), the mood preview and click reactions.
+- VRM expressions follow AOne's mood more strongly: emotion weights x1.5 on the VRM presets, bigger head tilt per emotion; works for replies, the mood system (`apply_mood_to_avatar`), the mood preview and click reactions.
 - Framing: the camera now fits the whole body (hair top to soles of the feet incl. toes) in both the chat card and the floating companion.
 - Click reactions: every area in `reactions.json` has 3 variants (expression, voice lines fa/en, body gesture); one is picked at random and never repeated twice in a row. New `FaceAnimator.gesture` signal drives VRM body motions (flinch, shake, nod, tilt, hop, spin, wave, hand_wave, step, stomp, lean, arm flaps).
 - VRM click picking is 3D: the page finds the nearest body part (face, hair, torso, clothes, arms, hands, legs, feet) instead of guessing from the click height.
@@ -514,13 +514,13 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 ## 2026-11-12 (VRM avatar)
 
-### Kira is now a 3D VRM avatar (assets/vrm/kira.vrm)
-- New `kira/vrm_avatar.py` (`KiraAvatar`, drop-in for `AvatarView`) shows the VRM in the chat card and the floating companion while Kira is the active character; Ren / Mika keep their pictures. Rendering: three.js + @pixiv/three-vrm in Qt WebEngine (`assets/vrm/viewer.html`), served from 127.0.0.1 only.
+### AOne is now a 3D VRM avatar (assets/vrm/kira.vrm)
+- New `kira/vrm_avatar.py` (`AOneAvatar`, drop-in for `AvatarView`) shows the VRM in the chat card and the floating companion while AOne is the active character; Ren / Mika keep their pictures. Rendering: three.js + @pixiv/three-vrm in Qt WebEngine (`assets/vrm/viewer.html`), served from 127.0.0.1 only.
 - Idle pose (not T-pose): arms lowered, relaxed fingers, breathing, sway, blinking, eyes follow the cursor, spring bones (hair/clothes) via three-vrm.
 - Lip-sync: the existing voice loudness (`Speaker.level` -> `animator.mouth`) drives the VRM mouth shapes aa/oh/ou/ih/ee.
 - Emotions: the existing EmotionDirector members (24 emotions) are mapped to VRM happy/angry/sad/relaxed/surprised + a small head tilt; sleeping closes the eyes and lowers the head.
-- The three JS libraries (`kira/vrm_vendor.py`) are downloaded to `assets/vrm/vendor/` by install_deps.py or on first start. Without them, without WebEngine/WebGL, or with `KIRA_VRM=0`, the old PNG avatar stays.
-- `face.py` gained `kira_art_active`; `backend_png.py` keeps `last_frame`. Model credit and license limits: `assets/vrm/CREDITS.txt` (credit required, no redistribution).
+- The three JS libraries (`kira/vrm_vendor.py`) are downloaded to `assets/vrm/vendor/` by install_deps.py or on first start. Without them, without WebEngine/WebGL, or with `AONE_VRM=0`, the old PNG avatar stays.
+- `face.py` gained `aone_art_active`; `backend_png.py` keeps `last_frame`. Model credit and license limits: `assets/vrm/CREDITS.txt` (credit required, no redistribution).
 - Not verified here: no PySide6, WebGL or network in the build sandbox - needs a manual run on Windows.
 
 ## 2026-11-11 (pink neon glass theme)
@@ -536,7 +536,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 ### Per-character chat tabs, transparent standing pictures, character-themed glass/neon chat
 - Ren's and Mika's pictures now have their backgrounds removed (`ren_full.png`, `mika_full.png`; originals kept). Mika's source picture is three-quarter, not a full standing figure.
 - Chat page: a tab strip with one tab per character; each tab is an independent conversation (own history, router, stream) and several characters can answer at once. Tabs show ⏳ while answering and ● for an unread reply.
-- Chat history is stored per character (`messages.character_id`, automatic migration; old rows = Kira). "Clear chat memory" clears only the visible character's chat.
+- Chat history is stored per character (`messages.character_id`, automatic migration; old rows = AOne). "Clear chat memory" clears only the visible character's chat.
 - Switching a tab restyles the chat (glass + neon in the character's colours, tinted assistant bubbles) and changes the avatar.
 - Mika's specialty prompt updated: history is no longer shared. New `kira/chat_sessions.py`, `tests/test_character_chats.py`; updated `tests/test_characters.py`, `tests/test_avatar_art.py`.
 - Not verified here: the tab UI itself (PySide6 unavailable in the build sandbox) - needs the Windows CI / a manual run.
@@ -545,8 +545,8 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 ### Ren and Mika artwork; chat page follows the active character
 - Added Ren and Mika portraits (Character tab) and full-body pictures (chat page and floating companion).
-- Switching the active character now switches the animated character on the chat page and in the floating companion; Kira keeps her own animated PNG with face overlays, Ren and Mika move with the same soft-body rig at reduced strength. Characters without a picture keep Kira's art.
-- The Character-tab portrait is cropped to fit instead of stretched; Kira's SVG portrait is unchanged.
+- Switching the active character now switches the animated character on the chat page and in the floating companion; AOne keeps her own animated PNG with face overlays, Ren and Mika move with the same soft-body rig at reduced strength. Characters without a picture keep AOne's art.
+- The Character-tab portrait is cropped to fit instead of stretched; AOne's SVG portrait is unchanged.
 - New `kira/avatar_art.py` (pure geometry) with `tests/test_avatar_art.py`; updated `tests/test_characters.py`; added an offscreen GUI test for switching characters.
 - Known limit: no blinking or lip-sync for Ren and Mika yet.
 
@@ -563,13 +563,13 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 ### Temporary portrait removal for release build
 - Removed Ren and Mika portrait assets and cleared their built-in image references until replacement portraits are ready.
 - Updated the character card to support an intentionally empty portrait without substituting another character's artwork.
-- Kept Kira's original SVG portrait unchanged.
+- Kept AOne's original SVG portrait unchanged.
 
 ## 2026-11-11
 
 ### Game detector self-identification fix
 - Exclude Ai1's own process ID before game title hints and large-window heuristics.
-- Add a regression test using the `Project Kira 1 stable` window title and a full-screen window rectangle.
+- Add a regression test using the `Project AOne 1 stable` window title and a full-screen window rectangle.
 
 ## 2026-11-11
 
@@ -581,16 +581,16 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Expanded CI coverage to include streaming, chat persistence and release regression modules.
 
 ### Character specialties and profile portraits
-- Defined Kira as the coding/software-development specialist, Mika as the medical-information guide, and Ren as the news and intelligence analyst.
+- Defined AOne as the coding/software-development specialist, Mika as the medical-information guide, and Ren as the news and intelligence analyst.
 - Added scope-aware specialty prompts while keeping model routes, tools and permissions shared across characters.
 - Added medical safety boundaries: no definitive diagnosis or independent prescribing, emergency red flags, reputable evidence and privacy-aware handling of sensitive health details.
-- Restored Kira's original SVG portrait as her active profile image. Removed the unfinished Ren and Mika portrait assets; their profile image fields are empty until replacement portraits are supplied.
+- Restored AOne's original SVG portrait as her active profile image. Removed the unfinished Ren and Mika portrait assets; their profile image fields are empty until replacement portraits are supplied.
 - Added regression coverage for each built-in character's specialty prompt.
 
 ### Ai1 Code workspace (initial foundation)
 - Added a separate Ai1 Code workspace with project folder selection, file tree, bounded UTF-8 editor and explicit save with a one-time backup.
 - Added a PowerShell terminal that requires confirmation for every command; it runs as the current Windows user and is not a sandbox.
-- Added a read-only Code Agent that uses shared configured routes without inheriting Kira/Ren/Mika persona prompts or ToolAgent/MCP permissions.
+- Added a read-only Code Agent that uses shared configured routes without inheriting AOne/Ren/Mika persona prompts or ToolAgent/MCP permissions.
 - Project context is bounded and excludes secret/configuration files, runtime/build/dependency directories and symlinks/path escapes.
 - Automatic edits, approved Diff application, debugger, breakpoints, Git controls and test orchestration are deferred to the debugging phase.
 
@@ -606,7 +606,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Added Windows WASAPI loopback capture via PyAudioWPatch for default system/game output.
 - Game speech is segmented and transcribed locally with faster-whisper; audio is neither saved nor sent to cloud STT.
 - Ordinary game dialogue stays silent. A conservative keyword filter with cooldowns allows selected critical, mission and combat alerts.
-- Game Mode temporarily enables microphone wake-word listening. Kira stays quiet until called; previous mic/wake states are restored when Game Mode is disabled.
+- Game Mode temporarily enables microphone wake-word listening. AOne stays quiet until called; previous mic/wake states are restored when Game Mode is disabled.
 - Loopback capture stops on Game Mode shutdown and application exit.
 
 ### Game Mode Vision update
@@ -622,7 +622,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Foreground game detection with one advisory suggestion per process launch.
 - Guarded game-window screenshot capture, attached to the next user message only while Game Mode is manually enabled.
 - Regression tests for Game Mode's default-off and capture-safety behavior.
-- Product naming clarification: Ai1 is the application; Kira, Ren and Mika are characters.
+- Product naming clarification: Ai1 is the application; AOne, Ren and Mika are characters.
 
 ### Preserved
 - Existing Google AI Studio, Groq and ElevenLabs providers.
@@ -650,11 +650,11 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Added provider parsing and native message-normalization regression tests.
 
 ### Game Mode detector hardening
-- Added an explicit product-window-title exclusion for Project Kira 1 stable / Kira / Ai1 windows in addition to the current-process-ID guard.
+- Added an explicit product-window-title exclusion for Project AOne 1 stable / AOne / Ai1 windows in addition to the current-process-ID guard.
 - Added regression tests for a mismatched reported PID and a positive large-game-window detection to avoid suppressing real games.
 
 ### Portable Game Mode identity regression coverage
-- Extracted the current-process and known Ai1/Kira window-title exclusion into a pure-Python helper and added CI coverage for the false-positive case and a real-game negative control.
+- Extracted the current-process and known Ai1/AOne window-title exclusion into a pure-Python helper and added CI coverage for the false-positive case and a real-game negative control.
 
 ### Windows Game Mode test fixture correction
 - Initialize a Qt application in the Game Mode test fixture so the primary-screen geometry query is available on Windows CI's offscreen platform.
@@ -678,7 +678,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 
 ### User-memory migration and backup hardening
-- Include `kira_persona_memory.json` and `kira_evidence.sqlite3` in legacy-data detection and per-file migration.
+- Include `aone_persona_memory.json` and `aone_evidence.sqlite3` in legacy-data detection and per-file migration.
 - Include persona memory in rolling backups; keep evidence memory backed up through SQLite's online-backup API.
 - Add tests proving the external Windows data directory/override, non-destructive migration, and backup restoration data coverage.
 
@@ -691,26 +691,26 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 ### Character-specific long-term memory
 - Isolate voice samples, facts, moments, habits and conversation summaries by active character.
-- Preserve Kira's existing memory filename; create separate Ren/Mika files under the external data directory.
-- Keep the evidence-backed fact index Kira-only and prevent Ren/Mika prompts from retrieving Kira's indexed facts.
+- Preserve AOne's existing memory filename; create separate Ren/Mika files under the external data directory.
+- Keep the evidence-backed fact index AOne-only and prevent Ren/Mika prompts from retrieving AOne's indexed facts.
 - Bind the Memory dialog and memory maintenance to the active character. Short-term chat history remains shared.
-- Add tests for profile isolation, Kira compatibility, evidence-index isolation and per-character voice/joke state.
+- Add tests for profile isolation, AOne compatibility, evidence-index isolation and per-character voice/joke state.
 
 - Extend migration and rolling backups to all per-character memory files; add Ren/Mika preservation and destination-wins regression tests.
-- Make memory prompt headings and Memory dialog wording follow the active character rather than hardcoding Kira.
+- Make memory prompt headings and Memory dialog wording follow the active character rather than hardcoding AOne.
 - Add context-scope restoration coverage for nested character memory calls.
 
 - Prevent Ren/Mika long-term memory from digesting or summarizing shared legacy chat rows that lack a character ID.
-- Clear shared-chat voice/digest samples for all profiles when the shared chat is cleared, while preserving each profile's facts, moments and habits; only Kira resets the currently shared mood state.
+- Clear shared-chat voice/digest samples for all profiles when the shared chat is cleared, while preserving each profile's facts, moments and habits; only AOne resets the currently shared mood state.
 - Document the legacy evidence-index limitation: historical facts cannot be attributed to a character because older chat rows lack character IDs.
-# 2026-11-13 — Kira coding-agent upgrades
+# 2026-11-13 — AOne coding-agent upgrades
 - Added static AST project maps for Python modules, imports, classes and functions.
 - Added automatic Ruff lint after Python edits, with Pyflakes fallback, while retaining immediate syntax / JSON checks.
 - Added snapshot-based diff and Git-style status/diff tools without enabling repository writes.
 - Added an independent diff-review pass; changed tasks cannot finish until checks and a clean review complete.
 - Added `.ai1/PROJECT_MEMORY.md` for durable verified conventions, test commands and pitfalls carried with delivered project ZIPs.
 - Planner, executor and reviewer requests now use the existing `deep`, `surface` and `reflection` role routes and fallback behavior.
-- Prompt now directs Kira to create focused tests for changed behavior where the project supports them.
+- Prompt now directs AOne to create focused tests for changed behavior where the project supports them.
 
 
 
@@ -776,7 +776,7 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 
 ## 2026-12-02 — Gemini grounding quota backoff
 - Removed Gemini 2.5 Flash and Flash-Lite from the Google grounding model chain. HTTP 429 now immediately stops the current API key's model chain and places that key on a 30-minute cooldown; distinct Google Route keys are tried in Route Manager priority order before Tavily.
-- When every configured Google key is rate-limited, Gemini grounding is paused for 24 hours (persisted across Kira restarts) and subsequent searches go directly to external fallback. A quota failure also skips the deferred Gemini query-rewrite request, avoiding another round trip before Tavily.
+- When every configured Google key is rate-limited, Gemini grounding is paused for 24 hours (persisted across AOne restarts) and subsequent searches go directly to external fallback. A quota failure also skips the deferred Gemini query-rewrite request, avoiding another round trip before Tavily.
 - Added regression coverage for excluded models, per-key cooldown, secondary-Route failover and daily grounding pause.
 
 ## 2026-12-02 — Rust emotion clock, voice adapters and crash diagnostics
@@ -788,8 +788,8 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Added focused Rust/Python regression tests. Local execution and Windows extension rebuild remain pending; no GitHub Actions workflow was run.
 
 ## 2026-12-02 — Gemini-invoked read-only log diagnosis
-- Added the read-only `kira_read_logs` function for the approved files under `DATA_DIR/logs`: Gemini/request/vision traces, runtime logs, native crash log and direct issue files. It returns a bounded tail or filtered lines (request ID, model or text), with a hard 8,000-character result cap.
+- Added the read-only `aone_read_logs` function for the approved files under `DATA_DIR/logs`: Gemini/request/vision traces, runtime logs, native crash log and direct issue files. It returns a bounded tail or filtered lines (request ID, model or text), with a hard 8,000-character result cap.
 - The reader accepts source selectors, not paths; it rejects traversal and symlinks outside the logs root, has no filesystem mutation path, and retains the existing secret scrubbers.
 - The returned diagnostic summary correlates request traces to show the final responding model and failed provider/model attempts with recorded HTTP status or timeout. Auto mode exposes the capability through its model-decided tool flow; ordinary chats do not read logs or add a log-inspection pass.
-- The legacy `kira_files` tool is now code-only; logs use the dedicated allowlisted reader.
+- The legacy `aone_files` tool is now code-only; logs use the dedicated allowlisted reader.
 - Regression tests added/updated for allowlisting, read-only behavior, filtering, bounds, redaction and request correlation. Local execution status is recorded in TASK_HANDOFF.md.

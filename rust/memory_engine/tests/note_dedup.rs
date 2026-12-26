@@ -2,7 +2,7 @@ use kira_memory_engine::{CharacterId, MemoryStore};
 
 #[test]
 fn repeating_a_note_keeps_one_row() {
-    let dir = std::env::temp_dir().join(format!("kira-note-dedup-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("aone-note-dedup-{}", std::process::id()));
     let id = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&dir, &id).unwrap();
     let first = store.add_note(&id, "likes green tea", None, 10).unwrap();

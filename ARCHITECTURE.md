@@ -1,4 +1,4 @@
-# Kira Architecture
+# AOne Architecture
 
 **Status:** current production architecture  
 **Detailed contracts:** [Architecture Reference](docs/ARCHITECTURE_REFERENCE.md)  
@@ -7,7 +7,7 @@
 
 ## 1. Production architecture
 
-Kira is a Rust-owned modular desktop application with a React/TypeScript presentation layer.
+AOne is a Rust-owned modular desktop application with a React/TypeScript presentation layer.
 
 ```text
 React / TypeScript UI
@@ -28,10 +28,10 @@ Production entry points:
 - UI workspace: `ui/`
 - Tauri desktop package: `ui/src-tauri/`
 - Rust workspace: `rust/Cargo.toml`
-- Rust composition root: `rust/kira_host/`
-- Application Runtime: `rust/kira_app/`
+- Rust composition root: `rust/aone_host/`
+- Application Runtime: `rust/aone_app/`
 
-The versioned bridge schema is `kira/ui_bridge/ui-bridge-v1.schema.json`; its generated TypeScript contract is `ui/src/bridge/contracts.ts`. All UI/Core communication uses this contract.
+The versioned bridge schema is `aone/ui_bridge/ui-bridge-v1.schema.json`; its generated TypeScript contract is `ui/src/bridge/contracts.ts`. All UI/Core communication uses this contract.
 
 ## 2. Ownership and dependency rules
 
@@ -56,17 +56,17 @@ Dependencies point inward through typed contracts. Concrete infrastructure is in
 
 | Crate / layer | Responsibility |
 |---|---|
-| `kira-core` | Stable identity, shared typed contracts, policy/version primitives and boundary abstractions |
-| `kira-ipc` | Canonical IPC schema, validation, dispatch metadata and safe envelopes |
-| `kira-chat` | Provider-neutral context, route/gateway contracts, bounded session queueing, cancellation and tool orchestration |
-| `kira-memory-engine` | Kira-scoped Memory state, retrieval and typed Memory operations |
-| `kira_emotional_engine` | Internal Emotion state, validation and persistence contract |
-| `kira_vision` / `kira_capability` | Vision consent/frame policy and capability authorization/execution contracts |
-| `kira_app` | Use cases, Settings, lifecycle coordination and typed ports |
-| `kira_providers` | Provider protocol translation, streaming and provider-specific integrations |
-| `kira_voice_runtime` / `kira_voice_live_bridge` | Audio/device/DSP runtime and real-time provider transport |
-| `kira_desktop` | Desktop backend behind typed capabilities and shared input lease |
-| `kira_host` | Production composition, concrete adapters, IPC registration and event delivery |
+| `aone-core` | Stable identity, shared typed contracts, policy/version primitives and boundary abstractions |
+| `aone-ipc` | Canonical IPC schema, validation, dispatch metadata and safe envelopes |
+| `aone-chat` | Provider-neutral context, route/gateway contracts, bounded session queueing, cancellation and tool orchestration |
+| `aone-memory-engine` | AOne-scoped Memory state, retrieval and typed Memory operations |
+| `aone_emotional_engine` | Internal Emotion state, validation and persistence contract |
+| `aone_vision` / `aone_capability` | Vision consent/frame policy and capability authorization/execution contracts |
+| `aone_app` | Use cases, Settings, lifecycle coordination and typed ports |
+| `aone_providers` | Provider protocol translation, streaming and provider-specific integrations |
+| `aone_voice_runtime` / `aone_voice_live_bridge` | Audio/device/DSP runtime and real-time provider transport |
+| `aone_desktop` | Desktop backend behind typed capabilities and shared input lease |
+| `aone_host` | Production composition, concrete adapters, IPC registration and event delivery |
 
 The enforced dependency map is `scripts/dependency_rules.json`. `RuntimeBuilder` manages application service lifecycle; Host bootstrap wires concrete implementations and registers transport entry points.
 
@@ -98,7 +98,7 @@ A request has one terminal transition. Success, failure, timeout and cancellatio
 
 Memory and Emotion are separate internal domains, not Chat transcript storage.
 
-- Memory owns Kira-scoped durable facts and retrieval behavior. Existing Memory operations are reused; a second Memory store or parallel memory pipeline is not introduced.
+- Memory owns AOne-scoped durable facts and retrieval behavior. Existing Memory operations are reused; a second Memory store or parallel memory pipeline is not introduced.
 - Emotion owns validated internal state and its persistence contract. It may inform response context and continuity.
 - Chat context assembly selects bounded, relevant Memory evidence and the supported internal Emotion projection for the current request.
 - Conversation history, Memory and Emotion retain separate ownership and persistence boundaries.
@@ -141,7 +141,7 @@ Host owns durable Chat history and storage adapters. Domain contracts remain ind
 
 Diagnostics use the existing Host console and shared guidance sources. Runtime observations must be bounded, attributable to a request/session and safe to expose.
 
-Self-inspection is read-only and limited to bounded search/read access to Kira's own source checkout and runtime diagnostics. It rejects arbitrary paths, traversal, external symlinks and oversized reads. It does not provide source mutation or general shell execution.
+Self-inspection is read-only and limited to bounded search/read access to AOne's own source checkout and runtime diagnostics. It rejects arbitrary paths, traversal, external symlinks and oversized reads. It does not provide source mutation or general shell execution.
 
 Source presence, a test definition or static inspection is not proof that a feature is registered, reachable or accepted in the packaged application.
 
@@ -167,7 +167,7 @@ These invariants apply to every implementation change:
 - [Runtime, Voice, Vision and Desktop](docs/RUNTIME_REFERENCE.md)
 - [UI architecture and performance](docs/UI_REFERENCE.md)
 - [Settings and Secrets](docs/SETTINGS_SECRETS_ARCHITECTURE.md)
-- [Kira intelligence and context](docs/CHARACTER_INTELLIGENCE_REFERENCE.md)
+- [AOne intelligence and context](docs/CHARACTER_INTELLIGENCE_REFERENCE.md)
 - [Rust workspace](rust/README.md)
 - [Active task status](PROJECT_TRACKER.md)
 - [Owner-run Windows acceptance](LOCAL_TESTER.md)

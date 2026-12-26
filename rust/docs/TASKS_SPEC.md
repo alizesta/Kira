@@ -1,4 +1,4 @@
-# Kira Rust — Task Specifications
+# AOne Rust — Task Specifications
 
 > Read only the section for the assigned task. Global architecture lives in `../ARCHITECTURE.md`; current execution state lives in `../PROJECT_TRACKER.md`.
 
@@ -20,7 +20,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 | KR-09 — Production Rollout | Supported Windows/PyO3 build and import pass; character isolation and persistence recovery pass; per-character feature flags, fallback and data/profile rollback are exercised and documented. |
 | KR-10 — Rust-owned Emotion Inputs & Transitions | Live user/reply/event/absence paths submit validated typed inputs to Rust; Rust alone calculates deterministic emotion/behavior changes, energy and decay; fixtures match the frozen Python baseline; invalid/unknown inputs fail safely. |
 | KR-11 — Rust-owned Feedback & Learning | Feedback classification/application and learning are Rust-owned and character-scoped; evidence thresholds, confidence, repetition, cooldown, delta caps and rollback are enforced; Python parity fixtures and isolation tests pass. |
-| KR-12 — Rust-owned Memory & Relationship | All live memory and relationship operations use the character-scoped Rust aggregate; provenance, reinforcement, recall, expiry, capacity, drift and recovery are covered; legacy migration is loss-aware and restart-safe; Kira/Ren/Mika cannot read or mutate each other's private state. |
+| KR-12 — Rust-owned Memory & Relationship | All live memory and relationship operations use the character-scoped Rust aggregate; provenance, reinforcement, recall, expiry, capacity, drift and recovery are covered; legacy migration is loss-aware and restart-safe; AOne/Ren/Mika cannot read or mutate each other's private state. |
 | KR-13 — Production Emotion Authority Cutover | All production state mutations and semantic reads route through Rust; persisted snapshots restore atomically; prompt and avatar projections match Rust state; per-character rollback works; full parity and Windows/PyO3 gates pass; duplicate Python emotion-domain rules are removed only after acceptance. |
 
 **Character-scope invariant:** Every character-owned memory entry, state snapshot, reflection record, identity/self-model object and learned adjustment must carry a validated `character_id`. Storage and lookup keys must include the character scope (for example, `(character_id, record_id)`); APIs must not expose unscoped bulk mutation or retrieval. Application-owned shared user-evidence memory is explicitly outside this rule and must remain distinct from character-private data.
@@ -30,7 +30,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 
 ## Detailed implementation scope — Tasks 7–10 (KR-10 through KR-13)
 
-These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live emotional system to Rust. They are separate from the existing Rust domain-module implementation: code existing in Rust does not count as migrated until the real application call path uses it.
+These four tasks are the remaining end-to-end migration of AOne/Ren/Mika's live emotional system to Rust. They are separate from the existing Rust domain-module implementation: code existing in Rust does not count as migrated until the real application call path uses it.
 
 ### KR-10 — Rust-owned emotion inputs and transitions
 - Inventory every live input path: user message, model-inferred user state, assistant reply, library/application event, absence/return, initiative and reset.
@@ -49,13 +49,13 @@ These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live 
 - Connect live memory creation, provenance, reinforcement, recall, expiry, pruning and capacity enforcement to the Rust CharacterState.
 - Route relationship changes, absence/return drift and recovery through the same per-character event lifecycle.
 - Migrate existing Python records with explicit schema/version handling; reject malformed or cross-character records rather than silently coercing them.
-- Exit: memory and relationship state are fully Rust-owned, scoped, persisted and restored; interleaved Kira/Ren/Mika activity proves isolation and no data loss.
+- Exit: memory and relationship state are fully Rust-owned, scoped, persisted and restored; interleaved AOne/Ren/Mika activity proves isolation and no data loss.
 
 ### KR-13 — Production emotion authority cutover
 - Replace Python runtime reads for current emotion/behavior, relationship, emotional memories, prompt context and semantic avatar-expression choice with validated Rust projections. UI rendering/animation mechanics may remain in Python.
 - Route all production mutations through the Rust facade and one per-character runtime; remove shadow-only wiring and prevent silent fallback from concealing Rust failures once authority is accepted.
 - Verify Windows native build/PyO3 import, complete parity, persistence/restart, concurrency/isolation, feature-flag activation and character-local rollback.
 - Delete duplicate Python emotion-domain tables/rules only after all acceptance gates pass; retain thin adapters and presentation code.
-- Exit: Rust is the sole authority for persistent emotional state and deterministic emotion rules across Kira, Ren and Mika.
+- Exit: Rust is the sole authority for persistent emotional state and deterministic emotion rules across AOne, Ren and Mika.
 
 **Sequencing and safety:** KR-10 → KR-11 → KR-12 → KR-13. The owner has explicitly authorized an unverified production cutover on 2026-11-30 and directed that remaining errors be handled during live execution. This overrides the normal pre-cutover verification requirement for initial deployment only. Tests, builds, formatting, Clippy, PyO3 checks and GitHub Actions remain prohibited until separately authorized. The waiver and cutover instruction are not evidence of parity, runtime readiness or passing acceptance gates. Do not fabricate gate results. Preserve per-character rollback, durable restart recovery and fail-closed behavior; Rust failures must never silently route to Python.

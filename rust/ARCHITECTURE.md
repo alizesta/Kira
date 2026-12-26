@@ -1,9 +1,9 @@
-# Kira Rust Architecture
+# AOne Rust Architecture
 
 **Active implementation branch:** `new-main`  
 **Status:** historical implementation description; owner build, import, test and real-data acceptance in this snapshot remain unverified.
 
-**Current product target:** [Rust Core + one Web UI + Tauri, with complete Qt/Python-runtime retirement](../docs/PLATFORM_REBUILD_ARCHITECTURE.md). The active work queue is [Kira Optimization Tracker](../PROJECT_TRACKER.md). This older file records the Rust domain baseline, not the final application architecture.
+**Current product target:** [Rust Core + one Web UI + Tauri, with complete Qt/Python-runtime retirement](../docs/PLATFORM_REBUILD_ARCHITECTURE.md). The active work queue is [AOne Optimization Tracker](../PROJECT_TRACKER.md). This older file records the Rust domain baseline, not the final application architecture.
 
 ## Purpose and ownership
 
@@ -13,7 +13,7 @@ The emotion crate is `rust/emotional_engine`. Its production ownership chain is:
 
 `PySelfAwarenessRuntime` → `SelfAwarenessRuntime` → `CharacterRegistry` → one `CharacterState` per validated `CharacterId`.
 
-A character state owns its profile, emotional engine, relationship, processed-event ledger, self-model, emotional-memory store and learned profile. No state object is shared between Kira, Ren or Mika.
+A character state owns its profile, emotional engine, relationship, processed-event ledger, self-model, emotional-memory store and learned profile. No state object is shared between AOne, Ren or Mika.
 
 ## Runtime boundaries
 
@@ -60,13 +60,13 @@ The atomic JSON sidecar reader remains only as a migration compatibility path. N
 - The decoder temporarily accepts bare schema-v3 snapshots and schema-v4 aggregate envelopes so existing data can be migrated.
 - The sidecar migration reader temporarily accepts schema-1/2 wrappers.
 - Legacy Python runtime files are imported by the native importer when no current Rust generation exists.
-- These readers are **not removed** until the repository owner confirms successful migration against copies of real Kira, Ren and Mika data. No legacy source file is deleted automatically.
+- These readers are **not removed** until the repository owner confirms successful migration against copies of real AOne, Ren and Mika data. No legacy source file is deleted automatically.
 
 ## Policy and character profiles
 
-`EmotionPolicy` is versioned through the shared `kira_core::PolicyVersion`. Registered scoring, learning, memory, classifier, event, projection and prompt bounds are validated centrally. The runtime config persists the policy version.
+`EmotionPolicy` is versioned through the shared `aone_core::PolicyVersion`. Registered scoring, learning, memory, classifier, event, projection and prompt bounds are validated centrally. The runtime config persists the policy version.
 
-The currently configured decay multipliers in `emotion_library/reactions.json` are Kira `0.8`, Ren `1.0`, and Mika `1.4` (the library contract defines `1.0` as shared half-lives; below 1.0 slows recovery and above 1.0 accelerates it). These are existing source-controlled values, not newly inferred tuning. The expanded per-character table—reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis—remains owner-gated; agents must not infer or fill in those values. Shared defaults are not a substitute for approval of character-specific differences.
+The currently configured decay multipliers in `emotion_library/reactions.json` are AOne `0.8`, Ren `1.0`, and Mika `1.4` (the library contract defines `1.0` as shared half-lives; below 1.0 slows recovery and above 1.0 accelerates it). These are existing source-controlled values, not newly inferred tuning. The expanded per-character table—reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis—remains owner-gated; agents must not infer or fill in those values. Shared defaults are not a substitute for approval of character-specific differences.
 
 ## Python application boundary
 
@@ -74,17 +74,17 @@ Python supplies validated application inputs, character profile data, explicit t
 
 ## Long-term memory
 
-The long-term memory engine is a separate Rust domain in `rust/memory_engine`, with shared primitives in `kira-core`. Its target and persistence details are documented in [`MEMORY_ARCHITECTURE.md`](MEMORY_ARCHITECTURE.md). Cross-domain DTOs and ownership rules are documented in [`CROSS_DOMAIN_CONTRACT.md`](CROSS_DOMAIN_CONTRACT.md).
+The long-term memory engine is a separate Rust domain in `rust/memory_engine`, with shared primitives in `aone-core`. Its target and persistence details are documented in [`MEMORY_ARCHITECTURE.md`](MEMORY_ARCHITECTURE.md). Cross-domain DTOs and ownership rules are documented in [`CROSS_DOMAIN_CONTRACT.md`](CROSS_DOMAIN_CONTRACT.md).
 
 ## Owner acceptance still required
 
-Source implementation does not establish build or runtime correctness. The owner must run the supported Windows release build and PyO3 import, Rust format/check/Clippy/tests, Python integration tests, Kira/Ren/Mika isolation and restart checks, legacy migration against copied real data, corruption/recovery checks, and behavioral-naturalness scenarios.
+Source implementation does not establish build or runtime correctness. The owner must run the supported Windows release build and PyO3 import, Rust format/check/Clippy/tests, Python integration tests, AOne/Ren/Mika isolation and restart checks, legacy migration against copied real data, corruption/recovery checks, and behavioral-naturalness scenarios.
 
 Profile values and behavioral scenario outcomes are recorded only after owner approval and actual execution.
 
 ## Core Kernel status and migration boundary — 2026-12-01
 
-The current `kira-core` crate is the shared Rust foundation for the Emotion and Memory domains. It provides validated character identity, shared time/error primitives, policy versioning, cross-domain contracts, SQLite/recovery primitives and bounded native telemetry. It is **not yet the complete application Kernel**.
+The current `aone-core` crate is the shared Rust foundation for the Emotion and Memory domains. It provides validated character identity, shared time/error primitives, policy versioning, cross-domain contracts, SQLite/recovery primitives and bounded native telemetry. It is **not yet the complete application Kernel**.
 
 The application-level lifecycle currently remains in Python:
 - `kira/ui/bootstrap.py` is the production composition root.
@@ -97,4 +97,4 @@ The target Rust Kernel may eventually own stable lifecycle contracts, module and
 
 **Migration rule:** do not duplicate or remove the current Python ModuleManager, DependencyContainer or EventBus as a preliminary step. Introduce typed Rust contracts, adapt one boundary at a time, preserve existing startup/shutdown semantics, and require owner-run build/import/tests and Windows runtime acceptance before cutover.
 
-The current implementation work is tracked in [Kira Platform Rebuild Tracker](../PROJECT_TRACKER.md). See the target architecture for the final Rust Core, Tauri and Qt-free product boundaries.
+The current implementation work is tracked in [AOne Platform Rebuild Tracker](../PROJECT_TRACKER.md). See the target architecture for the final Rust Core, Tauri and Qt-free product boundaries.

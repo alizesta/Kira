@@ -1,4 +1,4 @@
-# Kira UI workspace
+# AOne UI workspace
 
 This is the single canonical React/Vite application workspace used by the Tauri desktop host. Application source lives in `src/`, static assets in `public/`, and shared first-party packages in `packages/`. The Tauri host remains under `ui-spike/src-tauri` during the staged host migration; it does not own a second frontend or package graph.
 
@@ -6,7 +6,7 @@ This is the single canonical React/Vite application workspace used by the Tauri 
 
 - `src/` — production desktop React application, typed IPC contracts, chat, pages, native platform adapters and performance instrumentation.
 - `public/` — static character/avatar assets.
-- `packages/tokens` — semantic design tokens and Kira/Ren/Mika palettes.
+- `packages/tokens` — semantic design tokens and AOne/Ren/Mika palettes.
 - `packages/glass` — centralized glass material and accessible UI primitives.
 - `packages/icons` — custom neon SVG icon set.
 - `packages/i18n` — Persian/English provider with RTL/LTR direction.

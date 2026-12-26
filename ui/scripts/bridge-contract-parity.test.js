@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const schemaPath = path.resolve(here, "../../kira/ui_bridge/ui-bridge-v1.schema.json");
+const schemaPath = path.resolve(here, "../../aone/ui_bridge/ui-bridge-v1.schema.json");
 const contractsPath = path.resolve(here, "../src/bridge/contracts.ts");
 
 async function loadContracts() {
@@ -19,8 +19,8 @@ async function loadContracts() {
 
 test("generated TypeScript command and event unions cover the canonical schema exactly", async () => {
   const { schema, generated } = await loadContracts();
-  const commands = Object.keys(schema["x-kira-commands"] || {}).sort();
-  const events = [...(schema["x-kira-events"] || [])].sort();
+  const commands = Object.keys(schema["x-aone-commands"] || {}).sort();
+  const events = [...(schema["x-aone-events"] || [])].sort();
 
   assert.ok(commands.length > 0, "canonical schema must declare commands");
   assert.ok(events.length > 0, "canonical schema must declare events");
@@ -37,14 +37,14 @@ test("generated TypeScript command and event unions cover the canonical schema e
   const payloadMap = mapMatch[1];
   for (const command of commands) {
     assert.ok(generated.includes(JSON.stringify(command)), `generated command union is missing ${command}`);
-    if (Object.keys(schema["x-kira-commands"][command].properties || {}).length === 0
+    if (Object.keys(schema["x-aone-commands"][command].properties || {}).length === 0
       && payloadMap.includes(`  ${JSON.stringify(command)}: Record<string, never>;`)) continue;
     const entryStart = payloadMap.indexOf(`  ${JSON.stringify(command)}: {`);
     assert.ok(entryStart >= 0, `generated payload map is missing ${command}`);
     const nextEntry = payloadMap.slice(entryStart + 1).search(/\n  "[a-z_]+\.[a-z_]+": /);
     const entryEnd = nextEntry < 0 ? -1 : entryStart + 1 + nextEntry;
     const entry = payloadMap.slice(entryStart, entryEnd < 0 ? payloadMap.length : entryEnd);
-    for (const property of Object.keys(schema["x-kira-commands"][command].properties || {})) {
+    for (const property of Object.keys(schema["x-aone-commands"][command].properties || {})) {
       assert.ok(entry.includes(`${JSON.stringify(property)}:`) || entry.includes(`${JSON.stringify(property)}?:`),
         `generated payload for ${command} is missing property ${property}`);
     }
@@ -56,13 +56,13 @@ test("generated TypeScript command and event unions cover the canonical schema e
 
 test("manual chat compaction is declared in the command and event contracts", async () => {
   const { schema, generated } = await loadContracts();
-  const command = schema["x-kira-commands"]["chat.compact_session"];
+  const command = schema["x-aone-commands"]["chat.compact_session"];
   assert.ok(command, "manual compaction command must be in the canonical schema");
   assert.deepEqual(command.required, ["session_id", "character_id", "conversation_id"]);
   assert.equal(command.additionalProperties, false);
   assert.deepEqual(Object.keys(command.properties).sort(), ["character_id", "conversation_id", "session_id"]);
   for (const event of ["session_compaction_started", "session_compacted", "session_compaction_failed"]) {
-    assert.ok(schema["x-kira-events"].includes(event), `canonical schema is missing ${event}`);
+    assert.ok(schema["x-aone-events"].includes(event), `canonical schema is missing ${event}`);
     assert.ok(generated.includes(JSON.stringify(event)), `generated event union is missing ${event}`);
   }
   const workspace = await readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8");
@@ -71,7 +71,7 @@ test("manual chat compaction is declared in the command and event contracts", as
 
 test("Chat edit/regenerate uses atomic replacement and no legacy delete command", async () => {
   const { schema, generated } = await loadContracts();
-  const commands = schema["x-kira-commands"];
+  const commands = schema["x-aone-commands"];
   assert.equal(commands["chat.delete_turn_messages"], undefined);
   assert.deepEqual(commands["chat.submit_message"].properties.metadata.properties.action.enum, ["edit", "regenerate"]);
   assert.equal(commands["chat.submit_message"].properties.metadata.properties.replaces_turn_id.type, "string");
@@ -85,8 +85,8 @@ test("Chat edit/regenerate uses atomic replacement and no legacy delete command"
 test("ChatWorkspace uses atomic edit/regenerate and restores the original history on failure", async () => {
   const [workspace, hostHistory, sqliteStore] = await Promise.all([
     readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8"),
-    readFile(path.resolve(here, "../../rust/kira_host/src/history.rs"), "utf8"),
-    readFile(path.resolve(here, "../../rust/kira_host/src/sqlite_store.rs"), "utf8")
+    readFile(path.resolve(here, "../../rust/aone_host/src/history.rs"), "utf8"),
+    readFile(path.resolve(here, "../../rust/aone_host/src/sqlite_store.rs"), "utf8")
   ]);
 
   assert.ok(!workspace.includes("chat.delete_turn_messages"));
@@ -102,7 +102,7 @@ test("ChatWorkspace uses atomic edit/regenerate and restores the original histor
 
 test("Vision, Game Mode and MCP contracts retain safety bounds", async () => {
   const { schema } = await loadContracts();
-  const commands = schema["x-kira-commands"];
+  const commands = schema["x-aone-commands"];
 
   assert.deepEqual(commands["vision.set_profile"].properties.profile.enum, ["competitive_safe", "story"]);
   assert.equal(commands["vision.set_budget"].properties.interval_seconds.minimum, 1);
@@ -121,10 +121,10 @@ test("Vision, Game Mode and MCP contracts retain safety bounds", async () => {
 test("one-shot screenshot attachment event is registered in the canonical Bridge contract", async () => {
   const { schema, generated } = await loadContracts();
   const event = "chat.screenshot_attachment";
-  assert.ok(schema["x-kira-events"].includes(event), "Host-published screenshot event must be registered");
+  assert.ok(schema["x-aone-events"].includes(event), "Host-published screenshot event must be registered");
   assert.ok(generated.includes(JSON.stringify(event)), "generated BridgeEventType must include screenshot delivery");
   const workspace = await readFile(path.resolve(here, "../src/chat/ChatWorkspace.jsx"), "utf8");
-  const hostWorker = await readFile(path.resolve(here, "../../rust/kira_host/src/chat/worker.rs"), "utf8");
+  const hostWorker = await readFile(path.resolve(here, "../../rust/aone_host/src/chat/worker.rs"), "utf8");
   assert.ok(workspace.includes('type === "chat.screenshot_attachment"'), "Chat must consume the registered event");
   assert.ok(hostWorker.includes('"chat.screenshot_attachment"'), "Host must publish the same event name");
 });

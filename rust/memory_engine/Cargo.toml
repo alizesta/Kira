@@ -1,5 +1,5 @@
 [package]
-name = "kira-memory-engine"
+name = "aone-memory-engine"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
@@ -11,8 +11,8 @@ name = "kira_memory_engine"
 crate-type = ["rlib"]
 
 [dependencies]
-kira-core = { path = "../kira-core" }
-kira-sqlite = { path = "../kira_sqlite" }
+aone-core = { path = "../aone-core" }
+aone-sqlite = { path = "../aone_sqlite" }
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

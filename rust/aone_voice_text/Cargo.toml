@@ -1,0 +1,19 @@
+[package]
+name = "aone-voice-text"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Pure Persian speech text, prosody and PCM helpers for AOne"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "aone_voice_text"
+crate-type = ["rlib"]
+
+[dependencies]
+regex = "1"
+unicode-normalization = "0.1.25"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

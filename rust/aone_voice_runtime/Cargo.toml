@@ -1,0 +1,17 @@
+[package]
+name = "aone-voice-runtime"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Real-time-safe audio contracts and bounded audio runtime for AOne"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "aone_voice_runtime"
+crate-type = ["rlib"]
+
+[dependencies]
+cpal = { version = "0.16.0", default-features = true }
+aone-voice-text = { path = "../aone_voice_text" }
+aone-voice-asr-protocol = { path = "../aone_voice_asr_protocol" }
+serde_json = "1.0"

@@ -1,6 +1,6 @@
 //! Character-scoped SQLite store with focused operation, schema, and recovery modules.
 use crate::{CharacterId, FactId, MemoryError};
-use kira_core::validate_unix_timestamp;
+use aone_core::validate_unix_timestamp;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{
     collections::HashSet,

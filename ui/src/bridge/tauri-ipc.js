@@ -1,4 +1,4 @@
-const EVENT_NAME = "kira-ipc-event";
+const EVENT_NAME = "aone-ipc-event";
 let fallbackRequestSequence = 0;
 
 function tauriApi() {
@@ -91,7 +91,7 @@ export async function call(command, payload = {}, characterId) {
   };
   let raw;
   try {
-    raw = await invoke("kira_host_dispatch", { rawJson: JSON.stringify(request) });
+    raw = await invoke("aone_host_dispatch", { rawJson: JSON.stringify(request) });
   } catch {
     throw new BridgeCallError({ code: "bridge_unavailable", message: "AOne Core could not be reached.", recoverable: true });
   }

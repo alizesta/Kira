@@ -12,8 +12,8 @@ import { installEffortPicker } from "./chat/effort-picker.js";
 import { forwardLiveReplies } from "./components/live-island.js";
 import { forwardVisionState } from "./components/vision-indicator.js";
 import { installFontPicker } from "./font-picker.js";
-import "@kira/tokens/styles.css";
-import "@kira/glass/styles.css";
+import "@aone/tokens/styles.css";
+import "@aone/glass/styles.css";
 import "./styles.css";
 import "@fontsource-variable/inter";
 import "./reference.css";
@@ -31,7 +31,7 @@ import { installMobileShell } from "./mobile.js";
 import "./neon-lilac.css";
 
 if (new URLSearchParams(window.location.search).get("window") === "companion") {
-  document.documentElement.dataset.kiraCompanion = "true";
+  document.documentElement.dataset.aoneCompanion = "true";
 }
 
 installNativePlatform();
@@ -39,7 +39,7 @@ installErrorReporter((command, payload) => call(command, payload, "kira"));
 installTooltips();
 installScreenshotViewer();
 installFontPicker(import.meta.glob("./fonts/*.{ttf,otf,woff,woff2}", { eager: true, query: "?url", import: "default" }));
-if (document.documentElement.dataset.kiraCompanion !== "true") {
+if (document.documentElement.dataset.aoneCompanion !== "true") {
   installShortcuts();
   installMobileShell();
   keepFreeModelsEnabled((command, payload) => call(command, payload, "kira"));

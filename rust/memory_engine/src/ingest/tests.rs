@@ -11,7 +11,7 @@ fn test_store(label: &str, character_name: &str) -> (std::path::PathBuf, Charact
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("kira-memory-{label}-{nonce}"));
+    let root = std::env::temp_dir().join(format!("aone-memory-{label}-{nonce}"));
     let character = CharacterId::new(character_name).unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
     (root, character, store)

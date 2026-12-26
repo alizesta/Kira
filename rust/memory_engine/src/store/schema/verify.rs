@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::store) fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
-    kira_sqlite::verify_integrity(connection)?;
+    aone_sqlite::verify_integrity(connection)?;
     Ok(())
 }
 
@@ -9,8 +9,8 @@ pub(in crate::store) fn verify_identity(
     connection: &Connection,
     character_id: &CharacterId,
 ) -> Result<(), MemoryError> {
-    kira_sqlite::verify_character_scope(connection, character_id)?;
-    let contract = kira_sqlite::SchemaContract {
+    aone_sqlite::verify_character_scope(connection, character_id)?;
+    let contract = aone_sqlite::SchemaContract {
         supported_version: SCHEMA_VERSION,
         required_tables_at_current: &[
             "postings",
@@ -22,7 +22,7 @@ pub(in crate::store) fn verify_identity(
         ],
         non_negative_meta_keys_at_current: &["doc_count", "total_doc_len", "vector_count"],
     };
-    let version = kira_sqlite::verify_schema_contract(connection, &contract)?;
+    let version = aone_sqlite::verify_schema_contract(connection, &contract)?;
     if version == SCHEMA_VERSION {
         let actual_doc_count: i64 = connection.query_row(
             "SELECT COUNT(*) FROM doc_stats WHERE character_id=?1",

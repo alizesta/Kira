@@ -1,82 +1,82 @@
 /* Phone layout (Android build and very narrow windows). Desktop rules stay untouched above 760px. */
-.kira-mobile-chats, .kira-mobile-scrim { display: none; }
+.aone-mobile-chats, .aone-mobile-scrim { display: none; }
 
 @media (max-width: 760px) {
   html, body, #root { height: 100%; overflow: hidden; }
-  .kira-app.app { box-sizing: border-box; height: 100dvh; min-height: 0; padding: env(safe-area-inset-top, 0px) 6px env(safe-area-inset-bottom, 0px) !important; }
-  .kira-app .kira-perf-strip, .kira-app .kira-titlebar { display: none !important; }
-  .kira-app .layout.kira-ref-layout { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-height: 0 !important; height: 100%; }
-  .kira-app .layout > :not(.kira-side) { grid-column: 1; grid-row: 1; min-height: 0; min-width: 0; }
-  .kira-app .layout > :not(.kira-side):not(.kira-chat-workspace) { overflow-y: auto; }
+  .aone-app.app { box-sizing: border-box; height: 100dvh; min-height: 0; padding: env(safe-area-inset-top, 0px) 6px env(safe-area-inset-bottom, 0px) !important; }
+  .aone-app .aone-perf-strip, .aone-app .aone-titlebar { display: none !important; }
+  .aone-app .layout.aone-ref-layout { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-height: 0 !important; height: 100%; }
+  .aone-app .layout > :not(.aone-side) { grid-column: 1; grid-row: 1; min-height: 0; min-width: 0; }
+  .aone-app .layout > :not(.aone-side):not(.aone-chat-workspace) { overflow-y: auto; }
 
   /* Side rail becomes a bottom tab bar. */
-  .kira-app .layout > .kira-side { grid-column: 1; grid-row: 2; display: flex; flex-direction: row; justify-content: space-around; align-items: stretch; width: 100%; height: auto; min-height: 0; margin: 0 0 6px !important; padding: 4px; border-radius: 18px; }
-  .kira-app .kira-side .kira-side-brand, .kira-app .kira-side #kira-side-conversations { display: none; }
-  .kira-app .kira-side > button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; height: auto; margin: 0; padding: 4px; width: auto; }
-  .kira-mobile-chats { display: flex; }
+  .aone-app .layout > .aone-side { grid-column: 1; grid-row: 2; display: flex; flex-direction: row; justify-content: space-around; align-items: stretch; width: 100%; height: auto; min-height: 0; margin: 0 0 6px !important; padding: 4px; border-radius: 18px; }
+  .aone-app .aone-side .aone-side-brand, .aone-app .aone-side #aone-side-conversations { display: none; }
+  .aone-app .aone-side > button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; height: auto; margin: 0; padding: 4px; width: auto; }
+  .aone-mobile-chats { display: flex; }
 
   /* Conversation drawer. */
-  html.kira-drawer .kira-app .kira-side #kira-side-conversations { display: flex; flex-direction: column; position: fixed; z-index: 60; top: 0; bottom: 0; right: 0; width: min(86vw, 340px); box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px 16px; background: #f8f4ec; overflow-y: auto; box-shadow: -12px 0 40px rgba(90,70,20,.22); }
-  html.kira-drawer .kira-mobile-scrim { display: block; position: fixed; inset: 0; z-index: 50; background: rgba(253,252,250,.60); border: 0; }
-  html.kira-drawer .kira-app .layout > .kira-side { backdrop-filter: none; -webkit-backdrop-filter: none; transform: none; filter: none; }
+  html.aone-drawer .aone-app .aone-side #aone-side-conversations { display: flex; flex-direction: column; position: fixed; z-index: 60; top: 0; bottom: 0; right: 0; width: min(86vw, 340px); box-sizing: border-box; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px 16px; background: #f8f4ec; overflow-y: auto; box-shadow: -12px 0 40px rgba(90,70,20,.22); }
+  html.aone-drawer .aone-mobile-scrim { display: block; position: fixed; inset: 0; z-index: 50; background: rgba(253,252,250,.60); border: 0; }
+  html.aone-drawer .aone-app .layout > .aone-side { backdrop-filter: none; -webkit-backdrop-filter: none; transform: none; filter: none; }
 
   /* Chat fills the screen. */
-  .kira-app .kira-chat-workspace, .kira-app .kira-chat-workspace.is-history-open { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; height: 100% !important; }
-  .kira-app .kira-chat-workspace > .kira-chat-side-rail { display: none !important; }
-  .kira-app .kira-chat-main { height: 100% !important; max-height: 100% !important; margin: 0 !important; }
-  .kira-app .kira-chat-header { padding: 10px 12px 4px; }
-  .kira-app .kira-chat-header h1 { font-size: 1.05rem; }
-  .kira-app .kira-chat-header p, .kira-app .kira-chat-companion-button, .kira-app .kira-chat-toolbar > button[aria-label*="شخصیت"], .kira-app .kira-chat-toolbar > button[aria-label="Toggle companion"] { display: none !important; }
-  .kira-app .kira-message__body { max-width: 86%; }
-  .kira-app .kira-message__bubble { max-width: 100%; }
-  .kira-app .kira-message .kira-user-avatar { display: none; }
-  .kira-app .kira-message-actions button { min-width: 36px; min-height: 36px; }
-  .kira-app .kira-composer { gap: 6px; padding: 6px; margin: 0 4px 4px; }
-  .kira-app .kira-composer textarea { min-width: 0; font-size: 16px; resize: none; }
-  .kira-app .kira-composer button { flex: none; width: 44px; height: 44px; }
+  .aone-app .aone-chat-workspace, .aone-app .aone-chat-workspace.is-history-open { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; height: 100% !important; }
+  .aone-app .aone-chat-workspace > .aone-chat-side-rail { display: none !important; }
+  .aone-app .aone-chat-main { height: 100% !important; max-height: 100% !important; margin: 0 !important; }
+  .aone-app .aone-chat-header { padding: 10px 12px 4px; }
+  .aone-app .aone-chat-header h1 { font-size: 1.05rem; }
+  .aone-app .aone-chat-header p, .aone-app .aone-chat-companion-button, .aone-app .aone-chat-toolbar > button[aria-label*="شخصیت"], .aone-app .aone-chat-toolbar > button[aria-label="Toggle companion"] { display: none !important; }
+  .aone-app .aone-message__body { max-width: 86%; }
+  .aone-app .aone-message__bubble { max-width: 100%; }
+  .aone-app .aone-message .aone-user-avatar { display: none; }
+  .aone-app .aone-message-actions button { min-width: 36px; min-height: 36px; }
+  .aone-app .aone-composer { gap: 6px; padding: 6px; margin: 0 4px 4px; }
+  .aone-app .aone-composer textarea { min-width: 0; font-size: 16px; resize: none; }
+  .aone-app .aone-composer button { flex: none; width: 44px; height: 44px; }
 
   /* Settings: tabs scroll sideways, cards use the full width. */
-  .kira-app [role="tablist"] { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
-  .kira-app [role="tab"] { flex: none; min-height: 40px; }
-  .kira-shortcuts { grid-template-columns: minmax(0, 1fr); }
+  .aone-app [role="tablist"] { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .aone-app [role="tab"] { flex: none; min-height: 40px; }
+  .aone-shortcuts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 760px) {
-  html .kira-app .layout > .kira-side.nav { flex-direction: row !important; }
-  html .kira-app .kira-side.nav > button { flex-direction: column !important; justify-content: center !important; width: auto !important; }
-  html .kira-app .kira-side.nav > button small { font-size: .7rem; margin: 0; }
-  html .kira-app .kira-chat-toolbar { position: static !important; inset: auto !important; transform: none !important; display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 8px 4px; width: auto !important; }
-  html .kira-app .kira-chat-header { position: static !important; text-align: center; justify-content: center; }
-  .kira-app .kira-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html .aone-app .layout > .aone-side.nav { flex-direction: row !important; }
+  html .aone-app .aone-side.nav > button { flex-direction: column !important; justify-content: center !important; width: auto !important; }
+  html .aone-app .aone-side.nav > button small { font-size: .7rem; margin: 0; }
+  html .aone-app .aone-chat-toolbar { position: static !important; inset: auto !important; transform: none !important; display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 8px 4px; width: auto !important; }
+  html .aone-app .aone-chat-header { position: static !important; text-align: center; justify-content: center; }
+  .aone-app .aone-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (max-width: 760px) {
-  html .kira-app .layout > .kira-side.nav { height: 66px !important; min-height: 66px !important; max-height: none !important; overflow: visible !important; align-items: center; }
-  html .kira-app .kira-side.nav > button { height: 56px !important; min-height: 56px !important; overflow: visible; gap: 3px; }
-  html .kira-app .kira-side.nav > button svg { position: static; flex: none; width: 20px; height: 20px; }
-  .kira-app .kira-chat-toolbar .kira-today { display: none; }
+  html .aone-app .layout > .aone-side.nav { height: 66px !important; min-height: 66px !important; max-height: none !important; overflow: visible !important; align-items: center; }
+  html .aone-app .aone-side.nav > button { height: 56px !important; min-height: 56px !important; overflow: visible; gap: 3px; }
+  html .aone-app .aone-side.nav > button svg { position: static; flex: none; width: 20px; height: 20px; }
+  .aone-app .aone-chat-toolbar .aone-today { display: none; }
   /* The scrim stops at the drawer's edge so it never dims the drawer itself. */
-  html.kira-drawer .kira-mobile-scrim { right: min(86vw, 340px); }
+  html.aone-drawer .aone-mobile-scrim { right: min(86vw, 340px); }
 }
 
 @media (max-width: 760px) {
-  html .kira-app .kira-settings { grid-template-columns: minmax(0, 1fr) !important; width: 100%; grid-auto-rows: max-content; align-content: start !important; }
-  html .kira-app .kira-settings > * { grid-column: 1 !important; grid-row: auto !important; min-width: 0; }
-  html .kira-app .kira-settings > .kira-glass-tabs { position: static !important; display: flex; flex-direction: row !important; flex-wrap: nowrap !important; overflow-x: auto !important; }
-  html .kira-app .kira-settings > .kira-glass-tabs button { width: auto !important; flex: none; white-space: nowrap; min-height: 40px; }
-  html .kira-app .kira-settings .kira-setting-row :is(.kira-glass-select select, label.kira-setting-row__label > .kira-glass-field) { width: min(100%, 12rem) !important; }
+  html .aone-app .aone-settings { grid-template-columns: minmax(0, 1fr) !important; width: 100%; grid-auto-rows: max-content; align-content: start !important; }
+  html .aone-app .aone-settings > * { grid-column: 1 !important; grid-row: auto !important; min-width: 0; }
+  html .aone-app .aone-settings > .aone-glass-tabs { position: static !important; display: flex; flex-direction: row !important; flex-wrap: nowrap !important; overflow-x: auto !important; }
+  html .aone-app .aone-settings > .aone-glass-tabs button { width: auto !important; flex: none; white-space: nowrap; min-height: 40px; }
+  html .aone-app .aone-settings .aone-setting-row :is(.aone-glass-select select, label.aone-setting-row__label > .aone-glass-field) { width: min(100%, 12rem) !important; }
 }
 
 @media (max-width: 760px) {
   /* A plain column: the desktop grid rows left a large hole between the tabs and the panel. */
-  html .kira-app .kira-settings { display: flex !important; flex-direction: column; align-items: stretch; }
+  html .aone-app .aone-settings { display: flex !important; flex-direction: column; align-items: stretch; }
   /* Keyboard shortcuts mean nothing on a touch screen. */
-  html .kira-app .kira-settings > .kira-glass-tabs button[data-mobile-hidden] { display: none !important; }
+  html .aone-app .aone-settings > .aone-glass-tabs button[data-mobile-hidden] { display: none !important; }
 }
 
 @media (max-width: 760px) {
   /* Long pages scroll inside their own row instead of running under the tab bar. */
-  html .kira-app .layout.kira-ref-layout { grid-template-rows: minmax(0, 1fr) 66px !important; overflow: hidden; }
-  html .kira-app .layout > :not(.kira-side):not(.kira-chat-workspace) { height: 100% !important; max-height: 100% !important; overflow-y: auto !important; }
-  .kira-app .layout select { max-width: 100%; min-width: 9rem; min-height: 40px; }
+  html .aone-app .layout.aone-ref-layout { grid-template-rows: minmax(0, 1fr) 66px !important; overflow: hidden; }
+  html .aone-app .layout > :not(.aone-side):not(.aone-chat-workspace) { height: 100% !important; max-height: 100% !important; overflow-y: auto !important; }
+  .aone-app .layout select { max-width: 100%; min-width: 9rem; min-height: 40px; }
 }

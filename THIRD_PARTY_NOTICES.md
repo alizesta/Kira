@@ -2,7 +2,7 @@
 
 ## Freefall (MIT)
 
-The computer-use wire format and loop (`rust/kira_providers/src/computer_use.rs`, `rust/kira_host/src/computer_agent.rs`) are adapted from https://github.com/walidboulanouar/freefall
+The computer-use wire format and loop (`rust/aone_providers/src/computer_use.rs`, `rust/aone_host/src/computer_agent.rs`) are adapted from https://github.com/walidboulanouar/freefall
 
 ```
 MIT License

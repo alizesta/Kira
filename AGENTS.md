@@ -1,4 +1,4 @@
-# Kira Agent Instructions
+# AOne Agent Instructions
 
 Read this file before changing the repository. These rules apply to every agent and session.
 
@@ -51,13 +51,13 @@ When implementation and all required agent-runnable checks are complete and only
 3. Do not mark the task `[x]`; owner acceptance is still unverified.
 Do not use this handoff while implementation, root-cause analysis or any other required verification remains. CI is not automatically required for small, low-risk changes under the policy above.
 
-## Product scope — Kira only
+## Product scope — AOne only
 
-- Kira is the only active product identity. Do not expose Ren/Mika profiles, selectors, activation, character creation or character-scoped UI. Preserve their legacy conversation/memory data; do not delete it as a side effect.
-- Kira is not a coding agent or development environment. The Kira Code/Kode agent, IDE, writable project workspace/registry and source-writing tools are retired. Do not add shell, source-write, compile or test-execution capabilities to Chat.
-- Kira may inspect only its own source checkout through bounded, read-only source search/read tools and may inspect runtime logs through diagnostics. Reject arbitrary paths, traversal, external symlinks and oversized reads.
+- AOne is the only active product identity. Do not expose Ren/Mika profiles, selectors, activation, character creation or character-scoped UI. Preserve their legacy conversation/memory data; do not delete it as a side effect.
+- AOne is not a coding agent or development environment. The AOne Code/Kode agent, IDE, writable project workspace/registry and source-writing tools are retired. Do not add shell, source-write, compile or test-execution capabilities to Chat.
+- AOne may inspect only its own source checkout through bounded, read-only source search/read tools and may inspect runtime logs through diagnostics. Reject arbitrary paths, traversal, external symlinks and oversized reads.
 - No living or animated character presentation belongs to the current product: no Live2D/VRM, 2D/3D model, dance, motion, emote, mood card, visual emotion controller or character-presence service.
-- Remove floating aura/orb/light presentation. Internal Memory and Emotion remain cognitive domains, not visual performance systems. A single static Kira portrait may remain in the Chat identity card; it must not animate.
+- Remove floating aura/orb/light presentation. Internal Memory and Emotion remain cognitive domains, not visual performance systems. A single static AOne portrait may remain in the Chat identity card; it must not animate.
 - Gemini Live is a voice/real-time provider session. It is unrelated to Live2D and remains governed by explicit consent and the current Voice/Vision runtime contracts.
 - Preserve Chat, reasoning, providers, Memory, internal Emotion, Voice, Vision/Eye, authorized desktop capabilities, MCP and diagnostics unless a specific owner decision retires them.
 
@@ -67,9 +67,9 @@ Production flow: React/TypeScript UI → Tauri 2 → Rust Host → Rust Applicat
 
 ### Mandatory architecture and performance guardrails
 
-- Every change MUST conform to the existing Kira architecture, module boundaries, data ownership, runtime lifecycle and established contracts. Read the relevant architecture documentation and inspect the actual call path before changing code; do not introduce a competing design merely because it is locally convenient.
+- Every change MUST conform to the existing AOne architecture, module boundaries, data ownership, runtime lifecycle and established contracts. Read the relevant architecture documentation and inspect the actual call path before changing code; do not introduce a competing design merely because it is locally convenient.
 - Architecture compliance is a release requirement, not a preference. A change that bypasses the Rust Application Runtime, duplicates an existing owner/service, creates a parallel execution path, or moves domain responsibilities into the wrong layer must be redesigned before it is accepted.
-- No change may knowingly reduce Kira's responsiveness, throughput or resource efficiency, or introduce a new bottleneck. Treat performance regressions and bottleneck risks as correctness defects.
+- No change may knowingly reduce AOne's responsiveness, throughput or resource efficiency, or introduce a new bottleneck. Treat performance regressions and bottleneck risks as correctness defects.
 - Keep UI and latency-sensitive request paths non-blocking. Do not perform blocking I/O, filesystem/database work, network calls, expensive computation, synchronous waits or long-held locks on UI/event-loop threads or other latency-critical paths. Use the existing async/background execution patterns and bounded worker facilities.
 - Avoid lock contention, lock-order hazards, unbounded queues, uncontrolled task spawning, excessive polling, redundant serialization/copying, repeated context construction, unnecessary model calls and retry loops. Preserve cancellation, backpressure, bounded concurrency and timeouts.
 - Reuse existing services, schedulers, stores, caches, adapters and diagnostics instead of creating duplicates. Do not add abstraction layers, dependencies, background workers or indirection without a demonstrated architectural need and measured benefit.

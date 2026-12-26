@@ -4,7 +4,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-function Resolve-KiraDataDir {
+function Resolve-AOneDataDir {
     $candidates = New-Object System.Collections.Generic.List[string]
 
     if (-not [string]::IsNullOrWhiteSpace($env:KIRA_DATA_DIR)) {
@@ -54,7 +54,7 @@ function Write-Utf8NoBom {
 }
 
 try {
-    $dataDir = Resolve-KiraDataDir
+    $dataDir = Resolve-AOneDataDir
     if (-not $dataDir) {
         Write-Warning '[reset-routes-once] AOne data directory not found; skipping one-shot reset.'
         exit 0
@@ -65,8 +65,8 @@ try {
         exit 0
     }
 
-    $runningKira = Get-Process -Name 'kira-desktop', 'kira_host', 'kira-host' -ErrorAction SilentlyContinue
-    if ($runningKira) {
+    $runningAOne = Get-Process -Name 'aone-desktop', 'aone_host', 'aone-host' -ErrorAction SilentlyContinue
+    if ($runningAOne) {
         throw 'AOne is running; close the application before applying the one-shot route reset.'
     }
 

@@ -13,7 +13,7 @@ pub mod vectors;
 
 pub use error::MemoryError;
 pub use ids::FactId;
-pub use kira_core::CharacterId;
+pub use aone_core::CharacterId;
 pub use store::{
     EvidenceRecord, FactDraft, FactRecord, HabitRecord, MemoryCounts, MemoryStore, SummaryRecord,
     VoiceSampleRecord, SCHEMA_VERSION,

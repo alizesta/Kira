@@ -21,7 +21,7 @@ The migration is divided into three technical groups:
 
 - **One Runtime authority:** startup, service construction, request lifecycle and shutdown are composed once. Domain crates do not create parallel runtimes or schedulers.
 - **Ports inward, adapters outward:** Application defines typed contracts; Host owns concrete filesystem, database, process, device, provider and OS adapters.
-- **Identity is explicit:** character, session, conversation, run and resource scope are validated at every cross-domain boundary. Kira, Ren and Mika state must remain isolated.
+- **Identity is explicit:** character, session, conversation, run and resource scope are validated at every cross-domain boundary. AOne, Ren and Mika state must remain isolated.
 - **One state owner per domain:** Chat, Memory, Emotion, Settings, Research and provider routing keep separate durable contracts. Read models/projections do not become duplicate writers.
 - **Typed capability execution:** tools use a central catalogue, capability policy, bounded execution and owner approval for elevated/protected actions. No model-controlled raw shell or implicit credential inheritance.
 - **Lifecycle is deterministic:** cancellation, deadlines, finalization, panic containment, worker cleanup, event ordering and persistence recovery are explicit states.

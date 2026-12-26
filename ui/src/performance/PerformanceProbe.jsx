@@ -215,7 +215,7 @@ function makeRecorder(phase, notes, glassTier) {
 
   const onInput = event => {
     const target = event.target;
-    if (!(target instanceof Element) || target.closest(".kira-performance-probe")) return;
+    if (!(target instanceof Element) || target.closest(".aone-performance-probe")) return;
     if (target.matches("input:not([type='file']), textarea, [contenteditable='true']")) {
       queueNextFrameLatency("typing", performance.now());
     }
@@ -223,15 +223,15 @@ function makeRecorder(phase, notes, glassTier) {
 
   const onScroll = event => {
     const target = event.target;
-    if (!(target instanceof Element) || target.closest(".kira-performance-probe")) return;
-    if (target.closest(".kira-message-viewport, .kira-conversation-list, .kira-domain-json, .kira-settings__list")) {
+    if (!(target instanceof Element) || target.closest(".aone-performance-probe")) return;
+    if (target.closest(".aone-message-viewport, .aone-conversation-list, .aone-domain-json, .aone-settings__list")) {
       queueNextFrameLatency("scroll", performance.now());
     }
   };
 
   const onClick = event => {
     const target = event.target;
-    if (!(target instanceof Element) || target.closest(".kira-performance-probe")) return;
+    if (!(target instanceof Element) || target.closest(".aone-performance-probe")) return;
     if (target.closest(".nav button")) active.pendingNavigationAt = performance.now();
   };
 
@@ -281,8 +281,8 @@ function makeRecorder(phase, notes, glassTier) {
   addListener(document, "scroll", onScroll, true);
   addListener(document, "click", onClick, true);
   addListener(document, "visibilitychange", onVisibility);
-  addListener(window, "kira-page-activated", onPageActivated);
-  addListener(window, "kira-performance-stream-chunk", onStreamChunk);
+  addListener(window, "aone-page-activated", onPageActivated);
+  addListener(window, "aone-performance-stream-chunk", onStreamChunk);
 
   if (typeof PerformanceObserver !== "undefined") {
     const supported = PerformanceObserver.supportedEntryTypes || [];
@@ -348,10 +348,10 @@ export default function PerformanceProbe({ locale = "en" }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.kiraGlassTier = glassTier;
-    window.dispatchEvent(new CustomEvent("kira-glass-tier-change", { detail: { tier: glassTier } }));
+    root.dataset.aoneGlassTier = glassTier;
+    window.dispatchEvent(new CustomEvent("aone-glass-tier-change", { detail: { tier: glassTier } }));
     return () => {
-      delete root.dataset.kiraGlassTier;
+      delete root.dataset.aoneGlassTier;
     };
   }, [glassTier]);
 
@@ -433,7 +433,7 @@ export default function PerformanceProbe({ locale = "en" }) {
     const anchor = document.createElement("a");
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     anchor.href = url;
-    anchor.download = `kira-ui-${report.phase}-${stamp}.json`;
+    anchor.download = `aone-ui-${report.phase}-${stamp}.json`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -441,16 +441,16 @@ export default function PerformanceProbe({ locale = "en" }) {
   };
 
   return <>
-    <button type="button" className="kira-performance-trigger" onClick={() => setOpen(value => !value)}
+    <button type="button" className="aone-performance-trigger" onClick={() => setOpen(value => !value)}
       aria-haspopup="dialog" aria-expanded={open} aria-label={t.title}>
       {recording ? "●" : "◷"} <span>{t.open}</span>
     </button>
-    {open && <div className="kira-performance-probe__backdrop" onMouseDown={event => {
+    {open && <div className="aone-performance-probe__backdrop" onMouseDown={event => {
       if (event.target === event.currentTarget) setOpen(false);
     }}>
-      <section ref={panelRef} className="kira-performance-probe" role="dialog" aria-modal="true" aria-labelledby="kira-performance-title" dir={fa ? "rtl" : "ltr"} tabIndex={-1}>
+      <section ref={panelRef} className="aone-performance-probe" role="dialog" aria-modal="true" aria-labelledby="aone-performance-title" dir={fa ? "rtl" : "ltr"} tabIndex={-1}>
         <header>
-          <div><small>AONE · UI TASK 8</small><h2 id="kira-performance-title">{t.title}</h2></div>
+          <div><small>AONE · UI TASK 8</small><h2 id="aone-performance-title">{t.title}</h2></div>
           <button type="button" onClick={() => setOpen(false)} aria-label={t.close}>×</button>
         </header>
         <p>{t.hint}</p>
@@ -472,26 +472,26 @@ export default function PerformanceProbe({ locale = "en" }) {
           <span>{t.notes}</span>
           <textarea value={notes} disabled={recording} rows={3} onChange={event => setNotes(event.target.value)} />
         </label>
-        <p className="kira-performance-probe__hint">{t.help}</p>
+        <p className="aone-performance-probe__hint">{t.help}</p>
         {recording
-          ? <div className="kira-performance-probe__status" role="status" aria-live="polite">
+          ? <div className="aone-performance-probe__status" role="status" aria-live="polite">
               <span className="is-recording" /> {t.running}
             </div>
-          : <button type="button" className="kira-performance-probe__primary" onClick={start}>{t.start}</button>}
+          : <button type="button" className="aone-performance-probe__primary" onClick={start}>{t.start}</button>}
         {report
-          ? <div className="kira-performance-probe__results" aria-live="polite">
+          ? <div className="aone-performance-probe__results" aria-live="polite">
               <div><span>{t.frames}</span><strong>{report.frame.count}</strong></div>
               <div><span>{t.p95}</span><strong>{report.frame.p95 === null ? "—" : report.frame.p95.toFixed(2) + " ms"}</strong></div>
               <div><span>{t.dropped}</span><strong>{report.frame.over16_7ms}</strong></div>
               <div><span>{t.longTasks}</span><strong>{report.longTasksMs.count}</strong></div>
               <div><span>{t.stream}</span><strong>{report.streaming.chunks}</strong></div>
-              <button type="button" className="kira-performance-probe__primary" onClick={download}>{t.download}</button>
+              <button type="button" className="aone-performance-probe__primary" onClick={download}>{t.download}</button>
             </div>
-          : <p className="kira-performance-probe__empty">{t.noReport}</p>}
+          : <p className="aone-performance-probe__empty">{t.noReport}</p>}
         <small>{t.shortcut}</small>
       </section>
     </div>}
-    {recording && <button type="button" className="kira-performance-stop" onClick={stop}
+    {recording && <button type="button" className="aone-performance-stop" onClick={stop}
       aria-label={t.stop}>{t.stop}</button>}
   </>;
 }

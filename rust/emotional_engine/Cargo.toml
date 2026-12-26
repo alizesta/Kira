@@ -1,5 +1,5 @@
 [package]
-name = "kira-emotional-engine"
+name = "aone-emotional-engine"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
@@ -7,11 +7,11 @@ description = "Deterministic Rust emotional-state engine for AOne characters"
 license = "LicenseRef-Proprietary"
 
 [lib]
-name = "kira_emotional_engine"
+name = "aone_emotional_engine"
 crate-type = ["rlib"]
 
 [dependencies]
-kira-core = { path = "../kira-core" }
+aone-core = { path = "../aone-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

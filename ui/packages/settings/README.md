@@ -1,15 +1,15 @@
-# @kira/settings
+# @aone/settings
 
-The reusable Settings UI for Kira's bundled WebShell. It consumes the canonical Core settings catalogue and does not define a parallel defaults store.
+The reusable Settings UI for AOne's bundled WebShell. It consumes the canonical Core settings catalogue and does not define a parallel defaults store.
 
 ## Host integration
 
 The Tauri host exposes typed IPC through the shared bridge `call`. Use the provided adapters rather than inventing an invoke method:
 
 ```tsx
-import { SettingsWorkspace } from "@kira/settings";
-import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
-import "@kira/settings/styles.css";
+import { SettingsWorkspace } from "@aone/settings";
+import { createSettingsBridgeClient } from "@aone/settings/bridge-client";
+import "@aone/settings/styles.css";
 
 const settingsClient = createSettingsBridgeClient((command, payload, scope) => call(command, payload, scope));
 const domainClient = { call: (command, payload = {}) => call(command, payload) };

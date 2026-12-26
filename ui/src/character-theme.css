@@ -1,233 +1,233 @@
 /* Single AOne palette bridge for the legacy neon/reference UI.
-   @kira/tokens owns the canonical colors; this file only maps old surfaces to them. */
-.kira-app {
+   @aone/tokens owns the canonical colors; this file only maps old surfaces to them. */
+.aone-app {
   color-scheme: light;
-  --violet: var(--kira-accent);
-  --cyan: var(--kira-secondary);
-  --kira-character-accent: var(--kira-accent);
-  --kira-character-accent-strong: var(--kira-accent-strong);
-  --kira-character-accent-soft: var(--kira-accent-soft);
-  --kira-character-secondary: var(--kira-secondary);
-  --kira-character-glow: var(--kira-glow);
-  --kira-accent-border: color-mix(in srgb, var(--kira-accent) 42%, transparent);
-  --kira-accent-border-strong: color-mix(in srgb, var(--kira-accent) 68%, transparent);
-  --kira-accent-surface: color-mix(in srgb, var(--kira-accent) 14%, #f8f4eb);
-  --kira-accent-surface-strong: color-mix(in srgb, var(--kira-accent) 28%, #f8f4eb);
-  --kira-accent-shadow: color-mix(in srgb, var(--kira-accent) 24%, transparent);
+  --violet: var(--aone-accent);
+  --cyan: var(--aone-secondary);
+  --aone-character-accent: var(--aone-accent);
+  --aone-character-accent-strong: var(--aone-accent-strong);
+  --aone-character-accent-soft: var(--aone-accent-soft);
+  --aone-character-secondary: var(--aone-secondary);
+  --aone-character-glow: var(--aone-glow);
+  --aone-accent-border: color-mix(in srgb, var(--aone-accent) 42%, transparent);
+  --aone-accent-border-strong: color-mix(in srgb, var(--aone-accent) 68%, transparent);
+  --aone-accent-surface: color-mix(in srgb, var(--aone-accent) 14%, #f8f4eb);
+  --aone-accent-surface-strong: color-mix(in srgb, var(--aone-accent) 28%, #f8f4eb);
+  --aone-accent-shadow: color-mix(in srgb, var(--aone-accent) 24%, transparent);
 }
 
 /* Keep the dark glass foundation, but tint its ambient light with AOne's canonical palette. */
-.kira-app .backdrop {
+.aone-app .backdrop {
   background:
-    radial-gradient(46% 40% at 86% 12%, color-mix(in srgb, var(--kira-accent) 18%, transparent), transparent 70%),
-    radial-gradient(40% 36% at 6% 94%, color-mix(in srgb, var(--kira-secondary) 12%, transparent), transparent 70%),
-    var(--kira-canvas, #fcfaf6);
+    radial-gradient(46% 40% at 86% 12%, color-mix(in srgb, var(--aone-accent) 18%, transparent), transparent 70%),
+    radial-gradient(40% 36% at 6% 94%, color-mix(in srgb, var(--aone-secondary) 12%, transparent), transparent 70%),
+    var(--aone-canvas, #fcfaf6);
 }
-.kira-app .glass-surface {
-  border-color: var(--kira-accent-border);
+.aone-app .glass-surface {
+  border-color: var(--aone-accent-border);
   box-shadow:
     inset 0 1px 0 rgba(41,37,25,.07),
-    inset 0 0 22px color-mix(in srgb, var(--kira-accent) 5%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--aone-accent) 5%, transparent),
     0 14px 36px rgba(90,70,20,.20);
 }
-.kira-app .nav.kira-side.glass-surface {
-  border-color: var(--kira-accent-border);
+.aone-app .nav.aone-side.glass-surface {
+  border-color: var(--aone-accent-border);
 }
 
 /* Brand, navigation, iconography and active states. */
-.kira-app .nav.kira-side > button .kira-icon,
-.kira-app .kira-side-brand strong .kira-icon,
-.kira-app .kira-chat-toolbar button,
-.kira-app .kira-composer-tool,
-.kira-app .kira-icon-button,
-.kira-app .kira-message-actions button,
-.kira-app .kira-chat-header h1 .kira-icon,
-.kira-app .kira-typing i {
-  color: var(--kira-character-accent-soft);
+.aone-app .nav.aone-side > button .aone-icon,
+.aone-app .aone-side-brand strong .aone-icon,
+.aone-app .aone-chat-toolbar button,
+.aone-app .aone-composer-tool,
+.aone-app .aone-icon-button,
+.aone-app .aone-message-actions button,
+.aone-app .aone-chat-header h1 .aone-icon,
+.aone-app .aone-typing i {
+  color: var(--aone-character-accent-soft);
   stroke: currentColor;
 }
-.kira-app .nav.kira-side > button:hover .kira-icon,
-.kira-app .nav.kira-side > button.selected .kira-icon {
+.aone-app .nav.aone-side > button:hover .aone-icon,
+.aone-app .nav.aone-side > button.selected .aone-icon {
   color: #292519;
 }
-.kira-app .nav.kira-side > button.selected {
-  border-color: var(--kira-accent-border-strong);
+.aone-app .nav.aone-side > button.selected {
+  border-color: var(--aone-accent-border-strong);
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--kira-accent) 36%, transparent),
-    color-mix(in srgb, var(--kira-accent-strong) 48%, transparent)
+    color-mix(in srgb, var(--aone-accent) 36%, transparent),
+    color-mix(in srgb, var(--aone-accent-strong) 48%, transparent)
   );
-  box-shadow: 0 0 18px var(--kira-character-glow);
+  box-shadow: 0 0 18px var(--aone-character-glow);
 }
-.kira-app .kira-side-brand strong {
-  color: var(--kira-character-accent-soft);
-  text-shadow: 0 0 18px var(--kira-character-glow);
+.aone-app .aone-side-brand strong {
+  color: var(--aone-character-accent-soft);
+  text-shadow: 0 0 18px var(--aone-character-glow);
 }
-.kira-app .kira-conversation-row.is-active,
-.kira-app #kira-side-conversations .kira-conversation-row.is-active {
-  border-color: var(--kira-accent-border-strong);
-  background: color-mix(in srgb, var(--kira-accent) 16%, #f6f2e8);
+.aone-app .aone-conversation-row.is-active,
+.aone-app #aone-side-conversations .aone-conversation-row.is-active {
+  border-color: var(--aone-accent-border-strong);
+  background: color-mix(in srgb, var(--aone-accent) 16%, #f6f2e8);
 }
 /* Chat, messages, composer and action controls. */
-.kira-app .kira-chat-card.glass-surface,
-.kira-app .kira-info-card.glass-surface {
-  border-color: var(--kira-accent-border);
+.aone-app .aone-chat-card.glass-surface,
+.aone-app .aone-info-card.glass-surface {
+  border-color: var(--aone-accent-border);
 }
-.kira-app .kira-message__bubble {
-  border-color: color-mix(in srgb, var(--kira-accent) 24%, #ca9a21);
+.aone-app .aone-message__bubble {
+  border-color: color-mix(in srgb, var(--aone-accent) 24%, #ca9a21);
 }
-.kira-app .kira-message--user .kira-message__bubble {
-  border-color: var(--kira-accent-border-strong);
+.aone-app .aone-message--user .aone-message__bubble {
+  border-color: var(--aone-accent-border-strong);
   background: linear-gradient(
     150deg,
-    color-mix(in srgb, var(--kira-accent) 46%, #f7f3e9),
-    color-mix(in srgb, var(--kira-accent-strong) 38%, #f9f7f0)
+    color-mix(in srgb, var(--aone-accent) 46%, #f7f3e9),
+    color-mix(in srgb, var(--aone-accent-strong) 38%, #f9f7f0)
   );
-  box-shadow: inset 0 1px 0 rgba(41,37,25,.10), 0 6px 22px var(--kira-character-glow);
+  box-shadow: inset 0 1px 0 rgba(41,37,25,.10), 0 6px 22px var(--aone-character-glow);
 }
-.kira-app .kira-message.is-streaming .kira-message__bubble {
-  border-color: color-mix(in srgb, var(--kira-secondary) 55%, transparent);
+.aone-app .aone-message.is-streaming .aone-message__bubble {
+  border-color: color-mix(in srgb, var(--aone-secondary) 55%, transparent);
 }
-.kira-app .kira-composer {
-  border-color: var(--kira-accent-border-strong);
-  box-shadow: 0 0 22px var(--kira-character-glow);
+.aone-app .aone-composer {
+  border-color: var(--aone-accent-border-strong);
+  box-shadow: 0 0 22px var(--aone-character-glow);
 }
-.kira-app .kira-composer:focus-within {
-  border-color: var(--kira-character-accent-soft);
-  box-shadow: 0 0 30px var(--kira-character-glow);
+.aone-app .aone-composer:focus-within {
+  border-color: var(--aone-character-accent-soft);
+  box-shadow: 0 0 30px var(--aone-character-glow);
 }
-.kira-app .kira-composer-tool {
-  border-color: var(--kira-accent-border);
-  background: color-mix(in srgb, var(--kira-accent) 14%, #f4efe3);
+.aone-app .aone-composer-tool {
+  border-color: var(--aone-accent-border);
+  background: color-mix(in srgb, var(--aone-accent) 14%, #f4efe3);
 }
-.kira-app .kira-send-button,
-.kira-app .kira-hero-actions button.is-on {
+.aone-app .aone-send-button,
+.aone-app .aone-hero-actions button.is-on {
   color: #292519;
-  border-color: var(--kira-accent-border-strong);
-  background: linear-gradient(145deg, var(--kira-accent), var(--kira-accent-strong));
-  box-shadow: 0 0 16px var(--kira-character-glow);
+  border-color: var(--aone-accent-border-strong);
+  background: linear-gradient(145deg, var(--aone-accent), var(--aone-accent-strong));
+  box-shadow: 0 0 16px var(--aone-character-glow);
 }
-.kira-app .kira-send-button.is-stop {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 55%, transparent);
+.aone-app .aone-send-button.is-stop {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 55%, transparent);
   background: linear-gradient(145deg, #ca9a21, #ca9a21);
 }
-.kira-app .kira-hero-actions button {
-  border-color: var(--kira-accent-border);
+.aone-app .aone-hero-actions button {
+  border-color: var(--aone-accent-border);
 }
-.kira-app .kira-hero-actions button:hover:not(:disabled) {
-  border-color: var(--kira-character-accent-soft);
-  box-shadow: 0 0 14px var(--kira-character-glow);
+.aone-app .aone-hero-actions button:hover:not(:disabled) {
+  border-color: var(--aone-character-accent-soft);
+  box-shadow: 0 0 14px var(--aone-character-glow);
 }
-.kira-app .kira-chat-workspace button:focus-visible,
-.kira-app .kira-chat-workspace textarea:focus-visible,
-.kira-app .kira-chat-workspace input:focus-visible,
-.kira-app :focus-visible {
-  outline-color: var(--kira-character-accent-soft);
+.aone-app .aone-chat-workspace button:focus-visible,
+.aone-app .aone-chat-workspace textarea:focus-visible,
+.aone-app .aone-chat-workspace input:focus-visible,
+.aone-app :focus-visible {
+  outline-color: var(--aone-character-accent-soft);
 }
 
 /* Other accent-bearing visualizations and cards. */
-.kira-app .kira-ring {
+.aone-app .aone-ring {
   background: radial-gradient(#f8f5ed 58%, transparent 60%),
-    conic-gradient(var(--kira-accent) var(--p), color-mix(in srgb, var(--kira-accent) 16%, #ca9a21) 0);
+    conic-gradient(var(--aone-accent) var(--p), color-mix(in srgb, var(--aone-accent) 16%, #ca9a21) 0);
 }
-.kira-app .kira-bars i { background: var(--kira-accent); }
-.kira-app .kira-play { background: var(--kira-accent-strong); }
-.kira-app .kira-today,
-.kira-app .kira-ready {
-  border-color: var(--kira-accent-border);
-  background: color-mix(in srgb, var(--kira-accent) 12%, #f8f4ec);
+.aone-app .aone-bars i { background: var(--aone-accent); }
+.aone-app .aone-play { background: var(--aone-accent-strong); }
+.aone-app .aone-today,
+.aone-app .aone-ready {
+  border-color: var(--aone-accent-border);
+  background: color-mix(in srgb, var(--aone-accent) 12%, #f8f4ec);
 }
-.kira-app .kira-emoji button,
-.kira-app .kira-neon-emoji {
-  filter: drop-shadow(0 0 3px var(--kira-character-accent-soft))
-    drop-shadow(0 0 8px var(--kira-character-glow));
+.aone-app .aone-emoji button,
+.aone-app .aone-neon-emoji {
+  filter: drop-shadow(0 0 3px var(--aone-character-accent-soft))
+    drop-shadow(0 0 8px var(--aone-character-glow));
 }
 
 /* Detached Companion is a separate document root; its own character attribute drives the same palette. */
-.kira-companion-window[data-kira-character] {
-  --kira-character-accent: var(--kira-accent);
-  --kira-character-accent-strong: var(--kira-accent-strong);
-  --kira-character-accent-soft: var(--kira-accent-soft);
-  --kira-character-glow: var(--kira-glow);
+.aone-companion-window[data-aone-character] {
+  --aone-character-accent: var(--aone-accent);
+  --aone-character-accent-strong: var(--aone-accent-strong);
+  --aone-character-accent-soft: var(--aone-accent-soft);
+  --aone-character-glow: var(--aone-glow);
 }
-.kira-companion-window[data-kira-character] .kira-companion-card {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 58%, transparent);
+.aone-companion-window[data-aone-character] .aone-companion-card {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 58%, transparent);
   background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--kira-character-accent) 26%, transparent), transparent 46%),
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--aone-character-accent) 26%, transparent), transparent 46%),
     linear-gradient(155deg, rgba(246,242,232,.96), rgba(251,249,244,.95));
-  box-shadow: 0 12px 44px rgba(90,70,20,.17), 0 0 28px var(--kira-character-glow);
+  box-shadow: 0 12px 44px rgba(90,70,20,.17), 0 0 28px var(--aone-character-glow);
 }
-.kira-companion-window[data-kira-character] .kira-companion-header,
-.kira-companion-window[data-kira-character] .kira-companion-footer {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 28%, transparent);
+.aone-companion-window[data-aone-character] .aone-companion-header,
+.aone-companion-window[data-aone-character] .aone-companion-footer {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 28%, transparent);
 }
-.kira-companion-window[data-kira-character] .kira-companion-brand,
-.kira-companion-window[data-kira-character] .kira-companion-brand > svg {
-  color: var(--kira-character-accent-soft);
-  filter: drop-shadow(0 0 8px var(--kira-character-glow));
+.aone-companion-window[data-aone-character] .aone-companion-brand,
+.aone-companion-window[data-aone-character] .aone-companion-brand > svg {
+  color: var(--aone-character-accent-soft);
+  filter: drop-shadow(0 0 8px var(--aone-character-glow));
 }
-.kira-companion-window[data-kira-character] .kira-companion-window-actions button:hover {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 68%, transparent);
-  background: color-mix(in srgb, var(--kira-character-accent) 16%, transparent);
+.aone-companion-window[data-aone-character] .aone-companion-window-actions button:hover {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 68%, transparent);
+  background: color-mix(in srgb, var(--aone-character-accent) 16%, transparent);
 }
-.kira-companion-window[data-kira-character] .kira-companion-content .kira-mark {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 62%, transparent);
-  box-shadow: 0 0 25px var(--kira-character-glow);
+.aone-companion-window[data-aone-character] .aone-companion-content .aone-mark {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 62%, transparent);
+  box-shadow: 0 0 25px var(--aone-character-glow);
 }
-.kira-companion-window[data-kira-character] .kira-companion-open {
-  border-color: color-mix(in srgb, var(--kira-character-accent) 58%, transparent);
+.aone-companion-window[data-aone-character] .aone-companion-open {
+  border-color: color-mix(in srgb, var(--aone-character-accent) 58%, transparent);
   background: linear-gradient(
     110deg,
-    color-mix(in srgb, var(--kira-character-accent) 34%, transparent),
-    color-mix(in srgb, var(--kira-secondary) 20%, transparent)
+    color-mix(in srgb, var(--aone-character-accent) 34%, transparent),
+    color-mix(in srgb, var(--aone-secondary) 20%, transparent)
   );
 }
-.kira-companion-window[data-kira-character] .kira-companion-open:hover {
-  border-color: var(--kira-character-accent);
-  box-shadow: 0 0 18px var(--kira-character-glow);
+.aone-companion-window[data-aone-character] .aone-companion-open:hover {
+  border-color: var(--aone-character-accent);
+  box-shadow: 0 0 18px var(--aone-character-glow);
 }
 
 /* Native shell chrome and secondary actions are part of the same visual system. */
-.kira-app .kira-titlebar {
-  border-bottom-color: color-mix(in srgb, var(--kira-accent) 34%, transparent);
-  box-shadow: 0 4px 22px rgba(90,70,20,.09), 0 1px 14px var(--kira-character-glow);
+.aone-app .aone-titlebar {
+  border-bottom-color: color-mix(in srgb, var(--aone-accent) 34%, transparent);
+  box-shadow: 0 4px 22px rgba(90,70,20,.09), 0 1px 14px var(--aone-character-glow);
 }
-.kira-app .kira-titlebar-brand { color: var(--kira-character-accent-soft); }
-.kira-app .kira-titlebar-brand span {
-  color: var(--kira-character-accent);
-  text-shadow: 0 0 14px var(--kira-character-glow);
+.aone-app .aone-titlebar-brand { color: var(--aone-character-accent-soft); }
+.aone-app .aone-titlebar-brand span {
+  color: var(--aone-character-accent);
+  text-shadow: 0 0 14px var(--aone-character-glow);
 }
-.kira-app .kira-titlebar-actions button:hover:not(.is-close) {
-  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+.aone-app .aone-titlebar-actions button:hover:not(.is-close) {
+  background: color-mix(in srgb, var(--aone-accent) 22%, transparent);
 }
-.kira-app .kira-titlebar-actions button:focus-visible {
-  outline-color: var(--kira-character-accent-soft);
+.aone-app .aone-titlebar-actions button:focus-visible {
+  outline-color: var(--aone-character-accent-soft);
 }
-.kira-app .kira-header-native-action {
-  border-color: var(--kira-accent-border);
-  color: var(--kira-character-accent-soft);
-  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+.aone-app .aone-header-native-action {
+  border-color: var(--aone-accent-border);
+  color: var(--aone-character-accent-soft);
+  background: color-mix(in srgb, var(--aone-accent) 12%, transparent);
 }
-.kira-app .kira-header-native-action:hover:not(:disabled) {
-  border-color: var(--kira-character-accent);
-  box-shadow: 0 0 12px var(--kira-character-glow);
+.aone-app .aone-header-native-action:hover:not(:disabled) {
+  border-color: var(--aone-character-accent);
+  box-shadow: 0 0 12px var(--aone-character-glow);
 }
-.kira-app .kira-chat-companion-button {
-  border-color: var(--kira-accent-border);
-  color: var(--kira-character-accent-soft);
-  background: color-mix(in srgb, var(--kira-accent) 12%, transparent);
+.aone-app .aone-chat-companion-button {
+  border-color: var(--aone-accent-border);
+  color: var(--aone-character-accent-soft);
+  background: color-mix(in srgb, var(--aone-accent) 12%, transparent);
 }
-.kira-app .kira-chat-companion-button:hover:not(:disabled) {
-  border-color: var(--kira-character-accent);
-  background: color-mix(in srgb, var(--kira-accent) 22%, transparent);
+.aone-app .aone-chat-companion-button:hover:not(:disabled) {
+  border-color: var(--aone-character-accent);
+  background: color-mix(in srgb, var(--aone-accent) 22%, transparent);
 }
-.kira-app .kira-hero-card,
-.kira-app .kira-chat-stats article {
-  border-color: var(--kira-accent-border);
+.aone-app .aone-hero-card,
+.aone-app .aone-chat-stats article {
+  border-color: var(--aone-accent-border);
 }
-.kira-app .kira-activity-card,
-.kira-app .kira-profile-card,
-.kira-app .kira-info-card {
-  border-color: color-mix(in srgb, var(--kira-accent) 30%, transparent);
+.aone-app .aone-activity-card,
+.aone-app .aone-profile-card,
+.aone-app .aone-info-card {
+  border-color: color-mix(in srgb, var(--aone-accent) 30%, transparent);
 }
 

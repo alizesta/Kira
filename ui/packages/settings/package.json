@@ -1,5 +1,5 @@
 {
-  "name": "@kira/settings",
+  "name": "@aone/settings",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,9 +10,9 @@
     "./domain-client": "./src/domain-client.ts"
   },
   "dependencies": {
-    "@kira/glass": "0.1.0",
-    "@kira/i18n": "0.1.0",
-    "@kira/tokens": "0.1.0",
+    "@aone/glass": "0.1.0",
+    "@aone/i18n": "0.1.0",
+    "@aone/tokens": "0.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

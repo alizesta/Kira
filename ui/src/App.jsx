@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { NAVIGATION_ITEMS, resolvePage } from "./navigation/pageRegistry.js";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
-import { GlassSegmented } from "@kira/glass";
-import { I18nProvider, useI18n } from "@kira/i18n";
-import { createSettingsBridgeClient } from "@kira/settings/bridge-client";
+import { GlassSegmented } from "@aone/glass";
+import { I18nProvider, useI18n } from "@aone/i18n";
+import { createSettingsBridgeClient } from "@aone/settings/bridge-client";
 import { call as callCore } from "./bridge/call.js";
 import { formatBoundaryError } from "./platform/error-report.js";
 import { Icon, EMBLEM } from "./components/Icon.jsx";
@@ -27,7 +27,7 @@ function readStoredPage() {
 }
 
 function publishShellFeedback(kind, message) {
-  window.dispatchEvent(new CustomEvent("kira-shell-feedback", { detail: { kind, message } }));
+  window.dispatchEvent(new CustomEvent("aone-shell-feedback", { detail: { kind, message } }));
 }
 
 function ShellFeedbackRegion({ locale }) {
@@ -40,11 +40,11 @@ function ShellFeedbackRegion({ locale }) {
       if (typeof detail.message !== "string" || !detail.message.trim()) return;
       setFeedback({ kind: detail.kind, message: detail.message.slice(0, 320) });
     };
-    window.addEventListener("kira-shell-feedback", receive);
-    return () => window.removeEventListener("kira-shell-feedback", receive);
+    window.addEventListener("aone-shell-feedback", receive);
+    return () => window.removeEventListener("aone-shell-feedback", receive);
   }, []);
   if (!feedback) return null;
-  return <div className={`kira-shell-feedback kira-shell-feedback--${feedback.kind}`}
+  return <div className={`aone-shell-feedback aone-shell-feedback--${feedback.kind}`}
     role={feedback.kind === "error" ? "alert" : "status"} aria-live={feedback.kind === "error" ? "assertive" : "polite"}>
     <span>{feedback.message}</span>
     <button type="button" onClick={() => setFeedback(null)} aria-label={fa ? "بستن پیام" : "Dismiss message"}>×</button>
@@ -96,10 +96,10 @@ class ShellErrorBoundary extends React.Component {
   render() {
     if (!this.state.failed) return this.props.children;
     const fa = typeof document !== "undefined" && document.documentElement.lang === "fa";
-    return <main className="kira-shell-fatal" role="alert">
+    return <main className="aone-shell-fatal" role="alert">
       <h1>{fa ? "بخشی از رابط کاربری با خطا روبه‌رو شد" : "The interface encountered an error"}</h1>
       <p>{fa ? "اطلاعات حساس خطا نمایش داده نمی‌شود. می‌توانی رابط را دوباره بارگذاری کنی." : "Sensitive error details are hidden. You can retry rendering the interface."}</p>
-      <div className="kira-shell-fatal__actions">
+      <div className="aone-shell-fatal__actions">
         <button type="button" onClick={() => this.copyDiagnostic()} disabled={!this.state.diagnostic}>
           {this.state.copied ? (fa ? "گزارش کپی شد" : "Diagnostic copied") : (fa ? "کپی گزارش عیب‌یابی" : "Copy diagnostic")}
         </button>
@@ -187,8 +187,8 @@ function AppContent() {
   useEffect(() => {
     let nativeLifecycleActive = false;
     const activateNativePage = () => {
-      if (!window.kiraShell?.notifyPageLifecycle) return;
-      Promise.resolve(window.kiraShell.notifyPageLifecycle(activePage, true)).catch(() => {
+      if (!window.aoneShell?.notifyPageLifecycle) return;
+      Promise.resolve(window.aoneShell.notifyPageLifecycle(activePage, true)).catch(() => {
         publishShellFeedback("error", fa ? "وضعیت صفحه به میزبان دسکتاپ اعلام نشد." : "The desktop host did not accept the page lifecycle update.");
       });
       nativeLifecycleActive = true;
@@ -197,14 +197,14 @@ function AppContent() {
       const pageId = event.detail?.pageId;
       if (resolvePage(pageId)) setActivePage(pageId);
     };
-    window.addEventListener("kira-shell-navigate", nativeNavigate);
-    window.dispatchEvent(new CustomEvent("kira-page-activated", { detail: { pageId: activePage } }));
+    window.addEventListener("aone-shell-navigate", nativeNavigate);
+    window.dispatchEvent(new CustomEvent("aone-page-activated", { detail: { pageId: activePage } }));
     activateNativePage();
     return () => {
-      window.removeEventListener("kira-shell-navigate", nativeNavigate);
-      window.dispatchEvent(new CustomEvent("kira-page-deactivated", { detail: { pageId: activePage } }));
+      window.removeEventListener("aone-shell-navigate", nativeNavigate);
+      window.dispatchEvent(new CustomEvent("aone-page-deactivated", { detail: { pageId: activePage } }));
       if (nativeLifecycleActive) {
-        try { window.kiraShell?.notifyPageLifecycle?.(activePage, false); } catch { /* Ignore host teardown races. */ }
+        try { window.aoneShell?.notifyPageLifecycle?.(activePage, false); } catch { /* Ignore host teardown races. */ }
       }
     };
   }, [activePage, fa]);
@@ -221,7 +221,7 @@ function AppContent() {
     if (!resolvePage(pageId)) return;
     if (pageId !== "chat") setPendingChatCommand(null);
     setActivePage(pageId);
-    const nativeNavigate = window.kiraShell?.navigate;
+    const nativeNavigate = window.aoneShell?.navigate;
     if (typeof nativeNavigate !== "function") return;
     try {
       const navigation = nativeNavigate(pageId);
@@ -233,14 +233,14 @@ function AppContent() {
     }
   };
 
-  return <main className="app kira-app" dir={fa ? "rtl" : "ltr"} data-kira-character="kira">
+  return <main className="app aone-app" dir={fa ? "rtl" : "ltr"} data-aone-character="kira">
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <NativeTitlebar locale={locale} />
-    <div style={perfStripStyle} className="kira-perf-strip"><PerformanceProbe locale={locale} /></div>
+    <div style={perfStripStyle} className="aone-perf-strip"><PerformanceProbe locale={locale} /></div>
     <ShellFeedbackRegion locale={locale} />
-    <div className={"layout kira-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
-      <GlassSurface className="nav kira-side" style={sidebarStyle} role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> AONE <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
+    <div className={"layout aone-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
+      <GlassSurface className="nav aone-side" style={sidebarStyle} role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
+        <div className="aone-side-brand"><strong><Icon name="cat" size={34} /> AONE <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
         {NAVIGATION_ITEMS.map(item =>
           <button key={item.id} type="button"
             className={item.kind === "page" && activeNavigationPage === item.id ? "selected" : ""}
@@ -255,18 +255,18 @@ function AppContent() {
             }}>
             <Icon name={item.icon} /><small dir="auto">{fa ? item.label.fa : item.label.en}</small>
           </button>)}
-        <div id="kira-side-conversations" />
+        <div id="aone-side-conversations" />
       </GlassSurface>
 
       {activePage === "chat" ? <Suspense fallback={<PageLoading fa={fa} />}><ChatWorkspace locale={locale} /></Suspense> :
         activePage === "memories" ? <Suspense fallback={<PageLoading fa={fa} />}><MemoriesPage lang={locale} /></Suspense> :
         activePage === "gallery" ? <Suspense fallback={<PageLoading fa={fa} />}><GalleryPage lang={locale} /></Suspense> :
-        activePage === "settings" ? <Suspense fallback={<PageLoading fa={fa} />}><div className="kira-settings-wrap">
-          <div className="kira-ui-prefs">
+        activePage === "settings" ? <Suspense fallback={<PageLoading fa={fa} />}><div className="aone-settings-wrap">
+          <div className="aone-ui-prefs">
             <GlassSegmented label={fa ? "زبان" : "Language"} value={locale} options={[{ value: "fa", label: "فارسی" }, { value: "en", label: "English" }]} onChange={changeLocale} />
             <GlassSegmented label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} options={fontScaleOptions} onChange={value => changeFontScale(Number(value))} />
           </div>
-          <div className="kira-settings-memory">
+          <div className="aone-settings-memory">
             <button type="button" onClick={() => navigate("memories")}><Icon name="memories" /><span>{fa ? "حافظه" : "Memories"}</span></button>
             <button type="button" onClick={() => navigate("voice")}><Icon name="voice" /><span>{fa ? "صدا" : "Voice"}</span></button>
           </div>

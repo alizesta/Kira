@@ -6,7 +6,7 @@
     "main"
   ],
   "permissions": [
-    "allow-kira-host-dispatch",
+    "allow-aone-host-dispatch",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-close",
@@ -35,6 +35,6 @@
     "notification:allow-notify",
     "notification:allow-is-permission-granted",
     "notification:allow-request-permission",
-    "allow-kira-companion-toggle"
+    "allow-aone-companion-toggle"
   ]
 }

@@ -24,7 +24,7 @@ test("late AOne response does not overwrite Mika data", async () => {
   const first = load("kira", kira.promise);
   const second = load("mika", mika.promise);
   mika.resolve(["mika-1"]); await second;
-  kira.resolve(["kira-1"]); await first;
+  kira.resolve(["aone-1"]); await first;
   assert.deepEqual(state.items, ["mika-1"]);
 });
 
@@ -35,7 +35,7 @@ test("load-more started for AOne is dropped after switching to Mika", async () =
   const token = guard.current();
   const pending = more.promise.then(items => { if (guard.isCurrent(token)) posts.push(...items); });
   guard.begin("mika");
-  more.resolve(["kira-old"]); await pending;
+  more.resolve(["aone-old"]); await pending;
   assert.deepEqual(posts, []);
 });
 

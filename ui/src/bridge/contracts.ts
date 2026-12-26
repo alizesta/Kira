@@ -1,6 +1,6 @@
 /* eslint-disable */
 // GENERATED FILE — DO NOT EDIT.
-// Source: kira/ui_bridge/ui-bridge-v1.schema.json
+// Source: aone/ui_bridge/ui-bridge-v1.schema.json
 // Regenerate: npm run contracts:generate (from ui/)
 
 export const BRIDGE_PROTOCOL_VERSION = 1 as const;
