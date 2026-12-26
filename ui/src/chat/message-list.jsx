@@ -1,31 +1,10 @@
 // Transcript rendering and attachment helpers for ChatWorkspace.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { KiraMark } from "../components/KiraMark.jsx";
-import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon.jsx";
-import { GlassSurface } from "../glass/GlassSurface.jsx";
-import { Dialog, Sheet } from "../components/Overlay.jsx";
-import { formatNativeFileError } from "../platform/native-file-errors.js";
-import { formatRequestFailure } from "./request-error.js";
-import { requestNativeConfirmation } from "../platform/native-platform.js";
-import { call as callCore, isTauriAvailable, subscribeEvents } from "../bridge/call.js";
-import { readTurnAttachments, replacementMetadata } from "./turn-edit-contract.js";
-import {
-  MAX_STREAM_DISPLAY_BYTES,
-  appendUtf8WithinLimit,
-  takeUtf8Prefix,
-  flushPendingStreamText
-} from "./stream-buffer.js";
 import { stripInternalEmotionPrefix } from "./display-text.js";
-
 import { mergeSupplementalMessages } from "./message-threading.js";
-import { createLocalIdGenerator } from "./local-id.js";
 import { parseStoredTimestamp } from "./timestamps.js";
-import { isConversationUpdateAck, transcriptFromExport } from "./conversation-contract.js";
-import { finishToolProgress, updateToolProgress } from "./tool-progress.js";
-import { createMessageLoadGuard } from "./message-load-guard.js";
-import { geminiLiveStartupFailure, isGeminiLiveReady } from "./live-status.js";
-import { screenshotMessageFromEvent } from "./screenshot-delivery.js";
 
 export const EMOJI_RUN = /((?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)+)/u;
 export function neonEmoji(text) {
